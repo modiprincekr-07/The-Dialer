@@ -1392,7 +1392,7 @@ private fun ChatLiquidGlassConfigDialog(
     onDismiss: () -> Unit
 ) {
     val initialConfig = remember(elementKey) {
-        SmsChatCustomizationManager.getElementLgConfig(prefs, effectiveAddress, elementKey)
+        SmsChatCustomizationManager.getElementLgConfig(prefs, effectiveAddress ?: "", elementKey)
     }
     var blurRadius by remember(elementKey) { mutableFloatStateOf(initialConfig.blurRadiusDp) }
     var refractionHeight by remember(elementKey) { mutableFloatStateOf(initialConfig.refractionHeightDp) }
@@ -1405,7 +1405,7 @@ private fun ChatLiquidGlassConfigDialog(
     fun syncPrefs() {
         SmsChatCustomizationManager.setElementLgConfig(
             prefs,
-            effectiveAddress,
+            effectiveAddress ?: "",
             elementKey,
             LiquidGlassElementConfig(
                 blurRadiusDp = blurRadius,
@@ -1651,7 +1651,7 @@ private fun ChatBlurConfigDialog(
     onDismiss: () -> Unit
 ) {
     val initialConfig = remember(elementKey) {
-        SmsChatCustomizationManager.getElementBlurConfig(prefs, effectiveAddress, elementKey)
+        SmsChatCustomizationManager.getElementBlurConfig(prefs, effectiveAddress ?: "", elementKey)
     }
     var blurRadius by remember(elementKey) { mutableFloatStateOf(initialConfig.blurRadiusDp) }
     var saturation by remember(elementKey) { mutableFloatStateOf(initialConfig.saturation) }
@@ -1659,7 +1659,7 @@ private fun ChatBlurConfigDialog(
     fun syncPrefs() {
         SmsChatCustomizationManager.setElementBlurConfig(
             prefs,
-            effectiveAddress,
+            effectiveAddress ?: "",
             elementKey,
             BlurElementConfig(
                 blurRadiusDp = blurRadius,
