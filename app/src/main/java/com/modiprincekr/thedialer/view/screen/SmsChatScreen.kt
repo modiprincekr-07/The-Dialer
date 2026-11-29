@@ -188,6 +188,12 @@ fun SmsChatScreen(
     val customPfpShape = remember(settingsVer, address) {
         SmsChatCustomizationManager.getPfpShape(prefs, address)
     }
+    val isTranslucentBars = remember(settingsVer, address) {
+        SmsChatCustomizationManager.isTranslucentBars(prefs, address)
+    }
+    val isTranslucentBubbles = remember(settingsVer, address) {
+        SmsChatCustomizationManager.isTranslucentBubbles(prefs, address)
+    }
     val sendDelaySeconds = remember(settingsVer) {
         prefs.getInt(PreferenceManager.KEY_SMS_SEND_DELAY_SECONDS, 0)
     }
@@ -614,7 +620,7 @@ fun SmsChatScreen(
                         Spacer(Modifier.width(8.dp))
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.72f) else MaterialTheme.colorScheme.surface
                     )
                 )
             } else {
@@ -693,6 +699,173 @@ fun SmsChatScreen(
                         }
                     },
                     actions = {
+                        // Top-Bar Wavy Circular Countdown Timer Button for Scheduled SMS
+                        if (scheduledMessages.isNotEmpty()) {
+                            var showScheduledPopup by remember { mutableStateOf(false) }
+                            val nearestScheduled = remember(scheduledMessages) {
+                                scheduledMessages.minByOrNull { it.scheduledTime }
+                            }
+                            val remainingMs = remember(nearestScheduled, System.currentTimeMillis()) {
+                                maxOf(0L, (nearestScheduled?.scheduledTime ?: 0L) - System.currentTimeMillis())
+                            }
+                            val countdownLabel = remember(remainingMs) {
+                                val totalSec = remainingMs / 1000
+                                if (totalSec < 60) "${totalSec}s"
+                                else if (totalSec < 3600) "${totalSec / 60}m"
+                                else "${totalSec / 3600}h"
+                            }
+
+                            // Wavy pulsating animation
+                            val timerTransition = rememberInfiniteTransition(label = "wavyTimer")
+                            val timerPulse by timerTransition.animateFloat(
+                                initialValue = 0.94f,
+                                targetValue = 1.06f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(1200, easing = FastOutSlowInEasing),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "timerPulse"
+                            )
+
+                            Box(contentAlignment = Alignment.Center) {
+                                Surface(
+                                    onClick = { showScheduledPopup = true },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f)),
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .graphicsLayer(scaleX = timerPulse, scaleY = timerPulse)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Schedule,
+                                                contentDescription = "Scheduled Message",
+                                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = countdownLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (showScheduledPopup) {
+                                    AlertDialog(
+                                        onDismissRequest = { showScheduledPopup = false },
+                                        confirmButton = {
+                                            TextButton(onClick = { showScheduledPopup = false }) {
+                                                Text("Close")
+                                            }
+                                        },
+                                        title = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Schedule,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.tertiary
+                                                )
+                                                Text(
+                                                    text = "Scheduled Messages (${scheduledMessages.size})",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        },
+                                        text = {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                scheduledMessages.forEach { entry ->
+                                                    val schedDateStr = remember(entry.scheduledTime) {
+                                                        SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(entry.scheduledTime))
+                                                    }
+                                                    val entryDiff = maxOf(0L, entry.scheduledTime - System.currentTimeMillis())
+                                                    val entryCountdown = if (entryDiff < 60_000) "${entryDiff / 1000}s" else if (entryDiff < 3600_000) "${entryDiff / 60_000}m" else "${entryDiff / 3600_000}h"
+
+                                                    Surface(
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Column(modifier = Modifier.padding(10.dp)) {
+                                                            Text(
+                                                                text = entry.body,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                fontWeight = FontWeight.Medium,
+                                                                color = MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                            Spacer(Modifier.height(4.dp))
+                                                            Text(
+                                                                text = "$schedDateStr (in $entryCountdown)",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.tertiary
+                                                            )
+                                                            Spacer(Modifier.height(8.dp))
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.End,
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                FilledTonalButton(
+                                                                    onClick = {
+                                                                        ScheduledSmsManager.removeEntry(context, prefs, entry.id)
+                                                                        doSendMessage(entry.body)
+                                                                        scheduledVersion++
+                                                                        if (scheduledMessages.size <= 1) {
+                                                                            showScheduledPopup = false
+                                                                        }
+                                                                    },
+                                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                                    modifier = Modifier.height(30.dp)
+                                                                ) {
+                                                                    Text("Send now", style = MaterialTheme.typography.labelSmall)
+                                                                }
+                                                                Spacer(Modifier.width(8.dp))
+                                                                OutlinedButton(
+                                                                    onClick = {
+                                                                        ScheduledSmsManager.removeEntry(context, prefs, entry.id)
+                                                                        scheduledVersion++
+                                                                        if (scheduledMessages.size <= 1) {
+                                                                            showScheduledPopup = false
+                                                                        }
+                                                                    },
+                                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                                    modifier = Modifier.height(30.dp)
+                                                                ) {
+                                                                    Icon(Icons.Default.Close, contentDescription = "Cancel", modifier = Modifier.size(14.dp))
+                                                                    Spacer(Modifier.width(4.dp))
+                                                                    Text("Cancel", style = MaterialTheme.typography.labelSmall)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
+
                         FilledIconButton(
                             onClick = {
                                 makeCall(context, address, null)
@@ -902,7 +1075,7 @@ fun SmsChatScreen(
                         Spacer(Modifier.width(8.dp))
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.72f) else MaterialTheme.colorScheme.surface
                     )
                 )
             }
@@ -1073,6 +1246,7 @@ fun SmsChatScreen(
                                         fontSize = chatFontSize.sp,
                                         outgoingCustomColor = customOutgoingColorInt?.let { Color(it) },
                                         incomingCustomColor = customIncomingColorInt?.let { Color(it) },
+                                        isTranslucentBubbles = isTranslucentBubbles,
                                         isSelected = selectedMessageIds.contains(message.id),
                                         isSelectionMode = isSelectionMode,
                                         onBubbleClick = {
@@ -1145,85 +1319,11 @@ fun SmsChatScreen(
 
 
 
-            // Scheduled SMS Banner
-            if (scheduledMessages.isNotEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.8f),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Scheduled Messages (${scheduledMessages.size})",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                        scheduledMessages.forEach { entry ->
-                            val schedDateStr = remember(entry.scheduledTime) {
-                                SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(java.util.Date(entry.scheduledTime))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entry.body,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                    Text(
-                                        text = schedDateStr,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f)
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(
-                                        onClick = {
-                                            ScheduledSmsManager.removeEntry(context, prefs, entry.id)
-                                            doSendMessage(entry.body)
-                                            scheduledVersion++
-                                        }
-                                    ) {
-                                        Text("Send now", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            ScheduledSmsManager.removeEntry(context, prefs, entry.id)
-                                            scheduledVersion++
-                                        },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Cancel scheduled",
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             // Bottom Input Bar
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = Color.Transparent,
+                color = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.78f) else Color.Transparent,
+                border = if (isTranslucentBars) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
                 shadowElevation = 0.dp
             ) {
                 Surface(
@@ -1604,6 +1704,7 @@ private fun ChatBubble(
     fontSize: TextUnit,
     outgoingCustomColor: Color? = null,
     incomingCustomColor: Color? = null,
+    isTranslucentBubbles: Boolean = false,
     isSelected: Boolean,
     isSelectionMode: Boolean,
     onBubbleClick: () -> Unit,
@@ -1689,8 +1790,8 @@ private fun ChatBubble(
                 bottomStart = if (isOut) 16.dp else 4.dp,
                 bottomEnd = if (isOut) 4.dp else 16.dp
             ),
-            border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-            color = bubbleColor,
+            border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else if (isTranslucentBubbles) BorderStroke(1.dp, bubbleColor.copy(alpha = 0.45f)) else null,
+            color = if (isTranslucentBubbles) bubbleColor.copy(alpha = 0.76f) else bubbleColor,
             modifier = Modifier
                 .widthIn(max = 300.dp)
                 .combinedClickable(

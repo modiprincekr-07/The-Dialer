@@ -160,7 +160,7 @@ fun SettingsContent(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("Settings", fontWeight = FontWeight.SemiBold) },
+                title = { Text("Call Recording", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(imageVector = Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -189,8 +189,6 @@ fun SettingsContent(
                     AutoDeleteSection(preferences, updateTrigger, actions)
                     AudioSection(preferences, updateTrigger, actions)
                     SecuritySection(preferences, updateTrigger, actions)
-                    LanguagesSection(preferences, updateTrigger, actions)
-                    AboutSection(versionString = actions.getAppVersion(), onShowLicenses = { showLicensesDialog = true })
                     DebugSection(preferences, updateTrigger, actions, onExportLogs)
                     Spacer(Modifier.height(8.dp))
                 }
@@ -230,6 +228,7 @@ fun SettingsContent(
 @Composable
 private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, updateTrigger: Int, actions: SettingsActions) {
     val enabled = remember(updateTrigger) { preferences.isCallRecordingEnabled() }
+    val isWhatsAppBubble = remember(updateTrigger) { preferences.isWhatsAppCallBubbleEnabled() }
     SettingsSection(title = "Call Recording", icon = Icons.Outlined.FiberManualRecord) {
         ToggleListItem(
             label = "Enable Call Recording",
@@ -239,6 +238,12 @@ private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, update
                 "Off — nothing about your calls is monitored or recorded.",
             checked = enabled,
             onCheckedChange = { actions.setCallRecordingEnabled(it) }
+        )
+        ToggleListItem(
+            label = "Call Recording Bubble for WhatsApp",
+            description = "Show floating bubble during WhatsApp voice & video calls",
+            checked = isWhatsAppBubble,
+            onCheckedChange = { actions.setWhatsAppCallBubbleEnabled(it) }
         )
     }
 }

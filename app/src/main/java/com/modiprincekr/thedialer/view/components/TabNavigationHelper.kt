@@ -6,7 +6,9 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.ramcosta.composedestinations.generated.destinations.AlternateNumbersScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ContactsHiderScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.DialPadScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.FakeCallScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.FavoritesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.GroupsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NotesScreenDestination
@@ -17,16 +19,18 @@ import com.ramcosta.composedestinations.generated.destinations.SmsScreenDestinat
 object TabNavigationHelper {
 
     fun routeForTabKey(key: String): String? = when (key) {
-        "favorites"  -> FavoritesScreenDestination.route
-        "calls"      -> RecentScreenDestination.route
-        "contacts"   -> ContactScreenDestination.route
-        "sms"        -> SmsScreenDestination().route
-        "groups"     -> GroupsScreenDestination.route
-        "recordings" -> RecordingsScreenDestination.route
-        "notes"      -> NotesScreenDestination.route
-        "alternate"  -> AlternateNumbersScreenDestination.route
-        "dialpad"    -> DialPadScreenDestination().route
-        else         -> null
+        "favorites"      -> FavoritesScreenDestination.route
+        "calls"          -> RecentScreenDestination.route
+        "contacts"       -> ContactScreenDestination.route
+        "sms"            -> SmsScreenDestination().route
+        "groups"         -> GroupsScreenDestination.route
+        "recordings"     -> RecordingsScreenDestination.route
+        "notes"          -> NotesScreenDestination.route
+        "alternate"      -> AlternateNumbersScreenDestination.route
+        "fake_call"      -> FakeCallScreenDestination.route
+        "contacts_hider" -> ContactsHiderScreenDestination.route
+        "dialpad"        -> DialPadScreenDestination().route
+        else             -> null
     }
 
     fun tabKeyForRoute(route: String?): String? {
@@ -42,6 +46,10 @@ object TabNavigationHelper {
             base.contains(NotesScreenDestination.route, ignoreCase = true)     -> "notes"
             base.contains(AlternateNumbersScreenDestination.route, ignoreCase = true) ||
                 base.contains("alternate_numbers", ignoreCase = true)           -> "alternate"
+            base.contains(FakeCallScreenDestination.route, ignoreCase = true) ||
+                base.contains("fake_call_screen", ignoreCase = true)           -> "fake_call"
+            base.contains(ContactsHiderScreenDestination.route, ignoreCase = true) ||
+                base.contains("contacts_hider_screen", ignoreCase = true)       -> "contacts_hider"
             base.contains(DialPadScreenDestination().route, ignoreCase = true) ||
                 base.contains("dial_pad_screen", ignoreCase = true)             -> "dialpad"
             else -> null
@@ -49,16 +57,18 @@ object TabNavigationHelper {
     }
 
     fun isTabKeyVisible(key: String, prefs: PreferenceManager): Boolean = when (key) {
-        "favorites"  -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES, true)
-        "calls"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS, true)
-        "contacts"   -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS, true)
-        "sms"        -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_SMS, true)
-        "groups"     -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_GROUPS, false)
-        "recordings" -> com.coolappstore.everdialer.by.svhp.feature.AppFeatures.isCallRecorderAvailable && prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, true)
-        "notes"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES, true)
-        "alternate"  -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE, true)
-        "dialpad"    -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD, false)
-        else         -> false
+        "favorites"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES, true)
+        "calls"          -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS, true)
+        "contacts"       -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS, true)
+        "sms"            -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_SMS, true)
+        "groups"         -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_GROUPS, false)
+        "recordings"     -> com.coolappstore.everdialer.by.svhp.feature.AppFeatures.isCallRecorderAvailable && prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, true)
+        "notes"          -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES, true)
+        "alternate"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE, true)
+        "fake_call"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL, true)
+        "contacts_hider" -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true)
+        "dialpad"        -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD, false)
+        else             -> false
     }
 
     /**

@@ -70,22 +70,28 @@ fun NavigationSettingsScreen(
             if (com.coolappstore.everdialer.by.svhp.feature.AppFeatures.isCallRecorderAvailable) {
                 add(TabOption("recordings", "Recordings", Icons.Outlined.FiberManualRecord))
             }
-            add(TabOption("notes",      "Note",       Icons.Outlined.Note))
-            add(TabOption("dialpad",    "Dialpad",    Icons.Outlined.Dialpad))
+            add(TabOption("notes",          "Note",           Icons.Outlined.Note))
+            add(TabOption("alternate",      "Alternate",      Icons.Outlined.ContactPhone))
+            add(TabOption("fake_call",      "Fake Call",      Icons.Outlined.PhoneCallback))
+            add(TabOption("contacts_hider", "Contacts Hider", Icons.Outlined.Lock))
+            add(TabOption("dialpad",        "Dialpad",        Icons.Outlined.Dialpad))
         }
     }
 
     fun isTabEnabled(key: String): Boolean {
         return when (key) {
-            "favorites"  -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES, true)
-            "calls"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS, true)
-            "contacts"   -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS, true)
-            "sms"        -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_SMS, true)
-            "groups"     -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_GROUPS, false)
-            "recordings" -> com.coolappstore.everdialer.by.svhp.feature.AppFeatures.isCallRecorderAvailable && prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, true)
-            "notes"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES, true)
-            "dialpad"    -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD, false)
-            else         -> true
+            "favorites"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES, true)
+            "calls"          -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS, true)
+            "contacts"       -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS, true)
+            "sms"            -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_SMS, true)
+            "groups"         -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_GROUPS, false)
+            "recordings"     -> com.coolappstore.everdialer.by.svhp.feature.AppFeatures.isCallRecorderAvailable && prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, true)
+            "notes"          -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES, true)
+            "alternate"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE, true)
+            "fake_call"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL, true)
+            "contacts_hider" -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true)
+            "dialpad"        -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD, false)
+            else             -> true
         }
     }
 

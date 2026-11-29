@@ -85,6 +85,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import com.modiprincekr.thedialer.view.components.enterNotesTab
+import com.modiprincekr.thedialer.view.theme.scrollMotionBlur
 
 @OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
 @Destination<RootGraph>(style = TabTransitionStyle::class)
@@ -391,7 +392,7 @@ fun ContactContent(
     )
     LaunchedEffect(Unit) { visible = true }
 
-    Column(modifier = Modifier.fillMaxSize().alpha(alpha)) {
+    Column(modifier = Modifier.fillMaxSize().alpha(alpha).scrollMotionBlur()) {
         if (isGranted) {
             val contactsVM: ContactsViewModel = koinActivityViewModel()
             val prefs = koinInject<PreferenceManager>()

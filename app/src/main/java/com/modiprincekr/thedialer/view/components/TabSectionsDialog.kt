@@ -59,6 +59,8 @@ fun TabSectionsDialog(
     var tabShowRecordings by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, true)) }
     var tabShowNotes      by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES,      true)) }
     var tabShowAlternate  by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE,  true)) }
+    var tabShowFakeCall   by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL,   true)) }
+    var tabShowContactsHider by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true)) }
     var tabShowDialpad    by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD,    false)) }
 
     val tabOptions = remember {
@@ -73,6 +75,8 @@ fun TabSectionsDialog(
             }
             add(TabSectionItem("notes",      "Note",       Icons.Outlined.Note))
             add(TabSectionItem("alternate",  "Alternate",  Icons.Outlined.ContactPhone))
+            add(TabSectionItem("fake_call",  "Fake Call",  Icons.Outlined.PhoneCallback))
+            add(TabSectionItem("contacts_hider", "Contacts Hider", Icons.Outlined.Lock))
             add(TabSectionItem("dialpad",    "Dialpad",    Icons.Outlined.Dialpad))
         }
     }
@@ -98,23 +102,27 @@ fun TabSectionsDialog(
         "sms"        -> tabShowSms
         "groups"     -> tabShowGroups
         "recordings" -> tabShowRecordings
-        "notes"      -> tabShowNotes
-        "alternate"  -> tabShowAlternate
-        "dialpad"    -> tabShowDialpad
-        else         -> true
+        "notes"          -> tabShowNotes
+        "alternate"      -> tabShowAlternate
+        "fake_call"      -> tabShowFakeCall
+        "contacts_hider" -> tabShowContactsHider
+        "dialpad"        -> tabShowDialpad
+        else             -> true
     }
 
     fun setTabChecked(key: String, value: Boolean) {
         when (key) {
-            "favorites"  -> { tabShowFavorites = value;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES,  value) }
-            "calls"      -> { tabShowCalls = value;      prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS,      value) }
-            "contacts"   -> { tabShowContacts = value;   prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS,   value) }
-            "sms"        -> { tabShowSms = value;        prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_SMS,        value) }
-            "groups"     -> { tabShowGroups = value;     prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_GROUPS,     value) }
-            "recordings" -> { tabShowRecordings = value; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, value) }
-            "notes"      -> { tabShowNotes = value;      prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES,      value) }
-            "alternate"  -> { tabShowAlternate = value;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE,  value) }
-            "dialpad"    -> { tabShowDialpad = value;    prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD,    value) }
+            "favorites"      -> { tabShowFavorites = value;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES,  value) }
+            "calls"          -> { tabShowCalls = value;      prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS,      value) }
+            "contacts"       -> { tabShowContacts = value;   prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS,   value) }
+            "sms"            -> { tabShowSms = value;        prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_SMS,        value) }
+            "groups"         -> { tabShowGroups = value;     prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_GROUPS,     value) }
+            "recordings"     -> { tabShowRecordings = value; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, value) }
+            "notes"          -> { tabShowNotes = value;      prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES,      value) }
+            "alternate"      -> { tabShowAlternate = value;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE,  value) }
+            "fake_call"      -> { tabShowFakeCall = value;   prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL,   value) }
+            "contacts_hider" -> { tabShowContactsHider = value; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, value) }
+            "dialpad"        -> { tabShowDialpad = value;    prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD,    value) }
         }
     }
 
@@ -123,15 +131,17 @@ fun TabSectionsDialog(
         tabOrder.clear()
         tabOrder.addAll(defaults)
         persistTabOrder()
-        tabShowFavorites  = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES,  true)
-        tabShowCalls      = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS,      true)
-        tabShowContacts   = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS,   true)
-        tabShowSms        = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_SMS,        true)
-        tabShowGroups     = false; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_GROUPS,     false)
-        tabShowRecordings = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, true)
-        tabShowNotes      = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES,      true)
-        tabShowAlternate  = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE,  true)
-        tabShowDialpad    = false; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD,    false)
+        tabShowFavorites     = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES,     true)
+        tabShowCalls         = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS,         true)
+        tabShowContacts      = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS,      true)
+        tabShowSms           = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_SMS,           true)
+        tabShowGroups        = false; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_GROUPS,        false)
+        tabShowRecordings    = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS,    true)
+        tabShowNotes         = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES,         true)
+        tabShowAlternate     = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE,     true)
+        tabShowFakeCall      = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL,      true)
+        tabShowContactsHider = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true)
+        tabShowDialpad       = false; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD,       false)
     }
 
     AlertDialog(

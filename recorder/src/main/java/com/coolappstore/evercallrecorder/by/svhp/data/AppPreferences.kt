@@ -98,6 +98,7 @@ class AppPreferences(private val context: Context) {
         // Record calls from apps defaults — WhatsApp auto-record enabled by default.
         const val RECORD_WHATSAPP_CALLS = true
         const val RECORD_TELEGRAM_CALLS = false
+        const val WHATSAPP_CALL_BUBBLE = false
         // Call detection defaults to the original, proven phone-state broadcast method.
         val CALL_DETECTION_MODE = CallDetectionMode.PHONE_STATE
         // Post-call file-actions notification (Open/Share/Delete) — on by default, purely additive.
@@ -150,6 +151,7 @@ class AppPreferences(private val context: Context) {
         APP_LOCK_SALT("app_lock_salt"),
         RECORD_WHATSAPP_CALLS("record_whatsapp_calls"),
         RECORD_TELEGRAM_CALLS("record_telegram_calls"),
+        WHATSAPP_CALL_BUBBLE("whatsapp_call_bubble_enabled"),
         CALL_DETECTION_MODE("call_detection_mode"),
         POST_RECORDING_FILE_ACTIONS_NOTIFICATION("post_recording_file_actions_notification");
     }
@@ -454,6 +456,14 @@ class AppPreferences(private val context: Context) {
 
     /** True if at least one "record calls from apps" target is enabled. */
     fun isAnyAppCallRecordingEnabled() = isRecordWhatsAppCallsEnabled() || isRecordTelegramCallsEnabled()
+
+    /**
+     * Whether a floating recording bubble is shown during WhatsApp voice & video calls.
+     */
+    fun isWhatsAppCallBubbleEnabled() = getBoolean(Key.WHATSAPP_CALL_BUBBLE, DefaultsValue.WHATSAPP_CALL_BUBBLE)
+    fun setWhatsAppCallBubbleEnabled(enabled: Boolean) {
+        setBoolean(Key.WHATSAPP_CALL_BUBBLE, enabled)
+    }
 
     // ── Call detection method ───────────────────────────────────────────────
     fun getCallDetectionMode(): CallDetectionMode =

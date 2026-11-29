@@ -79,6 +79,12 @@ fun SmsChatCustomizationScreen(
     var pfpShapeKey by remember(settingsVer, effectiveAddress) {
         mutableStateOf(SmsChatCustomizationManager.getPfpShape(prefs, effectiveAddress))
     }
+    var isTranslucentBars by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isTranslucentBars(prefs, effectiveAddress))
+    }
+    var isTranslucentBubbles by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isTranslucentBubbles(prefs, effectiveAddress))
+    }
 
     // Photo picker launcher
     val photoLauncher = rememberLauncherForActivityResult(
@@ -130,6 +136,8 @@ fun SmsChatCustomizationScreen(
                             incomingColorInt = null
                             textSizeSp = PreferenceManager.DEFAULT_SMS_CHAT_TEXT_SIZE
                             pfpShapeKey = prefs.getSelectedPfpShape()
+                            isTranslucentBars = false
+                            isTranslucentBubbles = false
                             Toast.makeText(context, "Customization reset to default", Toast.LENGTH_SHORT).show()
                         }
                     ) {
@@ -199,7 +207,9 @@ fun SmsChatCustomizationScreen(
                 incomingColorInt = incomingColorInt,
                 textSizeSp = textSizeSp,
                 pfpShapeKey = pfpShapeKey,
-                contactName = if (isChatSpecific) (contactName ?: address) else "Alex Rivera"
+                contactName = if (isChatSpecific) (contactName ?: address) else "Alex Rivera",
+                isTranslucentBars = isTranslucentBars,
+                isTranslucentBubbles = isTranslucentBubbles
             )
 
             // ── Section 1: Chat Wallpaper / Background ───────────────────────────
@@ -590,6 +600,84 @@ fun SmsChatCustomizationScreen(
                 }
             }
 
+            // ── Section 6: Translucent & Blur Styling (Telegram Style) ───────────
+            CustomizationSectionHeader(
+                title = "Translucent & Blur Styling",
+                icon = Icons.Outlined.BlurOn
+            )
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Translucent Bars Switch
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Translucent & blur chat bars",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Telegram-style frosted glass effect on top bar & message input bar",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = isTranslucentBars,
+                            onCheckedChange = { checked ->
+                                isTranslucentBars = checked
+                                SmsChatCustomizationManager.setTranslucentBars(prefs, effectiveAddress, checked)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    // Translucent Bubbles Switch
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Translucent & blur message bubbles",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Telegram-style semi-transparent message bubbles with subtle border",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = isTranslucentBubbles,
+                            onCheckedChange = { checked ->
+                                isTranslucentBubbles = checked
+                                SmsChatCustomizationManager.setTranslucentBubbles(prefs, effectiveAddress, checked)
+                            }
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -627,7 +715,9 @@ private fun LiveChatPreviewCard(
     incomingColorInt: Int?,
     textSizeSp: Float,
     pfpShapeKey: String,
-    contactName: String
+    contactName: String,
+    isTranslucentBars: Boolean = false,
+    isTranslucentBubbles: Boolean = false
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -659,7 +749,15 @@ private fun LiveChatPreviewCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                        .background(
+                            if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isTranslucentBars) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f) else Color.Transparent,
+                            shape = RoundedCornerShape(12.dp)
+                        )
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -690,6 +788,9 @@ private fun LiveChatPreviewCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val rawInColor = incomingColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceVariant
+                    val inBubbleColor = if (isTranslucentBubbles) rawInColor.copy(alpha = 0.76f) else rawInColor
+
                     // Incoming Bubble
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -702,7 +803,8 @@ private fun LiveChatPreviewCard(
                                 bottomStart = 4.dp,
                                 bottomEnd = 16.dp
                             ),
-                            color = incomingColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceVariant,
+                            color = inBubbleColor,
+                            border = if (isTranslucentBubbles) BorderStroke(1.dp, rawInColor.copy(alpha = 0.45f)) else null,
                             modifier = Modifier.widthIn(max = 240.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -722,6 +824,9 @@ private fun LiveChatPreviewCard(
                         }
                     }
 
+                    val rawOutColor = outgoingColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.primaryContainer
+                    val outBubbleColor = if (isTranslucentBubbles) rawOutColor.copy(alpha = 0.76f) else rawOutColor
+
                     // Outgoing Bubble
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -734,7 +839,8 @@ private fun LiveChatPreviewCard(
                                 bottomStart = 16.dp,
                                 bottomEnd = 4.dp
                             ),
-                            color = outgoingColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.primaryContainer,
+                            color = outBubbleColor,
+                            border = if (isTranslucentBubbles) BorderStroke(1.dp, rawOutColor.copy(alpha = 0.45f)) else null,
                             modifier = Modifier.widthIn(max = 240.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {

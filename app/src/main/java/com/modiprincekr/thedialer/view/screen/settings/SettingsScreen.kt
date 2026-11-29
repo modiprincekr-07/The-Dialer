@@ -1029,14 +1029,14 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         RivoExpressiveCard {
                             RivoListItem(
                                 headline = "Call Recording",
-                                supporting = "Open Call Recorder",
+                                supporting = "Configure call recording options & WhatsApp bubble",
                                 leadingIcon = Icons.Default.FiberManualRecord,
                                 iconContainerColor = Color(0xFFE53935),
                                 trailingIcon = Icons.Default.ChevronRight,
                                 modifier = Modifier.settingsSearchHighlight("call_recording", highlightedSettingKey) { highlightedSettingKey = null },
                                 onClick = {
                                     NavBarVisibilityState.hideForSettingsEntry = true
-                                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.RecordingsScreenDestination(openedFromSettings = true))
+                                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.CallRecordingSettingsScreenDestination())
                                 }
                             )
                         }
@@ -1338,18 +1338,14 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         RivoExpressiveCard {
                             RivoListItem(
                                 headline = "Call Recording",
-                                supporting = "Open Call Recorder",
+                                supporting = "Configure call recording options & WhatsApp bubble",
                                 leadingIcon = Icons.Default.FiberManualRecord,
                                 iconContainerColor = Color(0xFFE53935),
                                 trailingIcon = Icons.Default.ChevronRight,
                                 modifier = Modifier.settingsSearchHighlight("call_recording", highlightedSettingKey) { highlightedSettingKey = null },
                                 onClick = {
-                                    // Flip this before navigating (not inside RecordingsScreen's own
-                                    // effect) so BottomBar never sees a frame where the destination
-                                    // looks like a disabled tab it should redirect away from — even
-                                    // when the "Recordings" tab has been hidden via Tab Sections.
                                     NavBarVisibilityState.hideForSettingsEntry = true
-                                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.RecordingsScreenDestination(openedFromSettings = true))
+                                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.CallRecordingSettingsScreenDestination())
                                 }
                             )
                         }

@@ -11,7 +11,10 @@ import android.media.SoundPool
 import android.os.Build
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
+import android.net.Uri
 import android.widget.Toast
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -708,6 +711,9 @@ fun DialPadContent(
     val dialpadMemoryEnabled = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_DIALPAD_MEMORY, true) }
     val dialpadHeightScale = remember(settingsState) { prefs.getDialpadHeightScale() }
     val dialpadButtonStyle = remember(settingsState) { prefs.getDialpadButtonStyle() }
+    val dialpadBgType = remember(settingsState) { prefs.getDialpadBgType() }
+    val dialpadBgUri = remember(settingsState) { prefs.getDialpadBgUri() }
+    val dialpadBgOpacity = remember(settingsState) { prefs.getDialpadBgOpacity() }
 
     val allContacts by contactsVM.allContacts.collectAsState()
     fun navigateToContact(contactId: String? = null, phoneNumber: String? = null) {
@@ -2539,6 +2545,22 @@ fun DialPadContent(
                         .background(if (!isDark) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.surfaceContainerLow)
                         .border(1.dp, dialpadBorderColor, dialpadContainerShape)
                 ) {
+                    if (dialpadBgType != "none" && !dialpadBgUri.isNullOrBlank()) {
+                        AsyncImage(
+                            model = Uri.parse(dialpadBgUri),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    if (isDark) Color.Black.copy(alpha = dialpadBgOpacity)
+                                    else Color.White.copy(alpha = dialpadBgOpacity)
+                                )
+                        )
+                    }
                     val currentDensity = LocalDensity.current
                     val displayScale = remember(settingsState) {
                         prefs.getFloat(PreferenceManager.KEY_DISPLAY_SCALE, 1.0f).coerceIn(0.5f, 2.0f)

@@ -39,6 +39,10 @@
         android:minSdkVersion="34" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"
         android:minSdkVersion="34" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"
+        android:minSdkVersion="34" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"
+        android:minSdkVersion="34" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"
         android:minSdkVersion="29" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -1873,6 +1877,17 @@
         <service
             android:name=".controller.FloatingCallService"
             android:exported="false" />
+
+        <service
+            android:name=".controller.WhatsAppCallBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse|mediaProjection|microphone"
+            tools:targetApi="34" />
+
+        <activity
+            android:name=".controller.WhatsAppVideoRecordPromptActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name=".controller.FloatingSmsService"

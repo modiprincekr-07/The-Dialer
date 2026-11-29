@@ -80,6 +80,15 @@ import com.modiprincekr.thedialer.view.components.Android14WelcomeDialog
 import com.modiprincekr.thedialer.view.components.TelegramJoinDialog
 import com.modiprincekr.thedialer.view.components.FullScreenIntentDialog
 import com.modiprincekr.thedialer.view.components.BottomBar
+import com.ramcosta.composedestinations.generated.destinations.AlternateNumbersScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ContactsHiderScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.FakeCallScreenDestination
+import androidx.compose.material.icons.rounded.PhoneCallback
+import androidx.compose.material.icons.outlined.PhoneCallback
+import androidx.compose.material.icons.rounded.LockPerson
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.filled.ContactPhone
+import androidx.compose.material.icons.outlined.ContactPhone
 import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
 import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import androidx.compose.animation.core.LinearEasing
@@ -638,6 +647,9 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     val showNotesRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES, true) }
+                    val showAlternateRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE, true) }
+                    val showFakeCallRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL, true) }
+                    val showContactsHiderRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true) }
                     val showRecordingsRail = remember(settingsVer) {
                         AppFeatures.isCallRecorderAvailable && prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, true)
                     }
@@ -800,6 +812,42 @@ class MainActivity : FragmentActivity() {
                                                         paddingStart = railPaddingStart,
                                                         paddingEnd = railPaddingEnd,
                                                         onClick = { navTo(NotesScreenDestination.route) },
+                                                        onLongClick = {
+                                                            doHaptic()
+                                                            showTabSectionsDialog = true
+                                                        }
+                                                    )
+                                                    "alternate" -> if (showAlternateRail) RailItem(
+                                                        selected = currentDest?.hierarchy?.any { it.route == AlternateNumbersScreenDestination.route } == true,
+                                                        icon = { sel -> Icon(if (sel) Icons.Filled.ContactPhone else Icons.Outlined.ContactPhone, "Alternate", modifier = Modifier.size(24.dp)) },
+                                                        label = "Alternate",
+                                                        paddingStart = railPaddingStart,
+                                                        paddingEnd = railPaddingEnd,
+                                                        onClick = { navTo(AlternateNumbersScreenDestination.route) },
+                                                        onLongClick = {
+                                                            doHaptic()
+                                                            showTabSectionsDialog = true
+                                                        }
+                                                    )
+                                                    "fake_call" -> if (showFakeCallRail) RailItem(
+                                                        selected = currentDest?.hierarchy?.any { it.route == FakeCallScreenDestination.route } == true,
+                                                        icon = { sel -> Icon(if (sel) Icons.Rounded.PhoneCallback else Icons.Outlined.PhoneCallback, "Fake Call", modifier = Modifier.size(24.dp)) },
+                                                        label = "Fake Call",
+                                                        paddingStart = railPaddingStart,
+                                                        paddingEnd = railPaddingEnd,
+                                                        onClick = { navTo(FakeCallScreenDestination.route) },
+                                                        onLongClick = {
+                                                            doHaptic()
+                                                            showTabSectionsDialog = true
+                                                        }
+                                                    )
+                                                    "contacts_hider" -> if (showContactsHiderRail) RailItem(
+                                                        selected = currentDest?.hierarchy?.any { it.route == ContactsHiderScreenDestination.route } == true,
+                                                        icon = { sel -> Icon(if (sel) Icons.Rounded.LockPerson else Icons.Outlined.Lock, "Contacts Hider", modifier = Modifier.size(24.dp)) },
+                                                        label = "Contacts Hider",
+                                                        paddingStart = railPaddingStart,
+                                                        paddingEnd = railPaddingEnd,
+                                                        onClick = { navTo(ContactsHiderScreenDestination.route) },
                                                         onLongClick = {
                                                             doHaptic()
                                                             showTabSectionsDialog = true

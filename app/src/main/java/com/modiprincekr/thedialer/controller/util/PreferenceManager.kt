@@ -142,6 +142,18 @@ class PreferenceManager(context: Context) {
         setBoolean(KEY_DIALPAD_CIRCLE_BUTTONS, style == DIALPAD_BUTTON_STYLE_CIRCLE)
     }
 
+    fun getAnimationSpeed(): Float = getFloat(KEY_ANIMATION_SPEED, 1.0f)
+    fun setAnimationSpeed(speed: Float) = setFloat(KEY_ANIMATION_SPEED, speed)
+
+    fun getDialpadBgType(): String = getString(KEY_DIALPAD_BG_TYPE, "none") ?: "none"
+    fun setDialpadBgType(type: String) = setString(KEY_DIALPAD_BG_TYPE, type)
+
+    fun getDialpadBgUri(): String? = getString(KEY_DIALPAD_BG_URI, null)?.takeIf { it.isNotBlank() }
+    fun setDialpadBgUri(uri: String?) = setString(KEY_DIALPAD_BG_URI, uri ?: "")
+
+    fun getDialpadBgOpacity(): Float = getFloat(KEY_DIALPAD_BG_OPACITY, 0.6f)
+    fun setDialpadBgOpacity(opacity: Float) = setFloat(KEY_DIALPAD_BG_OPACITY, opacity)
+
     fun getBiometricsBackupType(): String {
         val stored = getString(KEY_BIOMETRICS_BACKUP_TYPE, "") ?: ""
         if (stored == "pattern" && (getString(KEY_BIOMETRICS_PATTERN, "") ?: "").isNotEmpty()) return "pattern"
@@ -1067,6 +1079,23 @@ class PreferenceManager(context: Context) {
             if (raw.isNullOrBlank()) return fallback
             val parsed = raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
             val merged = parsed.toMutableList()
+            // Migration Guard: If user already has a saved custom tab list, insert "fake_call" and "contacts_hider" right after "alternate"
+            val newTabs = listOf("fake_call", "contacts_hider")
+            for (tab in newTabs) {
+                if (tab !in merged) {
+                    val altIdx = merged.indexOf("alternate")
+                    if (altIdx != -1) {
+                        val insertIdx = if (tab == "fake_call") altIdx + 1 else {
+                            val fcIdx = merged.indexOf("fake_call")
+                            if (fcIdx != -1) fcIdx + 1 else altIdx + 1
+                        }
+                        merged.add(insertIdx.coerceAtMost(merged.size), tab)
+                    } else {
+                        val dialIdx = merged.indexOf("dialpad")
+                        if (dialIdx != -1) merged.add(dialIdx, tab) else merged.add(tab)
+                    }
+                }
+            }
             fallback.forEach { key -> if (key !in merged) merged.add(key) }
             return merged.filter { it in fallback }
         }
@@ -1182,6 +1211,10 @@ class PreferenceManager(context: Context) {
         const val DIALPAD_BUTTON_STYLE_CIRCLE   = "circle"
         const val DIALPAD_BUTTON_STYLE_SQUIRCLE = "squircle"
         const val DIALPAD_BUTTON_STYLE_GRID     = "grid"
+        const val KEY_ANIMATION_SPEED       = "animation_speed"
+        const val KEY_DIALPAD_BG_TYPE       = "dialpad_bg_type"
+        const val KEY_DIALPAD_BG_URI        = "dialpad_bg_uri"
+        const val KEY_DIALPAD_BG_OPACITY    = "dialpad_bg_opacity"
         const val KEY_HIDE_RATE_AND_REVIEW  = "hide_rate_and_review"
         const val KEY_RATE_REVIEW_HIDDEN_SECRET = "rate_review_hidden_secret"
         // Written by the bundled Ever Call Recorder module (:recorder) directly into this same
@@ -1397,14 +1430,16 @@ class PreferenceManager(context: Context) {
         const val KEY_TAB_SHOW_RECORDINGS      = "tab_show_recordings"
         const val KEY_TAB_SHOW_NOTES           = "tab_show_notes"
         const val KEY_TAB_SHOW_ALTERNATE       = "tab_show_alternate"
+        const val KEY_TAB_SHOW_FAKE_CALL       = "tab_show_fake_call"
+        const val KEY_TAB_SHOW_CONTACTS_HIDER  = "tab_show_contacts_hider"
         const val KEY_TAB_SHOW_DIALPAD         = "tab_show_dialpad"
-        // Comma-separated list of tab keys (favorites, calls, contacts, sms, groups, recordings, notes, alternate, dialpad)
+        // Comma-separated list of tab keys (favorites, calls, contacts, sms, groups, recordings, notes, alternate, fake_call, contacts_hider, dialpad)
         // describing the order tabs appear in the bottom navigation bar.
         const val KEY_TAB_ORDER                = "tab_order"
         const val KEY_MISSED_CALL_RESET_TIME   = "missed_call_reset_time"
         const val KEY_NEW_CALL_LOGS_LOGIC      = "new_call_logs_logic"
         const val KEY_NEW_CONTACTS_LOGIC       = "new_contacts_logic"
-        const val DEFAULT_TAB_ORDER            = "favorites,calls,contacts,sms,groups,recordings,notes,alternate,dialpad"
+        const val DEFAULT_TAB_ORDER            = "favorites,calls,contacts,sms,groups,recordings,notes,alternate,fake_call,contacts_hider,dialpad"
         // Passwords & Security / Biometrics
         const val KEY_BIOMETRICS_TYPE          = "biometrics_type"         // "system" | "pin" | "password" | "pattern" | ""
         const val KEY_BIOMETRICS_PIN           = "biometrics_pin"
@@ -1520,6 +1555,8 @@ class PreferenceManager(context: Context) {
         const val KEY_FLOATING_CALL_POS_PORTRAIT_Y  = "floating_call_pos_portrait_y"
         const val KEY_FLOATING_CALL_POS_LANDSCAPE_X = "floating_call_pos_landscape_x"
         const val KEY_FLOATING_CALL_POS_LANDSCAPE_Y = "floating_call_pos_landscape_y"
+        const val KEY_WA_CALL_BUBBLE_POS_X          = "wa_call_bubble_pos_x"
+        const val KEY_WA_CALL_BUBBLE_POS_Y          = "wa_call_bubble_pos_y"
 
         const val KEY_HIDE_DUPLICATE_NUMBERS_IN_CONTACT = "hide_duplicate_numbers_in_contact"
         const val KEY_NAME_NON_CONTACTS_AS_UNKNOWN  = "name_non_contacts_as_unknown"

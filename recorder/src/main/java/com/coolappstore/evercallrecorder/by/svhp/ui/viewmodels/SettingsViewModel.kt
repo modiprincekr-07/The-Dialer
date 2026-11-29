@@ -73,6 +73,7 @@ interface SettingsActions {
     fun setRecordCallsFromApp(target: com.coolappstore.evercallrecorder.by.svhp.services.call.AppCallTarget, enabled: Boolean)
     fun setCallDetectionMode(mode: AppPreferences.CallDetectionMode)
     fun setPostRecordingFileActionsNotificationEnabled(enabled: Boolean)
+    fun setWhatsAppCallBubbleEnabled(enabled: Boolean)
     fun hasManageOngoingCallsPermission(): Boolean
     fun grantInCallServicePermission(onResult: (Boolean) -> Unit)
 }
@@ -195,6 +196,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
     override fun setCallDetectionMode(mode: AppPreferences.CallDetectionMode) { preferences.setCallDetectionMode(mode); refresh() }
     override fun setPostRecordingFileActionsNotificationEnabled(enabled: Boolean) { preferences.setPostRecordingFileActionsNotificationEnabled(enabled); refresh() }
+    override fun setWhatsAppCallBubbleEnabled(enabled: Boolean) { preferences.setWhatsAppCallBubbleEnabled(enabled); refresh() }
     override fun hasManageOngoingCallsPermission(): Boolean =
         com.coolappstore.evercallrecorder.by.svhp.system.permissions.PermissionChecks.hasManageOngoingCallsPermission(appContext)
 

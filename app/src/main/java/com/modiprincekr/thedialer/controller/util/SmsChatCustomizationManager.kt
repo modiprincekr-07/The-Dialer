@@ -21,6 +21,8 @@ object SmsChatCustomizationManager {
     private const val PREF_KEY_GLOBAL_INCOMING_COLOR = "sms_custom_global_incoming_color"
     private const val PREF_KEY_GLOBAL_TEXT_SIZE = "sms_custom_global_text_size"
     private const val PREF_KEY_GLOBAL_PFP_SHAPE = "sms_custom_global_pfp_shape"
+    private const val PREF_KEY_GLOBAL_TRANSLUCENT_BARS = "sms_custom_global_translucent_bars"
+    private const val PREF_KEY_GLOBAL_TRANSLUCENT_BUBBLES = "sms_custom_global_translucent_bubbles"
 
     fun normalizeAddress(address: String): String {
         val digits = address.filter { it.isDigit() }
@@ -147,6 +149,38 @@ object SmsChatCustomizationManager {
         if (!shapeKey.isNullOrBlank()) prefs.setString(key, shapeKey) else prefs.remove(key)
     }
 
+    // ── Translucent Bars & Translucent Bubbles ──────────────────────────────────
+
+    fun isTranslucentBars(prefs: PreferenceManager, address: String = ""): Boolean {
+        val norm = normalizeAddress(address)
+        if (norm.isNotBlank()) {
+            val key = "sms_custom_translucent_bars_$norm"
+            if (prefs.hasKey(key)) return prefs.getBoolean(key, false)
+        }
+        return prefs.getBoolean(PREF_KEY_GLOBAL_TRANSLUCENT_BARS, false)
+    }
+
+    fun setTranslucentBars(prefs: PreferenceManager, address: String, enabled: Boolean?) {
+        val norm = normalizeAddress(address)
+        val key = if (norm.isNotBlank()) "sms_custom_translucent_bars_$norm" else PREF_KEY_GLOBAL_TRANSLUCENT_BARS
+        if (enabled != null) prefs.setBoolean(key, enabled) else prefs.remove(key)
+    }
+
+    fun isTranslucentBubbles(prefs: PreferenceManager, address: String = ""): Boolean {
+        val norm = normalizeAddress(address)
+        if (norm.isNotBlank()) {
+            val key = "sms_custom_translucent_bubbles_$norm"
+            if (prefs.hasKey(key)) return prefs.getBoolean(key, false)
+        }
+        return prefs.getBoolean(PREF_KEY_GLOBAL_TRANSLUCENT_BUBBLES, false)
+    }
+
+    fun setTranslucentBubbles(prefs: PreferenceManager, address: String, enabled: Boolean?) {
+        val norm = normalizeAddress(address)
+        val key = if (norm.isNotBlank()) "sms_custom_translucent_bubbles_$norm" else PREF_KEY_GLOBAL_TRANSLUCENT_BUBBLES
+        if (enabled != null) prefs.setBoolean(key, enabled) else prefs.remove(key)
+    }
+
     // ── Reset ───────────────────────────────────────────────────────────────────
 
     fun resetChatCustomization(prefs: PreferenceManager, address: String) {
@@ -158,6 +192,8 @@ object SmsChatCustomizationManager {
             prefs.remove("sms_custom_incoming_color_$norm")
             prefs.remove("sms_custom_text_size_$norm")
             prefs.remove("sms_custom_pfp_shape_$norm")
+            prefs.remove("sms_custom_translucent_bars_$norm")
+            prefs.remove("sms_custom_translucent_bubbles_$norm")
         } else {
             prefs.remove(PREF_KEY_GLOBAL_WALLPAPER_URI)
             prefs.remove(PREF_KEY_GLOBAL_BG_COLOR)
@@ -165,6 +201,8 @@ object SmsChatCustomizationManager {
             prefs.remove(PREF_KEY_GLOBAL_INCOMING_COLOR)
             prefs.remove(PREF_KEY_GLOBAL_TEXT_SIZE)
             prefs.remove(PREF_KEY_GLOBAL_PFP_SHAPE)
+            prefs.remove(PREF_KEY_GLOBAL_TRANSLUCENT_BARS)
+            prefs.remove(PREF_KEY_GLOBAL_TRANSLUCENT_BUBBLES)
         }
     }
 }

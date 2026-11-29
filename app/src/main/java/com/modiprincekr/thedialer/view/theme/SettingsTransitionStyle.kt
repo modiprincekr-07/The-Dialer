@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,6 +80,20 @@ val ContactDetailsSmoothEaseExit = NavFastClosingEasing
 
 const val SETTINGS_SCALE_ENTER_FROM = 0.88f
 const val SETTINGS_SCALE_EXIT_TO = 0.96f
+
+fun getAnimationSpeedMultiplier(): Float {
+    return try {
+        val prefs = GlobalContext.getOrNull()?.getOrNull<PreferenceManager>()
+        prefs?.getAnimationSpeed() ?: 1.0f
+    } catch (_: Throwable) {
+        1.0f
+    }
+}
+
+fun scaledDuration(baseMs: Int): Int {
+    val mult = getAnimationSpeedMultiplier().coerceIn(0.5f, 2.0f)
+    return (baseMs / mult).toInt().coerceAtLeast(40)
+}
 
 fun isSmsChatRoute(route: String?): Boolean {
     if (route == null) return false
@@ -361,10 +376,11 @@ object SettingsTransitionStyle : NavHostAnimatedDestinationStyle() {
     override val enterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         val isContact = isContactOrChatRoute(targetState.destination.route)
         val isExpanding = isExpandingRoute(targetState)
-        val duration = when {
+        val baseDuration = when {
             isContact -> CONTACT_DETAILS_ANIM_DURATION_ENTER
             else -> SETTINGS_ANIM_DURATION_ENTER
         }
+        val duration = scaledDuration(baseDuration)
         val easing = when {
             isContact -> ContactDetailsSmoothEase
             else -> SettingsSmoothEase
@@ -390,30 +406,31 @@ object SettingsTransitionStyle : NavHostAnimatedDestinationStyle() {
 
         if (isWindowsPhoneAnimation()) {
             TurnstileNavigationTracker.recordEnter(isBack = false, targetState.destination.route)
-            fadeIn(tween(SETTINGS_WP_ANIM_DURATION_ENTER, easing = LinearOutSlowInEasing))
+            fadeIn(tween(scaledDuration(SETTINGS_WP_ANIM_DURATION_ENTER), easing = LinearOutSlowInEasing))
         } else if (isCardsAnimation()) {
             slideInHorizontally(
                 initialOffsetX = { full -> full },
-                animationSpec = tween(CARDS_PUSH_DURATION, easing = PetalPopSlideEasing)
+                animationSpec = tween(scaledDuration(CARDS_PUSH_DURATION), easing = PetalPopSlideEasing)
             ) + scaleIn(
                 initialScale = 0.91f,
-                animationSpec = tween(CARDS_PUSH_DURATION, easing = PetalPopSlideEasing)
+                animationSpec = tween(scaledDuration(CARDS_PUSH_DURATION), easing = PetalPopSlideEasing)
             )
         } else {
             scaleIn(
                 animationSpec = tween(duration, easing = easing),
                 initialScale = initialScale,
                 transformOrigin = origin
-            ) + fadeIn(tween(160, easing = easingOut))
+            ) + fadeIn(tween(scaledDuration(160), easing = easingOut))
         }
     }
 
     override val exitTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         val isContact = isContactOrChatRoute(initialState.destination.route)
-        val duration = when {
+        val baseDuration = when {
             isContact -> CONTACT_DETAILS_ANIM_DURATION_EXIT
             else -> SETTINGS_ANIM_DURATION_EXIT
         }
+        val duration = scaledDuration(baseDuration)
         val easing = when {
             isContact -> ContactDetailsSmoothEaseExit
             else -> SettingsSmoothEase
@@ -424,30 +441,31 @@ object SettingsTransitionStyle : NavHostAnimatedDestinationStyle() {
         }
 
         if (isWindowsPhoneAnimation()) {
-            fadeOut(tween(SETTINGS_WP_ANIM_DURATION_EXIT, easing = FastOutLinearInEasing))
+            fadeOut(tween(scaledDuration(SETTINGS_WP_ANIM_DURATION_EXIT), easing = FastOutLinearInEasing))
         } else if (isCardsAnimation()) {
             slideOutHorizontally(
                 targetOffsetX = { full -> -full / 8 },
-                animationSpec = tween(CARDS_PUSH_DURATION, easing = PetalPopSlideEasing)
+                animationSpec = tween(scaledDuration(CARDS_PUSH_DURATION), easing = PetalPopSlideEasing)
             ) + scaleOut(
-                animationSpec = tween(CARDS_PUSH_DURATION, easing = PetalPopSlideEasing),
+                animationSpec = tween(scaledDuration(CARDS_PUSH_DURATION), easing = PetalPopSlideEasing),
                 targetScale = 0.95f
-            ) + fadeOut(tween(CARDS_PUSH_DURATION, easing = PetalPopSlideEasing), targetAlpha = 0.70f)
+            ) + fadeOut(tween(scaledDuration(CARDS_PUSH_DURATION), easing = PetalPopSlideEasing), targetAlpha = 0.70f)
         } else {
             scaleOut(
                 animationSpec = tween(duration, easing = easing),
                 targetScale = SETTINGS_SCALE_EXIT_TO,
                 transformOrigin = TransformOrigin.Center
-            ) + fadeOut(tween(110, easing = easingIn))
+            ) + fadeOut(tween(scaledDuration(110), easing = easingIn))
         }
     }
 
     override val popEnterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         val isContact = isContactOrChatRoute(targetState.destination.route)
-        val duration = when {
+        val baseDuration = when {
             isContact -> CONTACT_DETAILS_ANIM_DURATION_ENTER
             else -> SETTINGS_ANIM_DURATION_ENTER
         }
+        val duration = scaledDuration(baseDuration)
         val easing = when {
             isContact -> ContactDetailsSmoothEase
             else -> SettingsSmoothEase
@@ -464,22 +482,22 @@ object SettingsTransitionStyle : NavHostAnimatedDestinationStyle() {
 
         if (isWindowsPhoneAnimation()) {
             TurnstileNavigationTracker.recordEnter(isBack = true, targetState.destination.route)
-            fadeIn(tween(SETTINGS_WP_ANIM_DURATION_ENTER, easing = LinearOutSlowInEasing))
+            fadeIn(tween(scaledDuration(SETTINGS_WP_ANIM_DURATION_ENTER), easing = LinearOutSlowInEasing))
         } else if (isCardsAnimation()) {
             slideInHorizontally(
                 initialOffsetX = { full -> -full / 8 },
-                animationSpec = tween(CARDS_POP_DURATION, easing = PetalPopSlideEasing)
+                animationSpec = tween(scaledDuration(CARDS_POP_DURATION), easing = PetalPopSlideEasing)
             ) + scaleIn(
-                animationSpec = tween(CARDS_POP_DURATION, easing = PetalPopSlideEasing),
+                animationSpec = tween(scaledDuration(CARDS_POP_DURATION), easing = PetalPopSlideEasing),
                 initialScale = 0.95f
-            ) + fadeIn(tween(CARDS_POP_DURATION, easing = PetalPopSlideEasing), initialAlpha = 0.70f)
+            ) + fadeIn(tween(scaledDuration(CARDS_POP_DURATION), easing = PetalPopSlideEasing), initialAlpha = 0.70f)
         } else {
             scaleIn(
                 animationSpec = tween(duration, easing = easing),
                 initialScale = SETTINGS_SCALE_EXIT_TO,
                 transformOrigin = TransformOrigin.Center
             ) + fadeIn(
-                animationSpec = tween(160, easing = easingOut),
+                animationSpec = tween(scaledDuration(160), easing = easingOut),
                 initialAlpha = 0.95f
             )
         }
@@ -488,10 +506,11 @@ object SettingsTransitionStyle : NavHostAnimatedDestinationStyle() {
     override val popExitTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         val isContact = isContactOrChatRoute(initialState.destination.route)
         val isExpanding = isExpandingRoute(initialState)
-        val duration = when {
+        val baseDuration = when {
             isContact -> CONTACT_DETAILS_ANIM_DURATION_EXIT
             else -> SETTINGS_ANIM_DURATION_EXIT
         }
+        val duration = scaledDuration(baseDuration)
         val easing = when {
             isContact -> ContactDetailsSmoothEaseExit
             else -> SettingsSmoothEase
@@ -517,18 +536,18 @@ object SettingsTransitionStyle : NavHostAnimatedDestinationStyle() {
 
         if (isWindowsPhoneAnimation()) {
             slideOutHorizontally(
-                animationSpec = tween(SETTINGS_WP_ANIM_DURATION_EXIT, easing = FastOutLinearInEasing),
+                animationSpec = tween(scaledDuration(SETTINGS_WP_ANIM_DURATION_EXIT), easing = FastOutLinearInEasing),
                 targetOffsetX = { full -> full / 6 }
-            ) + fadeOut(tween(SETTINGS_WP_ANIM_DURATION_EXIT, easing = FastOutLinearInEasing))
+            ) + fadeOut(tween(scaledDuration(SETTINGS_WP_ANIM_DURATION_EXIT), easing = FastOutLinearInEasing))
         } else if (isCardsAnimation()) {
             slideOutHorizontally(
-                animationSpec = tween(CARDS_POP_DURATION, easing = PetalPopSlideEasing),
+                animationSpec = tween(scaledDuration(CARDS_POP_DURATION), easing = PetalPopSlideEasing),
                 targetOffsetX = { full -> full }
             ) + scaleOut(
-                animationSpec = tween(CARDS_POP_DURATION, easing = PetalPopSlideEasing),
+                animationSpec = tween(scaledDuration(CARDS_POP_DURATION), easing = PetalPopSlideEasing),
                 targetScale = 0.85f
             ) + fadeOut(
-                animationSpec = tween(CARDS_POP_DURATION, easing = PetalPopSlideEasing),
+                animationSpec = tween(scaledDuration(CARDS_POP_DURATION), easing = PetalPopSlideEasing),
                 targetAlpha = 0.85f
             )
         } else {
@@ -537,9 +556,86 @@ object SettingsTransitionStyle : NavHostAnimatedDestinationStyle() {
                 animationSpec = tween(duration, easing = easing),
                 targetScale = targetScale,
                 transformOrigin = origin
-            ) + fadeOut(tween(110, easing = fadeEasing))
+            ) + fadeOut(tween(scaledDuration(110), easing = fadeEasing))
         }
     }
+}
+
+/**
+ * Velocity-driven motion blur for scroll containers (0.dp to 6.dp).
+ * Dynamically computes blur radius based on scroll speed when enabled.
+ * Applied strictly to the outer container to guarantee Android 17 HWUI safety.
+ */
+@Composable
+fun Modifier.scrollMotionBlur(
+    maxBlurDp: Float = 6f
+): Modifier {
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVer by prefs.settingsChanged.collectAsState()
+    val motionBlurEnabled = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_MOTION_BLUR_ANIMATION, false)
+    }
+
+    if (!motionBlurEnabled || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+        return this
+    }
+
+    var currentBlurDp by remember { mutableFloatStateOf(0f) }
+    val animatedBlurDp by animateFloatAsState(
+        targetValue = currentBlurDp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "scrollBlur"
+    )
+
+    LaunchedEffect(currentBlurDp) {
+        if (currentBlurDp > 0f) {
+            kotlinx.coroutines.delay(50)
+            currentBlurDp = 0f
+        }
+    }
+
+    val nestedScroll = remember(maxBlurDp) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+            ): Offset {
+                val speed = kotlin.math.abs(available.y)
+                if (speed > 8f) {
+                    val computed = (speed / 35f).coerceIn(0f, maxBlurDp.coerceAtMost(6f))
+                    if (computed > currentBlurDp) {
+                        currentBlurDp = computed
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+            ): Offset {
+                val speed = kotlin.math.abs(consumed.y)
+                if (speed > 8f) {
+                    val computed = (speed / 35f).coerceIn(0f, maxBlurDp.coerceAtMost(6f))
+                    if (computed > currentBlurDp) {
+                        currentBlurDp = computed
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    return this
+        .nestedScroll(nestedScroll)
+        .let { mod ->
+            if (animatedBlurDp > 0.1f) {
+                mod.blur(radius = animatedBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+            } else {
+                mod
+            }
+        }
 }
 
 /**
@@ -548,7 +644,7 @@ object SettingsTransitionStyle : NavHostAnimatedDestinationStyle() {
  * Controlled by user toggles in Settings.
  */
 @Composable
-fun Modifier.settingsMotionBlur(maxBlurDp: Float = 10f): Modifier {
+fun Modifier.settingsMotionBlur(maxBlurDp: Float = 6f): Modifier {
     val context = androidx.compose.ui.platform.LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val prefs = koinInject<PreferenceManager>()
@@ -599,11 +695,11 @@ fun Modifier.settingsMotionBlur(maxBlurDp: Float = 10f): Modifier {
     if (motionBlurEnabled) {
         val anim = remember { Animatable(1f) }
         LaunchedEffect(Unit) {
-            anim.animateTo(0f, tween(SETTINGS_ANIM_DURATION_ENTER, easing = FastOutSlowInEasing))
+            anim.animateTo(0f, tween(scaledDuration(SETTINGS_ANIM_DURATION_ENTER), easing = FastOutSlowInEasing))
         }
         val factor = anim.value
         if (factor > 0.005f) {
-            val blurRadius = (factor * maxBlurDp.coerceAtLeast(16f)).dp
+            val blurRadius = (factor * maxBlurDp.coerceIn(0f, 6f)).dp
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                 mod = mod
                     .graphicsLayer {

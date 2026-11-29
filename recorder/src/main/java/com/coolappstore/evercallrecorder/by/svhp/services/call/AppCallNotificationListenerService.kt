@@ -76,6 +76,10 @@ class AppCallNotificationListenerService : NotificationListenerService() {
         super.onListenerDisconnected()
         AppLogger.w(TAG, "Notification listener disconnected.")
         activeCalls.clear()
+        try {
+            val hideIntent = Intent("com.modiprincekr.thedialer.ACTION_HIDE_WHATSAPP_BUBBLE").setPackage(packageName)
+            startService(hideIntent)
+        } catch (_: Exception) {}
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = handlePosted(sbn)
@@ -84,22 +88,52 @@ class AppCallNotificationListenerService : NotificationListenerService() {
         val target = activeCalls.remove(sbn.key) ?: return
         AppLogger.i(TAG, "${target.key} call notification ended (key=${sbn.key}). Stopping recording session.")
         sendServiceCommand(RecordingForegroundService.ACTION_STOP_RECORDING)
+        if (target == AppCallTarget.WHATSAPP) {
+            try {
+                val hideIntent = Intent("com.modiprincekr.thedialer.ACTION_HIDE_WHATSAPP_BUBBLE").setPackage(packageName)
+                startService(hideIntent)
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Failed to send hide WhatsApp bubble intent: ${e.message}")
+            }
+        }
     }
 
     // -- Private helpers
 
     private fun handlePosted(sbn: StatusBarNotification) {
         val target = AppCallTarget.fromPackageName(sbn.packageName) ?: return
-        if (!isTargetEnabled(target)) return
         if (!looksLikeOngoingCallNotification(sbn.notification)) return
+
+        val preferences = AppPreferences(applicationContext)
+        val recordingEnabled = isTargetEnabled(target)
+        val bubbleEnabled = (target == AppCallTarget.WHATSAPP && preferences.isWhatsAppCallBubbleEnabled())
+
+        if (!recordingEnabled && !bubbleEnabled) return
 
         // putIfAbsent: if this key is already tracked, this is just the call-duration ticking the
         // notification text every second, not a new call. Ignore it to avoid sending duplicate START intents.
         if (activeCalls.putIfAbsent(sbn.key, target) != null) return
 
         val metadata = buildMetadata(target, sbn.notification)
-        AppLogger.i(TAG, "Detected ongoing ${target.key} call (notification key=${sbn.key}, direction=${metadata.direction}). Starting recording session.")
-        sendServiceCommand(RecordingForegroundService.ACTION_START_RECORDING, metadata)
+        if (recordingEnabled) {
+            AppLogger.i(TAG, "Detected ongoing ${target.key} call (notification key=${sbn.key}, direction=${metadata.direction}). Starting recording session.")
+            sendServiceCommand(RecordingForegroundService.ACTION_START_RECORDING, metadata)
+        }
+
+        if (bubbleEnabled) {
+            try {
+                val showIntent = Intent("com.modiprincekr.thedialer.ACTION_SHOW_WHATSAPP_BUBBLE")
+                    .setPackage(packageName)
+                    .putExtra("caller_name", metadata.rawPhoneNumber ?: "WhatsApp Call")
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    startForegroundService(showIntent)
+                } else {
+                    startService(showIntent)
+                }
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Failed to send show WhatsApp bubble intent: ${e.message}")
+            }
+        }
     }
 
     private fun isTargetEnabled(target: AppCallTarget): Boolean {

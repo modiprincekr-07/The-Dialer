@@ -33,6 +33,7 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.SpeedDialScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.UssdCodesScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.DialpadCustomizationScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -55,9 +56,6 @@ fun DialpadSettingsScreen(
     var dialpadMemory by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_DIALPAD_MEMORY, true)) }
     var showCallLogsInDialpadSearchList by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_CALL_LOGS_IN_DIALPAD_SEARCH_LIST, true)) }
     var openDialpadDefault by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_OPEN_DIALPAD_DEFAULT, false)) }
-    var dialpadHeightScale by remember { mutableStateOf(prefs.getDialpadHeightScale()) }
-    var dialpadButtonStyle by remember { mutableStateOf(prefs.getDialpadButtonStyle()) }
-    var showButtonStyleDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.settingsMotionBlur(),
@@ -79,6 +77,28 @@ fun DialpadSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             RivoAnimatedSection(delayMs = 0L) {
+                Column {
+                    Text(
+                        "Appearance & Customization",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = rivoHeadingColor(),
+                        modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
+                    )
+                    RivoExpressiveCard {
+                        RivoListItem(
+                            headline = "Dialpad Customization",
+                            supporting = "Live preview, dialpad height, button style & custom backgrounds",
+                            leadingIcon = Icons.Outlined.Palette,
+                            iconContainerColor = ColorPurple,
+                            trailingIcon = Icons.Default.ChevronRight,
+                            modifier = Modifier.settingsSearchHighlight("dialpad_customization", highlightedKey) { highlightedKey = null },
+                            onClick = { navigator.navigate(DialpadCustomizationScreenDestination()) }
+                        )
+                    }
+                }
+            }
+
+            RivoAnimatedSection(delayMs = 15L) {
                 Column {
                     Text(
                         "Dialpad Options",
@@ -131,77 +151,6 @@ fun DialpadSettingsScreen(
                                 prefs.setBoolean(PreferenceManager.KEY_OPEN_DIALPAD_DEFAULT, it)
                             }
                         )
-                        HorizontalDivider(
-                            Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        // Adjust dialpad height
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Adjust dialpad height",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    val percent = (dialpadHeightScale * 100).toInt()
-                                    val subtitle = "$percent%" + if (percent == 100) " (Default)" else ""
-                                    Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (dialpadHeightScale != 1.0f) {
-                                    TextButton(
-                                        onClick = {
-                                            dialpadHeightScale = 1.0f
-                                            prefs.setDialpadHeightScale(1.0f)
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Text("Reset", style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Slider(
-                                value = dialpadHeightScale,
-                                onValueChange = {
-                                    dialpadHeightScale = ((it * 100).toInt()) / 100f
-                                    prefs.setDialpadHeightScale(dialpadHeightScale)
-                                },
-                                valueRange = 0.75f..1.15f,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        HorizontalDivider(
-                            Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        // Button style
-                        val buttonStyleHeadline = when (dialpadButtonStyle) {
-                            PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE -> "Circle buttons"
-                            PreferenceManager.DIALPAD_BUTTON_STYLE_GRID -> "Grid buttons"
-                            else -> "Squircle buttons"
-                        }
-                        RivoListItem(
-                            headline = "Button style",
-                            supporting = buttonStyleHeadline,
-                            leadingIcon = Icons.Outlined.Lens,
-                            iconContainerColor = ColorPurple,
-                            trailingIcon = Icons.Default.ChevronRight,
-                            modifier = Modifier.settingsSearchHighlight("dialpad_button_style", highlightedKey) { highlightedKey = null },
-                            onClick = { showButtonStyleDialog = true }
-                        )
                     }
                 }
             }
@@ -250,91 +199,5 @@ fun DialpadSettingsScreen(
                 }
             }
         }
-    }
-
-    if (showButtonStyleDialog) {
-        AlertDialog(
-            onDismissRequest = { showButtonStyleDialog = false },
-            icon = { Icon(Icons.Outlined.Lens, null, tint = ColorPurple) },
-            title = { Text("Button Style") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Choose the shape and appearance of dialpad buttons.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    listOf(
-                        Triple(
-                            PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE,
-                            "Circle buttons",
-                            "Classic round dialpad keys"
-                        ),
-                        Triple(
-                            PreferenceManager.DIALPAD_BUTTON_STYLE_SQUIRCLE,
-                            "Squircle buttons",
-                            "Smooth rounded square dialpad keys"
-                        ),
-                        Triple(
-                            PreferenceManager.DIALPAD_BUTTON_STYLE_GRID,
-                            "Grid buttons",
-                            "Continuous hairline grid layout without individual button bubbles"
-                        )
-                    ).forEach { (key, title, subtitle) ->
-                        val isSelected = dialpadButtonStyle == key
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    dialpadButtonStyle = key
-                                    prefs.setDialpadButtonStyle(key)
-                                    showButtonStyleDialog = false
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = {
-                                        dialpadButtonStyle = key
-                                        prefs.setDialpadButtonStyle(key)
-                                        showButtonStyleDialog = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showButtonStyleDialog = false }) {
-                    Text("Done")
-                }
-            }
-        )
     }
 }
