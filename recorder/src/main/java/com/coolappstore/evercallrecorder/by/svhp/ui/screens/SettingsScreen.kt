@@ -1119,6 +1119,7 @@ private fun SettingsScreenPreview() {
             override fun setRecordCallsFromApp(target: AppCallTarget, enabled: Boolean) {}
             override fun setCallDetectionMode(mode: AppPreferences.CallDetectionMode) {}
             override fun setPostRecordingFileActionsNotificationEnabled(enabled: Boolean) {}
+            override fun setWhatsAppCallBubbleEnabled(enabled: Boolean) {}
             override fun hasManageOngoingCallsPermission(): Boolean = false
             override fun grantInCallServicePermission(onResult: (Boolean) -> Unit) { onResult(false) }
         }
