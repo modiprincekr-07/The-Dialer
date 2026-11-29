@@ -68,6 +68,7 @@ class PreferenceManager(context: Context) {
     fun setLong(key: String, value: Long)              { prefs.edit().putLong(key, value).apply(); _settingsChanged.value += 1 }
     fun remove(key: String)                            { prefs.edit().remove(key).apply(); _settingsChanged.value += 1 }
     fun contains(key: String): Boolean                 = prefs.contains(key)
+    fun hasKey(key: String): Boolean                   = contains(key)
     fun getAllKeys(): Set<String>                      = prefs.all.keys
     fun notifyChanged()                                { _settingsChanged.value += 1 }
 

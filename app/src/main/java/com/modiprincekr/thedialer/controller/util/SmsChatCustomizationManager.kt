@@ -155,7 +155,7 @@ object SmsChatCustomizationManager {
         val norm = normalizeAddress(address)
         if (norm.isNotBlank()) {
             val key = "sms_custom_translucent_bars_$norm"
-            if (prefs.hasKey(key)) return prefs.getBoolean(key, false)
+            if (prefs.contains(key)) return prefs.getBoolean(key, false)
         }
         return prefs.getBoolean(PREF_KEY_GLOBAL_TRANSLUCENT_BARS, false)
     }
@@ -170,7 +170,7 @@ object SmsChatCustomizationManager {
         val norm = normalizeAddress(address)
         if (norm.isNotBlank()) {
             val key = "sms_custom_translucent_bubbles_$norm"
-            if (prefs.hasKey(key)) return prefs.getBoolean(key, false)
+            if (prefs.contains(key)) return prefs.getBoolean(key, false)
         }
         return prefs.getBoolean(PREF_KEY_GLOBAL_TRANSLUCENT_BUBBLES, false)
     }

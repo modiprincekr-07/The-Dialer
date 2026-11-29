@@ -23,6 +23,10 @@ object AppFeatures {
 
     fun toggleManualRecording(context: Context, isCurrentlyRecording: Boolean = false) {}
 
+    fun startVoiceRecording(context: Context, callerName: String = "WhatsApp Call") {}
+
+    fun stopVoiceRecording(context: Context) {}
+
     private val _inactiveRecordingFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
     fun isCurrentlyRecordingFlow(): kotlinx.coroutines.flow.StateFlow<Boolean> = _inactiveRecordingFlow
 

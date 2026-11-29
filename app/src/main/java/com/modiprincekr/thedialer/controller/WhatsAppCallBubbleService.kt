@@ -51,9 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingDirection
-import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingMetadata
-import com.coolappstore.evercallrecorder.by.svhp.services.recording.RecordingForegroundService
+import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.theme.Rivo4Theme
 import kotlinx.coroutines.*
@@ -121,9 +119,9 @@ class WhatsAppCallBubbleService : Service() {
         createNotificationChannel()
         startForeground(NOTIF_ID, buildForegroundNotification())
 
-        // Observe voice recording state from RecordingForegroundService
+        // Observe voice recording state from AppFeatures
         scope.launch {
-            RecordingForegroundService.isRecordingActiveFlow.collect { active ->
+            AppFeatures.isCurrentlyRecordingFlow().collect { active ->
                 isVoiceRecordingState.value = active
                 updateTimerState()
             }
@@ -282,30 +280,16 @@ class WhatsAppCallBubbleService : Service() {
     }
 
     private fun startVoiceRecording() {
-        val intent = Intent(this, RecordingForegroundService::class.java).apply {
-            action = RecordingForegroundService.ACTION_START_RECORDING
-            val meta = RecordingMetadata(
-                rawPhoneNumber = callerNameState.value.ifBlank { "WhatsApp Call" },
-                direction = RecordingDirection.OUTGOING,
-                isEnriched = true,
-                isCrossCountry = false,
-                sourceApp = "WhatsApp"
-            )
-            putExtra(RecordingMetadata.EXTRA_METADATA, meta)
+        if (!AppFeatures.isCallRecorderAvailable) {
+            Toast.makeText(this, "Call recording is not available in this build", Toast.LENGTH_SHORT).show()
+            return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
-        }
+        AppFeatures.startVoiceRecording(this, callerNameState.value)
         Toast.makeText(this, "Recording WhatsApp voice call...", Toast.LENGTH_SHORT).show()
     }
 
     private fun stopVoiceRecording() {
-        val intent = Intent(this, RecordingForegroundService::class.java).apply {
-            action = RecordingForegroundService.ACTION_STOP_RECORDING
-        }
-        startService(intent)
+        AppFeatures.stopVoiceRecording(this)
         Toast.makeText(this, "Voice call recording saved", Toast.LENGTH_SHORT).show()
     }
 

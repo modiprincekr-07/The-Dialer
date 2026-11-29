@@ -3,11 +3,14 @@ package com.coolappstore.everdialer.by.svhp.feature
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.coolappstore.evercallrecorder.by.svhp.data.AppPreferences
+import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingDirection
+import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingMetadata
 import com.coolappstore.evercallrecorder.by.svhp.onboarding.OnboardingSession
 import com.coolappstore.evercallrecorder.by.svhp.services.call.CallRecordingComponentGuard
 import com.coolappstore.evercallrecorder.by.svhp.services.call.CallSessionManager
@@ -51,6 +54,36 @@ object AppFeatures {
                 RecordingForegroundService.ACTION_MANUAL_START
             }
             context.startService(Intent(context, RecordingForegroundService::class.java).setAction(action))
+        } catch (_: Throwable) {}
+    }
+
+    fun startVoiceRecording(context: Context, callerName: String = "WhatsApp Call") {
+        try {
+            val intent = Intent(context, RecordingForegroundService::class.java).apply {
+                action = RecordingForegroundService.ACTION_START_RECORDING
+                val meta = RecordingMetadata(
+                    rawPhoneNumber = callerName.ifBlank { "WhatsApp Call" },
+                    direction = RecordingDirection.OUTGOING,
+                    isEnriched = true,
+                    isCrossCountry = false,
+                    sourceApp = "WhatsApp"
+                )
+                putExtra(RecordingMetadata.EXTRA_METADATA, meta)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    fun stopVoiceRecording(context: Context) {
+        try {
+            val intent = Intent(context, RecordingForegroundService::class.java).apply {
+                action = RecordingForegroundService.ACTION_STOP_RECORDING
+            }
+            context.startService(intent)
         } catch (_: Throwable) {}
     }
 
