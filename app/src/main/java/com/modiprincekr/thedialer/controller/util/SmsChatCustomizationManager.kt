@@ -151,7 +151,134 @@ object SmsChatCustomizationManager {
 
     // ── Translucent Bars & Translucent Bubbles ──────────────────────────────────
 
+    const val ELEMENT_CHAT_TOP_BAR = "chat_top_bar"
+    const val ELEMENT_CHAT_BOTTOM_BAR = "chat_bottom_bar"
+    const val ELEMENT_CHAT_BUBBLES = "chat_bubbles"
+
+    fun isLiquidGlassMasterEnabled(prefs: PreferenceManager, address: String = ""): Boolean {
+        val norm = normalizeAddress(address)
+        if (norm.isNotBlank()) {
+            val key = "sms_lg_master_$norm"
+            if (prefs.contains(key)) return prefs.getBoolean(key, false)
+        }
+        return prefs.getBoolean("sms_lg_master_global", prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false))
+    }
+
+    fun setLiquidGlassMasterEnabled(prefs: PreferenceManager, address: String, enabled: Boolean?) {
+        val norm = normalizeAddress(address)
+        val key = if (norm.isNotBlank()) "sms_lg_master_$norm" else "sms_lg_master_global"
+        if (enabled != null) prefs.setBoolean(key, enabled) else prefs.remove(key)
+    }
+
+    fun isBlurEffectsMasterEnabled(prefs: PreferenceManager, address: String = ""): Boolean {
+        val norm = normalizeAddress(address)
+        if (norm.isNotBlank()) {
+            val key = "sms_blur_master_$norm"
+            if (prefs.contains(key)) return prefs.getBoolean(key, false)
+        }
+        return prefs.getBoolean("sms_blur_master_global", prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false))
+    }
+
+    fun setBlurEffectsMasterEnabled(prefs: PreferenceManager, address: String, enabled: Boolean?) {
+        val norm = normalizeAddress(address)
+        val key = if (norm.isNotBlank()) "sms_blur_master_$norm" else "sms_blur_master_global"
+        if (enabled != null) prefs.setBoolean(key, enabled) else prefs.remove(key)
+    }
+
+    fun isElementLgEnabled(prefs: PreferenceManager, address: String, element: String): Boolean {
+        val norm = normalizeAddress(address)
+        if (norm.isNotBlank()) {
+            val key = "sms_lg_${element}_$norm"
+            if (prefs.contains(key)) return prefs.getBoolean(key, false)
+        }
+        return prefs.getBoolean("sms_lg_${element}_global", false)
+    }
+
+    fun setElementLgEnabled(prefs: PreferenceManager, address: String, element: String, enabled: Boolean?) {
+        val norm = normalizeAddress(address)
+        val key = if (norm.isNotBlank()) "sms_lg_${element}_$norm" else "sms_lg_${element}_global"
+        if (enabled != null) prefs.setBoolean(key, enabled) else prefs.remove(key)
+    }
+
+    fun isElementBlurEnabled(prefs: PreferenceManager, address: String, element: String): Boolean {
+        val norm = normalizeAddress(address)
+        if (norm.isNotBlank()) {
+            val key = "sms_blur_${element}_$norm"
+            if (prefs.contains(key)) return prefs.getBoolean(key, false)
+        }
+        return prefs.getBoolean("sms_blur_${element}_global", false)
+    }
+
+    fun setElementBlurEnabled(prefs: PreferenceManager, address: String, element: String, enabled: Boolean?) {
+        val norm = normalizeAddress(address)
+        val key = if (norm.isNotBlank()) "sms_blur_${element}_$norm" else "sms_blur_${element}_global"
+        if (enabled != null) prefs.setBoolean(key, enabled) else prefs.remove(key)
+    }
+
+    fun getElementLgConfig(prefs: PreferenceManager, address: String, element: String): LiquidGlassElementConfig {
+        val norm = normalizeAddress(address)
+        val prefix = if (norm.isNotBlank()) "sms_lg_cfg_${element}_$norm" else "sms_lg_cfg_${element}_global"
+        val fallbackPrefix = "sms_lg_cfg_${element}_global"
+
+        val blurRadiusDp = prefs.getFloat("${prefix}_blur", prefs.getFloat("${fallbackPrefix}_blur", 16f))
+        val refractionHeightDp = prefs.getFloat("${prefix}_height", prefs.getFloat("${fallbackPrefix}_height", 24f))
+        val refractionAmountDp = prefs.getFloat("${prefix}_amount", prefs.getFloat("${fallbackPrefix}_amount", 40f))
+        val chromaticAberration = prefs.getBoolean("${prefix}_chromatic", prefs.getBoolean("${fallbackPrefix}_chromatic", true))
+        val depthEffect = prefs.getBoolean("${prefix}_depth", prefs.getBoolean("${fallbackPrefix}_depth", true))
+        val saturation = prefs.getFloat("${prefix}_saturation", prefs.getFloat("${fallbackPrefix}_saturation", 1.25f))
+        val brightness = prefs.getFloat("${prefix}_brightness", prefs.getFloat("${fallbackPrefix}_brightness", 0.05f))
+
+        return LiquidGlassElementConfig(
+            blurRadiusDp = blurRadiusDp,
+            refractionHeightDp = refractionHeightDp,
+            refractionAmountDp = refractionAmountDp,
+            chromaticAberration = chromaticAberration,
+            depthEffect = depthEffect,
+            saturation = saturation,
+            brightness = brightness
+        )
+    }
+
+    fun setElementLgConfig(prefs: PreferenceManager, address: String, element: String, config: LiquidGlassElementConfig) {
+        val norm = normalizeAddress(address)
+        val prefix = if (norm.isNotBlank()) "sms_lg_cfg_${element}_$norm" else "sms_lg_cfg_${element}_global"
+        prefs.setFloat("${prefix}_blur", config.blurRadiusDp)
+        prefs.setFloat("${prefix}_height", config.refractionHeightDp)
+        prefs.setFloat("${prefix}_amount", config.refractionAmountDp)
+        prefs.setBoolean("${prefix}_chromatic", config.chromaticAberration)
+        prefs.setBoolean("${prefix}_depth", config.depthEffect)
+        prefs.setFloat("${prefix}_saturation", config.saturation)
+        prefs.setFloat("${prefix}_brightness", config.brightness)
+    }
+
+    fun getElementBlurConfig(prefs: PreferenceManager, address: String, element: String): BlurElementConfig {
+        val norm = normalizeAddress(address)
+        val prefix = if (norm.isNotBlank()) "sms_blur_cfg_${element}_$norm" else "sms_blur_cfg_${element}_global"
+        val fallbackPrefix = "sms_blur_cfg_${element}_global"
+
+        val blurRadiusDp = prefs.getFloat("${prefix}_blur", prefs.getFloat("${fallbackPrefix}_blur", 18f))
+        val saturation = prefs.getFloat("${prefix}_saturation", prefs.getFloat("${fallbackPrefix}_saturation", 1.2f))
+
+        return BlurElementConfig(
+            blurRadiusDp = blurRadiusDp,
+            saturation = saturation
+        )
+    }
+
+    fun setElementBlurConfig(prefs: PreferenceManager, address: String, element: String, config: BlurElementConfig) {
+        val norm = normalizeAddress(address)
+        val prefix = if (norm.isNotBlank()) "sms_blur_cfg_${element}_$norm" else "sms_blur_cfg_${element}_global"
+        prefs.setFloat("${prefix}_blur", config.blurRadiusDp)
+        prefs.setFloat("${prefix}_saturation", config.saturation)
+    }
+
     fun isTranslucentBars(prefs: PreferenceManager, address: String = ""): Boolean {
+        val lgActive = isLiquidGlassMasterEnabled(prefs, address) &&
+                (isElementLgEnabled(prefs, address, ELEMENT_CHAT_TOP_BAR) || isElementLgEnabled(prefs, address, ELEMENT_CHAT_BOTTOM_BAR))
+        val blurActive = isBlurEffectsMasterEnabled(prefs, address) &&
+                (isElementBlurEnabled(prefs, address, ELEMENT_CHAT_TOP_BAR) || isElementBlurEnabled(prefs, address, ELEMENT_CHAT_BOTTOM_BAR))
+        if (lgActive || blurActive) return true
+
         val norm = normalizeAddress(address)
         if (norm.isNotBlank()) {
             val key = "sms_custom_translucent_bars_$norm"
@@ -167,6 +294,10 @@ object SmsChatCustomizationManager {
     }
 
     fun isTranslucentBubbles(prefs: PreferenceManager, address: String = ""): Boolean {
+        val lgActive = isLiquidGlassMasterEnabled(prefs, address) && isElementLgEnabled(prefs, address, ELEMENT_CHAT_BUBBLES)
+        val blurActive = isBlurEffectsMasterEnabled(prefs, address) && isElementBlurEnabled(prefs, address, ELEMENT_CHAT_BUBBLES)
+        if (lgActive || blurActive) return true
+
         val norm = normalizeAddress(address)
         if (norm.isNotBlank()) {
             val key = "sms_custom_translucent_bubbles_$norm"

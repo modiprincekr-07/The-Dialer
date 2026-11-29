@@ -17,6 +17,7 @@ import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingDirect
 import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingMetadata
 import com.coolappstore.evercallrecorder.by.svhp.services.recording.RecordingForegroundService
 import com.coolappstore.evercallrecorder.by.svhp.utils.AppLogger
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -157,8 +158,35 @@ class AppCallNotificationListenerService : NotificationListenerService() {
      *    category but is dismissible and not ongoing.
      */
     private fun looksLikeOngoingCallNotification(notification: Notification): Boolean {
-        val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
-        return isOngoing && notification.category == Notification.CATEGORY_CALL
+        val isOngoing = (notification.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR)) != 0
+        val isCallCategory = notification.category == Notification.CATEGORY_CALL
+
+        val extras = notification.extras
+        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.lowercase(Locale.ROOT) ?: ""
+        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.lowercase(Locale.ROOT) ?: ""
+        val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.lowercase(Locale.ROOT) ?: ""
+
+        val combinedText = "$title $text $subText"
+
+        // Exclude missed calls
+        if (combinedText.contains("missed")) return false
+
+        // Check actions for call-specific actions (e.g. End call, Decline, Hang up)
+        val hasCallAction = notification.actions?.any { action ->
+            val actionTitle = action.title?.toString()?.lowercase(Locale.ROOT) ?: ""
+            actionTitle.contains("decline") || actionTitle.contains("hang up") ||
+            actionTitle.contains("end call") || actionTitle.contains("answer") ||
+            actionTitle.contains("mute") || actionTitle.contains("speaker")
+        } == true
+
+        val callKeywords = listOf(
+            "call", "calling", "ringing", "ongoing", "incoming", "outgoing",
+            "voice call", "video call", "in progress"
+        )
+        val hasCallKeyword = callKeywords.any { combinedText.contains(it) }
+
+        return (isOngoing && (isCallCategory || hasCallAction || hasCallKeyword)) ||
+               (isCallCategory && (hasCallAction || hasCallKeyword))
     }
 
     /**

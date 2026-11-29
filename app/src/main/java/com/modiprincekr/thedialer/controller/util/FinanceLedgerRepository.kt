@@ -82,6 +82,9 @@ object FinanceLedgerRepository {
         refresh(context)
     }
 
+    @Volatile
+    private var isRefreshing = false
+
     fun togglePrivacyMask(context: Context): Boolean {
         val newVal = !_privacyMaskFlow.value
         _privacyMaskFlow.value = newVal
@@ -95,18 +98,29 @@ object FinanceLedgerRepository {
         refresh(context)
     }
 
-    fun setOpeningBalance(context: Context, balance: Double, account: String = "All") {
+    private fun saveOpeningBalanceInternal(
+        context: Context,
+        balance: Double,
+        account: String = "All",
+        isCustom: Boolean = false
+    ) {
         val prefs = getPrefs(context)
         val todayKey = getTodayDateKey()
         val balances = loadOpeningBalances(context).toMutableMap()
         balances["${todayKey}_$account"] = balance
-        balances["${todayKey}_custom"] = 1.0
+        if (isCustom) {
+            balances["${todayKey}_custom"] = 1.0
+        }
 
         val obj = JSONObject()
         for ((k, v) in balances) {
             obj.put(k, v)
         }
         prefs.edit().putString(KEY_OPENING_BALANCES, obj.toString()).apply()
+    }
+
+    fun setOpeningBalance(context: Context, balance: Double, account: String = "All") {
+        saveOpeningBalanceInternal(context, balance, account, isCustom = true)
         refresh(context)
     }
 
@@ -143,78 +157,87 @@ object FinanceLedgerRepository {
      * Called whenever SMS changes or the screen is viewed.
      */
     fun refresh(context: Context, conversations: List<SmsConversation> = emptyList()) {
-        val todayKey = getTodayDateKey()
-        val todayStartMs = getTodayStartMs()
+        if (isRefreshing) return
+        isRefreshing = true
+        try {
+            val todayKey = getTodayDateKey()
+            val todayStartMs = getTodayStartMs()
 
-        // 1. Fetch today's SMS transactions from content provider or conversations fallback
-        var smsTxs = fetchTodaySmsTransactions(context, todayStartMs)
-        if (smsTxs.isEmpty() && conversations.isNotEmpty()) {
-            smsTxs = conversations
-                .filter { it.date >= todayStartMs }
-                .mapNotNull { conv ->
-                    FinanceSmsParser.parse(conv.snippet, conv.address, conv.date)
-                }
-        }
-
-        // Deduplicate SMS alerts
-        val dedupedSms = FinanceSmsParser.deduplicate(smsTxs)
-
-        // 2. Fetch today's manual cash entries
-        val manualCash = loadManualCashEntries(context).filter { it.dateKey == todayKey }
-        val cashTxs = manualCash.map {
-            FinanceTransaction(
-                id = it.id,
-                timestamp = it.timestamp,
-                amount = it.amount,
-                isDebit = it.isDebit,
-                currency = it.currency,
-                accountLabel = "Cash",
-                merchantOrNote = it.note,
-                isManualCash = true
-            )
-        }
-
-        // 3. Combine and sort
-        val allTodayTxs = (dedupedSms + cashTxs).sortedBy { it.timestamp }
-
-        // Check if midnight rollover happened
-        checkRollover(context, todayKey, allTodayTxs)
-
-        // Detect all unique accounts
-        val detectedAccounts = linkedSetOf("All")
-        allTodayTxs.forEach { tx ->
-            if (tx.accountLabel.isNotBlank()) {
-                detectedAccounts.add(tx.accountLabel)
+            // 1. Fetch today's SMS transactions from content provider or conversations fallback
+            var smsTxs = fetchTodaySmsTransactions(context, todayStartMs)
+            if (smsTxs.isEmpty() && conversations.isNotEmpty()) {
+                smsTxs = conversations
+                    .filter { it.date >= todayStartMs }
+                    .mapNotNull { conv ->
+                        FinanceSmsParser.parse(conv.snippet, conv.address, conv.date)
+                    }
             }
+
+            // Deduplicate SMS alerts
+            val dedupedSms = FinanceSmsParser.deduplicate(smsTxs)
+
+            // 2. Fetch today's manual cash entries
+            val manualCash = loadManualCashEntries(context).filter { it.dateKey == todayKey }
+            val cashTxs = manualCash.map {
+                FinanceTransaction(
+                    id = it.id,
+                    timestamp = it.timestamp,
+                    amount = it.amount,
+                    isDebit = it.isDebit,
+                    currency = it.currency,
+                    accountLabel = "Cash",
+                    merchantOrNote = it.note,
+                    isManualCash = true
+                )
+            }
+
+            // 3. Combine and sort
+            val allTodayTxs = (dedupedSms + cashTxs).sortedBy { it.timestamp }
+
+            // Check if midnight rollover happened
+            checkRollover(context, todayKey, allTodayTxs)
+
+            // Detect all unique accounts
+            val detectedAccounts = linkedSetOf("All")
+            allTodayTxs.forEach { tx ->
+                if (tx.accountLabel.isNotBlank()) {
+                    detectedAccounts.add(tx.accountLabel)
+                }
+            }
+            val accountList = detectedAccounts.toList()
+
+            val selectedAccount = _selectedAccountFlow.value
+            val filteredTxs = if (selectedAccount == "All") {
+                allTodayTxs
+            } else {
+                allTodayTxs.filter { it.accountLabel.equals(selectedAccount, ignoreCase = true) }
+            }
+
+            // Find primary currency
+            val currency = allTodayTxs.firstOrNull()?.currency ?: "INR"
+
+            // Determine opening balance
+            val openingBal = resolveOpeningBalance(context, todayKey, selectedAccount, allTodayTxs)
+            val hasCustomOpening = isCustomOpeningBalance(context, todayKey)
+
+            // Latest available balance from SMS
+            val latestAvlBal = allTodayTxs.lastOrNull { it.availableBalance != null }?.availableBalance
+
+            val newState = DailyLedgerState(
+                dateKey = todayKey,
+                openingBalance = openingBal,
+                currency = currency,
+                entries = filteredTxs,
+                accounts = accountList,
+                latestAvailableBalance = latestAvlBal,
+                isCustomOpeningBalance = hasCustomOpening
+            )
+            if (_dailyLedgerState.value != newState) {
+                _dailyLedgerState.value = newState
+            }
+        } finally {
+            isRefreshing = false
         }
-        val accountList = detectedAccounts.toList()
-
-        val selectedAccount = _selectedAccountFlow.value
-        val filteredTxs = if (selectedAccount == "All") {
-            allTodayTxs
-        } else {
-            allTodayTxs.filter { it.accountLabel.equals(selectedAccount, ignoreCase = true) }
-        }
-
-        // Find primary currency
-        val currency = allTodayTxs.firstOrNull()?.currency ?: "INR"
-
-        // Determine opening balance
-        val openingBal = resolveOpeningBalance(context, todayKey, selectedAccount, allTodayTxs)
-        val hasCustomOpening = isCustomOpeningBalance(context, todayKey)
-
-        // Latest available balance from SMS
-        val latestAvlBal = allTodayTxs.lastOrNull { it.availableBalance != null }?.availableBalance
-
-        _dailyLedgerState.value = DailyLedgerState(
-            dateKey = todayKey,
-            openingBalance = openingBal,
-            currency = currency,
-            entries = filteredTxs,
-            accounts = accountList,
-            latestAvailableBalance = latestAvlBal,
-            isCustomOpeningBalance = hasCustomOpening
-        )
     }
 
     private fun resolveOpeningBalance(
@@ -236,8 +259,8 @@ object FinanceLedgerRepository {
         val yesterdayRecord = history.firstOrNull()
         if (yesterdayRecord != null) {
             val inherited = yesterdayRecord.closingBalance
-            // Save as today's starting balance
-            setOpeningBalance(context, inherited, "All")
+            // Save as today's starting balance without recursive refresh
+            saveOpeningBalanceInternal(context, inherited, "All", isCustom = false)
             return inherited
         }
 
@@ -252,7 +275,8 @@ object FinanceLedgerRepository {
             val creditsBefore = subList.filter { !it.isDebit }.sumOf { it.amount }
             val deduced = avl + debitsBefore - creditsBefore
             val cleanDeduced = kotlin.math.max(0.0, deduced)
-            setOpeningBalance(context, cleanDeduced, "All")
+            // Save as today's starting balance without recursive refresh
+            saveOpeningBalanceInternal(context, cleanDeduced, "All", isCustom = false)
             return cleanDeduced
         }
 
@@ -326,8 +350,8 @@ object FinanceLedgerRepository {
                 _historyFlow.value = history
             }
 
-            // Start today's opening balance with yesterday's closing balance
-            setOpeningBalance(context, closing, "All")
+            // Start today's opening balance with yesterday's closing balance without recursive refresh
+            saveOpeningBalanceInternal(context, closing, "All", isCustom = false)
             prefs.edit().putString(KEY_LAST_DATE_KEY, todayKey).apply()
         }
     }

@@ -19,6 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,6 +31,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
@@ -91,8 +93,8 @@ fun getAnimationSpeedMultiplier(): Float {
 }
 
 fun scaledDuration(baseMs: Int): Int {
-    val mult = getAnimationSpeedMultiplier().coerceIn(0.5f, 2.0f)
-    return (baseMs / mult).toInt().coerceAtLeast(40)
+    val mult = getAnimationSpeedMultiplier().coerceIn(0.1f, 2.0f)
+    return (baseMs / mult).toInt().coerceAtLeast(15)
 }
 
 fun isSmsChatRoute(route: String?): Boolean {
@@ -581,15 +583,16 @@ fun Modifier.scrollMotionBlur(
     }
 
     var currentBlurDp by remember { mutableFloatStateOf(0f) }
+    var lastScrollTimestamp by remember { mutableLongStateOf(0L) }
     val animatedBlurDp by animateFloatAsState(
         targetValue = currentBlurDp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioNoBouncy),
+        animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing),
         label = "scrollBlur"
     )
 
-    LaunchedEffect(currentBlurDp) {
-        if (currentBlurDp > 0f) {
-            kotlinx.coroutines.delay(50)
+    LaunchedEffect(lastScrollTimestamp) {
+        if (lastScrollTimestamp > 0L) {
+            kotlinx.coroutines.delay(90L)
             currentBlurDp = 0f
         }
     }
@@ -606,6 +609,7 @@ fun Modifier.scrollMotionBlur(
                     if (computed > currentBlurDp) {
                         currentBlurDp = computed
                     }
+                    lastScrollTimestamp = System.currentTimeMillis()
                 }
                 return Offset.Zero
             }
@@ -621,8 +625,22 @@ fun Modifier.scrollMotionBlur(
                     if (computed > currentBlurDp) {
                         currentBlurDp = computed
                     }
+                    lastScrollTimestamp = System.currentTimeMillis()
                 }
                 return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val speed = kotlin.math.abs(available.y)
+                if (speed < 60f) {
+                    currentBlurDp = 0f
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                currentBlurDp = 0f
+                return Velocity.Zero
             }
         }
     }
@@ -630,7 +648,7 @@ fun Modifier.scrollMotionBlur(
     return this
         .nestedScroll(nestedScroll)
         .let { mod ->
-            if (animatedBlurDp > 0.1f) {
+            if (animatedBlurDp > 0.05f) {
                 mod.blur(radius = animatedBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
             } else {
                 mod

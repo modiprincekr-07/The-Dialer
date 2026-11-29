@@ -146,6 +146,25 @@ class PreferenceManager(context: Context) {
     fun getAnimationSpeed(): Float = getFloat(KEY_ANIMATION_SPEED, 1.0f)
     fun setAnimationSpeed(speed: Float) = setFloat(KEY_ANIMATION_SPEED, speed)
 
+    fun isWhatsAppCallBubbleEnabled(): Boolean {
+        val rivoVal = getBoolean(KEY_WHATSAPP_CALL_BUBBLE, false)
+        try {
+            val recorderPrefs = context.getSharedPreferences("evercallrecorder_prefs", Context.MODE_PRIVATE)
+            if (recorderPrefs.contains("whatsapp_call_bubble_enabled")) {
+                return recorderPrefs.getBoolean("whatsapp_call_bubble_enabled", rivoVal)
+            }
+        } catch (_: Throwable) {}
+        return rivoVal
+    }
+
+    fun setWhatsAppCallBubbleEnabled(enabled: Boolean) {
+        setBoolean(KEY_WHATSAPP_CALL_BUBBLE, enabled)
+        try {
+            val recorderPrefs = context.getSharedPreferences("evercallrecorder_prefs", Context.MODE_PRIVATE)
+            recorderPrefs.edit().putBoolean("whatsapp_call_bubble_enabled", enabled).apply()
+        } catch (_: Throwable) {}
+    }
+
     fun getDialpadBgType(): String = getString(KEY_DIALPAD_BG_TYPE, "none") ?: "none"
     fun setDialpadBgType(type: String) = setString(KEY_DIALPAD_BG_TYPE, type)
 
@@ -1213,6 +1232,7 @@ class PreferenceManager(context: Context) {
         const val DIALPAD_BUTTON_STYLE_SQUIRCLE = "squircle"
         const val DIALPAD_BUTTON_STYLE_GRID     = "grid"
         const val KEY_ANIMATION_SPEED       = "animation_speed"
+        const val KEY_WHATSAPP_CALL_BUBBLE  = "whatsapp_call_bubble_enabled"
         const val KEY_DIALPAD_BG_TYPE       = "dialpad_bg_type"
         const val KEY_DIALPAD_BG_URI        = "dialpad_bg_uri"
         const val KEY_DIALPAD_BG_OPACITY    = "dialpad_bg_opacity"

@@ -1661,8 +1661,8 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         onValueChangeFinished = {
                                             prefs.setAnimationSpeed(animationSpeed)
                                         },
-                                        valueRange = 0.5f..2.0f,
-                                        steps = 14,
+                                        valueRange = 0.1f..2.0f,
+                                        steps = 18,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }

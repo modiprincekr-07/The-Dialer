@@ -270,11 +270,18 @@ fun SmsScreen(
     LaunchedEffect(selectedFilter) {
         if (selectedFilter == "starred") {
             smsVM.refreshStarredMessages(prefs.getStarredSmsMessages())
-        } else if (selectedFilter == "finance") {
-            com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.initialize(context)
-            com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.refresh(context, rawConversations)
         }
         listStates[selectedFilter]?.scrollToItem(0)
+    }
+
+    // Consolidated Finance ledger refresh when on finance tab or when conversation count changes
+    LaunchedEffect(selectedFilter, rawConversations.size) {
+        if (selectedFilter == "finance") {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.initialize(context)
+                com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.refresh(context, rawConversations)
+            }
+        }
     }
 
     // Midnight rollover ticker while on finance tab
@@ -284,15 +291,11 @@ fun SmsScreen(
                 kotlinx.coroutines.delay(30_000L)
                 val todayKey = com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.getTodayDateKey()
                 if (todayKey != com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.dailyLedgerState.value.dateKey) {
-                    com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.refresh(context, rawConversations)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.refresh(context, rawConversations)
+                    }
                 }
             }
-        }
-    }
-
-    LaunchedEffect(rawConversations, selectedFilter) {
-        if (selectedFilter == "finance") {
-            com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.refresh(context, rawConversations)
         }
     }
 
@@ -330,7 +333,9 @@ fun SmsScreen(
             if (selectedFilter == "starred") {
                 smsVM.refreshStarredMessages(prefs.getStarredSmsMessages())
             } else if (selectedFilter == "finance") {
-                com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.refresh(context, rawConversations)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.refresh(context, rawConversations)
+                }
             }
         }
     }
@@ -340,7 +345,9 @@ fun SmsScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 if (selectedFilter == "finance") {
-                    com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.refresh(context, rawConversations)
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                        com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository.refresh(context, rawConversations)
+                    }
                 }
             }
         }

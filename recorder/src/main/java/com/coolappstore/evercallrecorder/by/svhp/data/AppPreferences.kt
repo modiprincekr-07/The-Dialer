@@ -460,9 +460,23 @@ class AppPreferences(private val context: Context) {
     /**
      * Whether a floating recording bubble is shown during WhatsApp voice & video calls.
      */
-    fun isWhatsAppCallBubbleEnabled() = getBoolean(Key.WHATSAPP_CALL_BUBBLE, DefaultsValue.WHATSAPP_CALL_BUBBLE)
+    fun isWhatsAppCallBubbleEnabled(): Boolean {
+        val prefsVal = getBoolean(Key.WHATSAPP_CALL_BUBBLE, DefaultsValue.WHATSAPP_CALL_BUBBLE)
+        try {
+            val rivoPrefs = context.getSharedPreferences("rivo_prefs", Context.MODE_PRIVATE)
+            if (rivoPrefs.contains("whatsapp_call_bubble_enabled")) {
+                return rivoPrefs.getBoolean("whatsapp_call_bubble_enabled", prefsVal)
+            }
+        } catch (_: Throwable) {}
+        return prefsVal
+    }
+
     fun setWhatsAppCallBubbleEnabled(enabled: Boolean) {
         setBoolean(Key.WHATSAPP_CALL_BUBBLE, enabled)
+        try {
+            val rivoPrefs = context.getSharedPreferences("rivo_prefs", Context.MODE_PRIVATE)
+            rivoPrefs.edit().putBoolean("whatsapp_call_bubble_enabled", enabled).apply()
+        } catch (_: Throwable) {}
     }
 
     // ── Call detection method ───────────────────────────────────────────────

@@ -3,6 +3,7 @@ package com.modiprincekr.thedialer.view.screen
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -23,17 +25,29 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.modiprincekr.thedialer.controller.util.BlurElementConfig
+import com.modiprincekr.thedialer.controller.util.LiquidGlassElementConfig
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.SmsChatCustomizationManager
+import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
+import com.modiprincekr.thedialer.liquidglass.backdrops.rememberLayerBackdrop
+import com.modiprincekr.thedialer.liquidglass.drawBackdrop
+import com.modiprincekr.thedialer.liquidglass.effects.*
+import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
+import com.modiprincekr.thedialer.view.components.FloatingColorPickerDialog
+import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.ramcosta.composedestinations.annotation.Destination
@@ -86,6 +100,41 @@ fun SmsChatCustomizationScreen(
         mutableStateOf(SmsChatCustomizationManager.isTranslucentBubbles(prefs, effectiveAddress))
     }
 
+    var showBgColorPicker by remember { mutableStateOf(false) }
+    var showBubbleColorPicker by remember { mutableStateOf(false) }
+    var bubbleTab by remember { mutableIntStateOf(0) } // 0 = Outgoing, 1 = Incoming
+
+    var selectedEffectTab by remember { mutableIntStateOf(0) }
+    var isLgMaster by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isLiquidGlassMasterEnabled(prefs, effectiveAddress))
+    }
+    var isBlurMaster by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isBlurEffectsMasterEnabled(prefs, effectiveAddress))
+    }
+
+    var isLgTopBar by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isElementLgEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR))
+    }
+    var isLgBottomBar by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isElementLgEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR))
+    }
+    var isLgBubbles by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isElementLgEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_BUBBLES))
+    }
+
+    var isBlurTopBar by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isElementBlurEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR))
+    }
+    var isBlurBottomBar by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isElementBlurEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR))
+    }
+    var isBlurBubbles by remember(settingsVer, effectiveAddress) {
+        mutableStateOf(SmsChatCustomizationManager.isElementBlurEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_BUBBLES))
+    }
+
+    var configuringLgElementKey by remember { mutableStateOf<String?>(null) }
+    var configuringBlurElementKey by remember { mutableStateOf<String?>(null) }
+
     // Photo picker launcher
     val photoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -106,27 +155,26 @@ fun SmsChatCustomizationScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            SettingsPillTopAppBar(
                 title = {
                     Column {
                         Text(
                             text = if (isChatSpecific && !applyGlobally) "Chat Customization" else "SMS Chat Customization",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (isChatSpecific && !applyGlobally) (contactName ?: address) else "Global Default",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = { navigator.navigateUp() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
+                onBackClick = { navigator.navigateUp() },
+                endActions = {
                     IconButton(
                         onClick = {
                             SmsChatCustomizationManager.resetChatCustomization(prefs, effectiveAddress)
@@ -138,13 +186,21 @@ fun SmsChatCustomizationScreen(
                             pfpShapeKey = prefs.getSelectedPfpShape()
                             isTranslucentBars = false
                             isTranslucentBubbles = false
+                            isLgMaster = false
+                            isBlurMaster = false
+                            isLgTopBar = false
+                            isLgBottomBar = false
+                            isLgBubbles = false
+                            isBlurTopBar = false
+                            isBlurBottomBar = false
+                            isBlurBubbles = false
                             Toast.makeText(context, "Customization reset to default", Toast.LENGTH_SHORT).show()
-                        }
+                        },
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset all")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                }
             )
         }
     ) { paddingValues ->
@@ -208,8 +264,8 @@ fun SmsChatCustomizationScreen(
                 textSizeSp = textSizeSp,
                 pfpShapeKey = pfpShapeKey,
                 contactName = if (isChatSpecific) (contactName ?: address) else "Alex Rivera",
-                isTranslucentBars = isTranslucentBars,
-                isTranslucentBubbles = isTranslucentBubbles
+                isTranslucentBars = (isLgMaster && (isLgTopBar || isLgBottomBar)) || (isBlurMaster && (isBlurTopBar || isBlurBottomBar)) || isTranslucentBars,
+                isTranslucentBubbles = (isLgMaster && isLgBubbles) || (isBlurMaster && isBlurBubbles) || isTranslucentBubbles
             )
 
             // ── Section 1: Chat Wallpaper / Background ───────────────────────────
@@ -283,35 +339,39 @@ fun SmsChatCustomizationScreen(
                         0xFFF5EBE1.toInt()
                     )
 
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(bgPresets) { cInt ->
-                            ColorSwatchCircle(
-                                color = Color(cInt),
-                                isSelected = bgColorInt == cInt && wallpaperUri == null,
-                                onClick = {
-                                    wallpaperUri = null
-                                    bgColorInt = cInt
-                                    SmsChatCustomizationManager.setWallpaperUri(prefs, effectiveAddress, null)
-                                    SmsChatCustomizationManager.setBackgroundColor(prefs, effectiveAddress, cInt)
-                                }
-                            )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(bgPresets) { cInt ->
+                                ColorSwatchCircle(
+                                    color = Color(cInt),
+                                    isSelected = bgColorInt == cInt && wallpaperUri == null,
+                                    onClick = {
+                                        wallpaperUri = null
+                                        bgColorInt = cInt
+                                        SmsChatCustomizationManager.setWallpaperUri(prefs, effectiveAddress, null)
+                                        SmsChatCustomizationManager.setBackgroundColor(prefs, effectiveAddress, cInt)
+                                    }
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { showBgColorPicker = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Outlined.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Custom Color", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-
-                    // RGB Color Picker Box for Background
-                    RgbColorPickerBox(
-                        initialColor = bgColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.surface,
-                        onColorSelected = { selectedColor ->
-                            wallpaperUri = null
-                            val argb = selectedColor.toArgb()
-                            bgColorInt = argb
-                            SmsChatCustomizationManager.setWallpaperUri(prefs, effectiveAddress, null)
-                            SmsChatCustomizationManager.setBackgroundColor(prefs, effectiveAddress, argb)
-                        }
-                    )
                 }
             }
 
@@ -327,8 +387,6 @@ fun SmsChatCustomizationScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                var bubbleTab by remember { mutableIntStateOf(0) } // 0 = Outgoing, 1 = Incoming
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -408,42 +466,43 @@ fun SmsChatCustomizationScreen(
                         )
                     }
 
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(bubblePresets) { cInt ->
-                            val isSel = if (bubbleTab == 0) outgoingColorInt == cInt else incomingColorInt == cInt
-                            ColorSwatchCircle(
-                                color = Color(cInt),
-                                isSelected = isSel,
-                                onClick = {
-                                    if (bubbleTab == 0) {
-                                        outgoingColorInt = cInt
-                                        SmsChatCustomizationManager.setOutgoingBubbleColor(prefs, effectiveAddress, cInt)
-                                    } else {
-                                        incomingColorInt = cInt
-                                        SmsChatCustomizationManager.setIncomingBubbleColor(prefs, effectiveAddress, cInt)
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(bubblePresets) { cInt ->
+                                val isSel = if (bubbleTab == 0) outgoingColorInt == cInt else incomingColorInt == cInt
+                                ColorSwatchCircle(
+                                    color = Color(cInt),
+                                    isSelected = isSel,
+                                    onClick = {
+                                        if (bubbleTab == 0) {
+                                            outgoingColorInt = cInt
+                                            SmsChatCustomizationManager.setOutgoingBubbleColor(prefs, effectiveAddress, cInt)
+                                        } else {
+                                            incomingColorInt = cInt
+                                            SmsChatCustomizationManager.setIncomingBubbleColor(prefs, effectiveAddress, cInt)
+                                        }
                                     }
-                                }
-                            )
-                        }
-                    }
-
-                    // RGB Color Picker Box for Bubbles
-                    RgbColorPickerBox(
-                        initialColor = currentColor,
-                        onColorSelected = { selColor ->
-                            val argb = selColor.toArgb()
-                            if (bubbleTab == 0) {
-                                outgoingColorInt = argb
-                                SmsChatCustomizationManager.setOutgoingBubbleColor(prefs, effectiveAddress, argb)
-                            } else {
-                                incomingColorInt = argb
-                                SmsChatCustomizationManager.setIncomingBubbleColor(prefs, effectiveAddress, argb)
+                                )
                             }
                         }
-                    )
+
+                        OutlinedButton(
+                            onClick = { showBubbleColorPicker = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Outlined.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Custom Color", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
 
@@ -600,10 +659,10 @@ fun SmsChatCustomizationScreen(
                 }
             }
 
-            // ── Section 6: Translucent & Blur Styling (Telegram Style) ───────────
+            // ── Section 5: Liquid Glass & Blur Effects ───────────────────────────
             CustomizationSectionHeader(
-                title = "Translucent & Blur Styling",
-                icon = Icons.Outlined.BlurOn
+                title = "Liquid Glass & Blur Effects",
+                icon = Icons.Outlined.AutoAwesome
             )
 
             Surface(
@@ -618,61 +677,206 @@ fun SmsChatCustomizationScreen(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Translucent Bars Switch
+                    // Mode Tabs: Material You Liquid Glass vs Blur Effects
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Translucent & blur chat bars",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Telegram-style frosted glass effect on top bar & message input bar",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = isTranslucentBars,
-                            onCheckedChange = { checked ->
-                                isTranslucentBars = checked
-                                SmsChatCustomizationManager.setTranslucentBars(prefs, effectiveAddress, checked)
-                            }
+                        FilterChip(
+                            selected = selectedEffectTab == 0,
+                            onClick = { selectedEffectTab = 0 },
+                            label = { Text("Material You Liquid Glass", style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = if (selectedEffectTab == 0) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = selectedEffectTab == 1,
+                            onClick = { selectedEffectTab = 1 },
+                            label = { Text("Blur Effects", style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = if (selectedEffectTab == 1) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            modifier = Modifier.weight(1f)
                         )
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    // Translucent Bubbles Switch
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Translucent & blur message bubbles",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Telegram-style semi-transparent message bubbles with subtle border",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (selectedEffectTab == 0) {
+                        // Master Switch: Liquid Glass
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Material You Liquid Glass",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Real-time distortion, refraction & chromatic highlight across chat",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = isLgMaster,
+                                onCheckedChange = { checked ->
+                                    isLgMaster = checked
+                                    SmsChatCustomizationManager.setLiquidGlassMasterEnabled(prefs, effectiveAddress, checked)
+                                    isTranslucentBars = SmsChatCustomizationManager.isTranslucentBars(prefs, effectiveAddress)
+                                    isTranslucentBubbles = SmsChatCustomizationManager.isTranslucentBubbles(prefs, effectiveAddress)
+                                }
                             )
                         }
-                        Switch(
-                            checked = isTranslucentBubbles,
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                        Text(
+                            text = "Elements",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+
+                        // Chat Top Bar
+                        ChatEffectElementRow(
+                            title = "Chat Top Bar",
+                            subtitle = "Liquid glass distortion on conversation header",
+                            icon = Icons.Outlined.VerticalAlignTop,
+                            enabled = isLgMaster,
+                            checked = isLgTopBar,
                             onCheckedChange = { checked ->
-                                isTranslucentBubbles = checked
-                                SmsChatCustomizationManager.setTranslucentBubbles(prefs, effectiveAddress, checked)
+                                isLgTopBar = checked
+                                SmsChatCustomizationManager.setElementLgEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR, checked)
+                                isTranslucentBars = SmsChatCustomizationManager.isTranslucentBars(prefs, effectiveAddress)
+                            },
+                            onConfigureClick = { configuringLgElementKey = SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR }
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                        // Chat Bottom Bar
+                        ChatEffectElementRow(
+                            title = "Chat Bottom Bar",
+                            subtitle = "Liquid glass distortion on message input bar",
+                            icon = Icons.Outlined.VerticalAlignBottom,
+                            enabled = isLgMaster,
+                            checked = isLgBottomBar,
+                            onCheckedChange = { checked ->
+                                isLgBottomBar = checked
+                                SmsChatCustomizationManager.setElementLgEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR, checked)
+                                isTranslucentBars = SmsChatCustomizationManager.isTranslucentBars(prefs, effectiveAddress)
+                            },
+                            onConfigureClick = { configuringLgElementKey = SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR }
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                        // Message Bubbles
+                        ChatEffectElementRow(
+                            title = "Message Bubbles",
+                            subtitle = "Frosted translucent glass with chromatic edge highlights",
+                            icon = Icons.Outlined.ChatBubbleOutline,
+                            enabled = isLgMaster,
+                            checked = isLgBubbles,
+                            onCheckedChange = { checked ->
+                                isLgBubbles = checked
+                                SmsChatCustomizationManager.setElementLgEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_BUBBLES, checked)
+                                isTranslucentBubbles = SmsChatCustomizationManager.isTranslucentBubbles(prefs, effectiveAddress)
+                            },
+                            onConfigureClick = { configuringLgElementKey = SmsChatCustomizationManager.ELEMENT_CHAT_BUBBLES }
+                        )
+                    } else {
+                        // Master Switch: Blur Effects
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Material Blur Effects",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Frosted glass blur across selected chat UI elements",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
+                            Switch(
+                                checked = isBlurMaster,
+                                onCheckedChange = { checked ->
+                                    isBlurMaster = checked
+                                    SmsChatCustomizationManager.setBlurEffectsMasterEnabled(prefs, effectiveAddress, checked)
+                                    isTranslucentBars = SmsChatCustomizationManager.isTranslucentBars(prefs, effectiveAddress)
+                                    isTranslucentBubbles = SmsChatCustomizationManager.isTranslucentBubbles(prefs, effectiveAddress)
+                                }
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                        Text(
+                            text = "Elements",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+
+                        // Chat Top Bar
+                        ChatEffectElementRow(
+                            title = "Chat Top Bar",
+                            subtitle = "Frosted blur on conversation header",
+                            icon = Icons.Outlined.VerticalAlignTop,
+                            enabled = isBlurMaster,
+                            checked = isBlurTopBar,
+                            onCheckedChange = { checked ->
+                                isBlurTopBar = checked
+                                SmsChatCustomizationManager.setElementBlurEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR, checked)
+                                isTranslucentBars = SmsChatCustomizationManager.isTranslucentBars(prefs, effectiveAddress)
+                            },
+                            onConfigureClick = { configuringBlurElementKey = SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR }
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                        // Chat Bottom Bar
+                        ChatEffectElementRow(
+                            title = "Chat Bottom Bar",
+                            subtitle = "Frosted blur on message input bar",
+                            icon = Icons.Outlined.VerticalAlignBottom,
+                            enabled = isBlurMaster,
+                            checked = isBlurBottomBar,
+                            onCheckedChange = { checked ->
+                                isBlurBottomBar = checked
+                                SmsChatCustomizationManager.setElementBlurEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR, checked)
+                                isTranslucentBars = SmsChatCustomizationManager.isTranslucentBars(prefs, effectiveAddress)
+                            },
+                            onConfigureClick = { configuringBlurElementKey = SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR }
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                        // Message Bubbles
+                        ChatEffectElementRow(
+                            title = "Message Bubbles",
+                            subtitle = "Frosted translucent blur on message bubbles",
+                            icon = Icons.Outlined.ChatBubbleOutline,
+                            enabled = isBlurMaster,
+                            checked = isBlurBubbles,
+                            onCheckedChange = { checked ->
+                                isBlurBubbles = checked
+                                SmsChatCustomizationManager.setElementBlurEnabled(prefs, effectiveAddress, SmsChatCustomizationManager.ELEMENT_CHAT_BUBBLES, checked)
+                                isTranslucentBubbles = SmsChatCustomizationManager.isTranslucentBubbles(prefs, effectiveAddress)
+                            },
+                            onConfigureClick = { configuringBlurElementKey = SmsChatCustomizationManager.ELEMENT_CHAT_BUBBLES }
                         )
                     }
                 }
@@ -680,6 +884,76 @@ fun SmsChatCustomizationScreen(
 
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (showBgColorPicker) {
+        FloatingColorPickerDialog(
+            initialColor = bgColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.surface,
+            onDismiss = { showBgColorPicker = false },
+            onColorSelected = { selColor ->
+                wallpaperUri = null
+                val argb = selColor.toArgb()
+                bgColorInt = argb
+                SmsChatCustomizationManager.setWallpaperUri(prefs, effectiveAddress, null)
+                SmsChatCustomizationManager.setBackgroundColor(prefs, effectiveAddress, argb)
+                showBgColorPicker = false
+            }
+        )
+    }
+
+    if (showBubbleColorPicker) {
+        val currentBubbleColor = if (bubbleTab == 0) {
+            outgoingColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.primaryContainer
+        } else {
+            incomingColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceVariant
+        }
+        FloatingColorPickerDialog(
+            initialColor = currentBubbleColor,
+            onDismiss = { showBubbleColorPicker = false },
+            onColorSelected = { selColor ->
+                val argb = selColor.toArgb()
+                if (bubbleTab == 0) {
+                    outgoingColorInt = argb
+                    SmsChatCustomizationManager.setOutgoingBubbleColor(prefs, effectiveAddress, argb)
+                } else {
+                    incomingColorInt = argb
+                    SmsChatCustomizationManager.setIncomingBubbleColor(prefs, effectiveAddress, argb)
+                }
+                showBubbleColorPicker = false
+            }
+        )
+    }
+
+    if (configuringLgElementKey != null) {
+        val key = configuringLgElementKey!!
+        val title = when (key) {
+            SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR -> "Chat Top Bar"
+            SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR -> "Chat Bottom Bar"
+            else -> "Message Bubbles"
+        }
+        ChatLiquidGlassConfigDialog(
+            elementKey = key,
+            elementTitle = title,
+            prefs = prefs,
+            effectiveAddress = effectiveAddress,
+            onDismiss = { configuringLgElementKey = null }
+        )
+    }
+
+    if (configuringBlurElementKey != null) {
+        val key = configuringBlurElementKey!!
+        val title = when (key) {
+            SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR -> "Chat Top Bar"
+            SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR -> "Chat Bottom Bar"
+            else -> "Message Bubbles"
+        }
+        ChatBlurConfigDialog(
+            elementKey = key,
+            elementTitle = title,
+            prefs = prefs,
+            effectiveAddress = effectiveAddress,
+            onDismiss = { configuringBlurElementKey = null }
+        )
     }
 }
 
@@ -900,100 +1174,591 @@ private fun Color.luminance(): Float {
 }
 
 @Composable
-private fun RgbColorPickerBox(
-    initialColor: Color,
-    onColorSelected: (Color) -> Unit
+private fun ChatEffectElementRow(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onConfigureClick: () -> Unit
 ) {
-    var red by remember(initialColor) { mutableFloatStateOf(initialColor.red * 255f) }
-    var green by remember(initialColor) { mutableFloatStateOf(initialColor.green * 255f) }
-    var blue by remember(initialColor) { mutableFloatStateOf(initialColor.blue * 255f) }
-
-    val activeColor = remember(red, green, blue) {
-        Color(red.roundToInt() / 255f, green.roundToInt() / 255f, blue.roundToInt() / 255f)
-    }
-
-    val hexString = remember(red, green, blue) {
-        String.format("#%02X%02X%02X", red.roundToInt(), green.roundToInt(), blue.roundToInt())
-    }
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (enabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Spacer(Modifier.width(12.dp))
+
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .weight(1f)
+                .clickable(enabled = enabled, onClick = onConfigureClick)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            )
+        }
+
+        IconButton(
+            onClick = onConfigureClick,
+            enabled = enabled
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                contentDescription = "Configure $title",
+                modifier = Modifier.size(16.dp),
+                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            )
+        }
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
+    }
+}
+
+@Composable
+private fun ChatEffectElementPreview(
+    elementTitle: String,
+    blurRadius: Float,
+    refractionHeight: Float? = null,
+    refractionAmount: Float? = null,
+    chromaticAberration: Boolean = false,
+    depthEffect: Boolean = false,
+    saturation: Float,
+    brightness: Float = 0f
+) {
+    val previewBackdrop = rememberLayerBackdrop()
+    val density = LocalDensity.current.density
+    val isAndroidS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val previewShape = RoundedCornerShape(16.dp)
+
+    val effectModifier = if (isAndroidS) {
+        Modifier.drawBackdrop(
+            backdrop = previewBackdrop,
+            shape = { previewShape },
+            effects = {
+                colorControls(brightness = brightness, saturation = saturation)
+                if (blurRadius > 0f) blur(blurRadius * density)
+                if (refractionHeight != null && refractionAmount != null) {
+                    lens(
+                        refractionHeight = refractionHeight * density,
+                        refractionAmount = refractionAmount * density,
+                        chromaticAberration = chromaticAberration,
+                        depthEffect = depthEffect
+                    )
+                }
+            },
+            highlight = { Highlight.Default }
+        )
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(130.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(previewBackdrop)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF3F51B5),
+                            Color(0xFF009688),
+                            Color(0xFFFF9800),
+                            Color(0xFFE91E63)
+                        )
+                    )
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Swatch preview
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(activeColor)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                Text(
+                    text = "THE DIALER • SMS CHAT",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "RGB Sliders ($hexString)",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "R: ${red.roundToInt()}  G: ${green.roundToInt()}  B: ${blue.roundToInt()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Button(
-                    onClick = { onColorSelected(activeColor) },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(8.dp)
+                Text(
+                    text = "Sample background text behind $elementTitle",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.95f)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Apply", style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = "Real-time Live Preview",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(Color(0xFFFFEB3B)))
+                        Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(Color(0xFFE91E63)))
+                        Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(Color(0xFF00E676)))
+                    }
                 }
             }
+        }
 
-            // Red Slider
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("R", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFFEF5350), modifier = Modifier.width(20.dp))
-                Slider(
-                    value = red,
-                    onValueChange = { red = it },
-                    valueRange = 0f..255f,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Green Slider
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("G", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFF66BB6A), modifier = Modifier.width(20.dp))
-                Slider(
-                    value = green,
-                    onValueChange = { green = it },
-                    valueRange = 0f..255f,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Blue Slider
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("B", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFF42A5F5), modifier = Modifier.width(20.dp))
-                Slider(
-                    value = blue,
-                    onValueChange = { blue = it },
-                    valueRange = 0f..255f,
-                    modifier = Modifier.weight(1f)
-                )
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = previewShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
+                tonalElevation = 2.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .height(48.dp)
+                    .fillMaxWidth(0.82f)
+                    .then(effectModifier)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = elementTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun ChatLiquidGlassConfigDialog(
+    elementKey: String,
+    elementTitle: String,
+    prefs: PreferenceManager,
+    effectiveAddress: String?,
+    onDismiss: () -> Unit
+) {
+    val initialConfig = remember(elementKey) {
+        SmsChatCustomizationManager.getElementLgConfig(prefs, effectiveAddress, elementKey)
+    }
+    var blurRadius by remember(elementKey) { mutableFloatStateOf(initialConfig.blurRadiusDp) }
+    var refractionHeight by remember(elementKey) { mutableFloatStateOf(initialConfig.refractionHeightDp) }
+    var refractionAmount by remember(elementKey) { mutableFloatStateOf(initialConfig.refractionAmountDp) }
+    var saturation by remember(elementKey) { mutableFloatStateOf(initialConfig.saturation) }
+    var brightness by remember(elementKey) { mutableFloatStateOf(initialConfig.brightness) }
+    var chromaticAberration by remember(elementKey) { mutableStateOf(initialConfig.chromaticAberration) }
+    var depthEffect by remember(elementKey) { mutableStateOf(initialConfig.depthEffect) }
+
+    fun syncPrefs() {
+        SmsChatCustomizationManager.setElementLgConfig(
+            prefs,
+            effectiveAddress,
+            elementKey,
+            LiquidGlassElementConfig(
+                blurRadiusDp = blurRadius,
+                refractionHeightDp = refractionHeight,
+                refractionAmountDp = refractionAmount,
+                chromaticAberration = chromaticAberration,
+                depthEffect = depthEffect,
+                saturation = saturation,
+                brightness = brightness
+            )
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "$elementTitle Glass",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ChatEffectElementPreview(
+                    elementTitle = elementTitle,
+                    blurRadius = blurRadius,
+                    refractionHeight = refractionHeight,
+                    refractionAmount = refractionAmount,
+                    chromaticAberration = chromaticAberration,
+                    depthEffect = depthEffect,
+                    saturation = saturation,
+                    brightness = brightness
+                )
+
+                // Blur Radius
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Blur Radius", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${String.format("%.1f", blurRadius)} dp",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = blurRadius,
+                        onValueChange = {
+                            blurRadius = it
+                            syncPrefs()
+                        },
+                        valueRange = 0f..32f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Refraction Height
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Refraction Height", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${String.format("%.1f", refractionHeight)} dp",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = refractionHeight,
+                        onValueChange = {
+                            refractionHeight = it
+                            syncPrefs()
+                        },
+                        valueRange = 0f..60f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Refraction Amount
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Refraction Amount", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${String.format("%.1f", refractionAmount)} dp",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = refractionAmount,
+                        onValueChange = {
+                            refractionAmount = it
+                            syncPrefs()
+                        },
+                        valueRange = 0f..300f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Saturation
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Color Saturation", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${String.format("%.2f", saturation)}x",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = saturation,
+                        onValueChange = {
+                            saturation = it
+                            syncPrefs()
+                        },
+                        valueRange = 0.5f..2.5f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Brightness
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Brightness", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            String.format("%.2f", brightness),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = brightness,
+                        onValueChange = {
+                            brightness = it
+                            syncPrefs()
+                        },
+                        valueRange = -0.5f..0.5f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                // Chromatic Aberration
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Chromatic Aberration", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text("Color dispersion on refraction edges", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = chromaticAberration,
+                        onCheckedChange = {
+                            chromaticAberration = it
+                            syncPrefs()
+                        }
+                    )
+                }
+
+                // Depth Effect
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Depth Effect", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text("Simulates 3D curved lens refraction", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = depthEffect,
+                        onCheckedChange = {
+                            depthEffect = it
+                            syncPrefs()
+                        }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    val def = prefs.getLiquidGlassDefaultConfig(elementKey)
+                    blurRadius = def.blurRadiusDp
+                    refractionHeight = def.refractionHeightDp
+                    refractionAmount = def.refractionAmountDp
+                    saturation = def.saturation
+                    brightness = def.brightness
+                    chromaticAberration = def.chromaticAberration
+                    depthEffect = def.depthEffect
+                    syncPrefs()
+                }
+            ) {
+                Text("Reset")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ChatBlurConfigDialog(
+    elementKey: String,
+    elementTitle: String,
+    prefs: PreferenceManager,
+    effectiveAddress: String?,
+    onDismiss: () -> Unit
+) {
+    val initialConfig = remember(elementKey) {
+        SmsChatCustomizationManager.getElementBlurConfig(prefs, effectiveAddress, elementKey)
+    }
+    var blurRadius by remember(elementKey) { mutableFloatStateOf(initialConfig.blurRadiusDp) }
+    var saturation by remember(elementKey) { mutableFloatStateOf(initialConfig.saturation) }
+
+    fun syncPrefs() {
+        SmsChatCustomizationManager.setElementBlurConfig(
+            prefs,
+            effectiveAddress,
+            elementKey,
+            BlurElementConfig(
+                blurRadiusDp = blurRadius,
+                saturation = saturation
+            )
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "$elementTitle Blur",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ChatEffectElementPreview(
+                    elementTitle = elementTitle,
+                    blurRadius = blurRadius,
+                    saturation = saturation
+                )
+
+                // Blur Radius
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Blur Radius", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${String.format("%.1f", blurRadius)} dp",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = blurRadius,
+                        onValueChange = {
+                            blurRadius = it
+                            syncPrefs()
+                        },
+                        valueRange = 0f..60f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Saturation
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Color Saturation", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${String.format("%.2f", saturation)}x",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = saturation,
+                        onValueChange = {
+                            saturation = it
+                            syncPrefs()
+                        },
+                        valueRange = 0.5f..2.5f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    val def = prefs.getBlurDefaultConfig(elementKey)
+                    blurRadius = def.blurRadiusDp
+                    saturation = def.saturation
+                    syncPrefs()
+                }
+            ) {
+                Text("Reset")
+            }
+        }
+    )
 }
