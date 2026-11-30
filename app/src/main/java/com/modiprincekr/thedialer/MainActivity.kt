@@ -559,6 +559,7 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
+                com.modiprincekr.thedialer.view.components.LiquidRippleContainer(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.fillMaxSize()) {
 
                     // Main content — blurred when locked
@@ -645,6 +646,23 @@ class MainActivity : FragmentActivity() {
                         } else {
                             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                         }
+                    }
+
+                    var previousRouteForRipple by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(currentDest?.route) {
+                        val route = currentDest?.route
+                        if (route != null && previousRouteForRipple != null && route != previousRouteForRipple) {
+                            val rippleActive = prefs2.getBoolean(PreferenceManager.KEY_RIPPLE_ANIMATION, true)
+                            val sectionTrigger = prefs2.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SECTION_CHANGE, true)
+                            if (rippleActive && sectionTrigger) {
+                                val dm = resources.displayMetrics
+                                com.modiprincekr.thedialer.view.components.LiquidRippleController.trigger(
+                                    dm.widthPixels / 2f,
+                                    dm.heightPixels / 2f
+                                )
+                            }
+                        }
+                        previousRouteForRipple = route
                     }
                     val showNotesRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES, true) }
                     val showAlternateRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE, true) }
@@ -988,6 +1006,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 } // end outer Box
+                } // end LiquidRippleContainer
 
                 if (showSimPicker && pendingSimPickerNumber != null) {
                     SimPickerDialog(
@@ -1201,7 +1220,7 @@ class MainActivity : FragmentActivity() {
 
         val prefs = GlobalContext.get().get<PreferenceManager>()
         val biometricType = prefs.getString(PreferenceManager.KEY_BIOMETRICS_TYPE, "") ?: ""
-        val isCallGated = biometricType.isNotEmpty() && prefs.shouldGateCallWithBiometric(cleanNumber)
+        val isCallGated = biometricType.isNotEmpty() && prefs.shouldGateOutgoingCallWithBiometric(cleanNumber)
         val appLockEnabled = prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_APP_LOCK, false)
         val isAppGated = biometricType.isNotEmpty() && appLockEnabled && !isAppUnlocked
 

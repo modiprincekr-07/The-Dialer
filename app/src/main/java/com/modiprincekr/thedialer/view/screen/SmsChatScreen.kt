@@ -22,6 +22,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +41,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.LocationOn
 import com.modiprincekr.thedialer.controller.FloatingSmsService
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import androidx.compose.material3.*
@@ -308,6 +316,118 @@ fun SmsChatScreen(
         }
     }
 
+    // Gboard GIF & Sticker content receiver
+    val gboardContentReceiver = remember {
+        object : ReceiveContentListener {
+            override fun onReceive(transferableContent: androidx.compose.foundation.content.TransferableContent): androidx.compose.foundation.content.TransferableContent? {
+                if (transferableContent.hasMediaType(MediaType.Image)) {
+                    return transferableContent.consume { item ->
+                        val itemUri = item.uri
+                        if (itemUri != null) {
+                            val mime = context.contentResolver.getType(itemUri) ?: "image/gif"
+                            attachedUri = itemUri
+                            attachedMimeType = mime
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
+                return transferableContent
+            }
+        }
+    }
+
+    // Location sharing helpers
+    fun fetchAndAttachLocation() {
+        coroutineScope.launch(Dispatchers.IO) {
+            try {
+                val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+                val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+                if (!hasFine && !hasCoarse) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, "Location permission required to share location", Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+
+                val gpsLoc = try { lm?.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER) } catch (_: Throwable) { null }
+                val netLoc = try { lm?.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER) } catch (_: Throwable) { null }
+                val passLoc = try { lm?.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER) } catch (_: Throwable) { null }
+
+                val loc = listOfNotNull(gpsLoc, netLoc, passLoc).maxByOrNull { it.time }
+
+                if (loc == null) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, "Could not acquire current location. Please turn on GPS.", Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+
+                val lat = loc.latitude
+                val lng = loc.longitude
+
+                var addressName = ""
+                try {
+                    val geocoder = android.location.Geocoder(context, Locale.getDefault())
+                    val addresses = geocoder.getFromLocation(lat, lng, 1)
+                    if (!addresses.isNullOrEmpty()) {
+                        val addr = addresses[0]
+                        val parts = listOfNotNull(
+                            addr.featureName,
+                            addr.thoroughfare,
+                            addr.subLocality,
+                            addr.locality,
+                            addr.adminArea
+                        ).distinct()
+                        addressName = parts.joinToString(", ")
+                    }
+                } catch (_: Throwable) {}
+
+                val locationText = if (addressName.isNotBlank()) {
+                    "📍 $addressName\nhttps://maps.google.com/?q=$lat,$lng"
+                } else {
+                    "📍 Location: $lat, $lng\nhttps://maps.google.com/?q=$lat,$lng"
+                }
+
+                withContext(Dispatchers.Main) {
+                    messageText = if (messageText.isBlank()) locationText else "$messageText\n$locationText"
+                    performAppHaptic(context, "light")
+                }
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Location failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val granted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            fetchAndAttachLocation()
+        } else {
+            Toast.makeText(context, "Location permission was denied", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun shareLocation() {
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            fetchAndAttachLocation()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
+        }
+    }
+
     // Voice recording state
     var isVoiceRecording by remember { mutableStateOf(false) }
     var isVoicePaused by remember { mutableStateOf(false) }
@@ -318,7 +438,7 @@ fun SmsChatScreen(
 
     fun startVoiceRecord() {
         try {
-            val f = File(context.cacheDir, "voice_msg_${System.currentTimeMillis()}.m4a")
+            val f = File(context.cacheDir, "voice_msg_${System.currentTimeMillis()}.amr")
             voiceOutputFile = f
             val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
@@ -327,10 +447,17 @@ fun SmsChatScreen(
                 MediaRecorder()
             }
             recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            recorder.setAudioEncodingBitRate(128000)
-            recorder.setAudioSamplingRate(44100)
+            try {
+                recorder.setOutputFormat(MediaRecorder.OutputFormat.AMR_WB)
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_WB)
+                recorder.setAudioSamplingRate(16000)
+                recorder.setAudioEncodingBitRate(23850)
+            } catch (_: Throwable) {
+                recorder.setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB)
+                recorder.setAudioSamplingRate(8000)
+                recorder.setAudioEncodingBitRate(12200)
+            }
             recorder.setOutputFile(f.absolutePath)
             recorder.prepare()
             recorder.start()
@@ -366,7 +493,7 @@ fun SmsChatScreen(
             voiceOutputFile?.let { f ->
                 if (f.exists() && f.length() > 0) {
                     attachedUri = Uri.fromFile(f)
-                    attachedMimeType = "audio/m4a"
+                    attachedMimeType = "audio/amr"
                 }
             }
         }
@@ -521,9 +648,33 @@ fun SmsChatScreen(
 
     // Scheduled SMS state
     var showScheduleDialog by remember { mutableStateOf(false) }
-    var scheduledVersion by remember { mutableIntStateOf(0) }
-    val scheduledMessages = remember(scheduledVersion, effectiveThreadId, address) {
+    var showScheduledPopup by remember { mutableStateOf(false) }
+    val scheduledRepoVersion by ScheduledSmsManager.version.collectAsState()
+    val scheduledMessages = remember(scheduledRepoVersion, effectiveThreadId, address) {
         ScheduledSmsManager.getEntriesForThreadOrAddress(prefs, effectiveThreadId, address)
+    }
+
+    var currentTickerTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(scheduledMessages) {
+        if (scheduledMessages.isEmpty()) {
+            showScheduledPopup = false
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            delay(1000)
+            val now = System.currentTimeMillis()
+            currentTickerTime = now
+            val due = scheduledMessages.filter { it.scheduledTime <= now }
+            if (due.isNotEmpty()) {
+                due.forEach { entry ->
+                    ScheduledSmsManager.removeEntry(context, prefs, entry.id)
+                    doSendMessage(entry.body)
+                }
+                if (scheduledMessages.size <= due.size) {
+                    showScheduledPopup = false
+                }
+            }
+        }
     }
 
     fun scheduleMessageAt(timestamp: Long, subIdToUse: Int? = selectedSubId) {
@@ -673,7 +824,7 @@ fun SmsChatScreen(
     Scaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = Color.Transparent
     ) { _ ->
         Box(
             modifier = Modifier
@@ -793,11 +944,15 @@ fun SmsChatScreen(
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
             ) {
-                Surface(
+                com.modiprincekr.thedialer.view.components.LiquidGlassPanel(
                     modifier = Modifier.fillMaxWidth(),
-                    color = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.78f) else MaterialTheme.colorScheme.surface,
-                    border = if (isTranslucentBars) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
-                    shadowElevation = 0.dp
+                    shape = androidx.compose.ui.graphics.RectangleShape,
+                    tintColor = MaterialTheme.colorScheme.surface,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    blurRadius = 20.dp,
+                    isGlassActive = isTranslucentBars,
+                    isBlurActive = isTranslucentBars,
+                    showSpecularSheen = isTranslucentBars
                 ) {
                     AnimatedContent(
                         targetState = isSelectionMode,
@@ -968,12 +1123,12 @@ fun SmsChatScreen(
                     actions = {
                         // Top-Bar Wavy Circular Countdown Timer Button for Scheduled SMS
                         if (scheduledMessages.isNotEmpty()) {
-                            var showScheduledPopup by remember { mutableStateOf(false) }
-                            val nearestScheduled = remember(scheduledMessages) {
-                                scheduledMessages.minByOrNull { it.scheduledTime }
+                            val nearestScheduled = remember(scheduledMessages, currentTickerTime) {
+                                scheduledMessages.filter { it.scheduledTime > currentTickerTime }.minByOrNull { it.scheduledTime }
+                                    ?: scheduledMessages.minByOrNull { it.scheduledTime }
                             }
-                            val remainingMs = remember(nearestScheduled, System.currentTimeMillis()) {
-                                maxOf(0L, (nearestScheduled?.scheduledTime ?: 0L) - System.currentTimeMillis())
+                            val remainingMs = remember(nearestScheduled, currentTickerTime) {
+                                maxOf(0L, (nearestScheduled?.scheduledTime ?: 0L) - currentTickerTime)
                             }
                             val countdownLabel = remember(remainingMs) {
                                 val totalSec = remainingMs / 1000
@@ -1562,22 +1717,24 @@ fun SmsChatScreen(
             }
         }
 
-        // Bottom Input Bar
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.78f) else Color.Transparent,
-            border = if (isTranslucentBars) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
-            shadowElevation = 0.dp
+        // Bottom Input Bar with Liquid Glass & Frosted Blur
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
         ) {
-            Surface(
+            com.modiprincekr.thedialer.view.components.LiquidGlassPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isTranslucentBars) 0.88f else 1.0f),
-                tonalElevation = 2.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                accentColor = MaterialTheme.colorScheme.primary,
+                blurRadius = 20.dp,
+                isGlassActive = isTranslucentBars,
+                isBlurActive = isTranslucentBars,
+                showSpecularSheen = isTranslucentBars
             ) {
                 if (isVoiceRecording) {
                     // Expressive Recording Bar
@@ -1680,7 +1837,7 @@ fun SmsChatScreen(
                                                 address = address,
                                                 body = messageText.trim(),
                                                 attachmentUri = Uri.fromFile(f),
-                                                contentType = "audio/m4a",
+                                                contentType = "audio/amr",
                                                 subId = selectedSubId
                                             )
                                             messageText = ""
@@ -1723,26 +1880,12 @@ fun SmsChatScreen(
                             )
                         }
 
-                        if (showStt) {
-                            IconButton(
-                                onClick = {
-                                    VoiceSearchHelper.launchVoiceSearch(context, sttLauncher)
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Mic,
-                                    contentDescription = "Speech to Text",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
                         TextField(
                             value = messageText,
                             onValueChange = { messageText = it },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .contentReceiver(gboardContentReceiver),
                             placeholder = { Text(if (attachedUri != null) "Add a caption..." else "Text message") },
                             maxLines = 5,
                             colors = TextFieldDefaults.colors(
@@ -1938,12 +2081,12 @@ fun SmsChatScreen(
                     )
 
                     AttachmentOptionItem(
-                        icon = Icons.Outlined.Gif,
-                        label = "GIFs",
-                        color = Color(0xFFFF9800),
+                        icon = Icons.Rounded.LocationOn,
+                        label = "Location",
+                        color = Color(0xFFFF5722),
                         onClick = {
                             showAttachmentSheet = false
-                            gifLauncher.launch("image/gif")
+                            shareLocation()
                         }
                     )
 
@@ -2268,15 +2411,14 @@ private fun ChatBubble(
             )
         }
 
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (isOut) 16.dp else 4.dp,
-                bottomEnd = if (isOut) 4.dp else 16.dp
-            ),
-            border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else if (isTranslucentBubbles) BorderStroke(1.dp, bubbleColor.copy(alpha = 0.45f)) else null,
-            color = if (isTranslucentBubbles) bubbleColor.copy(alpha = 0.76f) else bubbleColor,
+        val bubbleShape = RoundedCornerShape(
+            topStart = 16.dp,
+            topEnd = 16.dp,
+            bottomStart = if (isOut) 16.dp else 4.dp,
+            bottomEnd = if (isOut) 4.dp else 16.dp
+        )
+
+        com.modiprincekr.thedialer.view.components.LiquidGlassPanel(
             modifier = Modifier
                 .widthIn(max = 300.dp)
                 .combinedClickable(
@@ -2292,7 +2434,14 @@ private fun ChatBubble(
                             onBubbleClick()
                         }
                     }
-                )
+                ),
+            shape = bubbleShape,
+            tintColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
+            accentColor = if (isOut) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+            blurRadius = 0.dp,
+            isGlassActive = isTranslucentBubbles,
+            isBlurActive = false,
+            showSpecularSheen = isTranslucentBubbles
         ) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 // MMS Image and Audio attachments
@@ -2361,15 +2510,17 @@ private fun ChatBubble(
                         color = timeColor
                     )
                     if (isOut) {
-                        val iconVector = when (message.deliveryStatus) {
-                            0 -> Icons.Default.DoneAll // Delivered
-                            else -> Icons.Default.Check // Sent
+                        val isDelivered = message.deliveryStatus == 0 || (message.isMms && (message.read || message.deliveryStatus == 0))
+                        val iconVector = if (isDelivered) {
+                            Icons.Rounded.DoneAll // Double-check (✓✓)
+                        } else {
+                            Icons.Rounded.Check // Single check (✓)
                         }
                         Icon(
                             imageVector = iconVector,
-                            contentDescription = "Status",
-                            tint = timeColor,
-                            modifier = Modifier.size(12.dp)
+                            contentDescription = if (isDelivered) "Delivered" else "Sent",
+                            tint = if (isDelivered) Color(0xFF4CAF50) else timeColor,
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }

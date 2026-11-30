@@ -195,6 +195,12 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
         prefs.getBoolean(PreferenceManager.KEY_RATE_REVIEW_HIDDEN_SECRET, false)
     }
     var scrollAnimation     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SCROLL_ANIMATION, true)) }
+    var rippleAnimation     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_ANIMATION, true)) }
+    var rippleAmount        by remember { mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_RIPPLE_AMOUNT, 1.0f)) }
+    var rippleSingleTap     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SINGLE_TAP, true)) }
+    var rippleLongPress     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_LONG_PRESS, true)) }
+    var rippleBeforeScroll  by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_BEFORE_SCROLL, true)) }
+    var rippleSectionChange by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SECTION_CHANGE, true)) }
     var materialThemeStyle  by remember { mutableStateOf(prefs.getMaterialTheme()) }
     var animationStyle      by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_ANIMATION_STYLE, PreferenceManager.ANIMATION_STYLE_ZOOM) ?: PreferenceManager.ANIMATION_STYLE_ZOOM) }
     var showAnimationStyleDialog by remember { mutableStateOf(false) }
@@ -1695,6 +1701,149 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         prefs.setBoolean(PreferenceManager.KEY_SCROLL_ANIMATION, it)
                                     }
                                 )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            RivoExpressiveCard {
+                                RivoSwitchListItem(
+                                    headline = "Ripple Animation",
+                                    supporting = "Full-screen liquid distortion ripple wave on touch & transitions",
+                                    leadingIcon = Icons.Outlined.WaterDrop,
+                                    iconContainerColor = Color(0xFF00BCD4),
+                                    checked = rippleAnimation,
+                                    modifier = Modifier.settingsSearchHighlight("ripple_animation", highlightedKey) { highlightedKey = null },
+                                    onCheckedChange = {
+                                        rippleAnimation = it
+                                        prefs.setBoolean(PreferenceManager.KEY_RIPPLE_ANIMATION, it)
+                                    }
+                                )
+                                AnimatedVisibility(
+                                    visible = rippleAnimation,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut()
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    ) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(bottom = 12.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text(
+                                                    text = "Ripple Amount",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Distortion wave amplitude & radius",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = String.format(java.util.Locale.US, "%.1fx", rippleAmount),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        rippleAmount = 1.0f
+                                                        prefs.setFloat(PreferenceManager.KEY_RIPPLE_AMOUNT, 1.0f)
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.RestartAlt,
+                                                        contentDescription = "Reset",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Slider(
+                                            value = rippleAmount,
+                                            onValueChange = { rippleAmount = (it * 10f).roundToInt() / 10f },
+                                            onValueChangeFinished = {
+                                                prefs.setFloat(PreferenceManager.KEY_RIPPLE_AMOUNT, rippleAmount)
+                                            },
+                                            valueRange = 0.2f..2.0f,
+                                            steps = 17,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(
+                                            text = "Trigger Events",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = rippleSingleTap,
+                                                onClick = {
+                                                    rippleSingleTap = !rippleSingleTap
+                                                    prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SINGLE_TAP, rippleSingleTap)
+                                                },
+                                                label = { Text("Single tap") }
+                                            )
+                                            FilterChip(
+                                                selected = rippleLongPress,
+                                                onClick = {
+                                                    rippleLongPress = !rippleLongPress
+                                                    prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_LONG_PRESS, rippleLongPress)
+                                                },
+                                                label = { Text("Long press") }
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = rippleBeforeScroll,
+                                                onClick = {
+                                                    rippleBeforeScroll = !rippleBeforeScroll
+                                                    prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_BEFORE_SCROLL, rippleBeforeScroll)
+                                                },
+                                                label = { Text("Before scroll") }
+                                            )
+                                            FilterChip(
+                                                selected = rippleSectionChange,
+                                                onClick = {
+                                                    rippleSectionChange = !rippleSectionChange
+                                                    prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SECTION_CHANGE, rippleSectionChange)
+                                                },
+                                                label = { Text("Tab or section change") }
+                                            )
+                                        }
+                                    }
+                                }
 
                             }
                             }

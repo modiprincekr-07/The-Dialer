@@ -161,7 +161,59 @@ fun AnswerStyleScreen(
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             // Background Layer
-                            if (hasCustomBg && bgFile != null) {
+                            if (currentAnswerStyle == PreferenceManager.ANSWER_STYLE_CALLING_CARD) {
+                                // Full Screen Calling Card displays contact's HD profile picture full-screen
+                                val pfpDir = remember { java.io.File(context.filesDir, "contact_pfp") }
+                                val samplePfpFile = remember {
+                                    pfpDir.listFiles { _, name -> name.endsWith(".jpg") || name.endsWith(".png") }?.firstOrNull()
+                                }
+                                if (samplePfpFile != null) {
+                                    AsyncImage(
+                                        model = samplePfpFile,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else if (hasCustomBg && bgFile != null) {
+                                    if (bgType == "video") {
+                                        LoopingVideoPlayer(
+                                            videoFile = bgFile,
+                                            videoSpeed = bgVideoSpeed,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        AsyncImage(
+                                            model = bgFile,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(
+                                                        Color(0xFF3949AB),
+                                                        Color(0xFF1E88E5),
+                                                        Color(0xFF00ACC1),
+                                                        Color(0xFF1A237E)
+                                                    )
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Person,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(90.dp)
+                                        )
+                                    }
+                                }
+                            } else if (hasCustomBg && bgFile != null) {
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     if (bgType == "video") {
                                         LoopingVideoPlayer(
@@ -229,7 +281,20 @@ fun AnswerStyleScreen(
 
                             // Incoming Call UI Mockup
                             if (currentAnswerStyle == PreferenceManager.ANSWER_STYLE_CALLING_CARD) {
-                                // Full Screen Calling Card Preview
+                                // Full Screen Calling Card Preview top & bottom scrims
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(70.dp)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color.Black.copy(alpha = 0.55f),
+                                                    Color.Transparent
+                                                )
+                                            )
+                                        )
+                                )
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()

@@ -379,6 +379,24 @@ fun makeCall(context: Context, number: String, accountHandle: PhoneAccountHandle
     }
 
     if (!skipConfirm) {
+        val prefManager = PreferenceManager(context)
+        if (prefManager.shouldGateOutgoingCallWithBiometric(sanitized)) {
+            val intent = Intent(context, com.modiprincekr.thedialer.view.screen.BiometricCallActivity::class.java).apply {
+                putExtra("NOTIFICATION_PENDING_ACTION", "PLACE_CALL")
+                putExtra("EXTRA_CALL_NUMBER", sanitized)
+                if (accountHandle != null) {
+                    putExtra("EXTRA_ACCOUNT_HANDLE", accountHandle)
+                }
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            try {
+                context.startActivity(intent)
+                return
+            } catch (e: Throwable) {
+                android.util.Log.e("EverDialerCall", "Failed to start BiometricCallActivity", e)
+            }
+        }
+
         val prefs = context.getSharedPreferences("rivo_prefs", Context.MODE_PRIVATE)
         if (prefs.getBoolean(PreferenceManager.KEY_CONFIRM_PLACING_CALL, false)) {
             val intent = Intent(context, com.modiprincekr.thedialer.view.screen.ConfirmCallActivity::class.java).apply {

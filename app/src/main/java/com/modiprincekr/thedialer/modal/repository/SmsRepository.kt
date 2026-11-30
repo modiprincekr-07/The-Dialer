@@ -553,14 +553,7 @@ class SmsRepository(
                 SmsManager.getDefault()
             }
 
-            val parts = smsManager.divideMessage(body)
-            if (parts.size > 1) {
-                smsManager.sendMultipartTextMessage(address, null, parts, null, null)
-            } else {
-                smsManager.sendTextMessage(address, null, body, null, null)
-            }
-
-            // Persist into Telephony.Sms.Sent
+            // Persist into Telephony.Sms.Sent first to obtain message ID/Uri for delivery tracking
             val threadId = try {
                 Telephony.Threads.getOrCreateThreadId(context, address)
             } catch (_: Throwable) {
@@ -573,6 +566,7 @@ class SmsRepository(
                 put(Telephony.Sms.DATE, System.currentTimeMillis())
                 put(Telephony.Sms.READ, 1)
                 put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT)
+                put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_PENDING) // 64 = pending delivery
                 if (threadId != null && threadId > 0) {
                     put(Telephony.Sms.THREAD_ID, threadId)
                 }
@@ -581,10 +575,33 @@ class SmsRepository(
                 }
             }
 
-            try {
+            val insertedUri = try {
                 contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
             } catch (_: Throwable) {
                 // Handled gracefully if app is not currently set as default SMS app
+                null
+            }
+
+            val msgId = insertedUri?.let { try { ContentUris.parseId(it) } catch (_: Throwable) { -1L } } ?: -1L
+            val deliveryIntent = PendingIntent.getBroadcast(
+                context,
+                (System.currentTimeMillis() % 100000).toInt(),
+                Intent(com.modiprincekr.thedialer.controller.sms.SmsDeliveredReceiver.ACTION_SMS_DELIVERED).apply {
+                    setPackage(context.packageName)
+                    if (insertedUri != null) putExtra(com.modiprincekr.thedialer.controller.sms.SmsDeliveredReceiver.EXTRA_MESSAGE_URI, insertedUri.toString())
+                    if (msgId > 0) putExtra(com.modiprincekr.thedialer.controller.sms.SmsDeliveredReceiver.EXTRA_MESSAGE_ID, msgId)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val parts = smsManager.divideMessage(body)
+            if (parts.size > 1) {
+                val deliveryIntents = ArrayList<PendingIntent>(parts.size).apply {
+                    repeat(parts.size) { add(deliveryIntent) }
+                }
+                smsManager.sendMultipartTextMessage(address, null, parts, null, deliveryIntents)
+            } else {
+                smsManager.sendTextMessage(address, null, body, null, deliveryIntent)
             }
 
             true
@@ -601,63 +618,14 @@ class SmsRepository(
         subId: Int?
     ): Boolean = withContext(Dispatchers.IO) {
         if (address.isBlank()) return@withContext false
-        try {
-            val threadId = try {
-                Telephony.Threads.getOrCreateThreadId(context, address)
-            } catch (_: Throwable) {
-                null
-            }
-
-            val mmsValues = ContentValues().apply {
-                put(Telephony.Mms.MESSAGE_BOX, Telephony.Mms.MESSAGE_BOX_SENT)
-                put(Telephony.Mms.DATE, System.currentTimeMillis() / 1000L)
-                put(Telephony.Mms.READ, 1)
-                put(Telephony.Mms.SEEN, 1)
-                put(Telephony.Mms.SUBJECT, body.take(40))
-                if (threadId != null && threadId > 0) {
-                    put(Telephony.Mms.THREAD_ID, threadId)
-                }
-                if (subId != null && subId >= 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-                    put(Telephony.Mms.SUBSCRIPTION_ID, subId)
-                }
-            }
-
-            val dummyUri = Uri.parse("content://mms/sent")
-            val insertedMmsUri = try {
-                contentResolver.insert(dummyUri, mmsValues)
-            } catch (_: Throwable) {
-                null
-            }
-
-            if (insertedMmsUri != null) {
-                val mmsId = ContentUris.parseId(insertedMmsUri)
-                val partUri = Uri.parse("content://mms/$mmsId/part")
-                val partValues = ContentValues().apply {
-                    put(Telephony.Mms.Part.MSG_ID, mmsId)
-                    put(Telephony.Mms.Part.CONTENT_TYPE, contentType)
-                    if (body.isNotBlank()) {
-                        put(Telephony.Mms.Part.TEXT, body)
-                    }
-                }
-                try {
-                    val insertedPartUri = contentResolver.insert(partUri, partValues)
-                    if (insertedPartUri != null) {
-                        contentResolver.openInputStream(attachmentUri)?.use { input ->
-                            contentResolver.openOutputStream(insertedPartUri)?.use { output ->
-                                input.copyTo(output)
-                            }
-                        }
-                    }
-                } catch (_: Throwable) {}
-            }
-
-            if (body.isNotBlank()) {
-                sendSms(address, body, subId)
-            }
-            true
-        } catch (_: Throwable) {
-            false
-        }
+        com.modiprincekr.thedialer.controller.sms.MmsHelper.sendMms(
+            context = context,
+            recipientAddress = address,
+            body = body,
+            attachmentUri = attachmentUri,
+            contentType = contentType,
+            subId = subId
+        )
     }
 
     override suspend fun deleteThread(threadId: Long): Boolean = withContext(Dispatchers.IO) {

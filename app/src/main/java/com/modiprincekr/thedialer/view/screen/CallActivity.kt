@@ -1179,6 +1179,10 @@ private fun FullScreenCallingCardBackground(
     contactId: String?,
     phoneNumber: String,
     photoUri: String?,
+    fallbackConfig: CallBackgroundConfig? = null,
+    isDark: Boolean = true,
+    driftX: Float = 0f,
+    driftY: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1268,6 +1272,15 @@ private fun FullScreenCallingCardBackground(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+        } else if (fallbackConfig != null && fallbackConfig.hasCustomBg && fallbackConfig.bgFile != null) {
+            CallBackgroundLayer(
+                config = fallbackConfig,
+                photoUri = photoUri,
+                isDark = isDark,
+                driftX = driftX,
+                driftY = driftY,
+                modifier = Modifier.fillMaxSize()
+            )
         } else {
             Box(
                 modifier = Modifier
@@ -1283,6 +1296,22 @@ private fun FullScreenCallingCardBackground(
                     )
             )
         }
+
+        // Subtle top scrim for status bar and top glass pills
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = 0.55f),
+                            Color.Black.copy(alpha = 0.20f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
 
         // Subtle bottom-to-middle dark gradient scrim so white text and glass pills remain legible on bright photos
         Box(
@@ -2655,31 +2684,19 @@ fun ExpressiveCallScreen(
                      (incomingBgConfig.bgFile != null && ongoingBgConfig.bgFile != null &&
                       incomingBgConfig.bgFile.length() == ongoingBgConfig.bgFile.length() && incomingBgConfig.bgFile.length() > 0))) || isBothVideo
 
-            val isCallingCardIncoming = incomingAnswerStyle == PreferenceManager.ANSWER_STYLE_CALLING_CARD && wasRinging && !skipIncomingScreen
+            val isCallingCardActive = incomingAnswerStyle == PreferenceManager.ANSWER_STYLE_CALLING_CARD
 
-            if (isCallingCardIncoming) {
-                if (answerProgress < 1f) {
-                    FullScreenCallingCardBackground(
-                        contactId = resolvedContactId ?: contactId,
-                        phoneNumber = phoneNumber,
-                        photoUri = photoUri,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = 1f - answerProgress }
-                    )
-                }
-                if (answerProgress > 0f) {
-                    CallBackgroundLayer(
-                        config = ongoingBgConfig,
-                        photoUri = photoUri,
-                        isDark = isDark,
-                        driftX = driftX,
-                        driftY = driftY,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = answerProgress }
-                    )
-                }
+            if (isCallingCardActive) {
+                FullScreenCallingCardBackground(
+                    contactId = resolvedContactId ?: contactId,
+                    phoneNumber = phoneNumber,
+                    photoUri = photoUri,
+                    fallbackConfig = currentBgConfig,
+                    isDark = isDark,
+                    driftX = driftX,
+                    driftY = driftY,
+                    modifier = Modifier.fillMaxSize()
+                )
             } else if (isSameBg) {
                 CallBackgroundLayer(
                     config = currentBgConfig,

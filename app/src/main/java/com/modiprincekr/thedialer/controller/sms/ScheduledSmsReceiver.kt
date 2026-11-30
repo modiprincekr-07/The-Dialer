@@ -31,6 +31,12 @@ class ScheduledSmsReceiver : BroadcastReceiver() {
         }
         val entry = ScheduledSmsManager.findEntry(prefs, id) ?: return
 
+        // Immediately cancel any notification for this scheduled ID
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+            nm?.cancel(id.hashCode())
+        } catch (_: Throwable) {}
+
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {

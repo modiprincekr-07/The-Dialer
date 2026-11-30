@@ -1019,41 +1019,42 @@ private fun LiveChatPreviewCard(
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 // Mini Top Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
-                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (isTranslucentBars) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f) else Color.Transparent,
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                com.modiprincekr.thedialer.view.components.LiquidGlassPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    tintColor = MaterialTheme.colorScheme.surface,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    blurRadius = 14.dp,
+                    isGlassActive = isTranslucentBars,
+                    isBlurActive = isTranslucentBars,
+                    showSpecularSheen = isTranslucentBars
                 ) {
-                    ExpressiveAvatar(
-                        name = contactName,
-                        shapeKey = pfpShapeKey,
-                        size = 32.dp,
-                        obeySolidIcons = false
-                    )
-                    Column {
-                        Text(
-                            text = contactName,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ExpressiveAvatar(
+                            name = contactName,
+                            shapeKey = pfpShapeKey,
+                            size = 32.dp,
+                            obeySolidIcons = false
                         )
-                        Text(
-                            text = "Mobile • Active now",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Column {
+                            Text(
+                                text = contactName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Mobile • Active now",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
 
@@ -1063,23 +1064,27 @@ private fun LiveChatPreviewCard(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val rawInColor = incomingColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceVariant
-                    val inBubbleColor = if (isTranslucentBubbles) rawInColor.copy(alpha = 0.76f) else rawInColor
 
                     // Incoming Bubble
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.Start
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(
-                                topStart = 16.dp,
-                                topEnd = 16.dp,
-                                bottomStart = 4.dp,
-                                bottomEnd = 16.dp
-                            ),
-                            color = inBubbleColor,
-                            border = if (isTranslucentBubbles) BorderStroke(1.dp, rawInColor.copy(alpha = 0.45f)) else null,
-                            modifier = Modifier.widthIn(max = 240.dp)
+                        val inShape = RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 16.dp,
+                            bottomStart = 4.dp,
+                            bottomEnd = 16.dp
+                        )
+                        com.modiprincekr.thedialer.view.components.LiquidGlassPanel(
+                            modifier = Modifier.widthIn(max = 240.dp),
+                            shape = inShape,
+                            tintColor = rawInColor,
+                            accentColor = MaterialTheme.colorScheme.secondary,
+                            blurRadius = 0.dp,
+                            isGlassActive = isTranslucentBubbles,
+                            isBlurActive = false,
+                            showSpecularSheen = isTranslucentBubbles
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                 Text(
@@ -1099,23 +1104,27 @@ private fun LiveChatPreviewCard(
                     }
 
                     val rawOutColor = outgoingColorInt?.let { Color(it) } ?: MaterialTheme.colorScheme.primaryContainer
-                    val outBubbleColor = if (isTranslucentBubbles) rawOutColor.copy(alpha = 0.76f) else rawOutColor
 
                     // Outgoing Bubble
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(
-                                topStart = 16.dp,
-                                topEnd = 16.dp,
-                                bottomStart = 16.dp,
-                                bottomEnd = 4.dp
-                            ),
-                            color = outBubbleColor,
-                            border = if (isTranslucentBubbles) BorderStroke(1.dp, rawOutColor.copy(alpha = 0.45f)) else null,
-                            modifier = Modifier.widthIn(max = 240.dp)
+                        val outShape = RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 16.dp,
+                            bottomStart = 16.dp,
+                            bottomEnd = 4.dp
+                        )
+                        com.modiprincekr.thedialer.view.components.LiquidGlassPanel(
+                            modifier = Modifier.widthIn(max = 240.dp),
+                            shape = outShape,
+                            tintColor = rawOutColor,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            blurRadius = 0.dp,
+                            isGlassActive = isTranslucentBubbles,
+                            isBlurActive = false,
+                            showSpecularSheen = isTranslucentBubbles
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                 Text(

@@ -18,6 +18,8 @@ object ScheduledSmsManager {
     const val ACTION_BOOT    = "com.modiprincekr.thedialer.SCHEDULED_SMS_RESCHEDULE"
     const val EXTRA_ID       = "scheduled_sms_id"
 
+    val version = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun loadEntries(prefs: PreferenceManager): List<ScheduledSmsEntry> {
@@ -31,6 +33,7 @@ object ScheduledSmsManager {
 
     private fun saveEntries(prefs: PreferenceManager, entries: List<ScheduledSmsEntry>) {
         prefs.setString(PreferenceManager.KEY_SCHEDULED_SMS, json.encodeToString(entries))
+        version.value++
     }
 
     fun findEntry(prefs: PreferenceManager, id: String): ScheduledSmsEntry? =

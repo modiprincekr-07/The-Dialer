@@ -32,10 +32,43 @@ class BiometricCallActivity : FragmentActivity() {
         val action = intent?.getStringExtra("NOTIFICATION_PENDING_ACTION") ?: run { finish(); return }
         val biometricType = prefs.getString(PreferenceManager.KEY_BIOMETRICS_TYPE, "") ?: ""
 
-        // Verify we should actually gate this specific call
+        val callNumber = intent?.getStringExtra("EXTRA_CALL_NUMBER")
+        val accountHandle: android.telecom.PhoneAccountHandle? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent?.getParcelableExtra("EXTRA_ACCOUNT_HANDLE", android.telecom.PhoneAccountHandle::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra("EXTRA_ACCOUNT_HANDLE")
+        }
+
+        if (action == "PLACE_CALL") {
+            if (callNumber.isNullOrBlank() || !prefs.shouldGateOutgoingCallWithBiometric(callNumber) || biometricType.isEmpty()) {
+                if (!callNumber.isNullOrBlank()) {
+                    com.modiprincekr.thedialer.controller.util.makeCall(this, callNumber, accountHandle, skipConfirm = true)
+                }
+                finish()
+                return
+            }
+
+            setContent {
+                Rivo4Theme {
+                    com.modiprincekr.thedialer.view.screen.auth.AuthLockScreen(
+                        title = "Place Call",
+                        subtitle = "Verify your identity to place call",
+                        onSuccess = {
+                            com.modiprincekr.thedialer.controller.util.makeCall(this@BiometricCallActivity, callNumber, accountHandle, skipConfirm = true)
+                            finish()
+                        },
+                        onDismiss = { finish() }
+                    )
+                }
+            }
+            return
+        }
+
+        // Verify we should actually gate this specific incoming call
         val callPhoneNumber = CallService.incomingCallSession.value?.call?.details?.handle?.schemeSpecificPart
             ?: CallService.currentCallSession.value?.call?.details?.handle?.schemeSpecificPart
-        if (!prefs.shouldGateCallWithBiometric(callPhoneNumber) || biometricType.isEmpty()) {
+        if (!prefs.shouldGateIncomingCallWithBiometric(callPhoneNumber) || biometricType.isEmpty()) {
             // Lock scope excludes this number — perform action directly
             when (action) {
                 "ANSWER" -> CallService.answerCall()

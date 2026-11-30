@@ -108,13 +108,26 @@ class PreferenceManager(context: Context) {
         setString(KEY_RING_HAPTIC_CUSTOM_SEQUENCE, raw)
     }
     /** Returns true if an incoming call from [phoneNumber] should be gated behind biometric. */
-    fun shouldGateCallWithBiometric(phoneNumber: String?): Boolean {
-        if (!getBoolean(KEY_BIOMETRICS_CALL_LOCK, false)) return false
+    fun shouldGateIncomingCallWithBiometric(phoneNumber: String?): Boolean {
+        val enabled = if (contains(KEY_BIOMETRICS_INCOMING_CALL_LOCK)) {
+            getBoolean(KEY_BIOMETRICS_INCOMING_CALL_LOCK, false)
+        } else {
+            getBoolean(KEY_BIOMETRICS_CALL_LOCK, false)
+        }
+        if (!enabled) return false
         if ((getString(KEY_BIOMETRICS_TYPE, "") ?: "").isEmpty()) return false
-        val mode = getString(KEY_BIOMETRICS_CALL_LOCK_MODE, "all") ?: "all"
+        val mode = if (contains(KEY_BIOMETRICS_INCOMING_CALL_LOCK_MODE)) {
+            getString(KEY_BIOMETRICS_INCOMING_CALL_LOCK_MODE, "all") ?: "all"
+        } else {
+            getString(KEY_BIOMETRICS_CALL_LOCK_MODE, "all") ?: "all"
+        }
         if (mode == "all") return true
         if (phoneNumber.isNullOrBlank()) return mode == "skip_specified"
-        val stored = getString(KEY_BIOMETRICS_CALL_LOCK_NUMBERS, "") ?: ""
+        val stored = if (contains(KEY_BIOMETRICS_INCOMING_CALL_LOCK_NUMBERS)) {
+            getString(KEY_BIOMETRICS_INCOMING_CALL_LOCK_NUMBERS, "") ?: ""
+        } else {
+            getString(KEY_BIOMETRICS_CALL_LOCK_NUMBERS, "") ?: ""
+        }
         if (stored.isBlank()) return mode == "skip_specified"
         val incoming = phoneNumber.filter { it.isDigit() }.takeLast(10)
         val match = stored.split(",").any { raw ->
@@ -122,6 +135,28 @@ class PreferenceManager(context: Context) {
             n.isNotEmpty() && (incoming.endsWith(n) || n.endsWith(incoming))
         }
         return if (mode == "specified") match else !match
+    }
+
+    /** Returns true if an outgoing call to [phoneNumber] should be gated behind biometric. */
+    fun shouldGateOutgoingCallWithBiometric(phoneNumber: String?): Boolean {
+        if (!getBoolean(KEY_BIOMETRICS_OUTGOING_CALL_LOCK, false)) return false
+        if ((getString(KEY_BIOMETRICS_TYPE, "") ?: "").isEmpty()) return false
+        val mode = getString(KEY_BIOMETRICS_OUTGOING_CALL_LOCK_MODE, "all") ?: "all"
+        if (mode == "all") return true
+        if (phoneNumber.isNullOrBlank()) return mode == "skip_specified"
+        val stored = getString(KEY_BIOMETRICS_OUTGOING_CALL_LOCK_NUMBERS, "") ?: ""
+        if (stored.isBlank()) return mode == "skip_specified"
+        val outgoing = phoneNumber.filter { it.isDigit() }.takeLast(10)
+        val match = stored.split(",").any { raw ->
+            val n = raw.trim().filter { it.isDigit() }.takeLast(10)
+            n.isNotEmpty() && (outgoing.endsWith(n) || n.endsWith(outgoing))
+        }
+        return if (mode == "specified") match else !match
+    }
+
+    /** Legacy / compatibility delegate for incoming call gating. */
+    fun shouldGateCallWithBiometric(phoneNumber: String?): Boolean {
+        return shouldGateIncomingCallWithBiometric(phoneNumber)
     }
 
     fun isPatternVisible(): Boolean = getBoolean(KEY_BIOMETRICS_PATTERN_VISIBLE, true)
@@ -1473,6 +1508,19 @@ class PreferenceManager(context: Context) {
         const val KEY_BIOMETRICS_CALL_LOCK     = "biometrics_call_lock"
         const val KEY_BIOMETRICS_CALL_LOCK_MODE    = "biometrics_call_lock_mode"    // "all" | "specified" | "skip_specified"
         const val KEY_BIOMETRICS_CALL_LOCK_NUMBERS = "biometrics_call_lock_numbers" // comma-separated phone numbers
+        const val KEY_BIOMETRICS_INCOMING_CALL_LOCK = "biometrics_incoming_call_lock"
+        const val KEY_BIOMETRICS_INCOMING_CALL_LOCK_MODE = "biometrics_incoming_call_lock_mode"
+        const val KEY_BIOMETRICS_INCOMING_CALL_LOCK_NUMBERS = "biometrics_incoming_call_lock_numbers"
+        const val KEY_BIOMETRICS_OUTGOING_CALL_LOCK = "biometrics_outgoing_call_lock"
+        const val KEY_BIOMETRICS_OUTGOING_CALL_LOCK_MODE = "biometrics_outgoing_call_lock_mode"
+        const val KEY_BIOMETRICS_OUTGOING_CALL_LOCK_NUMBERS = "biometrics_outgoing_call_lock_numbers"
+        // Ripple Animation
+        const val KEY_RIPPLE_ANIMATION                 = "ripple_animation"
+        const val KEY_RIPPLE_AMOUNT                    = "ripple_amount"
+        const val KEY_RIPPLE_TRIGGER_SINGLE_TAP        = "ripple_trigger_single_tap"
+        const val KEY_RIPPLE_TRIGGER_LONG_PRESS        = "ripple_trigger_long_press"
+        const val KEY_RIPPLE_TRIGGER_BEFORE_SCROLL     = "ripple_trigger_before_scroll"
+        const val KEY_RIPPLE_TRIGGER_SECTION_CHANGE    = "ripple_trigger_section_change"
         // Raise to Answer
         const val KEY_RAISE_TO_ANSWER_ENABLED      = "raise_to_answer_enabled"
         const val KEY_RAISE_TO_ANSWER_ANY_ANGLE    = "raise_to_answer_any_angle"

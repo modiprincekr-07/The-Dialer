@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -250,8 +251,8 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
     val floatingBubble = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_FLOATING_BUBBLE, false)
     }
-    val smsLauncherIconEnabled = remember(settingsVer) {
-        prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, true)
+    var smsLauncherIconEnabled by remember(settingsVer) {
+        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, true))
     }
     val smsAppName = remember(settingsVer) {
         prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
@@ -522,55 +523,59 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     iconContainerColor = ColorIndigo,
                                     checked = smsLauncherIconEnabled,
                                     onCheckedChange = { enabled ->
+                                        smsLauncherIconEnabled = enabled
                                         prefs.setBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, enabled)
                                         updateSmsLauncherAlias(context, enabled, smsAppName, smsAppIcon)
                                     }
                                 )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                                // SMS App Name
-                                RivoListItem(
-                                    headline = "App name",
-                                    supporting = smsAppName,
-                                    leadingIcon = Icons.Outlined.Badge,
-                                    iconContainerColor = if (smsLauncherIconEnabled) ColorTeal else MaterialTheme.colorScheme.surfaceVariant,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = if (!smsLauncherIconEnabled) Modifier.alpha(0.4f) else Modifier,
-                                    onClick = {
-                                        if (smsLauncherIconEnabled) {
-                                            showAppNameDialog = true
+                                AnimatedVisibility(
+                                    visible = smsLauncherIconEnabled,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut()
+                                ) {
+                                    Column {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                        // SMS App Name
+                                        RivoListItem(
+                                            headline = "App name",
+                                            supporting = smsAppName,
+                                            leadingIcon = Icons.Outlined.Badge,
+                                            iconContainerColor = ColorTeal,
+                                            trailingIcon = Icons.Default.ChevronRight,
+                                            onClick = {
+                                                showAppNameDialog = true
+                                            }
+                                        )
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                        // SMS App Icon
+                                        val smsAppIconLabel = when (smsAppIcon) {
+                                            "google" -> "Google"
+                                            "nothing" -> "NOTHING"
+                                            "lineageos" -> "LineageOS"
+                                            "windows_phone" -> "Windows Phone"
+                                            "bubble_blue" -> "Bubble Blue"
+                                            "purple" -> "Purple Velvet"
+                                            "amoled" -> "GrapheneOS"
+                                            "coral" -> "Coral Sunset"
+                                            "neon_green" -> "Neon Mint"
+                                            "yellow" -> "Yellow"
+                                            else -> "Default"
                                         }
+                                        RivoListItem(
+                                            headline = "App icon",
+                                            supporting = smsAppIconLabel,
+                                            leadingIcon = Icons.Outlined.Palette,
+                                            iconContainerColor = ColorPurple,
+                                            trailingIcon = Icons.Default.ChevronRight,
+                                            onClick = {
+                                                navigator.navigate(SmsAppIconScreenDestination)
+                                            }
+                                        )
                                     }
-                                )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                                // SMS App Icon
-                                val smsAppIconLabel = when (smsAppIcon) {
-                                    "google" -> "Google"
-                                    "nothing" -> "NOTHING"
-                                    "lineageos" -> "LineageOS"
-                                    "windows_phone" -> "Windows Phone"
-                                    "bubble_blue" -> "Bubble Blue"
-                                    "purple" -> "Purple Velvet"
-                                    "amoled" -> "GrapheneOS"
-                                    "coral" -> "Coral Sunset"
-                                    "neon_green" -> "Neon Mint"
-                                    "yellow" -> "Yellow"
-                                    else -> "Default"
                                 }
-                                RivoListItem(
-                                    headline = "App icon",
-                                    supporting = smsAppIconLabel,
-                                    leadingIcon = Icons.Outlined.Palette,
-                                    iconContainerColor = if (smsLauncherIconEnabled) ColorPurple else MaterialTheme.colorScheme.surfaceVariant,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = if (!smsLauncherIconEnabled) Modifier.alpha(0.4f) else Modifier,
-                                    onClick = {
-                                        if (smsLauncherIconEnabled) {
-                                            navigator.navigate(SmsAppIconScreenDestination)
-                                        }
-                                    }
-                                )
                             }
                         }
                     }

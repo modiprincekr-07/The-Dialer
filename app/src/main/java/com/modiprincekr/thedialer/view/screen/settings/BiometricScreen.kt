@@ -14,6 +14,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.automirrored.filled.PhoneCallback
+import androidx.compose.material.icons.automirrored.filled.PhoneForwarded
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -73,11 +76,45 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var patternVisible by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_PATTERN_VISIBLE, true)) }
     var pinPadScramble by remember { mutableStateOf(prefs.isPinPadScramble()) }
     var appLockEnabled by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_APP_LOCK, false)) }
-    var callLockEnabled by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK, false)) }
-    var callLockMode by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_MODE, "all") ?: "all") }
-    var callLockNumbers by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_NUMBERS, "") ?: "") }
+
+    var incomingCallLockEnabled by remember {
+        mutableStateOf(
+            if (prefs.contains(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK))
+                prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK, false)
+            else
+                prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK, false)
+        )
+    }
+    var incomingCallLockMode by remember {
+        mutableStateOf(
+            if (prefs.contains(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK_MODE))
+                (prefs.getString(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK_MODE, "all") ?: "all")
+            else
+                (prefs.getString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_MODE, "all") ?: "all")
+        )
+    }
+    var incomingCallLockNumbers by remember {
+        mutableStateOf(
+            if (prefs.contains(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK_NUMBERS))
+                (prefs.getString(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK_NUMBERS, "") ?: "")
+            else
+                (prefs.getString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_NUMBERS, "") ?: "")
+        )
+    }
+
+    var outgoingCallLockEnabled by remember {
+        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK, false))
+    }
+    var outgoingCallLockMode by remember {
+        mutableStateOf(prefs.getString(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK_MODE, "all") ?: "all")
+    }
+    var outgoingCallLockNumbers by remember {
+        mutableStateOf(prefs.getString(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK_NUMBERS, "") ?: "")
+    }
+
     var backupType by remember { mutableStateOf(prefs.getBiometricsBackupType()) }
 
+    var contactPickerTarget by remember { mutableStateOf<String?>(null) } // "incoming" or "outgoing"
     var showContactPicker by remember { mutableStateOf(false) }
     var allContacts by remember { mutableStateOf(emptyList<Contact>()) }
 
@@ -90,15 +127,28 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
         }
     }
 
-    val selectedNumbers = remember(callLockNumbers) {
-        if (callLockNumbers.isBlank()) emptySet()
-        else callLockNumbers.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    val incomingSelectedNumbers = remember(incomingCallLockNumbers) {
+        if (incomingCallLockNumbers.isBlank()) emptySet()
+        else incomingCallLockNumbers.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     }
-
-    val selectedContactCount = remember(selectedNumbers, allContacts) {
+    val incomingSelectedContactCount = remember(incomingSelectedNumbers, allContacts) {
         allContacts.count { c ->
             c.phoneNumbers.any { n ->
-                selectedNumbers.any { s ->
+                incomingSelectedNumbers.any { s ->
+                    n.filter(Char::isDigit).takeLast(10) == s.filter(Char::isDigit).takeLast(10)
+                }
+            }
+        }
+    }
+
+    val outgoingSelectedNumbers = remember(outgoingCallLockNumbers) {
+        if (outgoingCallLockNumbers.isBlank()) emptySet()
+        else outgoingCallLockNumbers.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+    val outgoingSelectedContactCount = remember(outgoingSelectedNumbers, allContacts) {
+        allContacts.count { c ->
+            c.phoneNumbers.any { n ->
+                outgoingSelectedNumbers.any { s ->
                     n.filter(Char::isDigit).takeLast(10) == s.filter(Char::isDigit).takeLast(10)
                 }
             }
@@ -385,8 +435,11 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                             prefs.setString(PreferenceManager.KEY_BIOMETRICS_BACKUP_TYPE, "")
                             prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_APP_LOCK, false)
                             prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK, false)
+                            prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK, false)
+                            prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK, false)
                             appLockEnabled = false
-                            callLockEnabled = false
+                            incomingCallLockEnabled = false
+                            outgoingCallLockEnabled = false
                         }
                     )
                 }
@@ -422,130 +475,283 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                             modifier = Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
+                        // 1. Lock incoming call actions
                         RivoSwitchListItem(
-                            headline = "Lock Call Actions",
+                            headline = "Lock incoming call actions",
                             supporting = "Require authentication to answer or reject incoming calls",
-                            leadingIcon = Icons.Default.PhonePaused,
+                            leadingIcon = Icons.AutoMirrored.Filled.PhoneCallback,
                             iconContainerColor = Color(0xFF4CAF50),
-                            checked = callLockEnabled,
-                            modifier = Modifier.settingsSearchHighlight("lock_call_actions", highlightedKey) { highlightedKey = null },
+                            checked = incomingCallLockEnabled,
+                            modifier = Modifier.settingsSearchHighlight("lock_incoming_calls", highlightedKey) { highlightedKey = null },
                             onCheckedChange = {
-                                callLockEnabled = it
+                                incomingCallLockEnabled = it
+                                prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK, it)
                                 prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK, it)
                             }
                         )
-                    }
 
-                    // ── Call lock scope ────────────────────────────────────
-                    AnimatedVisibility(
-                        visible = callLockEnabled,
-                        enter = fadeIn(tween(250)) + expandVertically(tween(250)),
-                        exit  = fadeOut(tween(200)) + shrinkVertically(tween(200))
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                text = "Lock Scope",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp)
-                            )
+                        // ── Incoming call lock scope ─────────────────────────
+                        AnimatedVisibility(
+                            visible = incomingCallLockEnabled,
+                            enter = fadeIn(tween(250)) + expandVertically(tween(250)),
+                            exit  = fadeOut(tween(200)) + shrinkVertically(tween(200))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Incoming Lock Scope",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                                )
 
-                            // Segmented control
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                SegmentedButton(
-                                    selected = callLockMode == "all",
-                                    onClick = {
-                                        callLockMode = "all"
-                                        prefs.setString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_MODE, "all")
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                                    icon = { SegmentedButtonDefaults.ActiveIcon() }
-                                ) { Text("All Calls", maxLines = 1) }
-                                SegmentedButton(
-                                    selected = callLockMode == "specified",
-                                    onClick = {
-                                        callLockMode = "specified"
-                                        prefs.setString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_MODE, "specified")
-                                        showContactPicker = true
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                                    icon = { SegmentedButtonDefaults.ActiveIcon() }
-                                ) { Text("Specified", maxLines = 1) }
-                                SegmentedButton(
-                                    selected = callLockMode == "skip_specified",
-                                    onClick = {
-                                        callLockMode = "skip_specified"
-                                        prefs.setString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_MODE, "skip_specified")
-                                        showContactPicker = true
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                                    icon = { SegmentedButtonDefaults.ActiveIcon() }
-                                ) { Text("Exclude", maxLines = 1) }
-                            }
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    SegmentedButton(
+                                        selected = incomingCallLockMode == "all",
+                                        onClick = {
+                                            incomingCallLockMode = "all"
+                                            prefs.setString(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK_MODE, "all")
+                                            prefs.setString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_MODE, "all")
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                                        icon = { SegmentedButtonDefaults.ActiveIcon() }
+                                    ) { Text("All Calls", maxLines = 1) }
+                                    SegmentedButton(
+                                        selected = incomingCallLockMode == "specified",
+                                        onClick = {
+                                            incomingCallLockMode = "specified"
+                                            prefs.setString(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK_MODE, "specified")
+                                            prefs.setString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_MODE, "specified")
+                                            contactPickerTarget = "incoming"
+                                            showContactPicker = true
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                                        icon = { SegmentedButtonDefaults.ActiveIcon() }
+                                    ) { Text("Specified", maxLines = 1) }
+                                    SegmentedButton(
+                                        selected = incomingCallLockMode == "skip_specified",
+                                        onClick = {
+                                            incomingCallLockMode = "skip_specified"
+                                            prefs.setString(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK_MODE, "skip_specified")
+                                            prefs.setString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_MODE, "skip_specified")
+                                            contactPickerTarget = "incoming"
+                                            showContactPicker = true
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                                        icon = { SegmentedButtonDefaults.ActiveIcon() }
+                                    ) { Text("Exclude", maxLines = 1) }
+                                }
 
-                            // Description card
-                            AnimatedContent(targetState = callLockMode, label = "lockModeDesc") { mode ->
-                                RivoExpressiveCard {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            modifier = Modifier.size(36.dp)
+                                AnimatedContent(targetState = incomingCallLockMode, label = "incomingLockModeDesc") { mode ->
+                                    RivoExpressiveCard {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = when (mode) {
-                                                        "all" -> Icons.Default.Lock
-                                                        "specified" -> Icons.Default.Person
-                                                        else -> Icons.Default.PersonOff
-                                                    },
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = when (mode) {
+                                                            "all" -> Icons.Default.Lock
+                                                            "specified" -> Icons.Default.Person
+                                                            else -> Icons.Default.PersonOff
+                                                        },
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
                                             }
+                                            Text(
+                                                text = when (mode) {
+                                                    "all" -> "Lock required for every incoming call"
+                                                    "specified" -> if (incomingSelectedContactCount > 0)
+                                                        "$incomingSelectedContactCount contact${if (incomingSelectedContactCount != 1) "s" else ""} will require authentication to answer"
+                                                    else "Choose contacts that require authentication to answer"
+                                                    else -> if (incomingSelectedContactCount > 0)
+                                                        "$incomingSelectedContactCount contact${if (incomingSelectedContactCount != 1) "s" else ""} excluded from lock"
+                                                    else "Choose contacts to skip the authentication lock"
+                                                },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
+                                    }
+                                }
+
+                                AnimatedVisibility(
+                                    visible = incomingCallLockMode != "all",
+                                    enter = fadeIn(tween(200)) + expandVertically(tween(200)),
+                                    exit  = fadeOut(tween(150)) + shrinkVertically(tween(150))
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            contactPickerTarget = "incoming"
+                                            showContactPicker = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = when (mode) {
-                                                "all" -> "Lock required for every incoming call"
-                                                "specified" -> if (selectedContactCount > 0)
-                                                    "$selectedContactCount contact${if (selectedContactCount != 1) "s" else ""} will require authentication to answer"
-                                                else "Choose contacts that require authentication to answer"
-                                                else -> if (selectedContactCount > 0)
-                                                    "$selectedContactCount contact${if (selectedContactCount != 1) "s" else ""} excluded from lock"
-                                                else "Choose contacts to skip the authentication lock"
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            if (incomingSelectedContactCount > 0)
+                                                "Edit Selection  ·  $incomingSelectedContactCount selected"
+                                            else "Select Contacts"
                                         )
                                     }
                                 }
                             }
+                        }
 
-                            // Edit selection button
-                            AnimatedVisibility(
-                                visible = callLockMode != "all",
-                                enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-                                exit  = fadeOut(tween(150)) + shrinkVertically(tween(150))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+
+                        // 2. Lock outgoing call actions
+                        RivoSwitchListItem(
+                            headline = "Lock outgoing call actions",
+                            supporting = "Require authentication before placing an outgoing call",
+                            leadingIcon = Icons.AutoMirrored.Filled.PhoneForwarded,
+                            iconContainerColor = Color(0xFFFF9800),
+                            checked = outgoingCallLockEnabled,
+                            modifier = Modifier.settingsSearchHighlight("lock_outgoing_calls", highlightedKey) { highlightedKey = null },
+                            onCheckedChange = {
+                                outgoingCallLockEnabled = it
+                                prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK, it)
+                            }
+                        )
+
+                        // ── Outgoing call lock scope ─────────────────────────
+                        AnimatedVisibility(
+                            visible = outgoingCallLockEnabled,
+                            enter = fadeIn(tween(250)) + expandVertically(tween(250)),
+                            exit  = fadeOut(tween(200)) + shrinkVertically(tween(200))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                FilledTonalButton(
-                                    onClick = { showContactPicker = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(14.dp)
+                                Text(
+                                    text = "Outgoing Lock Scope",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                                )
+
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    SegmentedButton(
+                                        selected = outgoingCallLockMode == "all",
+                                        onClick = {
+                                            outgoingCallLockMode = "all"
+                                            prefs.setString(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK_MODE, "all")
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                                        icon = { SegmentedButtonDefaults.ActiveIcon() }
+                                    ) { Text("All Calls", maxLines = 1) }
+                                    SegmentedButton(
+                                        selected = outgoingCallLockMode == "specified",
+                                        onClick = {
+                                            outgoingCallLockMode = "specified"
+                                            prefs.setString(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK_MODE, "specified")
+                                            contactPickerTarget = "outgoing"
+                                            showContactPicker = true
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                                        icon = { SegmentedButtonDefaults.ActiveIcon() }
+                                    ) { Text("Specified", maxLines = 1) }
+                                    SegmentedButton(
+                                        selected = outgoingCallLockMode == "skip_specified",
+                                        onClick = {
+                                            outgoingCallLockMode = "skip_specified"
+                                            prefs.setString(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK_MODE, "skip_specified")
+                                            contactPickerTarget = "outgoing"
+                                            showContactPicker = true
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                                        icon = { SegmentedButtonDefaults.ActiveIcon() }
+                                    ) { Text("Exclude", maxLines = 1) }
+                                }
+
+                                AnimatedContent(targetState = outgoingCallLockMode, label = "outgoingLockModeDesc") { mode ->
+                                    RivoExpressiveCard {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = when (mode) {
+                                                            "all" -> Icons.Default.Lock
+                                                            "specified" -> Icons.Default.Person
+                                                            else -> Icons.Default.PersonOff
+                                                        },
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = when (mode) {
+                                                    "all" -> "Lock required before placing any outgoing call"
+                                                    "specified" -> if (outgoingSelectedContactCount > 0)
+                                                        "$outgoingSelectedContactCount contact${if (outgoingSelectedContactCount != 1) "s" else ""} will require authentication to call"
+                                                    else "Choose contacts that require authentication before calling"
+                                                    else -> if (outgoingSelectedContactCount > 0)
+                                                        "$outgoingSelectedContactCount contact${if (outgoingSelectedContactCount != 1) "s" else ""} excluded from call lock"
+                                                    else "Choose contacts to skip the call authentication lock"
+                                                },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                AnimatedVisibility(
+                                    visible = outgoingCallLockMode != "all",
+                                    enter = fadeIn(tween(200)) + expandVertically(tween(200)),
+                                    exit  = fadeOut(tween(150)) + shrinkVertically(tween(150))
                                 ) {
-                                    Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        if (selectedContactCount > 0)
-                                            "Edit Selection  ·  $selectedContactCount selected"
-                                        else "Select Contacts"
-                                    )
+                                    FilledTonalButton(
+                                        onClick = {
+                                            contactPickerTarget = "outgoing"
+                                            showContactPicker = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            if (outgoingSelectedContactCount > 0)
+                                                "Edit Selection  ·  $outgoingSelectedContactCount selected"
+                                            else "Select Contacts"
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -612,16 +818,28 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
 
     // ── Contact Picker ─────────────────────────────────────────────────────
     if (showContactPicker) {
+        val isTargetIncoming = contactPickerTarget != "outgoing"
+        val initialNums = if (isTargetIncoming) incomingSelectedNumbers else outgoingSelectedNumbers
         ContactPickerDialog(
             contacts = allContacts,
-            initialSelectedNumbers = selectedNumbers,
+            initialSelectedNumbers = initialNums,
             onDone = { newNumbers ->
                 val joined = newNumbers.joinToString(",")
-                callLockNumbers = joined
-                prefs.setString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_NUMBERS, joined)
+                if (isTargetIncoming) {
+                    incomingCallLockNumbers = joined
+                    prefs.setString(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK_NUMBERS, joined)
+                    prefs.setString(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK_NUMBERS, joined)
+                } else {
+                    outgoingCallLockNumbers = joined
+                    prefs.setString(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK_NUMBERS, joined)
+                }
                 showContactPicker = false
+                contactPickerTarget = null
             },
-            onDismiss = { showContactPicker = false }
+            onDismiss = {
+                showContactPicker = false
+                contactPickerTarget = null
+            }
         )
     }
 }
