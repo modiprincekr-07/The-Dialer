@@ -1750,7 +1750,7 @@ fun SmsScreen(
                 TextButton(
                     onClick = {
                         SmsBinRepository.moveToBin(context, conv)
-                        smsVM.fetchConversations()
+                        smsVM.reloadConversations()
                         Toast.makeText(context, "Moved to Bin (retained for 30 days)", Toast.LENGTH_SHORT).show()
                         threadToDelete = null
                     },
@@ -1781,7 +1781,7 @@ fun SmsScreen(
                         toBin.forEach { conv ->
                             SmsBinRepository.moveToBin(context, conv)
                         }
-                        smsVM.fetchConversations()
+                        smsVM.reloadConversations()
                         Toast.makeText(context, "${toBin.size} conversation(s) moved to Bin", Toast.LENGTH_SHORT).show()
                         selectedThreadIds.clear()
                         showDeleteMultipleDialog = false

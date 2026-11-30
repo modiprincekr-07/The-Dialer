@@ -201,6 +201,12 @@ class SmsViewModel(
         }
     }
 
+    fun reloadConversations() {
+        viewModelScope.launch(Dispatchers.IO) {
+            fetchConversations()
+        }
+    }
+
     private suspend fun fetchConversations() {
         if (!isSmsEnabled()) {
             _conversations.value = emptyList()

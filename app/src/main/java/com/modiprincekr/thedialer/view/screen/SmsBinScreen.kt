@@ -172,7 +172,7 @@ fun SmsBinScreen(navigator: DestinationsNavigator) {
                             item = item,
                             onRestore = {
                                 SmsBinRepository.restoreFromBin(context, item.threadId)
-                                smsVM.fetchConversations()
+                                smsVM.reloadConversations()
                                 refreshList()
                                 Toast.makeText(context, "Restored to Messages", Toast.LENGTH_SHORT).show()
                             },
@@ -201,7 +201,7 @@ fun SmsBinScreen(navigator: DestinationsNavigator) {
                         showEmptyBinDialog = false
                         binnedItems.forEach { smsVM.deleteThread(it.threadId) }
                         SmsBinRepository.emptyBin(context)
-                        smsVM.fetchConversations()
+                        smsVM.reloadConversations()
                         refreshList()
                         Toast.makeText(context, "Bin emptied", Toast.LENGTH_SHORT).show()
                     },

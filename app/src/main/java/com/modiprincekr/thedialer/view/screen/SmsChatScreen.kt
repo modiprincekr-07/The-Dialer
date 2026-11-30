@@ -1980,7 +1980,7 @@ fun SmsChatScreen(
                             contactName = contactName ?: matchedContact?.name,
                             photoUri = resolvedPhotoUri
                         )
-                        smsVM.fetchConversations()
+                        smsVM.reloadConversations()
                         Toast.makeText(context, "Moved to Bin (retained for 30 days)", Toast.LENGTH_SHORT).show()
                         navigator.navigateUp()
                     },
