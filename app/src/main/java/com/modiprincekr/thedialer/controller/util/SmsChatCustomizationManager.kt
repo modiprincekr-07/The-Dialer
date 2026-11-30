@@ -24,7 +24,8 @@ object SmsChatCustomizationManager {
     private const val PREF_KEY_GLOBAL_TRANSLUCENT_BARS = "sms_custom_global_translucent_bars"
     private const val PREF_KEY_GLOBAL_TRANSLUCENT_BUBBLES = "sms_custom_global_translucent_bubbles"
 
-    fun normalizeAddress(address: String): String {
+    fun normalizeAddress(address: String?): String {
+        if (address == null) return ""
         val digits = address.filter { it.isDigit() }
         if (digits.length >= 7) return digits.takeLast(10)
         return address.filter { it.isLetterOrDigit() }.lowercase()
@@ -215,7 +216,7 @@ object SmsChatCustomizationManager {
         if (enabled != null) prefs.setBoolean(key, enabled) else prefs.remove(key)
     }
 
-    fun getElementLgConfig(prefs: PreferenceManager, address: String, element: String): LiquidGlassElementConfig {
+    fun getElementLgConfig(prefs: PreferenceManager, address: String = "", element: String): LiquidGlassElementConfig {
         val norm = normalizeAddress(address)
         val prefix = if (norm.isNotBlank()) "sms_lg_cfg_${element}_$norm" else "sms_lg_cfg_${element}_global"
         val fallbackPrefix = "sms_lg_cfg_${element}_global"
@@ -239,7 +240,7 @@ object SmsChatCustomizationManager {
         )
     }
 
-    fun setElementLgConfig(prefs: PreferenceManager, address: String, element: String, config: LiquidGlassElementConfig) {
+    fun setElementLgConfig(prefs: PreferenceManager, address: String = "", element: String, config: LiquidGlassElementConfig) {
         val norm = normalizeAddress(address)
         val prefix = if (norm.isNotBlank()) "sms_lg_cfg_${element}_$norm" else "sms_lg_cfg_${element}_global"
         prefs.setFloat("${prefix}_blur", config.blurRadiusDp)
@@ -251,7 +252,7 @@ object SmsChatCustomizationManager {
         prefs.setFloat("${prefix}_brightness", config.brightness)
     }
 
-    fun getElementBlurConfig(prefs: PreferenceManager, address: String, element: String): BlurElementConfig {
+    fun getElementBlurConfig(prefs: PreferenceManager, address: String = "", element: String): BlurElementConfig {
         val norm = normalizeAddress(address)
         val prefix = if (norm.isNotBlank()) "sms_blur_cfg_${element}_$norm" else "sms_blur_cfg_${element}_global"
         val fallbackPrefix = "sms_blur_cfg_${element}_global"
@@ -265,7 +266,7 @@ object SmsChatCustomizationManager {
         )
     }
 
-    fun setElementBlurConfig(prefs: PreferenceManager, address: String, element: String, config: BlurElementConfig) {
+    fun setElementBlurConfig(prefs: PreferenceManager, address: String = "", element: String, config: BlurElementConfig) {
         val norm = normalizeAddress(address)
         val prefix = if (norm.isNotBlank()) "sms_blur_cfg_${element}_$norm" else "sms_blur_cfg_${element}_global"
         prefs.setFloat("${prefix}_blur", config.blurRadiusDp)

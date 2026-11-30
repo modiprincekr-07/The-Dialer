@@ -593,6 +593,73 @@ class SmsRepository(
         }
     }
 
+    override suspend fun sendMms(
+        address: String,
+        body: String,
+        attachmentUri: Uri,
+        contentType: String,
+        subId: Int?
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (address.isBlank()) return@withContext false
+        try {
+            val threadId = try {
+                Telephony.Threads.getOrCreateThreadId(context, address)
+            } catch (_: Throwable) {
+                null
+            }
+
+            val mmsValues = ContentValues().apply {
+                put(Telephony.Mms.MESSAGE_BOX, Telephony.Mms.MESSAGE_BOX_SENT)
+                put(Telephony.Mms.DATE, System.currentTimeMillis() / 1000L)
+                put(Telephony.Mms.READ, 1)
+                put(Telephony.Mms.SEEN, 1)
+                put(Telephony.Mms.SUBJECT, body.take(40))
+                if (threadId != null && threadId > 0) {
+                    put(Telephony.Mms.THREAD_ID, threadId)
+                }
+                if (subId != null && subId >= 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                    put(Telephony.Mms.SUBSCRIPTION_ID, subId)
+                }
+            }
+
+            val dummyUri = Uri.parse("content://mms/sent")
+            val insertedMmsUri = try {
+                contentResolver.insert(dummyUri, mmsValues)
+            } catch (_: Throwable) {
+                null
+            }
+
+            if (insertedMmsUri != null) {
+                val mmsId = ContentUris.parseId(insertedMmsUri)
+                val partUri = Uri.parse("content://mms/$mmsId/part")
+                val partValues = ContentValues().apply {
+                    put(Telephony.Mms.Part.MSG_ID, mmsId)
+                    put(Telephony.Mms.Part.CONTENT_TYPE, contentType)
+                    if (body.isNotBlank()) {
+                        put(Telephony.Mms.Part.TEXT, body)
+                    }
+                }
+                try {
+                    val insertedPartUri = contentResolver.insert(partUri, partValues)
+                    if (insertedPartUri != null) {
+                        contentResolver.openInputStream(attachmentUri)?.use { input ->
+                            contentResolver.openOutputStream(insertedPartUri)?.use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {}
+            }
+
+            if (body.isNotBlank()) {
+                sendSms(address, body, subId)
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     override suspend fun deleteThread(threadId: Long): Boolean = withContext(Dispatchers.IO) {
         return@withContext try {
             var count = 0

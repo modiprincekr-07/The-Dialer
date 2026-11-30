@@ -301,6 +301,25 @@ class SmsViewModel(
         }
     }
 
+    fun sendMms(address: String, body: String, attachmentUri: android.net.Uri, contentType: String, subId: Int? = null, onResult: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val success = smsRepository.sendMms(address, body, attachmentUri, contentType, subId)
+            if (success) {
+                activeThreadId?.let { tid ->
+                    val msgs = smsRepository.getMessagesForThread(tid)
+                    withContext(Dispatchers.Main) {
+                        _currentThreadMessages.value = msgs
+                        SmsCache.setThreadMessages(tid, msgs, address)
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    fetchConversations()
+                }
+            }
+            onResult?.invoke(success)
+        }
+    }
+
     fun deleteThread(threadId: Long, onResult: ((Boolean) -> Unit)? = null) {
         SmsCache.removeThreadMessages(threadId)
         if (activeThreadId == threadId) {

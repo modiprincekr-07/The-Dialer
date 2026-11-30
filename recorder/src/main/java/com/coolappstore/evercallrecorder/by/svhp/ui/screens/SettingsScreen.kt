@@ -7,10 +7,12 @@ package com.coolappstore.evercallrecorder.by.svhp.ui.screens
 import androidx.compose.ui.unit.sp
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.text.TextUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -282,6 +284,27 @@ private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, update
     val hasNotifListener = remember(updateTrigger, isWhatsAppBubble) {
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
+    val hasAccessibility = remember(updateTrigger, isWhatsAppBubble) {
+        val expected = ComponentName(context.packageName, "com.modiprincekr.thedialer.controller.WhatsAppCallAccessibilityService")
+        val enabledServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        )
+        var found = false
+        if (!enabledServices.isNullOrBlank()) {
+            val splitter = TextUtils.SimpleStringSplitter(':')
+            splitter.setString(enabledServices)
+            while (splitter.hasNext()) {
+                val str = splitter.next()
+                val cmp = ComponentName.unflattenFromString(str)
+                if (cmp != null && (cmp == expected || (cmp.packageName == context.packageName && cmp.className.contains("WhatsAppCallAccessibilityService")))) {
+                    found = true
+                    break
+                }
+            }
+        }
+        found
+    }
 
     SettingsSection(title = "Call Recording", icon = Icons.Outlined.FiberManualRecord) {
         ToggleListItem(
@@ -301,111 +324,140 @@ private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, update
         )
 
         if (isWhatsAppBubble) {
-            // Permission Banner 1: Overlay Permission
-            if (!hasOverlay) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Text(
+                        text = "Required Permissions",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    // 1. Overlay Permission
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                Icons.Outlined.Warning,
+                                if (hasOverlay) Icons.Outlined.CheckCircle else Icons.Outlined.Warning,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = if (hasOverlay) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(20.dp)
                             )
-                            Text(
-                                text = "Overlay Permission Required",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
+                            Column {
+                                Text("Display over other apps", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(if (hasOverlay) "Granted" else "Required to show floating bubble", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        Text(
-                            text = "Ever Dialer needs 'Display over other apps' to show the floating recording bubble over WhatsApp.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Button(
-                            onClick = {
-                                try {
-                                    val intent = Intent(
-                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                        Uri.parse("package:${context.packageName}")
-                                    )
-                                    context.startActivity(intent)
-                                } catch (_: Throwable) {
-                                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("Grant Overlay Permission", style = MaterialTheme.typography.labelSmall)
+                        if (!hasOverlay) {
+                            Button(
+                                onClick = {
+                                    try {
+                                        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                                        context.startActivity(intent)
+                                    } catch (_: Throwable) {
+                                        context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+                                    }
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Grant", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
-                }
-            }
 
-            // Permission Banner 2: Notification Listener
-            if (!hasNotifListener) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    // 2. Notification Access
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                Icons.Outlined.NotificationsActive,
+                                if (hasNotifListener) Icons.Outlined.CheckCircle else Icons.Outlined.NotificationsActive,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary,
+                                tint = if (hasNotifListener) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(20.dp)
                             )
-                            Text(
-                                text = "Notification Access Required",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
+                            Column {
+                                Text("Notification access", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(if (hasNotifListener) "Granted" else "Detects WhatsApp call status", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        Text(
-                            text = "Ever Dialer needs notification access to detect when a WhatsApp voice or video call begins.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                        Button(
-                            onClick = {
-                                try {
-                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                } catch (_: Throwable) {}
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        if (!hasNotifListener) {
+                            Button(
+                                onClick = {
+                                    try {
+                                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                    } catch (_: Throwable) {}
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Grant", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+
+                    // 3. Accessibility Service
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text("Grant Notification Access", style = MaterialTheme.typography.labelSmall)
+                            Icon(
+                                if (hasAccessibility) Icons.Outlined.CheckCircle else Icons.Outlined.AccessibilityNew,
+                                contentDescription = null,
+                                tint = if (hasAccessibility) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text("Accessibility service", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(if (hasAccessibility) "Granted" else "Instant call screen detection", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (!hasAccessibility) {
+                            Button(
+                                onClick = {
+                                    try {
+                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        })
+                                    } catch (_: Throwable) {}
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Grant", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }

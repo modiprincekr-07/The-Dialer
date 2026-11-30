@@ -168,7 +168,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
             icon = { Icon(Icons.AutoMirrored.Filled.CallMissed, null, tint = ColorAmber) },
             title = { Text("Display Over Other Apps") },
             text = {
-                Text("To display the missed call popup over other apps when an incoming call is missed, The Dialer requires the 'Display over other apps' permission.")
+                Text("To display the call popup card over other apps when an incoming call is missed or ends, The Dialer requires the 'Display over other apps' permission.")
             },
             confirmButton = {
                 Button(
@@ -405,8 +405,8 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                         )
                         CardDivider()
                         RivoSwitchListItem(
-                            headline   = "Missed Call Popup",
-                            supporting = "Show an interactive popup over other apps with caller info, quick responses, and social apps when a call is missed",
+                            headline   = "Call Popup Card",
+                            supporting = "Show an interactive popup card over other apps with caller info, quick responses, contact actions, and social apps when a call is missed or ends",
                             leadingIcon = Icons.AutoMirrored.Filled.CallMissed,
                             iconContainerColor = ColorAmber,
                             checked = missedCallPopupEnabled && canDrawOverlays,
@@ -442,7 +442,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "Customize the 3 quick reply messages shown in the missed call popup. Leave a box empty to hide that response.",
+                                    text = "Customize the 3 quick reply messages shown in the call popup card. Leave a box empty to hide that response.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -540,12 +540,12 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "Always show missed call popup after every call ends",
+                                            text = "Always show call popup card after every call ends",
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "Show popup after every call ends with only the custom response option",
+                                            text = "Show popup card after every call ends with only the custom response option",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -565,7 +565,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     ) {
                                         Icon(Icons.Outlined.Visibility, null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Preview Popup", fontSize = 12.sp)
+                                        Text("Preview Popup Card", fontSize = 12.sp)
                                     }
                                 }
                             }

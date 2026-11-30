@@ -37,6 +37,8 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -822,6 +824,90 @@ fun MissedCallPopupContent(
                                     )
                                 }
                             }
+
+                            val isUnknownCaller = contactId.isNullOrBlank() || contactName.isBlank() || contactName == phoneNumber || contactName.equals("Unknown", ignoreCase = true)
+                            if (isUnknownCaller && phoneNumber.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.wrapContentWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        onClick = {
+                                            performAppHaptic(context, "light")
+                                            val insertIntent = Intent(Intent.ACTION_INSERT).apply {
+                                                type = ContactsContract.Contacts.CONTENT_TYPE
+                                                putExtra(ContactsContract.Intents.Insert.PHONE, phoneNumber)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            try { context.startActivity(insertIntent) } catch (_: Exception) {}
+                                            triggerDismiss()
+                                        },
+                                        shape = CircleShape,
+                                        color = buttonBg,
+                                        shadowElevation = 1.dp
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 5.dp, horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PersonAdd,
+                                                contentDescription = null,
+                                                tint = buttonFg,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Create new contact",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.sp
+                                                ),
+                                                color = buttonFg
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        onClick = {
+                                            performAppHaptic(context, "light")
+                                            val addToExistingIntent = Intent(Intent.ACTION_INSERT_OR_EDIT).apply {
+                                                type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
+                                                putExtra(ContactsContract.Intents.Insert.PHONE, phoneNumber)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            try { context.startActivity(addToExistingIntent) } catch (_: Exception) {}
+                                            triggerDismiss()
+                                        },
+                                        shape = CircleShape,
+                                        color = buttonBg,
+                                        shadowElevation = 1.dp
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 5.dp, horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.GroupAdd,
+                                                contentDescription = null,
+                                                tint = buttonFg,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Add to existing",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.sp
+                                                ),
+                                                color = buttonFg
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } else {
                         // Portrait header (horizontal row: avatar + text + close button, then view call logs button)
@@ -984,6 +1070,90 @@ fun MissedCallPopupContent(
                                             ),
                                             color = buttonFg
                                         )
+                                    }
+                                }
+                            }
+
+                            val isUnknownCaller = contactId.isNullOrBlank() || contactName.isBlank() || contactName == phoneNumber || contactName.equals("Unknown", ignoreCase = true)
+                            if (isUnknownCaller && phoneNumber.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        onClick = {
+                                            performAppHaptic(context, "light")
+                                            val insertIntent = Intent(Intent.ACTION_INSERT).apply {
+                                                type = ContactsContract.Contacts.CONTENT_TYPE
+                                                putExtra(ContactsContract.Intents.Insert.PHONE, phoneNumber)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            try { context.startActivity(insertIntent) } catch (_: Exception) {}
+                                            triggerDismiss()
+                                        },
+                                        shape = CircleShape,
+                                        color = buttonBg,
+                                        shadowElevation = 1.dp
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PersonAdd,
+                                                contentDescription = null,
+                                                tint = buttonFg,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = "Create new contact",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.5.sp
+                                                ),
+                                                color = buttonFg
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        onClick = {
+                                            performAppHaptic(context, "light")
+                                            val addToExistingIntent = Intent(Intent.ACTION_INSERT_OR_EDIT).apply {
+                                                type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
+                                                putExtra(ContactsContract.Intents.Insert.PHONE, phoneNumber)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            try { context.startActivity(addToExistingIntent) } catch (_: Exception) {}
+                                            triggerDismiss()
+                                        },
+                                        shape = CircleShape,
+                                        color = buttonBg,
+                                        shadowElevation = 1.dp
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.GroupAdd,
+                                                contentDescription = null,
+                                                tint = buttonFg,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = "Add to existing",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.5.sp
+                                                ),
+                                                color = buttonFg
+                                            )
+                                        }
                                     }
                                 }
                             }

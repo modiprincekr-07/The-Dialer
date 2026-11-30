@@ -6,10 +6,12 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioManager
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -117,7 +119,7 @@ class WhatsAppCallBubbleService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         lifecycleOwner.onCreate()
         createNotificationChannel()
-        startForeground(NOTIF_ID, buildForegroundNotification())
+        ensureForegroundService()
 
         // Observe voice recording state from AppFeatures
         scope.launch {
@@ -126,6 +128,33 @@ class WhatsAppCallBubbleService : Service() {
                 updateTimerState()
             }
         }
+    }
+
+    private fun ensureForegroundService() {
+        try {
+            val notif = buildForegroundNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    if (isVideoRecordingState.value) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    } else {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    }
+                } else {
+                    if (isVideoRecordingState.value) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    } else {
+                        0
+                    }
+                }
+                startForeground(NOTIF_ID, notif, type)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        } catch (_: Exception) {}
     }
 
     private fun createNotificationChannel() {
@@ -204,6 +233,7 @@ class WhatsAppCallBubbleService : Service() {
                 stopVideoRecordingInternal()
             }
             ACTION_SHOW_WHATSAPP_BUBBLE -> {
+                ensureForegroundService()
                 val caller = intent?.getStringExtra(EXTRA_CALLER_NAME)
                 if (!caller.isNullOrBlank()) {
                     callerNameState.value = caller
@@ -257,6 +287,7 @@ class WhatsAppCallBubbleService : Service() {
         bubbleView = cv
         try {
             wm.addView(cv, bubbleParams)
+            startAudioManagerObservation()
         } catch (_: Exception) {
             stopSelf()
         }
@@ -280,10 +311,6 @@ class WhatsAppCallBubbleService : Service() {
     }
 
     private fun startVoiceRecording() {
-        if (!AppFeatures.isCallRecorderAvailable) {
-            Toast.makeText(this, "Call recording is not available in this build", Toast.LENGTH_SHORT).show()
-            return
-        }
         AppFeatures.startVoiceRecording(this, callerNameState.value)
         Toast.makeText(this, "Recording WhatsApp voice call...", Toast.LENGTH_SHORT).show()
     }
@@ -305,6 +332,7 @@ class WhatsAppCallBubbleService : Service() {
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager ?: return
             mediaProjection = mpm.getMediaProjection(resultCode, data)
+            ensureForegroundService()
 
             val displayMetrics = resources.displayMetrics
             val width = (displayMetrics.widthPixels / 2) * 2
@@ -383,6 +411,7 @@ class WhatsAppCallBubbleService : Service() {
 
         isVideoRecordingState.value = false
         updateTimerState()
+        ensureForegroundService()
 
         val savedPath = currentVideoFile?.absolutePath
         if (savedPath != null) {
@@ -391,7 +420,34 @@ class WhatsAppCallBubbleService : Service() {
         currentVideoFile = null
     }
 
+    private var audioPollerJob: Job? = null
+
+    private fun startAudioManagerObservation() {
+        audioPollerJob?.cancel()
+        audioPollerJob = scope.launch(Dispatchers.Default) {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@launch
+            var normalModeCount = 0
+            while (isActive) {
+                delay(2000)
+                val mode = audioManager.mode
+                if (mode != AudioManager.MODE_IN_COMMUNICATION && mode != AudioManager.MODE_IN_CALL) {
+                    normalModeCount++
+                    if (normalModeCount >= 2 && !isVideoRecordingState.value && !isVoiceRecordingState.value) {
+                        withContext(Dispatchers.Main) {
+                            cleanupAndStop()
+                        }
+                        break
+                    }
+                } else {
+                    normalModeCount = 0
+                }
+            }
+        }
+    }
+
     private fun cleanupAndStop() {
+        audioPollerJob?.cancel()
+        audioPollerJob = null
         if (isVideoRecordingState.value) {
             stopVideoRecordingInternal()
         }

@@ -1,23 +1,32 @@
 package com.modiprincekr.thedialer.view.screen
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,8 +43,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +56,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
@@ -62,13 +74,18 @@ import com.modiprincekr.thedialer.controller.util.VoiceSearchHelper
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.getPhoneAccountForSimSlot
 import com.modiprincekr.thedialer.view.components.SimSlotBadge
+import com.modiprincekr.thedialer.view.components.performAppHaptic
 import android.telecom.TelecomManager
 import com.modiprincekr.thedialer.controller.util.rememberVoiceSearchLauncher
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import com.modiprincekr.thedialer.controller.util.ScheduledSmsManager
+import com.modiprincekr.thedialer.controller.util.SmsBinRepository
 import com.modiprincekr.thedialer.modal.data.ScheduledSmsEntry
 import com.modiprincekr.thedialer.modal.data.SmsMessage
+import com.modiprincekr.thedialer.modal.data.SmsConversation
+import kotlinx.coroutines.flow.distinctUntilChanged
+import java.io.File
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
@@ -251,6 +268,144 @@ fun SmsChatScreen(
         messageText = if (messageText.isBlank()) spokenText else "$messageText $spokenText"
     }
 
+    var attachedUri by remember { mutableStateOf<Uri?>(null) }
+    var attachedMimeType by remember { mutableStateOf<String?>(null) }
+    var showAttachmentSheet by remember { mutableStateOf(false) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let {
+            attachedUri = it
+            attachedMimeType = context.contentResolver.getType(it) ?: "image/jpeg"
+        }
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        bitmap?.let {
+            try {
+                val f = File(context.cacheDir, "camera_${System.currentTimeMillis()}.jpg")
+                f.outputStream().use { out -> it.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out) }
+                attachedUri = Uri.fromFile(f)
+                attachedMimeType = "image/jpeg"
+            } catch (_: Exception) {}
+        }
+    }
+    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let {
+            val size = try {
+                context.contentResolver.openFileDescriptor(it, "r")?.use { fd -> fd.statSize } ?: 0L
+            } catch (_: Exception) { 0L }
+            if (size > 2 * 1024 * 1024) {
+                Toast.makeText(context, "Attachment exceeds 2 MB limit", Toast.LENGTH_SHORT).show()
+            } else {
+                attachedUri = it
+                attachedMimeType = context.contentResolver.getType(it) ?: "*/*"
+            }
+        }
+    }
+    val gifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let {
+            attachedUri = it
+            attachedMimeType = "image/gif"
+        }
+    }
+
+    // Voice recording state
+    var isVoiceRecording by remember { mutableStateOf(false) }
+    var isVoicePaused by remember { mutableStateOf(false) }
+    var voiceSeconds by remember { mutableIntStateOf(0) }
+    val voiceAmplitudes = remember { mutableStateListOf<Float>() }
+    var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var voiceOutputFile by remember { mutableStateOf<File?>(null) }
+
+    fun startVoiceRecord() {
+        try {
+            val f = File(context.cacheDir, "voice_msg_${System.currentTimeMillis()}.m4a")
+            voiceOutputFile = f
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioEncodingBitRate(128000)
+            recorder.setAudioSamplingRate(44100)
+            recorder.setOutputFile(f.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            voiceRecorder = recorder
+            isVoiceRecording = true
+            isVoicePaused = false
+            voiceSeconds = 0
+            voiceAmplitudes.clear()
+            performAppHaptic(context, "light")
+        } catch (e: Exception) {
+            Toast.makeText(context, "Could not start recording: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun stopVoiceRecord(discard: Boolean) {
+        try {
+            voiceRecorder?.stop()
+        } catch (_: Exception) {}
+        try {
+            voiceRecorder?.reset()
+            voiceRecorder?.release()
+        } catch (_: Exception) {}
+        voiceRecorder = null
+        isVoiceRecording = false
+        isVoicePaused = false
+
+        if (discard) {
+            voiceOutputFile?.delete()
+            voiceOutputFile = null
+            voiceAmplitudes.clear()
+            voiceSeconds = 0
+        } else {
+            voiceOutputFile?.let { f ->
+                if (f.exists() && f.length() > 0) {
+                    attachedUri = Uri.fromFile(f)
+                    attachedMimeType = "audio/m4a"
+                }
+            }
+        }
+        performAppHaptic(context, "light")
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+        if (isGranted) {
+            startVoiceRecord()
+        } else {
+            Toast.makeText(context, "Microphone permission is required to record voice notes", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(isVoiceRecording, isVoicePaused) {
+        if (isVoiceRecording && !isVoicePaused) {
+            var counter = 0
+            while (isActive) {
+                delay(100)
+                counter++
+                val maxAmp = try { voiceRecorder?.maxAmplitude ?: 0 } catch (_: Exception) { 0 }
+                val norm = (maxAmp / 32767f).coerceIn(0.08f, 1f)
+                voiceAmplitudes.add(norm)
+                if (voiceAmplitudes.size > 28) voiceAmplitudes.removeAt(0)
+                if (counter % 10 == 0) {
+                    voiceSeconds++
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try { voiceRecorder?.stop() } catch (_: Exception) {}
+            try { voiceRecorder?.release() } catch (_: Exception) {}
+            voiceRecorder = null
+        }
+    }
+
     // Resolve matched contact accurately using PhoneNumberUtils
     val matchedContact = remember(allContacts, address) {
         if (address.isBlank()) null
@@ -390,40 +545,7 @@ fun SmsChatScreen(
     }
 
     fun openDatePicker(subIdToUse: Int? = selectedSubId) {
-        val c = Calendar.getInstance()
-        val datePicker = DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                val timePicker = TimePickerDialog(
-                    context,
-                    { _, hourOfDay, minute ->
-                        val targetCal = Calendar.getInstance().apply {
-                            set(Calendar.YEAR, year)
-                            set(Calendar.MONTH, month)
-                            set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                            set(Calendar.HOUR_OF_DAY, hourOfDay)
-                            set(Calendar.MINUTE, minute)
-                            set(Calendar.SECOND, 0)
-                            set(Calendar.MILLISECOND, 0)
-                        }
-                        if (targetCal.timeInMillis > System.currentTimeMillis()) {
-                            scheduleMessageAt(targetCal.timeInMillis, subIdToUse)
-                        } else {
-                            Toast.makeText(context, "Cannot schedule in the past", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    c.get(Calendar.HOUR_OF_DAY),
-                    c.get(Calendar.MINUTE),
-                    false
-                )
-                timePicker.show()
-            },
-            c.get(Calendar.YEAR),
-            c.get(Calendar.MONTH),
-            c.get(Calendar.DAY_OF_MONTH)
-        )
-        datePicker.datePicker.minDate = System.currentTimeMillis()
-        datePicker.show()
+        showScheduleDialog = true
     }
 
     fun doSendMessage(rawText: String) {
@@ -456,9 +578,13 @@ fun SmsChatScreen(
     }
 
     fun initiateSend() {
-        if (messageText.isBlank()) return
+        if (messageText.isBlank() && attachedUri == null) return
         val textToProcess = messageText.trim()
+        val uriToSend = attachedUri
+        val mimeToSend = attachedMimeType ?: "image/jpeg"
         messageText = ""
+        attachedUri = null
+        attachedMimeType = null
 
         // Smooth and slow tactile animation when send button is clicked
         coroutineScope.launch {
@@ -498,23 +624,35 @@ fun SmsChatScreen(
             }
         }
 
-        if (sendDelaySeconds > 0) {
-            pendingMessagePayload = textToProcess
-            pendingCountdown = sendDelaySeconds
-            pendingSendJob?.cancel()
-            pendingSendJob = coroutineScope.launch {
-                while (pendingCountdown > 0) {
-                    delay(1000)
-                    pendingCountdown -= 1
-                }
-                val payload = pendingMessagePayload
-                pendingMessagePayload = null
-                if (!payload.isNullOrBlank()) {
-                    doSendMessage(payload)
+        if (uriToSend != null) {
+            smsVM.sendMms(address, textToProcess, uriToSend, mimeToSend, selectedSubId) { success ->
+                if (!success) {
+                    Toast.makeText(context, "Failed to send MMS", Toast.LENGTH_SHORT).show()
                 }
             }
+            coroutineScope.launch {
+                delay(50)
+                listState.animateScrollToItem(0)
+            }
         } else {
-            doSendMessage(textToProcess)
+            if (sendDelaySeconds > 0) {
+                pendingMessagePayload = textToProcess
+                pendingCountdown = sendDelaySeconds
+                pendingSendJob?.cancel()
+                pendingSendJob = coroutineScope.launch {
+                    while (pendingCountdown > 0) {
+                        delay(1000)
+                        pendingCountdown -= 1
+                    }
+                    val payload = pendingMessagePayload
+                    pendingMessagePayload = null
+                    if (!payload.isNullOrBlank()) {
+                        doSendMessage(payload)
+                    }
+                }
+            } else {
+                doSendMessage(textToProcess)
+            }
         }
     }
 
@@ -528,12 +666,141 @@ fun SmsChatScreen(
         pendingCountdown = 0
     }
 
+    val pinnedMessages = remember(messages, settingsVer) {
+        messages.filter { prefs.isSmsMessagePinned(it.id) }
+    }
+
     Scaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            AnimatedContent(
-                targetState = isSelectionMode,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) { _ ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .then(
+                    if (customBgColorInt != null && customWallpaperUri.isNullOrBlank()) {
+                        Modifier.background(Color(customBgColorInt))
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            if (!customWallpaperUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = Uri.parse(customWallpaperUri),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            if (messages.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isThreadLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(32.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.5.dp
+                        )
+                    } else {
+                        Text(
+                            text = "No messages in this conversation",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    reverseLayout = true,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
+                    contentPadding = PaddingValues(
+                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp + (if (pinnedMessages.isNotEmpty()) 56.dp else 0.dp),
+                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 84.dp + (if (attachedUri != null) 64.dp else 0.dp) + (if (pendingCountdown > 0) 52.dp else 0.dp)
+                    )
+                ) {
+                    items(
+                        items = chatListItems.asReversed(),
+                        key = { item ->
+                            when (item) {
+                                is ChatListItem.DateHeader -> "date_${item.dayKey}"
+                                is ChatListItem.Message -> if (item.message.isMms) "mms_${item.message.id}" else "sms_${item.message.id}"
+                            }
+                        }
+                    ) { item ->
+                        val itemAnimModifier = Modifier.animateItem(
+                            fadeInSpec = tween(350, easing = FastOutSlowInEasing),
+                            placementSpec = tween(500, easing = FastOutSlowInEasing),
+                            fadeOutSpec = tween(500, easing = FastOutLinearInEasing)
+                        )
+                        when (item) {
+                            is ChatListItem.DateHeader -> {
+                                ChatDateHeader(
+                                    text = item.title,
+                                    modifier = itemAnimModifier
+                                )
+                            }
+                            is ChatListItem.Message -> {
+                                val message = item.message
+                                ChatBubble(
+                                    modifier = itemAnimModifier,
+                                    message = message,
+                                    timeStr = timeFormat.format(Date(message.date)),
+                                    fontSize = chatFontSize.sp,
+                                    outgoingCustomColor = customOutgoingColorInt?.let { Color(it) },
+                                    incomingCustomColor = customIncomingColorInt?.let { Color(it) },
+                                    isTranslucentBubbles = isTranslucentBubbles,
+                                    isSelected = selectedMessageIds.contains(message.id),
+                                    isSelectionMode = isSelectionMode,
+                                    onBubbleClick = {
+                                        if (isSelectionMode) {
+                                            if (selectedMessageIds.contains(message.id)) {
+                                                selectedMessageIds.remove(message.id)
+                                            } else {
+                                                selectedMessageIds.add(message.id)
+                                            }
+                                        }
+                                    },
+                                    onSelectClick = {
+                                        if (!selectedMessageIds.contains(message.id)) {
+                                            selectedMessageIds.add(message.id)
+                                        }
+                                    },
+                                    onCopyClick = {
+                                        messageToSelect = message
+                                    },
+                                    onDeleteClick = {
+                                        messageToDelete = message
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Floating Top Section
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.78f) else MaterialTheme.colorScheme.surface,
+                    border = if (isTranslucentBars) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
+                    shadowElevation = 0.dp
+                ) {
+                    AnimatedContent(
+                        targetState = isSelectionMode,
                 transitionSpec = {
                     (fadeIn(animationSpec = tween(260)) + slideInVertically(animationSpec = tween(260)) { -it / 3 }) togetherWith
                     (fadeOut(animationSpec = tween(220)) + slideOutVertically(animationSpec = tween(220)) { -it / 3 })
@@ -620,7 +887,7 @@ fun SmsChatScreen(
                         Spacer(Modifier.width(8.dp))
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.72f) else MaterialTheme.colorScheme.surface
+                        containerColor = Color.Transparent
                     )
                 )
             } else {
@@ -1061,7 +1328,7 @@ fun SmsChatScreen(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
                                 RivoDropdownMenuItem(
-                                    text = "Delete conversation",
+                                    text = "Move to Bin",
                                     icon = Icons.Outlined.Delete,
                                     iconTint = MaterialTheme.colorScheme.error,
                                     isDestructive = true,
@@ -1075,267 +1342,368 @@ fun SmsChatScreen(
                         Spacer(Modifier.width(8.dp))
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.72f) else MaterialTheme.colorScheme.surface
+                        containerColor = Color.Transparent
                     )
                 )
             }
         }
-    },
-        containerColor = MaterialTheme.colorScheme.surface
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .imePadding()
+
+        // Pinned message banner on top above the chat
+        AnimatedVisibility(
+            visible = pinnedMessages.isNotEmpty(),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
         ) {
-            // Pinned message banner on top above the chat
-            val pinnedMessages = remember(messages, settingsVer) {
-                messages.filter { prefs.isSmsMessagePinned(it.id) }
-            }
-            AnimatedVisibility(
-                visible = pinnedMessages.isNotEmpty(),
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                val pinnedMsg = pinnedMessages.lastOrNull()
-                if (pinnedMsg != null) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 2.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .clickable {
-                                val reversedItems = chatListItems.asReversed()
-                                val targetIndex = reversedItems.indexOfFirst {
-                                    it is ChatListItem.Message && it.message.id == pinnedMsg.id
-                                }
-                                if (targetIndex >= 0) {
-                                    coroutineScope.launch {
-                                        listState.animateScrollToItem(targetIndex)
-                                    }
-                                }
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PushPin,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (pinnedMessages.size > 1) "Pinned message (${pinnedMessages.size})" else "Pinned message",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = pinnedMsg.body.ifBlank { "MMS Message" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            IconButton(
-                                onClick = {
-                                    prefs.setSmsMessagePinned(pinnedMsg.id, false)
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Unpin message",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Message bubbles list
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .then(
-                        if (customBgColorInt != null && customWallpaperUri.isNullOrBlank()) {
-                            Modifier.background(Color(customBgColorInt))
-                        } else {
-                            Modifier
-                        }
-                    )
-            ) {
-                if (!customWallpaperUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = Uri.parse(customWallpaperUri),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                if (messages.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isThreadLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(32.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.5.dp
-                            )
-                        } else {
-                            Text(
-                                text = "No messages in this conversation",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        reverseLayout = true,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
-                        contentPadding = PaddingValues(vertical = 12.dp)
-                    ) {
-                        items(
-                            items = chatListItems.asReversed(),
-                            key = { item ->
-                                when (item) {
-                                    is ChatListItem.DateHeader -> "date_${item.dayKey}"
-                                    is ChatListItem.Message -> if (item.message.isMms) "mms_${item.message.id}" else "sms_${item.message.id}"
-                                }
-                            }
-                        ) { item ->
-                            val itemAnimModifier = Modifier.animateItem(
-                                fadeInSpec = tween(350, easing = FastOutSlowInEasing),
-                                placementSpec = tween(500, easing = FastOutSlowInEasing),
-                                fadeOutSpec = tween(500, easing = FastOutLinearInEasing)
-                            )
-                            when (item) {
-                                is ChatListItem.DateHeader -> {
-                                    ChatDateHeader(
-                                        text = item.title,
-                                        modifier = itemAnimModifier
-                                    )
-                                }
-                                is ChatListItem.Message -> {
-                                    val message = item.message
-                                    ChatBubble(
-                                        modifier = itemAnimModifier,
-                                        message = message,
-                                        timeStr = timeFormat.format(Date(message.date)),
-                                        fontSize = chatFontSize.sp,
-                                        outgoingCustomColor = customOutgoingColorInt?.let { Color(it) },
-                                        incomingCustomColor = customIncomingColorInt?.let { Color(it) },
-                                        isTranslucentBubbles = isTranslucentBubbles,
-                                        isSelected = selectedMessageIds.contains(message.id),
-                                        isSelectionMode = isSelectionMode,
-                                        onBubbleClick = {
-                                            if (isSelectionMode) {
-                                                if (selectedMessageIds.contains(message.id)) {
-                                                    selectedMessageIds.remove(message.id)
-                                                } else {
-                                                    selectedMessageIds.add(message.id)
-                                                }
-                                            }
-                                        },
-                                        onSelectClick = {
-                                            if (!selectedMessageIds.contains(message.id)) {
-                                                selectedMessageIds.add(message.id)
-                                            }
-                                        },
-                                        onCopyClick = {
-                                            messageToSelect = message
-                                        },
-                                        onDeleteClick = {
-                                            messageToDelete = message
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Quik Delayed Sending Countdown Banner
-            AnimatedVisibility(
-                visible = pendingCountdown > 0,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
+            val pinnedMsg = pinnedMessages.lastOrNull()
+            if (pinnedMsg != null) {
                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isTranslucentBars) 0.88f else 1f),
+                    tonalElevation = 2.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clickable {
+                            val reversedItems = chatListItems.asReversed()
+                            val targetIndex = reversedItems.indexOfFirst {
+                                it is ChatListItem.Message && it.message.id == pinnedMsg.id
+                            }
+                            if (targetIndex >= 0) {
+                                coroutineScope.launch {
+                                    listState.animateScrollToItem(targetIndex)
+                                }
+                            }
+                        }
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircularProgressIndicator(
-                                progress = { (pendingCountdown.toFloat() / sendDelaySeconds.toFloat()).coerceIn(0f, 1f) },
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.5.dp
+                        Icon(
+                            imageVector = Icons.Default.PushPin,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (pinnedMessages.size > 1) "Pinned message (${pinnedMessages.size})" else "Pinned message",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                "Sending in ${pendingCountdown}s...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                text = pinnedMsg.body.ifBlank { "MMS Message" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        TextButton(onClick = { cancelPendingSend() }) {
-                            Text("UNDO", fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(8.dp))
+                        IconButton(
+                            onClick = {
+                                prefs.setSmsMessagePinned(pinnedMsg.id, false)
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Unpin message",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
             }
+        }
+    }
+}
 
-
-
-            // Bottom Input Bar
+    // Floating Bottom Section
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .align(Alignment.BottomCenter)
+    ) {
+        // Quik Delayed Sending Countdown Banner
+        AnimatedVisibility(
+            visible = pendingCountdown > 0,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.78f) else Color.Transparent,
-                border = if (isTranslucentBars) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
-                shadowElevation = 0.dp
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isTranslucentBars) 0.92f else 1f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Surface(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 2.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(
+                            progress = { (pendingCountdown.toFloat() / sendDelaySeconds.toFloat()).coerceIn(0f, 1f) },
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                        Text(
+                            "Sending in ${pendingCountdown}s...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    TextButton(onClick = { cancelPendingSend() }) {
+                        Text("UNDO", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Media Preview Strip
+        AnimatedVisibility(
+            visible = attachedUri != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            attachedUri?.let { uri ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isTranslucentBars) 0.92f else 1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val mime = attachedMimeType ?: ""
+                        if (mime.startsWith("image/") || mime == "image/gif") {
+                            AsyncImage(
+                                model = uri,
+                                contentDescription = "Attachment preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                        } else if (mime.startsWith("audio/")) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Audiotrack,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.AttachFile,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (mime.startsWith("audio/")) "Voice Recording" else (uri.lastPathSegment ?: "Attachment"),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = mime.ifBlank { "Media attachment" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                attachedUri = null
+                                attachedMimeType = null
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Discard attachment",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Input Bar
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = if (isTranslucentBars) MaterialTheme.colorScheme.surface.copy(alpha = 0.78f) else Color.Transparent,
+            border = if (isTranslucentBars) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
+            shadowElevation = 0.dp
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isTranslucentBars) 0.88f else 1.0f),
+                tonalElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            ) {
+                if (isVoiceRecording) {
+                    // Expressive Recording Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+                        val dotAlpha by infiniteTransition.animateFloat(
+                            initialValue = 1f,
+                            targetValue = 0.2f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(600, easing = LinearEasing),
+                                repeatMode = RepeatMode.Reverse
+                            ),
+                            label = "dotAlpha"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .graphicsLayer { alpha = dotAlpha }
+                                .background(Color.Red, CircleShape)
+                        )
+
+                        val timerText = remember(voiceSeconds) {
+                            String.format(Locale.US, "%02d:%02d", voiceSeconds / 60, voiceSeconds % 60)
+                        }
+                        Text(
+                            text = timerText,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(30.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val displayAmps = if (voiceAmplitudes.isEmpty()) List(16) { 0.15f } else voiceAmplitudes.takeLast(20)
+                            displayAmps.forEach { amp ->
+                                val barHeight = (30.dp * amp.coerceIn(0.12f, 1f))
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(barHeight)
+                                        .clip(RoundedCornerShape(1.5.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { stopVoiceRecord(discard = true) },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = "Cancel Recording",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            IconButton(
+                                onClick = {
+                                    if (isVoicePaused) {
+                                        try { voiceRecorder?.resume(); isVoicePaused = false } catch (_: Exception) {}
+                                    } else {
+                                        try { voiceRecorder?.pause(); isVoicePaused = true } catch (_: Exception) {}
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    if (isVoicePaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                    contentDescription = if (isVoicePaused) "Resume" else "Pause",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    stopVoiceRecord(discard = false)
+                                    voiceOutputFile?.let { f ->
+                                        if (f.exists() && f.length() > 0) {
+                                            smsVM.sendMms(
+                                                address = address,
+                                                body = messageText.trim(),
+                                                attachmentUri = Uri.fromFile(f),
+                                                contentType = "audio/m4a",
+                                                subId = selectedSubId
+                                            )
+                                            messageText = ""
+                                            attachedUri = null
+                                            attachedMimeType = null
+                                            coroutineScope.launch {
+                                                listState.animateScrollToItem(0)
+                                            }
+                                        }
+                                    }
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "Send Voice Message",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1343,19 +1711,30 @@ fun SmsChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // STT Mic Button
+                        IconButton(
+                            onClick = { showAttachmentSheet = true },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = "Add attachments",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+
                         if (showStt) {
                             IconButton(
                                 onClick = {
                                     VoiceSearchHelper.launchVoiceSearch(context, sttLauncher)
                                 },
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     Icons.Default.Mic,
                                     contentDescription = "Speech to Text",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -1364,7 +1743,7 @@ fun SmsChatScreen(
                             value = messageText,
                             onValueChange = { messageText = it },
                             modifier = Modifier.weight(1f),
-                            placeholder = { Text("Text message") },
+                            placeholder = { Text(if (attachedUri != null) "Add a caption..." else "Text message") },
                             maxLines = 5,
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent,
@@ -1375,107 +1754,133 @@ fun SmsChatScreen(
                             )
                         )
 
-                        // Dual-SIM Picker (left side of send button, only shown when device has exactly 2 SIMs)
-                        if (sortedSims.size == 2) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                sortedSims.forEach { sim ->
-                                    val isSelected = selectedSubId == sim.subscriptionId
-                                    val slotNumber = (sim.simSlotIndex + 1).toString()
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                                else Color.Transparent
-                                            )
-                                            .clickable {
-                                                userSelectedSimManually = true
-                                                selectedSubId = sim.subscriptionId
-                                                prefs.setInt("last_used_sms_sub_id", sim.subscriptionId)
-                                                if (address.isNotBlank()) {
-                                                    prefs.setInt("last_used_sms_sub_id_$address", sim.subscriptionId)
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        SimCardIconWithNumber(
-                                            simSlotNumber = slotNumber,
-                                            tint = if (isSelected) MaterialTheme.colorScheme.primary
-                                                   else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                            isLarge = false
-                                        )
+                        if (sortedSims.size >= 2) {
+                            val currentSim = sortedSims.find { it.subscriptionId == selectedSubId } ?: sortedSims.firstOrNull()
+                            val currentSlot = (currentSim?.simSlotIndex ?: 0) + 1
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        val nextSim = sortedSims.firstOrNull { it.subscriptionId != selectedSubId } ?: sortedSims.firstOrNull()
+                                        if (nextSim != null) {
+                                            userSelectedSimManually = true
+                                            selectedSubId = nextSim.subscriptionId
+                                            prefs.setInt("last_used_sms_sub_id", nextSim.subscriptionId)
+                                            if (address.isNotBlank()) {
+                                                prefs.setInt("last_used_sms_sub_id_$address", nextSim.subscriptionId)
+                                            }
+                                            performAppHaptic(context, "tick")
+                                        }
                                     }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.SimCard,
+                                        contentDescription = "SIM",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "SIM $currentSlot",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
 
-                        val canSend = messageText.isNotBlank()
-                        Box {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .graphicsLayer {
-                                        scaleX = sendButtonScale.value
-                                        scaleY = sendButtonScale.value
-                                    }
-                                    .clip(CircleShape)
-                                    .combinedClickable(
-                                        enabled = true,
-                                        onClick = {
-                                            if (canSend) initiateSend()
-                                        },
-                                        onLongClick = {
-                                            if (canSend) {
-                                                showScheduleDialog = true
-                                            } else {
-                                                Toast.makeText(context, "Enter a message to schedule", Toast.LENGTH_SHORT).show()
-                                            }
+                        val canSend = messageText.isNotBlank() || attachedUri != null
+                        if (canSend) {
+                            Box {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .graphicsLayer {
+                                            scaleX = sendButtonScale.value
+                                            scaleY = sendButtonScale.value
                                         }
-                                    )
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.Send,
-                                        contentDescription = "Send",
-                                        tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .graphicsLayer {
-                                                translationX = sendIconOffset.value * 0.7f
-                                                translationY = sendIconOffset.value * 0.7f
-                                                rotationZ = sendIconRotation.value
+                                        .clip(CircleShape)
+                                        .combinedClickable(
+                                            enabled = true,
+                                            onClick = { initiateSend() },
+                                            onLongClick = {
+                                                if (canSend) {
+                                                    showScheduleDialog = true
+                                                }
                                             }
+                                        )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.Send,
+                                            contentDescription = "Send",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .graphicsLayer {
+                                                    translationX = sendIconOffset.value * 0.7f
+                                                    translationY = sendIconOffset.value * 0.7f
+                                                    rotationZ = sendIconRotation.value
+                                                }
+                                        )
+                                    }
+                                }
+
+                                if (showScheduleDialog) {
+                                    TextScheduleDialog(
+                                        onDismissRequest = { showScheduleDialog = false },
+                                        onSchedule = { timestamp, subId ->
+                                            showScheduleDialog = false
+                                            scheduleMessageAt(timestamp, subId)
+                                        },
+                                        selectedSubId = selectedSubId,
+                                        sortedSims = sortedSims,
+                                        onSubIdSelected = { subId ->
+                                            selectedSubId = subId
+                                            prefs.setInt("last_used_sms_sub_id", subId)
+                                            if (address.isNotBlank()) {
+                                                prefs.setInt("last_used_sms_sub_id_$address", subId)
+                                            }
+                                        },
+                                        onPickCustom = {
+                                            showScheduleDialog = false
+                                            openDatePicker()
+                                        }
                                     )
                                 }
                             }
-
-                            if (showScheduleDialog) {
-                                TextScheduleDialog(
-                                    onDismissRequest = { showScheduleDialog = false },
-                                    onSchedule = { timestamp, subId ->
-                                        showScheduleDialog = false
-                                        scheduleMessageAt(timestamp, subId)
-                                    },
-                                    selectedSubId = selectedSubId,
-                                    sortedSims = sortedSims,
-                                    onSubIdSelected = { subId ->
-                                        selectedSubId = subId
-                                        prefs.setInt("last_used_sms_sub_id", subId)
-                                        if (address.isNotBlank()) {
-                                            prefs.setInt("last_used_sms_sub_id_$address", subId)
+                        } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                            startVoiceRecord()
+                                        } else {
+                                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
-                                    },
-                                    onPickCustom = {
-                                        showScheduleDialog = false
-                                        openDatePicker()
                                     }
-                                )
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Mic,
+                                        contentDescription = "Record Voice Message",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1483,25 +1888,105 @@ fun SmsChatScreen(
             }
         }
     }
+}
+}
 
-    // Delete conversation confirmation dialog
+    // Attachment bottom sheet
+    if (showAttachmentSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAttachmentSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Share content",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AttachmentOptionItem(
+                        icon = Icons.Outlined.PhotoLibrary,
+                        label = "Gallery",
+                        color = Color(0xFF00ACC1),
+                        onClick = {
+                            showAttachmentSheet = false
+                            galleryLauncher.launch("image/*")
+                        }
+                    )
+
+                    AttachmentOptionItem(
+                        icon = Icons.Outlined.PhotoCamera,
+                        label = "Camera",
+                        color = Color(0xFF4CAF50),
+                        onClick = {
+                            showAttachmentSheet = false
+                            cameraLauncher.launch(null)
+                        }
+                    )
+
+                    AttachmentOptionItem(
+                        icon = Icons.Outlined.Gif,
+                        label = "GIFs",
+                        color = Color(0xFFFF9800),
+                        onClick = {
+                            showAttachmentSheet = false
+                            gifLauncher.launch("image/gif")
+                        }
+                    )
+
+                    AttachmentOptionItem(
+                        icon = Icons.Outlined.AttachFile,
+                        label = "File",
+                        color = Color(0xFF9C27B0),
+                        onClick = {
+                            showAttachmentSheet = false
+                            fileLauncher.launch("*/*")
+                        }
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    // Move conversation to Bin confirmation dialog
     if (showDeleteConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
             icon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Delete conversation?") },
-            text = { Text("All messages in this conversation will be permanently deleted.") },
+            title = { Text("Move conversation to Bin?") },
+            text = { Text("This conversation will be moved to Bin and kept for 30 days before permanent deletion.") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showDeleteConfirmDialog = false
-                        smsVM.deleteThread(effectiveThreadId) {
-                            navigator.navigateUp()
-                        }
+                        SmsBinRepository.moveToBin(
+                            context = context,
+                            threadId = effectiveThreadId,
+                            address = address,
+                            contactName = contactName ?: matchedContact?.name,
+                            photoUri = resolvedPhotoUri
+                        )
+                        smsVM.fetchConversations()
+                        Toast.makeText(context, "Moved to Bin (retained for 30 days)", Toast.LENGTH_SHORT).show()
+                        navigator.navigateUp()
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Delete")
+                    Text("Move to Bin")
                 }
             },
             dismissButton = {
@@ -1810,7 +2295,7 @@ private fun ChatBubble(
                 )
         ) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                // MMS Image attachments
+                // MMS Image and Audio attachments
                 if (message.isMms && message.parts.isNotEmpty()) {
                     message.parts.filter { it.isImage && !it.uri.isNullOrBlank() }.forEach { part ->
                         AsyncImage(
@@ -1821,6 +2306,16 @@ private fun ChatBubble(
                                 .fillMaxWidth()
                                 .heightIn(max = 240.dp)
                                 .clip(RoundedCornerShape(8.dp))
+                                .padding(bottom = 6.dp)
+                        )
+                    }
+                    message.parts.filter { it.isAudio && !it.uri.isNullOrBlank() }.forEach { part ->
+                        VoiceMessagePlayer(
+                            audioUri = part.uri!!,
+                            tintColor = textColor,
+                            isOut = isOut,
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .padding(bottom = 6.dp)
                         )
                     }
@@ -1963,81 +2458,466 @@ private fun ChatBubble(
 }
 
 @Composable
+fun VoiceMessagePlayer(
+    audioUri: String,
+    tintColor: Color,
+    isOut: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var isPlaying by remember { mutableStateOf(false) }
+    var durationMs by remember { mutableIntStateOf(0) }
+    var currentPositionMs by remember { mutableIntStateOf(0) }
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    DisposableEffect(audioUri) {
+        onDispose {
+            try {
+                mediaPlayer?.stop()
+                mediaPlayer?.release()
+            } catch (_: Exception) {}
+            mediaPlayer = null
+            isPlaying = false
+        }
+    }
+
+    LaunchedEffect(isPlaying) {
+        if (isPlaying) {
+            while (isPlaying && isActive) {
+                try {
+                    val pos = mediaPlayer?.currentPosition ?: 0
+                    currentPositionMs = pos
+                    val dur = mediaPlayer?.duration ?: 0
+                    if (dur > 0) durationMs = dur
+                    if (mediaPlayer?.isPlaying == false) {
+                        isPlaying = false
+                        currentPositionMs = 0
+                    }
+                } catch (_: Exception) {
+                    isPlaying = false
+                }
+                delay(100)
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (isOut) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(
+                onClick = {
+                    if (isPlaying) {
+                        try {
+                            mediaPlayer?.pause()
+                            isPlaying = false
+                        } catch (_: Exception) {}
+                    } else {
+                        try {
+                            if (mediaPlayer == null) {
+                                val mp = MediaPlayer().apply {
+                                    setDataSource(context, Uri.parse(audioUri))
+                                    prepare()
+                                    setOnCompletionListener {
+                                        isPlaying = false
+                                        currentPositionMs = 0
+                                    }
+                                }
+                                durationMs = mp.duration
+                                mediaPlayer = mp
+                            }
+                            mediaPlayer?.start()
+                            isPlaying = true
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Cannot play audio: ${e.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = tintColor,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                val progress = if (durationMs > 0) (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = tintColor,
+                    trackColor = tintColor.copy(alpha = 0.25f)
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val curSec = currentPositionMs / 1000
+                    val durSec = durationMs / 1000
+                    Text(
+                        text = String.format(Locale.US, "%d:%02d", curSec / 60, curSec % 60),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = tintColor.copy(alpha = 0.75f)
+                    )
+                    Text(
+                        text = if (durSec > 0) String.format(Locale.US, "%d:%02d", durSec / 60, durSec % 60) else "--:--",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = tintColor.copy(alpha = 0.75f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentOptionItem(
+    icon: ImageVector,
+    label: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(color.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = color,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+data class DateWheelOption(
+    val label: String,
+    val calendar: Calendar
+)
+
+@Composable
+fun BlockitDrumRollWheel(
+    items: List<String>,
+    selectedIndex: Int,
+    onSelectedIndexChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    visibleItemsCount: Int = 3,
+    itemHeight: androidx.compose.ui.unit.Dp = 38.dp
+) {
+    val context = LocalContext.current
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
+    val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect { index ->
+                if (index in items.indices && index != selectedIndex) {
+                    performAppHaptic(context, "tick")
+                    onSelectedIndexChanged(index)
+                }
+            }
+    }
+
+    LaunchedEffect(selectedIndex) {
+        if (listState.firstVisibleItemIndex != selectedIndex && !listState.isScrollInProgress) {
+            listState.animateScrollToItem(selectedIndex)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .height(itemHeight * visibleItemsCount)
+            .clipToBounds(),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(itemHeight)
+                .background(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    RoundedCornerShape(8.dp)
+                )
+        )
+
+        LazyColumn(
+            state = listState,
+            flingBehavior = flingBehavior,
+            contentPadding = PaddingValues(vertical = itemHeight * ((visibleItemsCount - 1) / 2)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            itemsIndexed(items) { index, item ->
+                val isSelected = index == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(itemHeight)
+                        .clickable {
+                            if (index != selectedIndex) {
+                                performAppHaptic(context, "tick")
+                                onSelectedIndexChanged(index)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = item,
+                        style = if (isSelected) {
+                            MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                            )
+                        },
+                        maxLines = 1,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun TextScheduleDialog(
     onDismissRequest: () -> Unit,
     onSchedule: (timestamp: Long, subId: Int?) -> Unit,
     selectedSubId: Int?,
     sortedSims: List<android.telephony.SubscriptionInfo>,
     onSubIdSelected: (Int) -> Unit,
-    onPickCustom: () -> Unit
+    onPickCustom: (() -> Unit)? = null
 ) {
-    val now = System.currentTimeMillis()
-    val timeFormat = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+    val context = LocalContext.current
+    val now = remember { System.currentTimeMillis() }
 
-    // Preset 1: In 30 mins
-    val time30m = remember(now) { now + 30 * 60 * 1000L }
-    val label30m = remember(time30m) { timeFormat.format(Date(time30m)) }
+    val dateOptions = remember(now) {
+        val list = mutableListOf<DateWheelOption>()
+        val cal = Calendar.getInstance().apply { timeInMillis = now }
+        val dateFormat = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+        val shortFormat = SimpleDateFormat("MMM d", Locale.getDefault())
 
-    // Preset 2: In 1 hr
-    val time1h = remember(now) { now + 60 * 60 * 1000L }
-    val label1h = remember(time1h) { timeFormat.format(Date(time1h)) }
-
-    // Preset 3: Tonight 9 PM (or tomorrow 9 PM if already past)
-    val calTonight9 = remember(now) {
-        Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 21)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= now) {
-                add(Calendar.DAY_OF_YEAR, 1)
+        for (i in 0 until 30) {
+            val dateCal = Calendar.getInstance().apply {
+                timeInMillis = cal.timeInMillis
             }
+            val label = when (i) {
+                0 -> "Today (${shortFormat.format(dateCal.time)})"
+                1 -> "Tomorrow (${shortFormat.format(dateCal.time)})"
+                else -> dateFormat.format(dateCal.time)
+            }
+            list.add(DateWheelOption(label, dateCal))
+            cal.add(Calendar.DAY_OF_YEAR, 1)
         }
-    }
-    val timeTonight9 = remember(calTonight9) { calTonight9.timeInMillis }
-    val labelTonight9 = remember(timeTonight9) {
-        val isToday = Calendar.getInstance().get(Calendar.DAY_OF_YEAR) == calTonight9.get(Calendar.DAY_OF_YEAR)
-        if (isToday) "Tonight, 9:00 PM" else "Tomorrow, 9:00 PM"
+        list
     }
 
-    // Preset 4: Tomorrow 8 AM
-    val calTomorrow8 = remember(now) {
+    val dateLabels = remember(dateOptions) { dateOptions.map { it.label } }
+    val hourLabels = remember { (1..12).map { String.format(Locale.US, "%02d", it) } }
+    val minuteLabels = remember { (0..59).map { String.format(Locale.US, "%02d", it) } }
+    val amPmLabels = remember { listOf("AM", "PM") }
+
+    val defaultCal = remember(now) {
         Calendar.getInstance().apply {
-            add(Calendar.DAY_OF_YEAR, 1)
-            set(Calendar.HOUR_OF_DAY, 8)
-            set(Calendar.MINUTE, 0)
+            timeInMillis = now
+            add(Calendar.MINUTE, 30)
+        }
+    }
+
+    var selectedDateIndex by remember { mutableIntStateOf(0) }
+    var selectedHourIndex by remember {
+        val h = defaultCal.get(Calendar.HOUR)
+        mutableIntStateOf(if (h == 0) 11 else h - 1)
+    }
+    var selectedMinuteIndex by remember { mutableIntStateOf(defaultCal.get(Calendar.MINUTE)) }
+    var selectedAmPmIndex by remember {
+        mutableIntStateOf(if (defaultCal.get(Calendar.AM_PM) == Calendar.PM) 1 else 0)
+    }
+
+    fun applyPreset(cal: Calendar) {
+        performAppHaptic(context, "light")
+        val nowCal = Calendar.getInstance().apply { timeInMillis = now }
+        val dayDiff = ((cal.timeInMillis - nowCal.timeInMillis) / (24 * 60 * 60 * 1000L)).toInt().coerceIn(0, 29)
+        selectedDateIndex = dayDiff
+        val h = cal.get(Calendar.HOUR)
+        selectedHourIndex = if (h == 0) 11 else h - 1
+        selectedMinuteIndex = cal.get(Calendar.MINUTE)
+        selectedAmPmIndex = if (cal.get(Calendar.AM_PM) == Calendar.PM) 1 else 0
+    }
+
+    val targetTimestamp = remember(selectedDateIndex, selectedHourIndex, selectedMinuteIndex, selectedAmPmIndex) {
+        val dateCal = dateOptions.getOrNull(selectedDateIndex)?.calendar ?: Calendar.getInstance()
+        val c = Calendar.getInstance().apply {
+            set(Calendar.YEAR, dateCal.get(Calendar.YEAR))
+            set(Calendar.MONTH, dateCal.get(Calendar.MONTH))
+            set(Calendar.DAY_OF_MONTH, dateCal.get(Calendar.DAY_OF_MONTH))
+
+            val hour12 = selectedHourIndex + 1
+            val isPm = selectedAmPmIndex == 1
+            val hour24 = when {
+                isPm && hour12 < 12 -> hour12 + 12
+                !isPm && hour12 == 12 -> 0
+                else -> hour12
+            }
+            set(Calendar.HOUR_OF_DAY, hour24)
+            set(Calendar.MINUTE, selectedMinuteIndex)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
+        c.timeInMillis
     }
-    val timeTomorrow8 = remember(calTomorrow8) { calTomorrow8.timeInMillis }
-    val labelTomorrow8 = remember(timeTomorrow8) { "Tomorrow, 8:00 AM" }
+
+    val isFuture = targetTimestamp > System.currentTimeMillis()
+    val formattedPreview = remember(targetTimestamp) {
+        SimpleDateFormat("EEE, MMM d • h:mm a", Locale.getDefault()).format(Date(targetTimestamp))
+    }
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
         icon = { Icon(Icons.Outlined.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = {
-            Text(
-                text = "Text schedule",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Schedule message",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = formattedPreview,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = if (isFuture) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+            }
         },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Dual SIM selector if available
-                if (sortedSims.size > 1) {
-                    Text(
-                        text = "Send using SIM:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SuggestionChip(
+                        onClick = {
+                            val c = Calendar.getInstance().apply { add(Calendar.MINUTE, 15) }
+                            applyPreset(c)
+                        },
+                        label = { Text("+15m", fontSize = 11.sp) },
+                        modifier = Modifier.weight(1f)
                     )
+                    SuggestionChip(
+                        onClick = {
+                            val c = Calendar.getInstance().apply { add(Calendar.MINUTE, 30) }
+                            applyPreset(c)
+                        },
+                        label = { Text("+30m", fontSize = 11.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SuggestionChip(
+                        onClick = {
+                            val c = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }
+                            applyPreset(c)
+                        },
+                        label = { Text("+1h", fontSize = 11.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SuggestionChip(
+                        onClick = {
+                            val c = Calendar.getInstance().apply {
+                                add(Calendar.DAY_OF_YEAR, 1)
+                                set(Calendar.HOUR_OF_DAY, 9)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                            }
+                            applyPreset(c)
+                        },
+                        label = { Text("Tmrw 9 AM", fontSize = 10.5.sp) },
+                        modifier = Modifier.weight(1.3f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            RoundedCornerShape(16.dp)
+                        )
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    BlockitDrumRollWheel(
+                        items = dateLabels,
+                        selectedIndex = selectedDateIndex,
+                        onSelectedIndexChanged = { selectedDateIndex = it },
+                        modifier = Modifier.weight(2.3f)
+                    )
+                    Text(":", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.outlineVariant)
+                    BlockitDrumRollWheel(
+                        items = hourLabels,
+                        selectedIndex = selectedHourIndex,
+                        onSelectedIndexChanged = { selectedHourIndex = it },
+                        modifier = Modifier.weight(1.0f)
+                    )
+                    Text(":", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.outlineVariant)
+                    BlockitDrumRollWheel(
+                        items = minuteLabels,
+                        selectedIndex = selectedMinuteIndex,
+                        onSelectedIndexChanged = { selectedMinuteIndex = it },
+                        modifier = Modifier.weight(1.0f)
+                    )
+                    BlockitDrumRollWheel(
+                        items = amPmLabels,
+                        selectedIndex = selectedAmPmIndex,
+                        onSelectedIndexChanged = { selectedAmPmIndex = it },
+                        modifier = Modifier.weight(1.1f)
+                    )
+                }
+
+                if (sortedSims.size > 1) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         sortedSims.forEach { sim ->
                             val isSel = selectedSubId == sim.subscriptionId
@@ -2054,94 +2934,19 @@ fun TextScheduleDialog(
                             )
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                }
-
-                // Presets list
-                val presets = listOf(
-                    Triple("In 30 mins", label30m, time30m),
-                    Triple("In 1 hr", label1h, time1h),
-                    Triple(if (labelTonight9.startsWith("Tonight")) "Tonight" else "Tomorrow night", labelTonight9, timeTonight9),
-                    Triple("Tomorrow morning", labelTomorrow8, timeTomorrow8),
-                )
-
-                presets.forEach { (title, subtitle, timestamp) ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSchedule(timestamp, selectedSubId) }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Outlined.AccessTime,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Custom date & time picker
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPickCustom() }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(
-                                text = "Pick custom date & time",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "Set exact date and minute",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Outlined.EditCalendar,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
             }
         },
         confirmButton = {
+            Button(
+                enabled = isFuture,
+                onClick = { onSchedule(targetTimestamp, selectedSubId) },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Schedule")
+            }
+        },
+        dismissButton = {
             TextButton(onClick = onDismissRequest) {
                 Text("Cancel")
             }

@@ -86,13 +86,17 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ContactDetailsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NewMessageScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SmsBinScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsChatScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsSettingsScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
+import com.modiprincekr.thedialer.controller.util.SmsBinRepository
+import com.modiprincekr.thedialer.controller.util.SmsChatCustomizationManager
 import com.modiprincekr.thedialer.controller.util.formatDate
 import com.modiprincekr.thedialer.controller.util.formatDateHeader
+import androidx.compose.material.icons.outlined.DeleteOutline
 import com.modiprincekr.thedialer.controller.util.formatTimeOnly
 import com.modiprincekr.thedialer.controller.util.numbersLikelyMatch
 import com.modiprincekr.thedialer.view.components.RivoSectionHeader
@@ -218,28 +222,29 @@ fun SmsScreen(
 
     val filterConversations: (String) -> List<SmsConversation> = remember(rawConversations, favoriteNumbers, favoriteNames, customCategories) {
         { filter ->
+            val unbinned = rawConversations.filter { !SmsBinRepository.isBinned(context, it.threadId) }
             val custom = customCategories.firstOrNull { it.id == filter }
             val byFilter = when {
                 custom != null -> {
-                    rawConversations.filter { conv ->
+                    unbinned.filter { conv ->
                         custom.contactPhones.any { numbersLikelyMatch(conv.address, it) }
                     }
                 }
                 filter == "favourites" -> {
-                    rawConversations.filter { conv ->
+                    unbinned.filter { conv ->
                         favoriteNames.contains(conv.contactName?.trim()?.lowercase()) ||
                         favoriteNumbers.any { numbersLikelyMatch(conv.address, it) }
                     }
                 }
-                filter == "contacts" -> rawConversations.filter { !it.contactName.isNullOrBlank() }
-                filter == "unknown" -> rawConversations.filter { it.contactName.isNullOrBlank() }
-                filter == "otp" -> rawConversations.filter { conv ->
+                filter == "contacts" -> unbinned.filter { !it.contactName.isNullOrBlank() }
+                filter == "unknown" -> unbinned.filter { it.contactName.isNullOrBlank() }
+                filter == "otp" -> unbinned.filter { conv ->
                     OTP_REGEX.containsMatchIn(conv.snippet)
                 }
-                filter == "finance" -> rawConversations.filter { conv ->
+                filter == "finance" -> unbinned.filter { conv ->
                     com.modiprincekr.thedialer.controller.util.FinanceSmsParser.isFinancialSms(conv.snippet, conv.address)
                 }
-                else -> rawConversations
+                else -> unbinned
             }
             byFilter.sortedByDescending { it.date }
         }
@@ -483,6 +488,16 @@ fun SmsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                // Bin (30-day SMS trash)
+                                IconButton(onClick = {
+                                    navigator.navigate(SmsBinScreenDestination())
+                                }) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Bin",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 // Mark all as read
                                 IconButton(onClick = {
                                     conversations.filter { !it.isRead }.forEach { conv ->
@@ -994,13 +1009,17 @@ fun SmsScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 if (showAvatar) {
+                                                    val starredShapeKey = remember(item.message.address) {
+                                                        SmsChatCustomizationManager.getPfpShape(prefs, item.message.address)
+                                                    }
                                                     Box(modifier = Modifier.onGloballyPositioned { starredAvatarCoords = it }) {
                                                         ExpressiveAvatar(
                                                             name = item.contactName ?: item.message.address,
                                                             photoUri = item.photoUri,
                                                             autoColorAvatars = autoColor,
                                                             obeySolidIcons = false,
-                                                            size = 48.dp
+                                                            size = 48.dp,
+                                                            shapeKey = starredShapeKey
                                                         )
                                                     }
                                                     Spacer(Modifier.width(14.dp))
@@ -1720,22 +1739,24 @@ fun SmsScreen(
         }
     }
 
-    // Delete single thread confirmation
+    // Move single thread to bin confirmation
     threadToDelete?.let { conv ->
         AlertDialog(
             onDismissRequest = { threadToDelete = null },
             icon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Delete conversation?") },
-            text = { Text("Delete conversation with ${conv.contactName ?: conv.address}?") },
+            title = { Text("Move conversation to Bin?") },
+            text = { Text("Move conversation with ${conv.contactName ?: conv.address} to Bin? It will be permanently deleted after 30 days.") },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        smsVM.deleteThread(conv.threadId)
+                        SmsBinRepository.moveToBin(context, conv)
+                        smsVM.fetchConversations()
+                        Toast.makeText(context, "Moved to Bin (retained for 30 days)", Toast.LENGTH_SHORT).show()
                         threadToDelete = null
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Delete")
+                    Text("Move to Bin")
                 }
             },
             dismissButton = {
@@ -1746,25 +1767,28 @@ fun SmsScreen(
         )
     }
 
-    // Delete multiple selected threads confirmation
+    // Move multiple selected threads to bin confirmation
     if (showDeleteMultipleDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteMultipleDialog = false },
             icon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Delete ${selectedThreadIds.size} conversations?") },
-            text = { Text("All messages in the selected conversations will be permanently deleted.") },
+            title = { Text("Move ${selectedThreadIds.size} conversations to Bin?") },
+            text = { Text("Selected conversations will be moved to Bin and kept for 30 days before permanent deletion.") },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        selectedThreadIds.forEach { tid ->
-                            smsVM.deleteThread(tid)
+                        val toBin = rawConversations.filter { it.threadId in selectedThreadIds }
+                        toBin.forEach { conv ->
+                            SmsBinRepository.moveToBin(context, conv)
                         }
+                        smsVM.fetchConversations()
+                        Toast.makeText(context, "${toBin.size} conversation(s) moved to Bin", Toast.LENGTH_SHORT).show()
                         selectedThreadIds.clear()
                         showDeleteMultipleDialog = false
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Delete All")
+                    Text("Move to Bin")
                 }
             },
             dismissButton = {
@@ -1925,6 +1949,11 @@ private fun ConversationItemRow(
             }
 
             if (showAvatar) {
+                val context = LocalContext.current
+                val prefs = remember(context) { PreferenceManager(context) }
+                val perChatShapeKey = remember(conversation.address) {
+                    SmsChatCustomizationManager.getPfpShape(prefs, conversation.address)
+                }
                 Box(
                     modifier = Modifier
                         .onGloballyPositioned { avatarCoords = it }
@@ -1935,6 +1964,7 @@ private fun ConversationItemRow(
                         autoColorAvatars = autoColor,
                         obeySolidIcons = false,
                         size = 48.dp,
+                        shapeKey = perChatShapeKey,
                         onClick = {
                             recordAvatarClick()
                             onAvatarClick()
