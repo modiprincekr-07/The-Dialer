@@ -112,15 +112,19 @@ import com.ramcosta.composedestinations.generated.destinations.SmsSettingsScreen
 import com.ramcosta.composedestinations.generated.destinations.SmsChatCustomizationScreenDestination
 import com.modiprincekr.thedialer.controller.util.SmsChatCustomizationManager
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
 import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.*
+
+typealias ScheduledSmsRepository = ScheduledSmsManager
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
@@ -649,9 +653,38 @@ fun SmsChatScreen(
     // Scheduled SMS state
     var showScheduleDialog by remember { mutableStateOf(false) }
     var showScheduledPopup by remember { mutableStateOf(false) }
-    val scheduledRepoVersion by ScheduledSmsManager.version.collectAsState()
-    val scheduledMessages = remember(scheduledRepoVersion, effectiveThreadId, address) {
+    val scheduledVersion by ScheduledSmsRepository.version.collectAsState()
+    val scheduledMessages = remember(scheduledVersion, effectiveThreadId, address) {
         ScheduledSmsManager.getEntriesForThreadOrAddress(prefs, effectiveThreadId, address)
+    }
+
+    fun doSendMessage(rawText: String) {
+        var finalBody = rawText
+        if (signatureEnabled && signatureText.isNotBlank()) {
+            finalBody = "$finalBody\n$signatureText"
+        }
+        if (stripUnicode) {
+            finalBody = Normalizer.normalize(finalBody, Normalizer.Form.NFD)
+                .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+        }
+
+        selectedSubId?.let { subId ->
+            prefs.setInt("last_used_sms_sub_id", subId)
+            if (address.isNotBlank()) {
+                prefs.setInt("last_used_sms_sub_id_$address", subId)
+            }
+        }
+
+        userJustSentMessage = true
+        smsVM.sendMessage(address, finalBody, selectedSubId) { success ->
+            if (!success) {
+                Toast.makeText(context, "Failed to send message", Toast.LENGTH_SHORT).show()
+            }
+        }
+        coroutineScope.launch {
+            delay(50)
+            listState.animateScrollToItem(0)
+        }
     }
 
     var currentTickerTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -690,42 +723,13 @@ fun SmsChatScreen(
             scheduledTime = timestamp
         )
         ScheduledSmsManager.addEntry(context, prefs, entry)
-        scheduledVersion++
+        ScheduledSmsRepository.version.value++
         val formattedTime = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(timestamp))
         Toast.makeText(context, "Message scheduled for $formattedTime", Toast.LENGTH_SHORT).show()
     }
 
     fun openDatePicker(subIdToUse: Int? = selectedSubId) {
         showScheduleDialog = true
-    }
-
-    fun doSendMessage(rawText: String) {
-        var finalBody = rawText
-        if (signatureEnabled && signatureText.isNotBlank()) {
-            finalBody = "$finalBody\n$signatureText"
-        }
-        if (stripUnicode) {
-            finalBody = Normalizer.normalize(finalBody, Normalizer.Form.NFD)
-                .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
-        }
-
-        selectedSubId?.let { subId ->
-            prefs.setInt("last_used_sms_sub_id", subId)
-            if (address.isNotBlank()) {
-                prefs.setInt("last_used_sms_sub_id_$address", subId)
-            }
-        }
-
-        userJustSentMessage = true
-        smsVM.sendMessage(address, finalBody, selectedSubId) { success ->
-            if (!success) {
-                Toast.makeText(context, "Failed to send message", Toast.LENGTH_SHORT).show()
-            }
-        }
-        coroutineScope.launch {
-            delay(50)
-            listState.animateScrollToItem(0)
-        }
     }
 
     fun initiateSend() {
@@ -1249,7 +1253,7 @@ fun SmsChatScreen(
                                                                     onClick = {
                                                                         ScheduledSmsManager.removeEntry(context, prefs, entry.id)
                                                                         doSendMessage(entry.body)
-                                                                        scheduledVersion++
+                                                                        ScheduledSmsRepository.version.value++
                                                                         if (scheduledMessages.size <= 1) {
                                                                             showScheduledPopup = false
                                                                         }
@@ -1263,7 +1267,7 @@ fun SmsChatScreen(
                                                                 OutlinedButton(
                                                                     onClick = {
                                                                         ScheduledSmsManager.removeEntry(context, prefs, entry.id)
-                                                                        scheduledVersion++
+                                                                        ScheduledSmsRepository.version.value++
                                                                         if (scheduledMessages.size <= 1) {
                                                                             showScheduledPopup = false
                                                                         }
@@ -1721,7 +1725,7 @@ fun SmsChatScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .align(Alignment.BottomCenter)
+                .align(Alignment.CenterHorizontally)
         ) {
             com.modiprincekr.thedialer.view.components.LiquidGlassPanel(
                 modifier = Modifier
@@ -2341,18 +2345,23 @@ private fun ChatBubble(
     onDeleteClick: () -> Unit
 ) {
     val isOut = message.isOutgoing
+    val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val contentColor = LocalContentColor.current
+
     val baseBubbleColor = if (isOut) {
-        outgoingCustomColor ?: MaterialTheme.colorScheme.primaryContainer
+        outgoingCustomColor ?: colorScheme.primaryContainer
     } else {
-        incomingCustomColor ?: MaterialTheme.colorScheme.surfaceVariant
+        incomingCustomColor ?: colorScheme.surfaceVariant
     }
     val bubbleColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
+        targetValue = if (isSelected) colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
         animationSpec = tween(250),
         label = "BubbleColor"
     )
     val rowBg by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+        targetValue = if (isSelected) colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
         animationSpec = tween(250),
         label = "RowBg"
     )
@@ -2360,7 +2369,7 @@ private fun ChatBubble(
         val lum = 0.299f * baseBubbleColor.red + 0.587f * baseBubbleColor.green + 0.114f * baseBubbleColor.blue
         if (lum > 0.55f) Color(0xFF1C1B1F) else Color(0xFFF4EFF4)
     } else {
-        if (isOut) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        if (isOut) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
     }
     val timeColor = textColor.copy(alpha = 0.7f)
 
@@ -2436,8 +2445,8 @@ private fun ChatBubble(
                     }
                 ),
             shape = bubbleShape,
-            tintColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
-            accentColor = if (isOut) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+            tintColor = if (isSelected) colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
+            accentColor = if (isOut) colorScheme.primary else colorScheme.secondary,
             blurRadius = 0.dp,
             isGlassActive = isTranslucentBubbles,
             isBlurActive = false,
@@ -2446,7 +2455,7 @@ private fun ChatBubble(
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 // MMS Image and Audio attachments
                 if (message.isMms && message.parts.isNotEmpty()) {
-                    message.parts.filter { it.isImage && !it.uri.isNullOrBlank() }.forEach { part ->
+                    for (part in message.parts.filter { it.isImage && !it.uri.isNullOrBlank() }) {
                         AsyncImage(
                             model = Uri.parse(part.uri),
                             contentDescription = "MMS Image",
@@ -2458,7 +2467,7 @@ private fun ChatBubble(
                                 .padding(bottom = 6.dp)
                         )
                     }
-                    message.parts.filter { it.isAudio && !it.uri.isNullOrBlank() }.forEach { part ->
+                    for (part in message.parts.filter { it.isAudio && !it.uri.isNullOrBlank() }) {
                         VoiceMessagePlayer(
                             audioUri = part.uri!!,
                             tintColor = textColor,
@@ -2471,13 +2480,13 @@ private fun ChatBubble(
                 }
 
                 if (message.body.isNotBlank()) {
-                    val linkColor = MaterialTheme.colorScheme.primary
+                    val linkColor = colorScheme.primary
                     val annotatedBody = remember(message.body, linkColor) {
                         buildClickableMessageText(message.body, linkColor)
                     }
                     Text(
                         text = annotatedBody,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = fontSize),
+                        style = typography.bodyLarge.copy(fontSize = fontSize),
                         color = textColor
                     )
                 }
@@ -2506,7 +2515,7 @@ private fun ChatBubble(
                     }
                     Text(
                         text = timeStr,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = typography.labelSmall.copy(fontSize = 10.sp),
                         color = timeColor
                     )
                     if (isOut) {
@@ -2551,7 +2560,7 @@ private fun ChatBubble(
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    color = colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
                 RivoDropdownMenuItem(
                     text = "Select",
@@ -2573,12 +2582,12 @@ private fun ChatBubble(
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    color = colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
                 RivoDropdownMenuItem(
                     text = "Delete",
                     icon = Icons.Outlined.Delete,
-                    iconTint = MaterialTheme.colorScheme.error,
+                    iconTint = colorScheme.error,
                     isDestructive = true,
                     onClick = {
                         showMessageMenu = false
