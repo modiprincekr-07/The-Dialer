@@ -2372,6 +2372,11 @@ private fun ChatBubble(
         if (isOut) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
     }
     val timeColor = textColor.copy(alpha = 0.7f)
+    val isDelivered = remember(message.deliveryStatus, message.isMms, message.isRead) {
+        message.deliveryStatus == 0 || (message.isMms && (message.isRead || message.deliveryStatus == 0))
+    }
+    val deliveryIcon = if (isDelivered) Icons.Rounded.DoneAll else Icons.Rounded.Check
+    val deliveryTint = if (isDelivered) Color(0xFF4CAF50) else timeColor
 
     var showMessageMenu by remember { mutableStateOf(false) }
     val prefs = koinInject<PreferenceManager>()
@@ -2519,16 +2524,10 @@ private fun ChatBubble(
                         color = timeColor
                     )
                     if (isOut) {
-                        val isDelivered = message.deliveryStatus == 0 || (message.isMms && (message.read || message.deliveryStatus == 0))
-                        val iconVector = if (isDelivered) {
-                            Icons.Rounded.DoneAll // Double-check (✓✓)
-                        } else {
-                            Icons.Rounded.Check // Single check (✓)
-                        }
                         Icon(
-                            imageVector = iconVector,
+                            imageVector = deliveryIcon,
                             contentDescription = if (isDelivered) "Delivered" else "Sent",
-                            tint = if (isDelivered) Color(0xFF4CAF50) else timeColor,
+                            tint = deliveryTint,
                             modifier = Modifier.size(13.dp)
                         )
                     }
