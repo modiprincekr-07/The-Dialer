@@ -710,64 +710,17 @@ class CallActivity : FragmentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (com.modiprincekr.thedialer.controller.util.HardwareButtonCallHandler.handleCallHardwareKey(this, prefs, event)) {
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val session = CallService.currentCallSession.value ?: CallService.incomingCallSession.value
-        val state = session?.state
-        val isRinging = state == Call.STATE_RINGING
-        val isInCall = state == Call.STATE_ACTIVE || state == Call.STATE_DIALING
-        // Strictly intercept hardware buttons ONLY when a call is actively ringing or in progress
-        if (!isRinging && !isInCall) {
-            return super.onKeyDown(keyCode, event)
-        }
-        if (isRinging) {
-            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                val action = prefs.getString(PreferenceManager.KEY_HW_VOL_UP_RINGING, "silence") ?: "silence"
-                return handleRingingVolumeAction(action) || super.onKeyDown(keyCode, event)
-            }
-            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                val action = prefs.getString(PreferenceManager.KEY_HW_VOL_DOWN_RINGING, "silence") ?: "silence"
-                return handleRingingVolumeAction(action) || super.onKeyDown(keyCode, event)
-            }
-        }
-        if (keyCode == KeyEvent.KEYCODE_POWER) {
-            val powerAction = prefs.getString(PreferenceManager.KEY_HW_POWER_ACTION, "default") ?: "default"
-            when (powerAction) {
-                "silence" -> if (isRinging) {
-                    com.modiprincekr.thedialer.controller.util.silenceRingingCall(this)
-                    return true
-                }
-                "end_call" -> {
-                    CallService.declineCall()
-                    return true
-                }
-                "answer_or_end" -> {
-                    if (isRinging) CallService.answerCall() else CallService.declineCall()
-                    return true
-                }
-            }
+        if (event != null && com.modiprincekr.thedialer.controller.util.HardwareButtonCallHandler.handleCallHardwareKey(this, prefs, event)) {
+            return true
         }
         return super.onKeyDown(keyCode, event)
-    }
-
-    private fun handleRingingVolumeAction(action: String): Boolean {
-        return when (action) {
-            "silence" -> {
-                com.modiprincekr.thedialer.controller.util.silenceRingingCall(this)
-                true
-            }
-            "answer" -> {
-                CallService.answerCall()
-                true
-            }
-            "decline" -> {
-                CallService.declineCall()
-                true
-            }
-            else -> false
-        }
     }
 
     override fun onDestroy() {
@@ -1263,14 +1216,33 @@ private fun FullScreenCallingCardBackground(
                 }
             }
 
-            // 2. For system contacts, try high-res stream via openContactPhotoInputStream(cr, contactUri, true)
+            // 2. Resolve contactId via PhoneLookup if missing, then read full-res contact photo stream
+            var targetContactId = contactId?.takeIf { it.isNotBlank() }
+            if (targetContactId == null && phoneNumber.isNotBlank()) {
+                try {
+                    val lookupUri = android.net.Uri.withAppendedPath(
+                        android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                        android.net.Uri.encode(phoneNumber)
+                    )
+                    context.contentResolver.query(
+                        lookupUri,
+                        arrayOf(android.provider.ContactsContract.PhoneLookup.CONTACT_ID),
+                        null, null, null
+                    )?.use { c ->
+                        if (c.moveToFirst()) {
+                            targetContactId = c.getLong(0).toString()
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+
             var resolvedBytes: ByteArray? = null
-            if (!contactId.isNullOrBlank()) {
-                val idLong = contactId.toLongOrNull()
+            if (!targetContactId.isNullOrBlank()) {
+                val idLong = targetContactId.toLongOrNull()
                 val baseContactUri = if (idLong != null) {
                     android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Contacts.CONTENT_URI, idLong)
                 } else {
-                    android.net.Uri.withAppendedPath(android.provider.ContactsContract.Contacts.CONTENT_URI, contactId)
+                    android.net.Uri.withAppendedPath(android.provider.ContactsContract.Contacts.CONTENT_URI, targetContactId)
                 }
 
                 try {
@@ -1306,18 +1278,7 @@ private fun FullScreenCallingCardBackground(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (highResModel != null) {
-            coil.compose.AsyncImage(
-                model = coil.request.ImageRequest.Builder(context)
-                    .data(highResModel)
-                    .size(coil.size.Size.ORIGINAL)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (fallbackConfig != null && fallbackConfig.hasCustomBg && fallbackConfig.bgFile != null) {
+        if (fallbackConfig != null && fallbackConfig.hasCustomBg && fallbackConfig.bgFile != null) {
             CallBackgroundLayer(
                 config = fallbackConfig,
                 photoUri = photoUri,
@@ -1326,7 +1287,7 @@ private fun FullScreenCallingCardBackground(
                 driftY = driftY,
                 modifier = Modifier.fillMaxSize()
             )
-        } else {
+        } else if (highResModel == null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1339,6 +1300,19 @@ private fun FullScreenCallingCardBackground(
                             )
                         )
                     )
+            )
+        }
+
+        if (highResModel != null) {
+            coil.compose.AsyncImage(
+                model = coil.request.ImageRequest.Builder(context)
+                    .data(highResModel)
+                    .size(coil.size.Size.ORIGINAL)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
         }
 
@@ -2730,18 +2704,54 @@ fun ExpressiveCallScreen(
                       incomingBgConfig.bgFile.length() == ongoingBgConfig.bgFile.length() && incomingBgConfig.bgFile.length() > 0))) || isBothVideo
 
             val isCallingCardActive = incomingAnswerStyle == PreferenceManager.ANSWER_STYLE_CALLING_CARD
+            val hasCustomOngoingBg = ongoingBgConfig.hasCustomBg && ongoingBgConfig.bgFile != null
 
             if (isCallingCardActive) {
-                FullScreenCallingCardBackground(
-                    contactId = resolvedContactId ?: contactId,
-                    phoneNumber = phoneNumber,
-                    photoUri = photoUri,
-                    fallbackConfig = currentBgConfig,
-                    isDark = isDark,
-                    driftX = driftX,
-                    driftY = driftY,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (!hasCustomOngoingBg) {
+                    // Incoming & Ongoing both use Full Screen Calling Card HD photo (falling back to custom wallpaper if no photo)
+                    FullScreenCallingCardBackground(
+                        contactId = resolvedContactId ?: contactId,
+                        phoneNumber = phoneNumber,
+                        photoUri = photoUri,
+                        fallbackConfig = currentBgConfig,
+                        isDark = isDark,
+                        driftX = driftX,
+                        driftY = driftY,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    // Incoming uses Full Screen Calling Card HD photo; Ongoing uses user's custom Ongoing Call background
+                    if (wasRinging && !skipIncomingScreen && answerProgress < 1f) {
+                        FullScreenCallingCardBackground(
+                            contactId = resolvedContactId ?: contactId,
+                            phoneNumber = phoneNumber,
+                            photoUri = photoUri,
+                            fallbackConfig = incomingBgConfig,
+                            isDark = isDark,
+                            driftX = driftX,
+                            driftY = driftY,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = 1f - answerProgress }
+                        )
+                    }
+                    if (!wasRinging || skipIncomingScreen || answerProgress > 0f) {
+                        CallBackgroundLayer(
+                            config = ongoingBgConfig,
+                            photoUri = photoUri,
+                            isDark = isDark,
+                            driftX = driftX,
+                            driftY = driftY,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (wasRinging && !skipIncomingScreen && answerProgress < 1f) {
+                                        Modifier.graphicsLayer { alpha = answerProgress }
+                                    } else Modifier
+                                )
+                        )
+                    }
+                }
             } else if (isSameBg) {
                 CallBackgroundLayer(
                     config = currentBgConfig,

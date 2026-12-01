@@ -227,14 +227,6 @@ fun SmsChatScreen(
     val customPfpShape = remember(settingsVer, address) {
         SmsChatCustomizationManager.getPfpShape(prefs, address)
     }
-    val isTranslucentBars = remember(settingsVer, address) {
-        SmsChatCustomizationManager.isTranslucentBars(prefs, address)
-    }
-    val isTranslucentBubbles = remember(settingsVer, address) {
-        SmsChatCustomizationManager.isTranslucentBubbles(prefs, address)
-    }
-    val globalLgEnabled = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
-    val globalBlurEnabled = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) }
     val chatLgMaster = remember(settingsVer, address) { SmsChatCustomizationManager.isLiquidGlassMasterEnabled(prefs, address) }
     val chatBlurMaster = remember(settingsVer, address) { SmsChatCustomizationManager.isBlurEffectsMasterEnabled(prefs, address) }
 
@@ -245,10 +237,10 @@ fun SmsChatScreen(
         SmsChatCustomizationManager.getElementBlurConfig(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR)
     }
     val useLgTopBar = remember(settingsVer, address) {
-        isTranslucentBars || globalLgEnabled || (chatLgMaster && SmsChatCustomizationManager.isElementLgEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR))
+        chatLgMaster && SmsChatCustomizationManager.isElementLgEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR)
     }
     val useBlurTopBar = remember(settingsVer, address) {
-        !useLgTopBar && (globalBlurEnabled || (chatBlurMaster && SmsChatCustomizationManager.isElementBlurEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR)))
+        !useLgTopBar && chatBlurMaster && SmsChatCustomizationManager.isElementBlurEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_TOP_BAR)
     }
 
     val bottomBarLg = remember(settingsVer, address) {
@@ -258,13 +250,14 @@ fun SmsChatScreen(
         SmsChatCustomizationManager.getElementBlurConfig(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR)
     }
     val useLgBottomBar = remember(settingsVer, address) {
-        isTranslucentBars || globalLgEnabled || (chatLgMaster && SmsChatCustomizationManager.isElementLgEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR))
+        chatLgMaster && SmsChatCustomizationManager.isElementLgEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR)
     }
     val useBlurBottomBar = remember(settingsVer, address) {
-        !useLgBottomBar && (globalBlurEnabled || (chatBlurMaster && SmsChatCustomizationManager.isElementBlurEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR)))
+        !useLgBottomBar && chatBlurMaster && SmsChatCustomizationManager.isElementBlurEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_BOTTOM_BAR)
     }
-    val useLgBubbles = remember(settingsVer, address) {
-        globalLgEnabled || (chatLgMaster && SmsChatCustomizationManager.isElementLgEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_BUBBLES))
+    val useBubblesGlass = remember(settingsVer, address) {
+        (chatLgMaster && SmsChatCustomizationManager.isElementLgEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_BUBBLES)) ||
+            (chatBlurMaster && SmsChatCustomizationManager.isElementBlurEnabled(prefs, address, SmsChatCustomizationManager.ELEMENT_CHAT_BUBBLES))
     }
     val chatBackdrop = rememberLayerBackdrop()
     val sendDelaySeconds = remember(settingsVer) {
@@ -970,7 +963,7 @@ fun SmsChatScreen(
                                     fontSize = chatFontSize.sp,
                                     outgoingCustomColor = customOutgoingColorInt?.let { Color(it) },
                                     incomingCustomColor = customIncomingColorInt?.let { Color(it) },
-                                    isTranslucentBubbles = isTranslucentBubbles || useLgBubbles,
+                                    isTranslucentBubbles = useBubblesGlass,
                                     simSlotNumber = msgSimSlotNumber,
                                     isSelected = selectedMessageIds.contains(message.id),
                                     isSelectionMode = isSelectionMode,
@@ -1670,7 +1663,7 @@ fun SmsChatScreen(
             exit = shrinkVertically() + fadeOut()
         ) {
             Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isTranslucentBars) 0.92f else 1f),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (useLgBottomBar || useBlurBottomBar) 0.92f else 1f),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1712,7 +1705,7 @@ fun SmsChatScreen(
             attachedUri?.let { uri ->
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isTranslucentBars) 0.92f else 1f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (useLgBottomBar || useBlurBottomBar) 0.92f else 1f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 4.dp)

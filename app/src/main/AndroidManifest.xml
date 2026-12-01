@@ -2084,7 +2084,7 @@
         <service
             android:name=".controller.WhatsAppCallBubbleService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|mediaProjection|microphone"
+            android:foregroundServiceType="specialUse|microphone|mediaProjection"
             tools:targetApi="34">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

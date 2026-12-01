@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -21,8 +22,8 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
+import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
-import com.modiprincekr.thedialer.view.components.SettingsSearchEntryPoint
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
@@ -42,11 +43,20 @@ private data class HardwareButtonOption(
     val description: String
 )
 
-private val volumeRingingOptions = listOf(
+private val volumeUpOptions = listOf(
     HardwareButtonOption("silence", "Silence ringtone", "Mute incoming ringtone and vibration"),
     HardwareButtonOption("answer",  "Answer call",      "Immediately answer the incoming call"),
-    HardwareButtonOption("decline", "Decline call",     "Reject the incoming call"),
-    HardwareButtonOption("default", "System default",   "Adjust ringer volume normally")
+    HardwareButtonOption("decline", "Decline / End call", "Reject incoming call or hang up active call"),
+    HardwareButtonOption("mute",    "Toggle mute",      "Mute or unmute microphone during active call"),
+    HardwareButtonOption("default", "System default",   "Adjust ringer / call volume normally")
+)
+
+private val volumeDownOptions = listOf(
+    HardwareButtonOption("silence", "Silence ringtone", "Mute incoming ringtone and vibration"),
+    HardwareButtonOption("answer",  "Answer call",      "Immediately answer the incoming call"),
+    HardwareButtonOption("decline", "Decline / End call", "Reject incoming call or hang up active call"),
+    HardwareButtonOption("speaker", "Toggle speaker",   "Switch speakerphone during active call"),
+    HardwareButtonOption("default", "System default",   "Adjust ringer / call volume normally")
 )
 
 private val powerButtonOptions = listOf(
@@ -63,6 +73,9 @@ fun HardwareButtonsScreen(navigator: DestinationsNavigator, highlightKey: String
     val prefs = koinInject<PreferenceManager>()
     var highlightedKey by remember { mutableStateOf(highlightKey) }
 
+    var hwButtonsEnabled by remember {
+        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_HARDWARE_BUTTONS_ENABLED, true))
+    }
     var volUpAction by remember {
         mutableStateOf(prefs.getString(PreferenceManager.KEY_HW_VOL_UP_RINGING, "silence") ?: "silence")
     }
@@ -75,8 +88,11 @@ fun HardwareButtonsScreen(navigator: DestinationsNavigator, highlightKey: String
 
     var activeDialog by remember { mutableStateOf<String?>(null) }
 
-    fun labelForVolume(key: String): String =
-        volumeRingingOptions.firstOrNull { it.key == key }?.label ?: "Silence ringtone"
+    fun labelForVolumeUp(key: String): String =
+        volumeUpOptions.firstOrNull { it.key == key }?.label ?: "Silence ringtone"
+
+    fun labelForVolumeDown(key: String): String =
+        volumeDownOptions.firstOrNull { it.key == key }?.label ?: "Silence ringtone"
 
     fun labelForPower(key: String): String =
         powerButtonOptions.firstOrNull { it.key == key }?.label ?: "System default"
@@ -100,10 +116,25 @@ fun HardwareButtonsScreen(navigator: DestinationsNavigator, highlightKey: String
                 .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            SettingsSearchEntryPoint(navigator = navigator)
-
             RivoAnimatedSection(delayMs = 0L) {
-                Column {
+                RivoExpressiveCard {
+                    RivoSwitchListItem(
+                        headline = "Enable Hardware Button Shortcuts",
+                        supporting = "Intercept Volume & Power keys cleanly during active or ringing calls",
+                        leadingIcon = Icons.Outlined.Tune,
+                        iconContainerColor = ColorBlue,
+                        checked = hwButtonsEnabled,
+                        modifier = Modifier.settingsSearchHighlight("hw_master_toggle", highlightedKey) { highlightedKey = null },
+                        onCheckedChange = {
+                            hwButtonsEnabled = it
+                            prefs.setBoolean(PreferenceManager.KEY_HARDWARE_BUTTONS_ENABLED, it)
+                        }
+                    )
+                }
+            }
+
+            RivoAnimatedSection(delayMs = 30L) {
+                Column(modifier = Modifier.alpha(if (hwButtonsEnabled) 1f else 0.45f)) {
                     Text(
                         "Incoming & In-Call Shortcuts",
                         style = MaterialTheme.typography.labelLarge,
@@ -113,22 +144,22 @@ fun HardwareButtonsScreen(navigator: DestinationsNavigator, highlightKey: String
                     RivoExpressiveCard {
                         RivoListItem(
                             headline = "Volume Up ringing action",
-                            supporting = labelForVolume(volUpAction),
+                            supporting = labelForVolumeUp(volUpAction),
                             leadingIcon = Icons.AutoMirrored.Filled.VolumeUp,
                             iconContainerColor = ColorBlue,
                             trailingIcon = Icons.Default.ChevronRight,
                             modifier = Modifier.settingsSearchHighlight("hw_vol_up_ringing", highlightedKey) { highlightedKey = null },
-                            onClick = { activeDialog = "vol_up" }
+                            onClick = { if (hwButtonsEnabled) activeDialog = "vol_up" }
                         )
                         CardDivider()
                         RivoListItem(
                             headline = "Volume Down ringing action",
-                            supporting = labelForVolume(volDownAction),
+                            supporting = labelForVolumeDown(volDownAction),
                             leadingIcon = Icons.Outlined.VolumeDown,
                             iconContainerColor = ColorTeal,
                             trailingIcon = Icons.Default.ChevronRight,
                             modifier = Modifier.settingsSearchHighlight("hw_vol_down_ringing", highlightedKey) { highlightedKey = null },
-                            onClick = { activeDialog = "vol_down" }
+                            onClick = { if (hwButtonsEnabled) activeDialog = "vol_down" }
                         )
                         CardDivider()
                         RivoListItem(
@@ -138,7 +169,7 @@ fun HardwareButtonsScreen(navigator: DestinationsNavigator, highlightKey: String
                             iconContainerColor = ColorRed,
                             trailingIcon = Icons.Default.ChevronRight,
                             modifier = Modifier.settingsSearchHighlight("hw_power_action", highlightedKey) { highlightedKey = null },
-                            onClick = { activeDialog = "power" }
+                            onClick = { if (hwButtonsEnabled) activeDialog = "power" }
                         )
                     }
                 }
@@ -174,8 +205,8 @@ fun HardwareButtonsScreen(navigator: DestinationsNavigator, highlightKey: String
 
     activeDialog?.let { dialogType ->
         val (title, options, currentSelection) = when (dialogType) {
-            "vol_up" -> Triple("Volume Up Ringing Action", volumeRingingOptions, volUpAction)
-            "vol_down" -> Triple("Volume Down Ringing Action", volumeRingingOptions, volDownAction)
+            "vol_up" -> Triple("Volume Up Action", volumeUpOptions, volUpAction)
+            "vol_down" -> Triple("Volume Down Action", volumeDownOptions, volDownAction)
             else -> Triple("Power Button Action", powerButtonOptions, powerAction)
         }
         AlertDialog(

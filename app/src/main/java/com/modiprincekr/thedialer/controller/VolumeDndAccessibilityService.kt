@@ -77,14 +77,26 @@ class VolumeDndAccessibilityService : AccessibilityService() {
                         override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
                             @Suppress("DEPRECATION")
                             val keyEvent = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
-                            if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
-                                val kc = keyEvent.keyCode
-                                if (kc == KeyEvent.KEYCODE_VOLUME_UP || kc == KeyEvent.KEYCODE_MEDIA_NEXT) {
-                                    handleKeyInput('U')
-                                    return true
-                                } else if (kc == KeyEvent.KEYCODE_VOLUME_DOWN || kc == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
-                                    handleKeyInput('D')
-                                    return true
+                            if (keyEvent != null) {
+                                if (com.modiprincekr.thedialer.controller.util.HardwareButtonCallHandler.isCallRingingOrActive(this@VolumeDndAccessibilityService)) {
+                                    sequenceBuffer.clear()
+                                    val prefs = PreferenceManager(this@VolumeDndAccessibilityService)
+                                    if (!com.modiprincekr.thedialer.view.screen.CallActivity.isInForeground.value &&
+                                        com.modiprincekr.thedialer.controller.util.HardwareButtonCallHandler.handleCallHardwareKey(this@VolumeDndAccessibilityService, prefs, keyEvent)
+                                    ) {
+                                        return true
+                                    }
+                                    return super.onMediaButtonEvent(mediaButtonIntent)
+                                }
+                                if (keyEvent.action == KeyEvent.ACTION_DOWN) {
+                                    val kc = keyEvent.keyCode
+                                    if (kc == KeyEvent.KEYCODE_VOLUME_UP || kc == KeyEvent.KEYCODE_MEDIA_NEXT) {
+                                        handleKeyInput('U')
+                                        return true
+                                    } else if (kc == KeyEvent.KEYCODE_VOLUME_DOWN || kc == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                                        handleKeyInput('D')
+                                        return true
+                                    }
                                 }
                             }
                             return super.onMediaButtonEvent(mediaButtonIntent)
@@ -146,11 +158,16 @@ class VolumeDndAccessibilityService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null) return super.onKeyEvent(event)
 
-        // Never interfere while a call is actively ringing or in progress
-        val curState = CallService.currentCallSession.value?.state
-        val incState = CallService.incomingCallSession.value?.state
-        val callBusy = curState == Call.STATE_RINGING || incState == Call.STATE_RINGING
-        if (callBusy) {
+        // While a call is actively ringing or in progress, bypass all normal Volume DND shortcuts
+        // so only in-call hardware shortcuts operate cleanly without interfering.
+        if (com.modiprincekr.thedialer.controller.util.HardwareButtonCallHandler.isCallRingingOrActive(this)) {
+            sequenceBuffer.clear()
+            val prefs = PreferenceManager(this)
+            if (!com.modiprincekr.thedialer.view.screen.CallActivity.isInForeground.value &&
+                com.modiprincekr.thedialer.controller.util.HardwareButtonCallHandler.handleCallHardwareKey(this, prefs, event)
+            ) {
+                return true
+            }
             return super.onKeyEvent(event)
         }
 

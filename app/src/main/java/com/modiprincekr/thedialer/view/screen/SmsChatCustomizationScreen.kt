@@ -264,8 +264,8 @@ fun SmsChatCustomizationScreen(
                 textSizeSp = textSizeSp,
                 pfpShapeKey = pfpShapeKey,
                 contactName = if (isChatSpecific) (contactName ?: address) else "Alex Rivera",
-                isTranslucentBars = (isLgMaster && (isLgTopBar || isLgBottomBar)) || (isBlurMaster && (isBlurTopBar || isBlurBottomBar)) || isTranslucentBars,
-                isTranslucentBubbles = (isLgMaster && isLgBubbles) || (isBlurMaster && isBlurBubbles) || isTranslucentBubbles
+                isTranslucentBars = (isLgMaster && (isLgTopBar || isLgBottomBar)) || (isBlurMaster && (isBlurTopBar || isBlurBottomBar)),
+                isTranslucentBubbles = (isLgMaster && isLgBubbles) || (isBlurMaster && isBlurBubbles)
             )
 
             // ── Section 1: Chat Wallpaper / Background ───────────────────────────

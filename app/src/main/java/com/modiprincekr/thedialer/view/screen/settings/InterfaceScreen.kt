@@ -205,7 +205,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     }
     var scrollAnimation     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SCROLL_ANIMATION, true)) }
     var rippleAnimation     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_ANIMATION, false)) }
-    var rippleSpeed         by remember { mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_RIPPLE_SPEED, 2.0f).coerceIn(1.0f, 5.0f)) }
+    var rippleSpeed         by remember { mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_RIPPLE_SPEED, -2.0f).coerceIn(-5.0f, 5.0f)) }
     var rippleAmount        by remember { mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_RIPPLE_AMOUNT, 1.0f)) }
     var rippleSingleTap     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SINGLE_TAP, true)) }
     var rippleLongPress     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_LONG_PRESS, true)) }
@@ -1462,7 +1462,8 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                             ) {
                                                 com.modiprincekr.thedialer.view.components.IconShapeHelper.allShapes.forEach { option ->
                                                     val isSel = iconShape == option.key
-                                                    val previewShape = com.modiprincekr.thedialer.view.components.IconShapeHelper.resolveShape(option.key, 24.dp)
+                                                    val previewShape = com.modiprincekr.thedialer.view.components.IconShapeHelper.resolveShape(option.key, 20.dp)
+                                                    val previewAccent = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
                                                     Surface(
                                                         onClick = {
                                                             iconShape = option.key
@@ -1477,20 +1478,12 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                                             verticalAlignment = Alignment.CenterVertically,
                                                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                                                         ) {
-                                                            Surface(
-                                                                shape = previewShape,
-                                                                color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                                                                modifier = Modifier.size(22.dp)
-                                                            ) {
-                                                                Box(contentAlignment = Alignment.Center) {
-                                                                    Icon(
-                                                                        Icons.Default.Star,
-                                                                        contentDescription = null,
-                                                                        tint = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                                                        modifier = Modifier.size(12.dp)
-                                                                    )
-                                                                }
-                                                            }
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(20.dp)
+                                                                    .clip(previewShape)
+                                                                    .background(previewAccent)
+                                                            )
                                                             Text(
                                                                 option.label,
                                                                 style = MaterialTheme.typography.labelMedium,
@@ -1899,7 +1892,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                             modifier = Modifier.padding(bottom = 12.dp),
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                         )
-                                        // ── Ripple Speed (1.0x .. 5.0x, step 0.5x, default 2.0x) ──
+                                        // ── Ripple Speed (-5.0x .. +5.0x, step 0.5x, default -2.0x) ──
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1913,7 +1906,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
                                                 Text(
-                                                    text = "Wave propagation speed (1.0x to 5.0x)",
+                                                    text = "Wave propagation speed (-5.0x to +5.0x)",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -1922,13 +1915,20 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
+                                                val formattedRippleSpeed = remember(rippleSpeed) {
+                                                    when {
+                                                        kotlin.math.abs(rippleSpeed) < 0.05f -> "0.0x"
+                                                        rippleSpeed > 0f -> String.format(java.util.Locale.US, "+%.1fx", rippleSpeed)
+                                                        else -> String.format(java.util.Locale.US, "%.1fx", rippleSpeed)
+                                                    }
+                                                }
                                                 Surface(
                                                     shape = RoundedCornerShape(8.dp),
                                                     color = MaterialTheme.colorScheme.primaryContainer,
                                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                                 ) {
                                                     Text(
-                                                        text = String.format(java.util.Locale.US, "%.1fx", rippleSpeed),
+                                                        text = formattedRippleSpeed,
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = FontWeight.Bold,
                                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1936,8 +1936,8 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                                 }
                                                 IconButton(
                                                     onClick = {
-                                                        rippleSpeed = 2.0f
-                                                        prefs.setFloat(PreferenceManager.KEY_RIPPLE_SPEED, 2.0f)
+                                                        rippleSpeed = -2.0f
+                                                        prefs.setFloat(PreferenceManager.KEY_RIPPLE_SPEED, -2.0f)
                                                         notifyRippleUpdated()
                                                     },
                                                     modifier = Modifier.size(32.dp)
@@ -1953,18 +1953,19 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         }
                                         Spacer(Modifier.height(6.dp))
                                         Slider(
-                                            value = rippleSpeed.coerceIn(1.0f, 5.0f),
+                                            value = rippleSpeed.coerceIn(-5.0f, 5.0f),
                                             onValueChange = {
-                                                val snapped = ((it * 2f).roundToInt() / 2f).coerceIn(1.0f, 5.0f)
-                                                rippleSpeed = snapped
-                                                prefs.setFloat(PreferenceManager.KEY_RIPPLE_SPEED, snapped)
+                                                val snapped = ((it * 2f).roundToInt() / 2f).coerceIn(-5.0f, 5.0f)
+                                                val clean = if (kotlin.math.abs(snapped) < 0.05f) 0f else snapped
+                                                rippleSpeed = clean
+                                                prefs.setFloat(PreferenceManager.KEY_RIPPLE_SPEED, clean)
                                             },
                                             onValueChangeFinished = {
                                                 prefs.setFloat(PreferenceManager.KEY_RIPPLE_SPEED, rippleSpeed)
                                                 notifyRippleUpdated()
                                             },
-                                            valueRange = 1.0f..5.0f,
-                                            steps = 7,
+                                            valueRange = -5.0f..5.0f,
+                                            steps = 19,
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                         Spacer(Modifier.height(10.dp))
@@ -2385,23 +2386,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 iconContainerColor = ColorTeal,
                                 modifier = Modifier.settingsSearchHighlight("app_name_link", highlightedKey) { highlightedKey = null },
                                 onClick = { showAppNameDialog = true }
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        RivoExpressiveCard {
-                            val contactsDrawerEnabled = prefs.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false)
-                            RivoListItem(
-                                headline = "Contacts app icon in App Drawer",
-                                supporting = if (contactsDrawerEnabled) "Shown in app drawer • Tap to configure name & icon" else "Add a dedicated Contacts launcher shortcut",
-                                leadingIcon = Icons.Outlined.Contacts,
-                                iconContainerColor = ColorBlue,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("contacts_app_icon_link", highlightedKey) { highlightedKey = null },
-                                onClick = {
-                                    navigator.navigate(ContactInfoSettingsScreenDestination(highlightKey = "contacts_app_icon"))
-                                }
                             )
                         }
                     }

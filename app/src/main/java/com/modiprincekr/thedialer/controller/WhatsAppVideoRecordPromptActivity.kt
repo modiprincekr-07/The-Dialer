@@ -4,10 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 
 /**
  * Transparent activity that requests MediaProjection permission from the user
@@ -24,11 +24,7 @@ class WhatsAppVideoRecordPromptActivity : ComponentActivity() {
                 putExtra(WhatsAppCallBubbleService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(WhatsAppCallBubbleService.EXTRA_RESULT_DATA, result.data)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent)
-            } else {
-                startService(serviceIntent)
-            }
+            ContextCompat.startForegroundService(this, serviceIntent)
         }
         finish()
     }

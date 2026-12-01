@@ -278,14 +278,7 @@ object SmsChatCustomizationManager {
                 (isElementLgEnabled(prefs, address, ELEMENT_CHAT_TOP_BAR) || isElementLgEnabled(prefs, address, ELEMENT_CHAT_BOTTOM_BAR))
         val blurActive = isBlurEffectsMasterEnabled(prefs, address) &&
                 (isElementBlurEnabled(prefs, address, ELEMENT_CHAT_TOP_BAR) || isElementBlurEnabled(prefs, address, ELEMENT_CHAT_BOTTOM_BAR))
-        if (lgActive || blurActive) return true
-
-        val norm = normalizeAddress(address)
-        if (norm.isNotBlank()) {
-            val key = "sms_custom_translucent_bars_$norm"
-            if (prefs.contains(key)) return prefs.getBoolean(key, false)
-        }
-        return prefs.getBoolean(PREF_KEY_GLOBAL_TRANSLUCENT_BARS, false)
+        return lgActive || blurActive
     }
 
     fun setTranslucentBars(prefs: PreferenceManager, address: String, enabled: Boolean?) {
@@ -297,14 +290,7 @@ object SmsChatCustomizationManager {
     fun isTranslucentBubbles(prefs: PreferenceManager, address: String = ""): Boolean {
         val lgActive = isLiquidGlassMasterEnabled(prefs, address) && isElementLgEnabled(prefs, address, ELEMENT_CHAT_BUBBLES)
         val blurActive = isBlurEffectsMasterEnabled(prefs, address) && isElementBlurEnabled(prefs, address, ELEMENT_CHAT_BUBBLES)
-        if (lgActive || blurActive) return true
-
-        val norm = normalizeAddress(address)
-        if (norm.isNotBlank()) {
-            val key = "sms_custom_translucent_bubbles_$norm"
-            if (prefs.contains(key)) return prefs.getBoolean(key, false)
-        }
-        return prefs.getBoolean(PREF_KEY_GLOBAL_TRANSLUCENT_BUBBLES, false)
+        return lgActive || blurActive
     }
 
     fun setTranslucentBubbles(prefs: PreferenceManager, address: String, enabled: Boolean?) {
@@ -326,6 +312,12 @@ object SmsChatCustomizationManager {
             prefs.remove("sms_custom_pfp_shape_$norm")
             prefs.remove("sms_custom_translucent_bars_$norm")
             prefs.remove("sms_custom_translucent_bubbles_$norm")
+            prefs.remove("sms_lg_master_$norm")
+            prefs.remove("sms_blur_master_$norm")
+            listOf(ELEMENT_CHAT_TOP_BAR, ELEMENT_CHAT_BOTTOM_BAR, ELEMENT_CHAT_BUBBLES).forEach { el ->
+                prefs.remove("sms_lg_${el}_$norm")
+                prefs.remove("sms_blur_${el}_$norm")
+            }
         } else {
             prefs.remove(PREF_KEY_GLOBAL_WALLPAPER_URI)
             prefs.remove(PREF_KEY_GLOBAL_BG_COLOR)
@@ -335,6 +327,12 @@ object SmsChatCustomizationManager {
             prefs.remove(PREF_KEY_GLOBAL_PFP_SHAPE)
             prefs.remove(PREF_KEY_GLOBAL_TRANSLUCENT_BARS)
             prefs.remove(PREF_KEY_GLOBAL_TRANSLUCENT_BUBBLES)
+            prefs.remove("sms_lg_master_global")
+            prefs.remove("sms_blur_master_global")
+            listOf(ELEMENT_CHAT_TOP_BAR, ELEMENT_CHAT_BOTTOM_BAR, ELEMENT_CHAT_BUBBLES).forEach { el ->
+                prefs.remove("sms_lg_${el}_global")
+                prefs.remove("sms_blur_${el}_global")
+            }
         }
     }
 }

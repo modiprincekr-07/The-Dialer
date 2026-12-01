@@ -123,14 +123,16 @@ private const val AGSL_RIPPLE_SHADER = """
         float dist = length(dir);
         float maxDim = length(resolution);
         float currentRadius = progress * maxDim * 0.95;
-        float ringWidth = 140.0 * amount;
+        float bandWidth = max(48.0, 95.0 * amount);
         float diff = dist - currentRadius;
-        
-        if (abs(diff) < ringWidth && dist > 1.0) {
-            float normDiff = diff / ringWidth; // -1.0 to 1.0
-            float wave = sin(normDiff * 3.14159265);
-            float falloff = (1.0 - progress) * (1.0 - abs(normDiff));
-            float displacement = wave * 32.0 * amount * falloff;
+
+        if (abs(diff) < bandWidth * 2.5 && dist > 1.0) {
+            float gaussian = exp(-pow(diff / bandWidth, 2.0));
+            float edgeEnvelope = sin(clamp(progress, 0.0, 1.0) * 3.14159265);
+            float wave = sin((diff / bandWidth) * 3.14159265);
+            float rawDisp = wave * 28.0 * amount * gaussian * (0.35 + 0.65 * (1.0 - progress)) * (0.25 + 0.75 * edgeEnvelope);
+            float maxMag = 28.0 * max(0.1, amount);
+            float displacement = clamp(rawDisp, -maxMag, maxMag);
             float2 uvOffset = (dir / dist) * displacement;
             float2 sampleCoord = clamp(fragCoord + uvOffset, float2(0.0), resolution);
             return composable.eval(sampleCoord);
@@ -175,7 +177,7 @@ fun LiquidRippleContainer(
         }
         currentCenter = Offset(event.x, event.y)
         progressAnim.snapTo(0f)
-        val durationMs = (850f / rippleSpeed.coerceIn(1.0f, 5.0f)).toInt().coerceIn(140, 850)
+        val durationMs = ((1400f - (rippleSpeed.coerceIn(-5.0f, 5.0f) * 220f)).toInt()).coerceIn(280, 2600)
         progressAnim.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = durationMs, easing = LinearOutSlowInEasing)

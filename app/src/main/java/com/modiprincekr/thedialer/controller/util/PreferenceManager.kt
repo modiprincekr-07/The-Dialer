@@ -54,7 +54,7 @@ class PreferenceManager(context: Context) {
     private val _rippleEnabled = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_ANIMATION, false))
     val rippleEnabled: StateFlow<Boolean> = _rippleEnabled.asStateFlow()
 
-    private val _rippleSpeed = MutableStateFlow(prefs.getFloat(KEY_RIPPLE_SPEED, 2.0f).coerceIn(1.0f, 5.0f))
+    private val _rippleSpeed = MutableStateFlow(prefs.getFloat(KEY_RIPPLE_SPEED, -2.0f).coerceIn(-5.0f, 5.0f))
     val rippleSpeed: StateFlow<Float> = _rippleSpeed.asStateFlow()
 
     private val _rippleAmount = MutableStateFlow(prefs.getFloat(KEY_RIPPLE_AMOUNT, 1.0f))
@@ -89,7 +89,7 @@ class PreferenceManager(context: Context) {
 
     private fun syncRippleFlows() {
         _rippleEnabled.value = prefs.getBoolean(KEY_RIPPLE_ANIMATION, false)
-        _rippleSpeed.value = prefs.getFloat(KEY_RIPPLE_SPEED, 2.0f).coerceIn(1.0f, 5.0f)
+        _rippleSpeed.value = prefs.getFloat(KEY_RIPPLE_SPEED, -2.0f).coerceIn(-5.0f, 5.0f)
         _rippleAmount.value = prefs.getFloat(KEY_RIPPLE_AMOUNT, 1.0f)
         _rippleTriggerSingleTap.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_SINGLE_TAP, true)
         _rippleTriggerLongPress.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_LONG_PRESS, true)
@@ -1642,6 +1642,7 @@ class PreferenceManager(context: Context) {
         const val KEY_RIPPLE_TRIGGER_BACK_GESTURES     = "ripple_trigger_back_gestures"
 
         // Hardware Buttons (In-call / Ringing only)
+        const val KEY_HARDWARE_BUTTONS_ENABLED         = "hardware_buttons_enabled"
         const val KEY_HW_VOL_UP_RINGING                = "hw_vol_up_ringing_action"
         const val KEY_HW_VOL_DOWN_RINGING              = "hw_vol_down_ringing_action"
         const val KEY_HW_POWER_ACTION                  = "hw_power_button_action"
