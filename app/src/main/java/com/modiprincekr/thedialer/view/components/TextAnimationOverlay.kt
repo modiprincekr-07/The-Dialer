@@ -3,10 +3,14 @@ package com.modiprincekr.thedialer.view.components
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -29,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.TextAnimationConfig
+import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
 import kotlin.math.PI
 import kotlin.math.abs
@@ -318,17 +324,81 @@ private fun pickParticleColor(kind: String, baseTextColor: Color): Color = when 
     else -> baseTextColor
 }
 
+private val SHORT_XHEIGHT_GLYPHS = setOf(
+    'a', 'c', 'e', 'g', 'i', 'j', 'm', 'n', 'o', 'p', 'q', 'r', 's', 'u', 'v', 'w', 'x', 'y', 'z',
+    '•', '=', '<', '>', '+', '-', '~', '*', ':', ';', '.', ',', '_', '\''
+)
+
+internal fun glyphHeightFactor(prevChar: Char?): Float = when {
+    prevChar == null -> 0.54f
+    prevChar in SHORT_XHEIGHT_GLYPHS -> 0.48f
+    prevChar.isUpperCase() -> 0.82f
+    prevChar.isDigit() -> 0.82f
+    prevChar in charArrayOf('t', 'd', 'f', 'h', 'k', 'l', 'b') -> 0.82f
+    else -> 0.82f
+}
+
+internal fun cursorSpringStiffness(cursorSpeed: String): Float = when (cursorSpeed) {
+    PreferenceManager.TEXT_ANIM_CURSOR_SPEED_SMOOTH -> 260f
+    PreferenceManager.TEXT_ANIM_CURSOR_SPEED_FAST -> 680f
+    PreferenceManager.TEXT_ANIM_CURSOR_SPEED_VERY_FAST -> 980f
+    else -> 420f
+}
+
+internal data class CaretTargetMetrics(
+    val x: Float,
+    val top: Float,
+    val bottom: Float,
+    val height: Float,
+    val blockWidth: Float
+)
+
+internal fun computeGlyphAwareCaretTarget(
+    layoutResult: TextLayoutResult,
+    text: String,
+    selectionStart: Int,
+    defaultCharWidthPx: Float
+): CaretTargetMetrics? {
+    val safeOffset = selectionStart.coerceIn(0, layoutResult.layoutInput.text.length)
+    val rawCursorRect = runCatching { layoutResult.getCursorRect(safeOffset) }.getOrNull() ?: return null
+    val prevChar: Char? = when {
+        safeOffset > 0 && text.isNotEmpty() -> text[(safeOffset - 1).coerceIn(0, text.lastIndex)]
+        text.isNotEmpty() -> text[0]
+        else -> null
+    }
+    val heightFactor = glyphHeightFactor(prevChar)
+    val baselineY = rawCursorRect.top + (rawCursorRect.height * 0.84f)
+    val targetHeight = (rawCursorRect.height * heightFactor).coerceAtLeast(10f)
+    val targetTop = baselineY - targetHeight
+    val targetBlockWidth = if (safeOffset > 0 && safeOffset - 1 < layoutResult.layoutInput.text.length) {
+        runCatching { layoutResult.getBoundingBox(safeOffset - 1).width }
+            .getOrElse { defaultCharWidthPx }
+            .takeIf { it > 1f }
+            ?.coerceAtLeast(defaultCharWidthPx * 0.6f)
+            ?: defaultCharWidthPx
+    } else {
+        defaultCharWidthPx
+    }
+    return CaretTargetMetrics(
+        x = rawCursorRect.left,
+        top = targetTop,
+        bottom = baselineY,
+        height = targetHeight,
+        blockWidth = targetBlockWidth
+    )
+}
+
 internal fun resolveCursorColor(
     config: TextAnimationConfig,
     primaryColor: Color,
     accentColor: Color,
-    nowMs: Long
+    rainbowCharStep: Int
 ): Color = when (config.cursorColor) {
     PreferenceManager.TEXT_ANIM_CURSOR_COLOR_THEME -> primaryColor
     PreferenceManager.TEXT_ANIM_CURSOR_COLOR_ACCENT -> accentColor
     else -> {
-        val hue = ((nowMs / 16f) % 360f)
-        Color.hsv(hue, 0.85f, 0.98f)
+        val targetHue = (rainbowCharStep * 37f) % 360f
+        Color.hsv(hue = targetHue, saturation = 0.88f, value = 0.96f)
     }
 }
 
@@ -677,16 +747,17 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
     }
     if (blinkAlpha <= 0.02f) return
 
-    val h = max(14f, caretBottom - caretTop)
+    val h = max(8f, caretBottom - caretTop)
     val speedStretch = if (config.liquidCursor) {
         (abs(dxRemaining) * 0.35f + abs(velocityX) * 0.45f).coerceIn(0f, 14.dp.toPx())
     } else 0f
+    val squeezeDelta = (speedStretch * 0.25f).coerceAtMost(h * 0.26f)
     val col = cursorColor.copy(alpha = blinkAlpha)
 
     when (config.cursorShape) {
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_THIN -> {
             val w = 1.5.dp.toPx() + speedStretch
-            val squeezeH = (h - speedStretch * 0.35f).coerceAtLeast(10.dp.toPx())
+            val squeezeH = (h - squeezeDelta).coerceAtLeast(6.dp.toPx())
             val yTop = caretTop + (h - squeezeH) / 2f
             drawRoundRect(
                 color = col,
@@ -697,7 +768,7 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
         }
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BOLD -> {
             val w = 4.dp.toPx() + speedStretch
-            val squeezeH = (h - speedStretch * 0.35f).coerceAtLeast(10.dp.toPx())
+            val squeezeH = (h - squeezeDelta).coerceAtLeast(6.dp.toPx())
             val yTop = caretTop + (h - squeezeH) / 2f
             drawRoundRect(
                 color = col,
@@ -707,8 +778,8 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
             )
         }
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BLOCK -> {
-            val w = max(charWidthHintPx, 10.dp.toPx()) + speedStretch * 0.6f
-            val squeezeH = (h - 2f - speedStretch * 0.25f).coerceAtLeast(10.dp.toPx())
+            val w = max(charWidthHintPx, 8.dp.toPx()) + speedStretch * 0.6f
+            val squeezeH = (h - squeezeDelta * 0.8f).coerceAtLeast(6.dp.toPx())
             val yTop = caretTop + (h - squeezeH) / 2f
             drawRoundRect(
                 color = cursorColor.copy(alpha = blinkAlpha * 0.36f),
@@ -744,7 +815,7 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
         }
         else -> { // "normal"
             val w = 2.5.dp.toPx() + speedStretch
-            val squeezeH = (h - speedStretch * 0.35f).coerceAtLeast(10.dp.toPx())
+            val squeezeH = (h - squeezeDelta).coerceAtLeast(6.dp.toPx())
             val yTop = caretTop + (h - squeezeH) / 2f
             if (config.liquidCursor && speedStretch > 0.4f) {
                 drawRoundRect(
@@ -900,10 +971,22 @@ fun AnimatedTypingBasicTextField(
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var lastEditMs by remember { mutableLongStateOf(0L) }
+    var rainbowCharStep by remember { mutableIntStateOf(0) }
     var animCaretX by remember { mutableStateOf<Float?>(null) }
-    var animCaretTop by remember { mutableStateOf<Float?>(null) }
-    var animCaretBottom by remember { mutableStateOf<Float?>(null) }
     var caretVelX by remember { mutableStateOf(0f) }
+
+    val animatedCursorTop = remember { Animatable(0f) }
+    val animatedCursorHeight = remember { Animatable(fontSizePx * 0.54f) }
+    val animatedBlockWidth = remember { Animatable(fontSizePx * 0.56f) }
+    var hasInitializedVertCaret by remember { mutableStateOf(false) }
+
+    val targetCursorColor = resolveCursorColor(config, primaryColor, accentColor, rainbowCharStep)
+    val animatedCursorColor by animateColorAsState(
+        targetValue = targetCursorColor,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "basicCursorRainbowColor"
+    )
+    val liveCursorColor by rememberUpdatedState(animatedCursorColor)
 
     // Detect Send button burst trigger while layout snapshot still has character boxes
     val lastBurstEpoch = remember { mutableLongStateOf(sendBurstController?.burstEpoch ?: 0L) }
@@ -918,6 +1001,7 @@ fun AnimatedTypingBasicTextField(
         if (oldText == newText) return@LaunchedEffect
         val now = System.currentTimeMillis()
         lastEditMs = now
+        rainbowCharStep++
 
         val minLen = min(oldText.length, newText.length)
         var prefix = 0
@@ -1029,6 +1113,30 @@ fun AnimatedTypingBasicTextField(
     val liveConfig by rememberUpdatedState(config)
     val liveLayout by rememberUpdatedState(latestLayout)
 
+    val caretTarget = remember(latestLayout, value.text, value.selection.start, fontSizePx) {
+        latestLayout?.let {
+            computeGlyphAwareCaretTarget(it, value.text, value.selection.start, fontSizePx * 0.56f)
+        }
+    }
+
+    LaunchedEffect(caretTarget, config.smoothCursor, config.cursorSpeed) {
+        val target = caretTarget ?: return@LaunchedEffect
+        if (!hasInitializedVertCaret || !config.smoothCursor) {
+            animatedCursorTop.snapTo(target.top)
+            animatedCursorHeight.snapTo(target.height)
+            animatedBlockWidth.snapTo(target.blockWidth)
+            hasInitializedVertCaret = true
+        } else {
+            val springSpec = spring<Float>(
+                dampingRatio = 0.80f,
+                stiffness = cursorSpringStiffness(config.cursorSpeed)
+            )
+            launch { animatedCursorTop.animateTo(target.top, springSpec) }
+            launch { animatedCursorHeight.animateTo(target.height, springSpec) }
+            launch { animatedBlockWidth.animateTo(target.blockWidth, springSpec) }
+        }
+    }
+
     val hasActiveAnims = enteringGlyphs.isNotEmpty() ||
         deletedGhosts.isNotEmpty() ||
         particles.isNotEmpty() ||
@@ -1060,13 +1168,11 @@ fun AnimatedTypingBasicTextField(
                     val targetRect = runCatching { layout.getCursorRect(safeIdx) }.getOrNull()
                     if (targetRect != null) {
                         val tx = targetRect.left
-                        val tt = targetRect.top
-                        val tb = targetRect.bottom
                         val prevX = animCaretX
+                        val curTop = animatedCursorTop.value
+                        val curBot = curTop + animatedCursorHeight.value
                         if (prevX == null || !cfg.smoothCursor) {
                             animCaretX = tx
-                            animCaretTop = tt
-                            animCaretBottom = tb
                             caretVelX = 0f
                         } else {
                             val durMs = cfg.cursorDurationMs.toFloat().coerceAtLeast(16f)
@@ -1077,10 +1183,10 @@ fun AnimatedTypingBasicTextField(
                                 trailPoints.add(
                                     CaretTrailSample(
                                         x = nextX,
-                                        topY = animCaretTop ?: tt,
-                                        bottomY = animCaretBottom ?: tb,
+                                        topY = curTop,
+                                        bottomY = curBot,
                                         startMs = t,
-                                        color = resolveCursorColor(cfg, primaryColor, accentColor, t)
+                                        color = liveCursorColor
                                     )
                                 )
                                 while (trailPoints.size > 6) {
@@ -1088,8 +1194,6 @@ fun AnimatedTypingBasicTextField(
                                 }
                             }
                             animCaretX = nextX
-                            animCaretTop = (animCaretTop ?: tt) + (tt - (animCaretTop ?: tt)) * lerpFactor
-                            animCaretBottom = (animCaretBottom ?: tb) + (tb - (animCaretBottom ?: tb)) * lerpFactor
                         }
                     }
                 }
@@ -1134,8 +1238,7 @@ fun AnimatedTypingBasicTextField(
                         .drawWithContent {
                             latestLayout?.let { layout ->
                                 if (!value.selection.collapsed) {
-                                    val cColor = resolveCursorColor(config, primaryColor, accentColor, nowMs)
-                                    drawLiquidSelection(layout, value.selection, cColor, config, nowMs)
+                                    drawLiquidSelection(layout, value.selection, animatedCursorColor, config, nowMs)
                                 }
                             }
                             drawContent()
@@ -1150,14 +1253,14 @@ fun AnimatedTypingBasicTextField(
                                     drawDeletionParticles(particles, nowMs)
                                 }
                                 if (isFocused) {
-                                    val cColor = resolveCursorColor(config, primaryColor, accentColor, nowMs)
                                     val safeIdx = value.selection.start.coerceIn(0, layout.layoutInput.text.length)
                                     val targetRect = runCatching { layout.getCursorRect(safeIdx) }.getOrNull()
                                     val rawTargetX = targetRect?.left ?: 0f
                                     val hScrollOffset = if (singleLine && rawTargetX > size.width) (rawTargetX - size.width + 4.dp.toPx()) else 0f
                                     val cx = ((animCaretX ?: rawTargetX) - hScrollOffset).coerceIn(0f, max(0f, size.width - 2f))
-                                    val ct = animCaretTop ?: targetRect?.top ?: 2f
-                                    val cb = animCaretBottom ?: targetRect?.bottom ?: max(ct + fontSizePx, size.height - 2f)
+                                    val fallbackBottom = targetRect?.let { it.top + it.height * 0.84f } ?: max(fontSizePx * 0.84f, size.height - 2f)
+                                    val ct = if (hasInitializedVertCaret) animatedCursorTop.value else (fallbackBottom - fontSizePx * 0.54f)
+                                    val cb = if (hasInitializedVertCaret) (animatedCursorTop.value + animatedCursorHeight.value) else fallbackBottom
                                     val dxRemaining = rawTargetX - (animCaretX ?: rawTargetX)
                                     drawAnimatedCaretAndTrail(
                                         caretX = cx,
@@ -1165,9 +1268,9 @@ fun AnimatedTypingBasicTextField(
                                         caretBottom = cb,
                                         dxRemaining = dxRemaining,
                                         velocityX = caretVelX,
-                                        charWidthHintPx = fontSizePx * 0.56f,
+                                        charWidthHintPx = animatedBlockWidth.value,
                                         trailPoints = trailPoints.map { it.copy(x = it.x - hScrollOffset) },
-                                        cursorColor = cColor,
+                                        cursorColor = animatedCursorColor,
                                         config = config,
                                         lastEditMs = lastEditMs,
                                         nowMs = nowMs
@@ -1404,16 +1507,25 @@ private fun AnimatedTypingFieldOverlay(
     var nextId by remember { mutableLongStateOf(1L) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var lastPopMs by remember { mutableLongStateOf(0L) }
+    var rainbowCharStep by remember { mutableIntStateOf(0) }
     var popPoint by remember { mutableStateOf(Offset.Zero) }
     var boxWidthPx by remember { mutableStateOf(300f) }
     var boxHeightPx by remember { mutableStateOf(56f) }
     val particles = remember { mutableStateListOf<AnimParticle>() }
+
+    val targetFieldColor = resolveCursorColor(config, primaryColor, accentColor, rainbowCharStep)
+    val animatedFieldColor by animateColorAsState(
+        targetValue = targetFieldColor,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "fieldRainbowColor"
+    )
 
     LaunchedEffect(text) {
         if (text == prevText) return@LaunchedEffect
         val now = System.currentTimeMillis()
         val old = prevText
         prevText = text
+        rainbowCharStep++
 
         if (config.hapticFeedback) {
             runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
@@ -1473,9 +1585,8 @@ private fun AnimatedTypingFieldOverlay(
                     (config.growFromPoint || config.fromBlur)
                 ) {
                     val t = 1f - (elapsedPop.toFloat() / config.characterDurationMs.toFloat()).coerceIn(0f, 1f)
-                    val col = resolveCursorColor(config, primaryColor, accentColor, nowMs)
                     drawCircle(
-                        color = col.copy(alpha = 0.25f * t),
+                        color = animatedFieldColor.copy(alpha = 0.25f * t),
                         radius = 12.dp.toPx() * (1.2f - 0.5f * t),
                         center = popPoint
                     )
@@ -1532,15 +1643,49 @@ fun AnimatedTypingPreviewCanvas(
 
         var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var lastEditMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        var rainbowCharStep by remember { mutableIntStateOf(0) }
         var animCaretX by remember { mutableStateOf(0f) }
-        var animCaretTop by remember { mutableStateOf(0f) }
-        var animCaretBottom by remember { mutableStateOf(fontSizePx * 1.2f) }
         var caretVelX by remember { mutableStateOf(0f) }
         var sendBurstDot by remember { mutableStateOf<Offset?>(null) }
+
+        val animatedCursorTop = remember { Animatable(0f) }
+        val animatedCursorHeight = remember { Animatable(fontSizePx * 0.54f) }
+        val animatedBlockWidth = remember { Animatable(fontSizePx * 0.56f) }
+        var hasInitializedVertCaret by remember { mutableStateOf(false) }
+
+        val targetCursorColor = resolveCursorColor(config, primaryColor, accentColor, rainbowCharStep)
+        val animatedCursorColor by animateColorAsState(
+            targetValue = targetCursorColor,
+            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            label = "previewCursorRainbowColor"
+        )
+        val liveCursorColor by rememberUpdatedState(animatedCursorColor)
 
         val liveLayout by rememberUpdatedState(layoutResult)
         val liveSelection by rememberUpdatedState(selection)
         val liveConfig by rememberUpdatedState(config)
+
+        val caretTarget = remember(layoutResult, text, selection.start, fontSizePx) {
+            computeGlyphAwareCaretTarget(layoutResult, text, selection.start, fontSizePx * 0.56f)
+        }
+
+        LaunchedEffect(caretTarget, config.smoothCursor, config.cursorSpeed) {
+            val target = caretTarget ?: return@LaunchedEffect
+            if (!hasInitializedVertCaret || !config.smoothCursor) {
+                animatedCursorTop.snapTo(target.top)
+                animatedCursorHeight.snapTo(target.height)
+                animatedBlockWidth.snapTo(target.blockWidth)
+                hasInitializedVertCaret = true
+            } else {
+                val springSpec = spring<Float>(
+                    dampingRatio = 0.80f,
+                    stiffness = cursorSpringStiffness(config.cursorSpeed)
+                )
+                launch { animatedCursorTop.animateTo(target.top, springSpec) }
+                launch { animatedCursorHeight.animateTo(target.height, springSpec) }
+                launch { animatedBlockWidth.animateTo(target.blockWidth, springSpec) }
+            }
+        }
 
         LaunchedEffect(selection) {
             lastEditMs = System.currentTimeMillis()
@@ -1551,6 +1696,7 @@ fun AnimatedTypingPreviewCanvas(
             if (old == text) return@LaunchedEffect
             val now = System.currentTimeMillis()
             lastEditMs = now
+            rainbowCharStep++
 
             val minLen = min(old.length, text.length)
             var prefix = 0
@@ -1637,10 +1783,10 @@ fun AnimatedTypingPreviewCanvas(
                     val safeIdx = sel.start.coerceIn(0, layout.layoutInput.text.length)
                     val targetRect = runCatching { layout.getCursorRect(safeIdx) }.getOrNull()
                     if (targetRect != null) {
+                        val curTop = animatedCursorTop.value
+                        val curBot = curTop + animatedCursorHeight.value
                         if (!cfg.smoothCursor) {
                             animCaretX = targetRect.left
-                            animCaretTop = targetRect.top
-                            animCaretBottom = targetRect.bottom
                             caretVelX = 0f
                         } else {
                             val durMs = cfg.cursorDurationMs.toFloat().coerceAtLeast(16f)
@@ -1651,10 +1797,10 @@ fun AnimatedTypingPreviewCanvas(
                                 trailPoints.add(
                                     CaretTrailSample(
                                         x = nx,
-                                        topY = animCaretTop,
-                                        bottomY = animCaretBottom,
+                                        topY = curTop,
+                                        bottomY = curBot,
                                         startMs = t,
-                                        color = resolveCursorColor(cfg, primaryColor, accentColor, t)
+                                        color = liveCursorColor
                                     )
                                 )
                                 while (trailPoints.size > 6) {
@@ -1662,8 +1808,6 @@ fun AnimatedTypingPreviewCanvas(
                                 }
                             }
                             animCaretX = nx
-                            animCaretTop += (targetRect.top - animCaretTop) * factor
-                            animCaretBottom += (targetRect.bottom - animCaretBottom) * factor
                         }
                     }
                 }
@@ -1674,10 +1818,9 @@ fun AnimatedTypingPreviewCanvas(
 
         Canvas(modifier = Modifier.matchParentSize()) {
             sendBurstDot = Offset(size.width - 14.dp.toPx(), size.height - 14.dp.toPx())
-            val cColor = resolveCursorColor(config, primaryColor, accentColor, nowMs)
 
             if (!selection.collapsed) {
-                drawLiquidSelection(layoutResult, selection, cColor, config, nowMs)
+                drawLiquidSelection(layoutResult, selection, animatedCursorColor, config, nowMs)
             }
 
             val activeSet = enteringGlyphs
@@ -1709,16 +1852,19 @@ fun AnimatedTypingPreviewCanvas(
             val safeIdx = selection.start.coerceIn(0, layoutResult.layoutInput.text.length)
             val targetRect = runCatching { layoutResult.getCursorRect(safeIdx) }.getOrNull()
             val dxRemaining = (targetRect?.left ?: animCaretX) - animCaretX
+            val fallbackBottom = targetRect?.let { it.top + it.height * 0.84f } ?: (fontSizePx * 0.84f)
+            val ct = if (hasInitializedVertCaret) animatedCursorTop.value else (fallbackBottom - fontSizePx * 0.54f)
+            val cb = if (hasInitializedVertCaret) (animatedCursorTop.value + animatedCursorHeight.value) else fallbackBottom
 
             drawAnimatedCaretAndTrail(
                 caretX = animCaretX.coerceIn(0f, max(0f, size.width - 2f)),
-                caretTop = animCaretTop,
-                caretBottom = max(animCaretTop + fontSizePx * 1.05f, animCaretBottom),
+                caretTop = ct,
+                caretBottom = cb,
                 dxRemaining = dxRemaining,
                 velocityX = caretVelX,
-                charWidthHintPx = fontSizePx * 0.56f,
+                charWidthHintPx = animatedBlockWidth.value,
                 trailPoints = trailPoints,
-                cursorColor = cColor,
+                cursorColor = animatedCursorColor,
                 config = config,
                 lastEditMs = lastEditMs,
                 nowMs = nowMs
