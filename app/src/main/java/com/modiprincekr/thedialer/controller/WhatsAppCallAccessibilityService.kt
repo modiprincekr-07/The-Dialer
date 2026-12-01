@@ -15,6 +15,8 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 
 class WhatsAppCallAccessibilityService : AccessibilityService() {
 
+    private var isCallOverlayShown = false
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
@@ -23,16 +25,37 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
         val prefs = PreferenceManager(this)
         if (!prefs.isWhatsAppCallBubbleEnabled()) return
 
-        val className = event.className?.toString() ?: ""
-        val isVoipActivity = className.contains("Voip", ignoreCase = true) ||
-                className.contains("Call", ignoreCase = true)
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val rootNode = rootInActiveWindow
-            val callerName = extractCallerName(rootNode) ?: "WhatsApp Call"
-            if (isVoipActivity || isCallInProgress(rootNode)) {
-                showBubble(callerName)
+        val className = event.className?.toString() ?: ""
+        val isNonCallScreen = className.contains("HomeActivity", ignoreCase = true) ||
+            className.contains("Conversation", ignoreCase = true) ||
+            className.contains("Contact", ignoreCase = true) ||
+            className.contains("Settings", ignoreCase = true) ||
+            className.contains("Status", ignoreCase = true) ||
+            className.contains("CallsHistory", ignoreCase = true)
+
+        if (isNonCallScreen) {
+            if (isCallOverlayShown) {
+                isCallOverlayShown = false
+                hideBubbleIfCallEnded()
             }
+            return
+        }
+
+        val isStrictVoipActivity = className.contains("VoipActivity", ignoreCase = true) ||
+            className.contains("VoipInCall", ignoreCase = true) ||
+            className.contains("InCallActivity", ignoreCase = true)
+
+        val rootNode = rootInActiveWindow
+        val callDetected = isStrictVoipActivity || isActiveCallScreen(rootNode)
+        if (callDetected) {
+            val callerName = extractCallerName(rootNode) ?: "WhatsApp Call"
+            isCallOverlayShown = true
+            showBubble(callerName)
+        } else if (isCallOverlayShown) {
+            isCallOverlayShown = false
+            hideBubbleIfCallEnded()
         }
     }
 
@@ -50,18 +73,71 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
-    private fun isCallInProgress(node: AccessibilityNodeInfo?): Boolean {
+    private fun hideBubbleIfCallEnded() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            val mode = am?.mode ?: android.media.AudioManager.MODE_NORMAL
+            if (mode == android.media.AudioManager.MODE_IN_COMMUNICATION || mode == android.media.AudioManager.MODE_IN_CALL) {
+                return
+            }
+            val intent = Intent(WhatsAppCallBubbleService.ACTION_HIDE_WHATSAPP_BUBBLE).apply {
+                setClass(this@WhatsAppCallAccessibilityService, WhatsAppCallBubbleService::class.java)
+            }
+            startService(intent)
+        } catch (_: Exception) {}
+    }
+
+    private data class CallNodeScanResult(
+        var hasEndCall: Boolean = false,
+        var hasCallAudioToggle: Boolean = false,
+        var hasSwitchCamera: Boolean = false,
+        var hasCallStateLabel: Boolean = false,
+        var hasVoipViewId: Boolean = false
+    ) {
+        fun isCallScreen(): Boolean =
+            hasVoipViewId || (hasEndCall && (hasCallAudioToggle || hasSwitchCamera || hasCallStateLabel))
+    }
+
+    private fun isActiveCallScreen(node: AccessibilityNodeInfo?): Boolean {
         if (node == null) return false
-        val text = node.text?.toString()?.lowercase() ?: ""
-        if (text.contains("end call") || text.contains("mute") || text.contains("speaker") ||
-            text.contains("ongoing call") || text.contains("calling") || text.contains("ringing")
-        ) {
-            return true
+        val scan = CallNodeScanResult()
+        scanNodeForCallControls(node, scan, depth = 0)
+        return scan.isCallScreen()
+    }
+
+    private fun scanNodeForCallControls(
+        node: AccessibilityNodeInfo?,
+        scan: CallNodeScanResult,
+        depth: Int
+    ) {
+        if (node == null || depth > 12 || scan.isCallScreen()) return
+
+        val viewId = node.viewIdResourceName?.lowercase() ?: ""
+        if (viewId.contains("voip_call") || viewId.contains("end_call_btn") || viewId.contains("call_controls")) {
+            scan.hasVoipViewId = true
+            return
         }
+
+        val desc = node.contentDescription?.toString()?.trim()?.lowercase() ?: ""
+        val txt = node.text?.toString()?.trim()?.lowercase() ?: ""
+        val label = if (desc.isNotEmpty()) desc else txt
+
+        if (label.isNotEmpty() && label.length <= 42) {
+            if (label == "end call" || label == "leave call" || label == "hang up" || label == "decline") {
+                scan.hasEndCall = true
+            } else if (label == "mute" || label == "unmute" || label == "speaker" || label == "audio") {
+                scan.hasCallAudioToggle = true
+            } else if (label.contains("switch camera") || label.contains("flip camera")) {
+                scan.hasSwitchCamera = true
+            } else if (label == "ringing" || label == "calling" || label.contains("calling...") || label.contains("end-to-end encrypted")) {
+                scan.hasCallStateLabel = true
+            }
+        }
+
         for (i in 0 until node.childCount) {
-            if (isCallInProgress(node.getChild(i))) return true
+            scanNodeForCallControls(node.getChild(i), scan, depth + 1)
+            if (scan.isCallScreen()) return
         }
-        return false
     }
 
     private fun extractCallerName(node: AccessibilityNodeInfo?): String? {

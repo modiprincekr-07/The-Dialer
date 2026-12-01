@@ -742,7 +742,9 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
             containerColor = MaterialTheme.colorScheme.surface
         ) { padding ->
             ScrollHapticsEffect(listState = listState)
+            val isScrollingDown = com.modiprincekr.thedialer.view.components.rememberIsScrollingDown(listState)
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        CompositionLocalProvider(com.modiprincekr.thedialer.view.components.LocalScrollDirectionIsDown provides isScrollingDown) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding(),
@@ -1327,6 +1329,16 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 modifier = Modifier.settingsSearchHighlight("fake_call", highlightedSettingKey) { highlightedSettingKey = null },
                                 onClick = { navigator.navigate(FakeCallScreenDestination) }
                             )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Hardware Buttons",
+                                supporting = "In-call & ringing Volume and Power button shortcuts",
+                                leadingIcon = Icons.Outlined.PowerSettingsNew,
+                                iconContainerColor = Color(0xFF009688),
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("hardware_buttons_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(com.ramcosta.composedestinations.generated.destinations.HardwareButtonsScreenDestination()) }
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1466,6 +1478,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
             }
 
             item { Spacer(modifier = Modifier.height(80.dp)) }
+        }
         }
     }
     }

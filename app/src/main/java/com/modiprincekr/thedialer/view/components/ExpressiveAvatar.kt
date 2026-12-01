@@ -49,6 +49,12 @@ val LocalPfpRotationAngle = compositionLocalOf<() -> Float> { { 0f } }
 val LocalDisableAvatarRotation = compositionLocalOf { false }
 
 /**
+ * Provides the active screen key ("calls", "contacts", "messages", "calling_ui")
+ * so per-screen PFP Shape customization applies seamlessly.
+ */
+val LocalPfpScreen = compositionLocalOf<String?> { null }
+
+/**
  * Reusable Expressive Avatar Composable.
  * Clips the outer container to the user's active PFP Shape (from [PreferenceManager.getSelectedPfpShape]),
  * rotates the outer shape container by [LocalPfpRotationAngle], and applies exact counter-rotation
@@ -67,6 +73,7 @@ fun ExpressiveAvatar(
     autoColorAvatars: Boolean? = null,
     obeySolidIcons: Boolean = true,
     shapeKey: String? = null,
+    pfpScreen: String? = null,
     animateRotation: Boolean? = null,
     onClick: (() -> Unit)? = null,
     content: (@Composable BoxScope.() -> Unit)? = null
@@ -74,7 +81,11 @@ fun ExpressiveAvatar(
     val prefs = koinInject<PreferenceManager>()
     val settingsState by prefs.settingsChanged.collectAsState()
 
-    val activeShapeKey = shapeKey ?: remember(settingsState) { prefs.getSelectedPfpShape() }
+    val resolvedScreenKey = pfpScreen ?: LocalPfpScreen.current
+    val activeShapeKey = shapeKey ?: remember(settingsState, resolvedScreenKey) {
+        if (!resolvedScreenKey.isNullOrBlank()) prefs.getPfpShapeForScreen(resolvedScreenKey)
+        else prefs.getSelectedPfpShape()
+    }
     val disableRotation = LocalDisableAvatarRotation.current
     val allowAnimation = if (disableRotation) false else (animateRotation ?: remember(settingsState) { prefs.isAnimatePfpShapeRotation() })
     val isExpressive = PfpShapeRegistry.isExpressive(activeShapeKey) && activeShapeKey != "circle" && activeShapeKey != "square"

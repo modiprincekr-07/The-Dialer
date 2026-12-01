@@ -13,6 +13,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioManager
 import android.media.MediaRecorder
+import android.media.MediaScannerConnection
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -24,6 +25,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -46,11 +48,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
@@ -66,6 +70,7 @@ class WhatsAppCallBubbleService : Service() {
 
     companion object {
         const val ACTION_SHOW_WHATSAPP_BUBBLE = "com.modiprincekr.thedialer.ACTION_SHOW_WHATSAPP_BUBBLE"
+        const val ACTION_TEST_SHOW_WHATSAPP_BUBBLE = "com.modiprincekr.thedialer.ACTION_TEST_SHOW_WHATSAPP_BUBBLE"
         const val ACTION_HIDE_WHATSAPP_BUBBLE = "com.modiprincekr.thedialer.ACTION_HIDE_WHATSAPP_BUBBLE"
         const val ACTION_START_VIDEO_RECORDING = "com.modiprincekr.thedialer.ACTION_START_VIDEO_RECORDING"
         const val ACTION_STOP_VIDEO_RECORDING = "com.modiprincekr.thedialer.ACTION_STOP_VIDEO_RECORDING"
@@ -88,6 +93,7 @@ class WhatsAppCallBubbleService : Service() {
     private val isVoiceRecordingState = mutableStateOf(false)
     private val isVideoRecordingState = mutableStateOf(false)
     private val elapsedSecondsState = mutableStateOf(0)
+    private var isTestMode = false
 
     private var timerJob: Job? = null
 
@@ -95,6 +101,7 @@ class WhatsAppCallBubbleService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var mediaRecorder: MediaRecorder? = null
+    private var mixedRecorder: WhatsAppVideoAudioRecorder? = null
     private var currentVideoFile: File? = null
 
     private val bubbleParams = WindowManager.LayoutParams(
@@ -232,11 +239,16 @@ class WhatsAppCallBubbleService : Service() {
             ACTION_STOP_VIDEO_RECORDING -> {
                 stopVideoRecordingInternal()
             }
-            ACTION_SHOW_WHATSAPP_BUBBLE -> {
+            ACTION_SHOW_WHATSAPP_BUBBLE, ACTION_TEST_SHOW_WHATSAPP_BUBBLE -> {
+                isTestMode = (action == ACTION_TEST_SHOW_WHATSAPP_BUBBLE)
                 ensureForegroundService()
                 val caller = intent?.getStringExtra(EXTRA_CALLER_NAME)
                 if (!caller.isNullOrBlank()) {
                     callerNameState.value = caller
+                }
+                if (isTestMode) {
+                    audioPollerJob?.cancel()
+                    audioPollerJob = null
                 }
                 if (bubbleView == null) {
                     if (Settings.canDrawOverlays(this)) {
@@ -245,6 +257,8 @@ class WhatsAppCallBubbleService : Service() {
                         stopSelf()
                         return START_NOT_STICKY
                     }
+                } else if (!isTestMode) {
+                    startAudioManagerObservation()
                 }
             }
         }
@@ -287,7 +301,9 @@ class WhatsAppCallBubbleService : Service() {
         bubbleView = cv
         try {
             wm.addView(cv, bubbleParams)
-            startAudioManagerObservation()
+            if (!isTestMode) {
+                startAudioManagerObservation()
+            }
         } catch (_: Exception) {
             stopSelf()
         }
@@ -312,12 +328,12 @@ class WhatsAppCallBubbleService : Service() {
 
     private fun startVoiceRecording() {
         AppFeatures.startVoiceRecording(this, callerNameState.value)
-        Toast.makeText(this, "Recording WhatsApp voice call...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Recording WhatsApp voice call -> Music/TheDialer/CallRecordings", Toast.LENGTH_SHORT).show()
     }
 
     private fun stopVoiceRecording() {
         AppFeatures.stopVoiceRecording(this)
-        Toast.makeText(this, "Voice call recording saved", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Saved to Call Recordings", Toast.LENGTH_LONG).show()
     }
 
     private fun startVideoRecordPrompt() {
@@ -331,21 +347,36 @@ class WhatsAppCallBubbleService : Service() {
         if (isVideoRecordingState.value) return
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager ?: return
-            mediaProjection = mpm.getMediaProjection(resultCode, data)
+            val projection = mpm.getMediaProjection(resultCode, data) ?: return
+            mediaProjection = projection
+            isVideoRecordingState.value = true
             ensureForegroundService()
 
+            val outputDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                "TheDialer/WhatsAppCalls"
+            ).apply {
+                if (!exists()) mkdirs()
+            }
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val cleanName = callerNameState.value.replace(Regex("[^a-zA-Z0-9_]"), "_").take(20).ifBlank { "Call" }
+            val videoFile = File(outputDir, "WA_${cleanName}_$timeStamp.mp4")
+            currentVideoFile = videoFile
+
+            // Primary: Mixed MediaProjection internal call playback audio + MIC via MediaCodec/MediaMuxer
+            val mixed = WhatsAppVideoAudioRecorder(this, projection, videoFile)
+            if (mixed.start()) {
+                mixedRecorder = mixed
+                updateTimerState()
+                Toast.makeText(this, "Recording WhatsApp Video + Call Audio...", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            // Fallback: Standard MediaRecorder (MIC + Screen) when hardware codec muxing is unavailable
             val displayMetrics = resources.displayMetrics
             val width = (displayMetrics.widthPixels / 2) * 2
             val height = (displayMetrics.heightPixels / 2) * 2
             val dpi = displayMetrics.densityDpi
-
-            val outputDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "TheDialer").apply {
-                if (!exists()) mkdirs()
-            }
-            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val cleanName = callerNameState.value.replace(Regex("[^a-zA-Z0-9_]"), "_").take(20)
-            val videoFile = File(outputDir, "WA_${cleanName}_$timeStamp.mp4")
-            currentVideoFile = videoFile
 
             val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(this)
@@ -370,7 +401,7 @@ class WhatsAppCallBubbleService : Service() {
             recorder.setVideoFrameRate(30)
             recorder.prepare()
 
-            virtualDisplay = mediaProjection?.createVirtualDisplay(
+            virtualDisplay = projection.createVirtualDisplay(
                 "WhatsAppScreenRecording",
                 width, height, dpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
@@ -379,17 +410,22 @@ class WhatsAppCallBubbleService : Service() {
 
             recorder.start()
             mediaRecorder = recorder
-            isVideoRecordingState.value = true
             updateTimerState()
-            Toast.makeText(this, "Recording WhatsApp video + audio...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Recording WhatsApp Video + Audio...", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
+            isVideoRecordingState.value = false
             Toast.makeText(this, "Failed to start video recording: ${e.message}", Toast.LENGTH_LONG).show()
             stopVideoRecordingInternal()
         }
     }
 
     private fun stopVideoRecordingInternal() {
-        if (!isVideoRecordingState.value && mediaRecorder == null) return
+        if (!isVideoRecordingState.value && mediaRecorder == null && mixedRecorder == null) return
+        try {
+            mixedRecorder?.stop()
+        } catch (_: Exception) {}
+        mixedRecorder = null
+
         try {
             mediaRecorder?.stop()
         } catch (_: Exception) {}
@@ -413,11 +449,18 @@ class WhatsAppCallBubbleService : Service() {
         updateTimerState()
         ensureForegroundService()
 
-        val savedPath = currentVideoFile?.absolutePath
-        if (savedPath != null) {
-            Toast.makeText(this, "Video saved: $savedPath", Toast.LENGTH_LONG).show()
-        }
+        val savedFile = currentVideoFile
         currentVideoFile = null
+        if (savedFile != null) {
+            try {
+                MediaScannerConnection.scanFile(this, arrayOf(savedFile.absolutePath), arrayOf("video/mp4"), null)
+            } catch (_: Exception) {}
+            Toast.makeText(
+                this,
+                "Saved to Movies/TheDialer/WhatsAppCalls/${savedFile.name}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private var audioPollerJob: Job? = null
@@ -486,221 +529,188 @@ class WhatsAppCallBubbleService : Service() {
         val isRecording = isVoiceRecording || isVideoRecording
         val waGreen = Color(0xFF25D366)
         val waDarkGreen = Color(0xFF075E54)
+        val recordRed = Color(0xFFE53935)
 
-        // Pulsing record dot
         val pulseTransition = rememberInfiniteTransition(label = "pulse")
-        val pulseScale by pulseTransition.animateFloat(
-            initialValue = 0.85f,
-            targetValue = 1.35f,
+        val pulseAlpha by pulseTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.72f,
             animationSpec = infiniteRepeatable(
-                animation = tween(800, easing = FastOutSlowInEasing),
+                animation = tween(750, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
-            label = "dotPulse"
+            label = "circlePulseAlpha"
         )
 
         val minutes = elapsedSeconds / 60
         val seconds = elapsedSeconds % 60
         val timerString = String.format(Locale.US, "%02d:%02d", minutes, seconds)
 
-        Box(
+        val density = LocalDensity.current
+        val bubbleSizeDp = 56.dp
+        val bubbleSizePx = with(density) { bubbleSizeDp.toPx() }
+        val dm = resources.displayMetrics
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .wrapContentSize()
-                .pointerInput(Unit) {
+                .pointerInput(isRecording, isExpanded) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val grabX = down.position.x
+                        val grabY = down.position.y
                         var dragged = false
-                        do {
+                        while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val delta = change.position - change.previousPosition
                             if (!dragged && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                                 dragged = true
                             }
                             if (dragged) {
                                 change.consume()
-                                bubbleParams.x = (bubbleParams.x + delta.x.toInt()).coerceAtLeast(0)
-                                bubbleParams.y = (bubbleParams.y + delta.y.toInt()).coerceAtLeast(0)
-                                savePosition(bubbleParams.x, bubbleParams.y)
+                                val maxX = (dm.widthPixels - bubbleSizePx.roundToInt()).coerceAtLeast(0)
+                                val maxY = (dm.heightPixels - bubbleSizePx.roundToInt()).coerceAtLeast(0)
+                                bubbleParams.x = (bubbleParams.x + change.position.x - grabX).roundToInt().coerceIn(0, maxX)
+                                bubbleParams.y = (bubbleParams.y + change.position.y - grabY).roundToInt().coerceIn(0, maxY)
                                 try {
                                     bubbleView?.let { wm.updateViewLayout(it, bubbleParams) }
                                 } catch (_: Exception) {}
                             }
-                            if (!change.pressed) break
-                        } while (true)
+                            if (!change.pressed) {
+                                if (dragged) {
+                                    savePosition(bubbleParams.x, bubbleParams.y)
+                                }
+                                break
+                            }
+                        }
                     }
                 }
         ) {
+            // Sleek 56.dp Circular Floating Bubble
             Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f),
-                tonalElevation = 6.dp,
+                shape = CircleShape,
+                color = if (isRecording) recordRed.copy(alpha = pulseAlpha) else waGreen,
                 shadowElevation = 8.dp,
-                border = androidx.compose.foundation.BorderStroke(1.dp, waGreen.copy(alpha = 0.5f))
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    color = Color.White.copy(alpha = if (isRecording) 0.75f else 0.45f)
+                ),
+                modifier = Modifier
+                    .size(bubbleSizeDp)
+                    .clip(CircleShape)
+                    .clickable {
+                        if (isRecording) {
+                            onStopRecording()
+                        } else {
+                            onToggleExpand()
+                        }
+                    }
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Header Row: Bubble Icon + Text + Expand/Collapse
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { onToggleExpand() }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                    ) {
-                        // WhatsApp Icon Badge
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(waGreen),
-                            contentAlignment = Alignment.Center
+                    if (isRecording) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = if (isRecording) Icons.Rounded.Videocam else Icons.Rounded.Call,
-                                contentDescription = "WhatsApp Call",
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = "Stop Recording",
                                 tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        if (isRecording) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .graphicsLayer(scaleX = pulseScale, scaleY = pulseScale)
-                                    .clip(CircleShape)
-                                    .background(Color.Red)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = timerString,
+                                color = Color.White,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        } else {
-                            Text(
-                                text = callerName.take(14),
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface
+                                maxLines = 1
                             )
                         }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = "WhatsApp Call Bubble",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
 
-                        Spacer(modifier = Modifier.width(6.dp))
+            // Expandable Floating Pill Menu (Voice Call / Video + Audio / Dismiss)
+            AnimatedVisibility(
+                visible = isExpanded && !isRecording,
+                enter = fadeIn(tween(180)) + expandHorizontally(tween(200)),
+                exit = fadeOut(tween(140)) + shrinkHorizontally(tween(160))
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, waGreen.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                onStartVoiceRecord()
+                                onToggleExpand()
+                            },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = null,
+                                tint = waDarkGreen,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Voice Call", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
 
-                        // Dismiss button
+                        Button(
+                            onClick = {
+                                onStartVideoRecord()
+                                onToggleExpand()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = waGreen,
+                                contentColor = Color.White
+                            ),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Videocam,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Video + Audio", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(30.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = "Close Bubble",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
-                        }
-                    }
-
-                    // Expanded Actions Panel
-                    AnimatedVisibility(
-                        visible = isExpanded,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = callerName,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            if (isRecording) {
-                                Button(
-                                    onClick = onStopRecording,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.error,
-                                        contentColor = MaterialTheme.colorScheme.onError
-                                    ),
-                                    shape = RoundedCornerShape(16.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                    modifier = Modifier.height(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Stop Recording", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            } else {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // Voice Call Record Button
-                                    FilledTonalButton(
-                                        onClick = {
-                                            onStartVoiceRecord()
-                                            onToggleExpand()
-                                        },
-                                        shape = RoundedCornerShape(16.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.height(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Mic,
-                                            contentDescription = null,
-                                            tint = waDarkGreen,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Voice", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-
-                                    // Video + Audio Record Button
-                                    Button(
-                                        onClick = {
-                                            onStartVideoRecord()
-                                            onToggleExpand()
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = waGreen,
-                                            contentColor = Color.White
-                                        ),
-                                        shape = RoundedCornerShape(16.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.height(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Videocam,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Video+Audio", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
                         }
                     }
                 }

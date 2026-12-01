@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import com.modiprincekr.thedialer.controller.util.GitChangelogHelper
 import com.modiprincekr.thedialer.controller.util.UpdateNotificationManager
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -177,7 +178,12 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
         runCheck()
     }
     LaunchedEffect(Unit) {
-        installedNotes = fetchReleaseForVersion(GITHUB_API_RELEASES_LIST, APP_VERSION)?.releaseNotes
+        val localChangelog = GitChangelogHelper.buildInstalledChangelogMarkdown(APP_VERSION)
+        installedNotes = localChangelog
+        val remoteNotes = fetchReleaseForVersion(GITHUB_API_RELEASES_LIST, APP_VERSION)?.releaseNotes
+        if (!remoteNotes.isNullOrBlank() && !remoteNotes.contains("Ever Dialer", ignoreCase = true)) {
+            installedNotes = "$remoteNotes\n\n---\n\n$localChangelog"
+        }
         installedNotesLoaded = true
     }
 
@@ -1086,7 +1092,7 @@ private fun ExpressiveReleaseNotesCard(
                                 )
 
                                 Text(
-                                    "There are no pending updates. You're enjoying the most recent version of The Dialer.",
+                                    "There are no pending updates. You're enjoying the most recent build of The Dialer (v$APP_VERSION).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1110,12 +1116,26 @@ private fun ExpressiveReleaseNotesCard(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                "View Installed Version Notes",
+                                                "Compare Releases",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onPrimary,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
+                                    }
+                                }
+                            }
+                        }
+                        if (!installedNotes.isNullOrBlank()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(modifier = Modifier.padding(14.dp)) {
+                                    SelectionContainer {
+                                        ReleaseNotesText(installedNotes)
                                     }
                                 }
                             }

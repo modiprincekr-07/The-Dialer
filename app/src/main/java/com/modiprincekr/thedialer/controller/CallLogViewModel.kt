@@ -264,6 +264,10 @@ class CallLogViewModel(
     }
 
     fun deleteCallLog(entry: CallLogEntry) {
+        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+            getApplication(),
+            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS
+        )
         viewModelScope.launch(Dispatchers.IO) {
             callLogRepo.deleteCallLog(entry)
             fetchLogs(forceRefresh = true)
@@ -271,6 +275,10 @@ class CallLogViewModel(
     }
 
     fun deleteCallLogs(entries: Collection<CallLogEntry>) {
+        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+            getApplication(),
+            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS
+        )
         viewModelScope.launch(Dispatchers.IO) {
             callLogRepo.deleteCallLogs(entries)
             fetchLogs(forceRefresh = true)
@@ -278,6 +286,10 @@ class CallLogViewModel(
     }
 
     fun deleteCallLogsByKeys(keys: Set<String>) {
+        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+            getApplication(),
+            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS
+        )
         viewModelScope.launch(Dispatchers.IO) {
             val currentLogs = _allCallLogs.value
             val entriesToDelete = currentLogs.filter { "${it.number}|${it.date}" in keys }

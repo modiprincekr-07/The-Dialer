@@ -315,13 +315,16 @@ class MainActivity : FragmentActivity() {
                 val launchedFromSmsAlias = remember {
                     intent?.component?.className?.contains("SmsLauncherAlias") == true
                 }
+                val launchedFromContactsAlias = remember {
+                    intent?.component?.className?.contains("ContactsLauncherAlias") == true
+                }
 
                 // Compute start destination from prefs — done once so no flash
                 val startDestination = remember {
-                    if (launchedFromSmsAlias) {
-                        SmsScreenDestination()
-                    } else {
-                        when (prefs.getString(PreferenceManager.KEY_DEFAULT_TAB, "calls") ?: "calls") {
+                    when {
+                        launchedFromSmsAlias -> SmsScreenDestination()
+                        launchedFromContactsAlias -> ContactScreenDestination
+                        else -> when (prefs.getString(PreferenceManager.KEY_DEFAULT_TAB, "calls") ?: "calls") {
                             "favorites"  -> FavoritesScreenDestination
                             "contacts"   -> ContactScreenDestination
                             "sms"        -> SmsScreenDestination()
@@ -649,20 +652,29 @@ class MainActivity : FragmentActivity() {
                     }
 
                     var previousRouteForRipple by remember { mutableStateOf<String?>(null) }
-                    LaunchedEffect(currentDest?.route) {
+                    var previousBackStackCount by remember { mutableIntStateOf(0) }
+                    val currentBackStack by navController.currentBackStack.collectAsState()
+                    LaunchedEffect(currentDest?.route, currentBackStack.size) {
                         val route = currentDest?.route
+                        val stackSize = currentBackStack.size
                         if (route != null && previousRouteForRipple != null && route != previousRouteForRipple) {
-                            val rippleActive = prefs2.getBoolean(PreferenceManager.KEY_RIPPLE_ANIMATION, true)
-                            val sectionTrigger = prefs2.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SECTION_CHANGE, true)
-                            if (rippleActive && sectionTrigger) {
-                                val dm = resources.displayMetrics
-                                com.modiprincekr.thedialer.view.components.LiquidRippleController.trigger(
-                                    dm.widthPixels / 2f,
-                                    dm.heightPixels / 2f
-                                )
+                            val isDetails = route.startsWith("contact_details_screen") ||
+                                route.startsWith("call_logs") ||
+                                route.startsWith("sms_chat_screen")
+                            val poppedBack = stackSize < previousBackStackCount
+                            val triggerType = when {
+                                poppedBack -> com.modiprincekr.thedialer.view.components.RippleTrigger.BACK_GESTURES
+                                isDetails -> com.modiprincekr.thedialer.view.components.RippleTrigger.VIEW_DETAILS
+                                else -> com.modiprincekr.thedialer.view.components.RippleTrigger.SECTION_CHANGE
                             }
+                            com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                                this@MainActivity,
+                                triggerType,
+                                prefs2
+                            )
                         }
                         previousRouteForRipple = route
+                        previousBackStackCount = stackSize
                     }
                     val showNotesRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_NOTES, true) }
                     val showAlternateRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE, true) }
@@ -1292,6 +1304,14 @@ class MainActivity : FragmentActivity() {
 
         if (intent.component?.className?.contains("SmsLauncherAlias") == true) {
             navController.navigate(SmsScreenDestination().route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+            }
+            return
+        }
+
+        if (intent.component?.className?.contains("ContactsLauncherAlias") == true) {
+            navController.navigate(ContactScreenDestination.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                 launchSingleTop = true
             }

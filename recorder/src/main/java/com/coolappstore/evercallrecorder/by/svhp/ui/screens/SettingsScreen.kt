@@ -59,6 +59,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.coolappstore.evercallrecorder.by.svhp.R
 import com.coolappstore.evercallrecorder.by.svhp.data.AppPreferences
@@ -273,18 +276,33 @@ fun SettingsContent(
 @Composable
 private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, updateTrigger: Int, actions: SettingsActions) {
     val context = LocalContext.current
-    val enabled = remember(updateTrigger) { preferences.isCallRecordingEnabled() }
-    val isWhatsAppBubble = remember(updateTrigger) { preferences.isWhatsAppCallBubbleEnabled() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeTick by remember { mutableIntStateOf(0) }
 
-    val hasOverlay = remember(updateTrigger, isWhatsAppBubble) {
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val enabled = remember(updateTrigger, resumeTick) { preferences.isCallRecordingEnabled() }
+    val isWhatsAppBubble = remember(updateTrigger, resumeTick) { preferences.isWhatsAppCallBubbleEnabled() }
+
+    val hasOverlay = remember(updateTrigger, isWhatsAppBubble, resumeTick) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Settings.canDrawOverlays(context)
         } else true
     }
-    val hasNotifListener = remember(updateTrigger, isWhatsAppBubble) {
+    val hasNotifListener = remember(updateTrigger, isWhatsAppBubble, resumeTick) {
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
-    val hasAccessibility = remember(updateTrigger, isWhatsAppBubble) {
+    val hasAccessibility = remember(updateTrigger, isWhatsAppBubble, resumeTick) {
         val expected = ComponentName(context.packageName, "com.modiprincekr.thedialer.controller.WhatsAppCallAccessibilityService")
         val enabledServices = Settings.Secure.getString(
             context.contentResolver,
@@ -305,6 +323,8 @@ private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, update
         }
         found
     }
+
+    val grantedGreen = Color(0xFF2E7D32)
 
     SettingsSection(title = "Call Recording", icon = Icons.Outlined.FiberManualRecord) {
         ToggleListItem(
@@ -357,15 +377,32 @@ private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, update
                             Icon(
                                 if (hasOverlay) Icons.Outlined.CheckCircle else Icons.Outlined.Warning,
                                 contentDescription = null,
-                                tint = if (hasOverlay) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                tint = if (hasOverlay) grantedGreen else MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column {
                                 Text("Display over other apps", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(if (hasOverlay) "Granted" else "Required to show floating bubble", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    if (hasOverlay) "Granted" else "Required to show floating bubble",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (hasOverlay) grantedGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
-                        if (!hasOverlay) {
+                        if (hasOverlay) {
+                            Surface(
+                                shape = CircleShape,
+                                color = grantedGreen.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    "✓",
+                                    color = grantedGreen,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        } else {
                             Button(
                                 onClick = {
                                     try {
@@ -397,15 +434,32 @@ private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, update
                             Icon(
                                 if (hasNotifListener) Icons.Outlined.CheckCircle else Icons.Outlined.NotificationsActive,
                                 contentDescription = null,
-                                tint = if (hasNotifListener) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                                tint = if (hasNotifListener) grantedGreen else MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column {
                                 Text("Notification access", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(if (hasNotifListener) "Granted" else "Detects WhatsApp call status", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    if (hasNotifListener) "Granted" else "Detects WhatsApp call status",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (hasNotifListener) grantedGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
-                        if (!hasNotifListener) {
+                        if (hasNotifListener) {
+                            Surface(
+                                shape = CircleShape,
+                                color = grantedGreen.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    "✓",
+                                    color = grantedGreen,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        } else {
                             Button(
                                 onClick = {
                                     try {
@@ -435,15 +489,32 @@ private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, update
                             Icon(
                                 if (hasAccessibility) Icons.Outlined.CheckCircle else Icons.Outlined.AccessibilityNew,
                                 contentDescription = null,
-                                tint = if (hasAccessibility) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                tint = if (hasAccessibility) grantedGreen else MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column {
                                 Text("Accessibility service", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(if (hasAccessibility) "Granted" else "Instant call screen detection", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    if (hasAccessibility) "Granted" else "Instant call screen detection",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (hasAccessibility) grantedGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
-                        if (!hasAccessibility) {
+                        if (hasAccessibility) {
+                            Surface(
+                                shape = CircleShape,
+                                color = grantedGreen.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    "✓",
+                                    color = grantedGreen,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        } else {
                             Button(
                                 onClick = {
                                     try {
@@ -485,8 +556,19 @@ private fun CallRecordingMasterSwitchSection(preferences: AppPreferences, update
                 }
                 OutlinedButton(
                     onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Please grant 'Display over other apps' permission first",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                            } catch (_: Throwable) {}
+                            return@OutlinedButton
+                        }
                         try {
-                            val testIntent = Intent("com.modiprincekr.thedialer.ACTION_SHOW_WHATSAPP_BUBBLE")
+                            val testIntent = Intent("com.modiprincekr.thedialer.ACTION_TEST_SHOW_WHATSAPP_BUBBLE")
                                 .setPackage(context.packageName)
                                 .putExtra("caller_name", "Test WhatsApp Call")
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

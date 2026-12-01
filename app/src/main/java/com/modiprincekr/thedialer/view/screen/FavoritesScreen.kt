@@ -833,6 +833,7 @@ private fun FavoriteContactCard(
                         ExpressiveAvatar(
                             name = contact.name,
                             photoUri = contact.photoUri,
+                            pfpScreen = "contacts",
                             size = 48.dp,
                             modifier = Modifier.fillMaxSize()
                         )

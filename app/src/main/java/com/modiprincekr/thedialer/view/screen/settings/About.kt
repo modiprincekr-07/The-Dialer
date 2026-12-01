@@ -48,6 +48,8 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.*
+import com.modiprincekr.thedialer.APP_VERSION
+import com.modiprincekr.thedialer.controller.util.GitChangelogHelper
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -422,6 +424,37 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                             ) {
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                )
+
+                                val gitCommits = remember { GitChangelogHelper.getRecentGitCommits() }
+                                if (gitCommits.isNotEmpty()) {
+                                    ContributionCategory(
+                                        title = "Recent Git Changelog (v$APP_VERSION)",
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        iconColor = ColorOrange,
+                                        items = gitCommits.take(15).map { c ->
+                                            if (c.hash.isNotBlank() && c.date.isNotBlank()) {
+                                                "${c.hash} (${c.date}) — ${c.message}"
+                                            } else {
+                                                c.message
+                                            }
+                                        }
+                                    )
+                                }
+
+                                ContributionCategory(
+                                    title = "New Personalization, Glass & Call Upgrades",
+                                    icon = Icons.Outlined.Palette,
+                                    iconColor = ColorPurple,
+                                    items = listOf(
+                                        "Liquid Ripple Animation overhaul: 1.0x–5.0x speed, live reactive flows & 9 isolated triggers",
+                                        "Directional 3D tilt + fade Scroll Animation across Recents, Contacts, SMS & Settings",
+                                        "Floating Liquid Glass & Blur SMS Chat pills matching Bottom Bar & Dialpad FAB + SIM badges in chat",
+                                        "In-call Hardware Buttons shortcuts (Vol Up, Vol Down & Power) strictly gated to active/ringing calls",
+                                        "Redesigned 56.dp circular WhatsApp Call Bubble with Playback+Mic Video recording & instant permission sync",
+                                        "7 expressive UI Icon Shapes + size/padding sliders & dedicated 32-shape PFP Gallery per screen",
+                                        "Optional Contacts app icon in launcher App Drawer & PIN/Password Auto-Enter unlock"
+                                    )
                                 )
 
                                 ContributionCategory(

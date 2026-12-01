@@ -795,6 +795,7 @@ private fun FavouritesSection(
                             ExpressiveAvatar(
                                 name = contact.name,
                                 photoUri = contact.photoUri,
+                                pfpScreen = "calls",
                                 size = 56.dp,
                                 modifier = Modifier.size(56.dp)
                             )
@@ -1424,6 +1425,11 @@ fun CallLogFullContent(
                                             onClick = {
                                                 previousFilterIndex = visibleCategories.indexOfFirst { it.id == selectedCategoryId }
                                                 viewModel.setCategoryId(cat.id)
+                                                com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                                                    context,
+                                                    com.modiprincekr.thedialer.view.components.RippleTrigger.SECTION_CHANGE,
+                                                    prefs
+                                                )
                                             },
                                             onLongClick = if (cat.id == "all") {
                                                 {
@@ -1544,7 +1550,12 @@ fun CallLogFullContent(
                 ) { _ ->
                     LaunchedEffect(Unit) { hasLoadedOnce = true }
                     ScrollHapticsEffect(listState = listState)
-                    CompositionLocalProvider(com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides avatarConfig) {
+                    val isScrollingDown = com.modiprincekr.thedialer.view.components.rememberIsScrollingDown(listState)
+                    CompositionLocalProvider(
+                        com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides avatarConfig,
+                        com.modiprincekr.thedialer.view.components.LocalScrollDirectionIsDown provides isScrollingDown,
+                        com.modiprincekr.thedialer.view.components.LocalPfpScreen provides "calls"
+                    ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().scrollMotionBlur(),
@@ -1630,6 +1641,11 @@ fun CallLogFullContent(
                                                         onClick = {
                                                             previousFilterIndex = visibleCategories.indexOfFirst { it.id == selectedCategoryId }
                                                             viewModel.setCategoryId(cat.id)
+                                                            com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                                                                context,
+                                                                com.modiprincekr.thedialer.view.components.RippleTrigger.SECTION_CHANGE,
+                                                                prefs
+                                                            )
                                                         },
                                                         onLongClick = if (cat.id == "all") {
                                                             {

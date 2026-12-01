@@ -75,6 +75,7 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var biometricsType by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_BIOMETRICS_TYPE, "") ?: "") }
     var patternVisible by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_PATTERN_VISIBLE, true)) }
     var pinPadScramble by remember { mutableStateOf(prefs.isPinPadScramble()) }
+    var authAutoEnter by remember { mutableStateOf(prefs.isAuthAutoEnterEnabled()) }
     var appLockEnabled by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_APP_LOCK, false)) }
 
     var incomingCallLockEnabled by remember {
@@ -277,6 +278,22 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                             )
+                            RivoSwitchListItem(
+                                headline = "Auto-enter (PIN & Password)",
+                                supporting = "Unlock immediately when exact PIN or Password matches",
+                                leadingIcon = Icons.Default.CheckCircle,
+                                iconContainerColor = Color(0xFF009688),
+                                checked = authAutoEnter,
+                                modifier = Modifier.settingsSearchHighlight("auth_auto_enter", highlightedKey) { highlightedKey = null },
+                                onCheckedChange = { isChecked ->
+                                    authAutoEnter = isChecked
+                                    prefs.setAuthAutoEnterEnabled(isChecked)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
                             RivoListItem(
                                 headline = "Change PIN",
                                 supporting = "Set a new unlock PIN",
@@ -327,6 +344,21 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                         exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
                     ) {
                         Column {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                            RivoSwitchListItem(
+                                headline = "Auto-enter (PIN & Password)",
+                                supporting = "Unlock immediately when exact PIN or Password matches",
+                                leadingIcon = Icons.Default.CheckCircle,
+                                iconContainerColor = Color(0xFF009688),
+                                checked = authAutoEnter,
+                                onCheckedChange = { isChecked ->
+                                    authAutoEnter = isChecked
+                                    prefs.setAuthAutoEnterEnabled(isChecked)
+                                }
+                            )
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)

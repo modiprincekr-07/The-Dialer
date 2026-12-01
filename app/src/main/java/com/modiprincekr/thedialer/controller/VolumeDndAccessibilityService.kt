@@ -146,6 +146,14 @@ class VolumeDndAccessibilityService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null) return super.onKeyEvent(event)
 
+        // Never interfere while a call is actively ringing or in progress
+        val curState = CallService.currentCallSession.value?.state
+        val incState = CallService.incomingCallSession.value?.state
+        val callBusy = curState == Call.STATE_RINGING || incState == Call.STATE_RINGING
+        if (callBusy) {
+            return super.onKeyEvent(event)
+        }
+
         val keyCode = event.keyCode
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {

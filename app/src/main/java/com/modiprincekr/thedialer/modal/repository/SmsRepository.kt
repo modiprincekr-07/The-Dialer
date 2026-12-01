@@ -314,7 +314,7 @@ class SmsRepository(
 
         // 1. Fetch SMS messages for thread
         try {
-            val projection = arrayOf(
+            val baseSmsProjection = arrayOf(
                 Telephony.Sms._ID,
                 Telephony.Sms.THREAD_ID,
                 Telephony.Sms.ADDRESS,
@@ -324,14 +324,27 @@ class SmsRepository(
                 Telephony.Sms.READ,
                 Telephony.Sms.STATUS
             )
+            val smsProjectionWithSub = baseSmsProjection + Telephony.Sms.SUBSCRIPTION_ID
 
-            contentResolver.query(
-                Telephony.Sms.CONTENT_URI,
-                projection,
-                "${Telephony.Sms.THREAD_ID} = ?",
-                arrayOf(threadId.toString()),
-                "${Telephony.Sms.DATE} ASC"
-            )?.use { cursor ->
+            val smsCursor = try {
+                contentResolver.query(
+                    Telephony.Sms.CONTENT_URI,
+                    smsProjectionWithSub,
+                    "${Telephony.Sms.THREAD_ID} = ?",
+                    arrayOf(threadId.toString()),
+                    "${Telephony.Sms.DATE} ASC"
+                )
+            } catch (_: Throwable) {
+                contentResolver.query(
+                    Telephony.Sms.CONTENT_URI,
+                    baseSmsProjection,
+                    "${Telephony.Sms.THREAD_ID} = ?",
+                    arrayOf(threadId.toString()),
+                    "${Telephony.Sms.DATE} ASC"
+                )
+            }
+
+            smsCursor?.use { cursor ->
                 val idCol = cursor.getColumnIndex(Telephony.Sms._ID)
                 val threadCol = cursor.getColumnIndex(Telephony.Sms.THREAD_ID)
                 val addrCol = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
@@ -340,8 +353,10 @@ class SmsRepository(
                 val typeCol = cursor.getColumnIndex(Telephony.Sms.TYPE)
                 val readCol = cursor.getColumnIndex(Telephony.Sms.READ)
                 val statusCol = cursor.getColumnIndex(Telephony.Sms.STATUS)
+                val subCol = cursor.getColumnIndex(Telephony.Sms.SUBSCRIPTION_ID)
 
                 while (cursor.moveToNext()) {
+                    val subId = if (subCol >= 0) cursor.getInt(subCol).takeIf { it >= 0 } else null
                     messages.add(
                         SmsMessage(
                             id = cursor.getLong(idCol),
@@ -352,6 +367,7 @@ class SmsRepository(
                             type = cursor.getInt(typeCol),
                             isRead = cursor.getInt(readCol) == 1,
                             isMms = false,
+                            subId = subId,
                             deliveryStatus = if (statusCol >= 0) cursor.getInt(statusCol) else -1
                         )
                     )
@@ -361,7 +377,7 @@ class SmsRepository(
 
         // 2. Fetch MMS messages for thread
         try {
-            val mmsProjection = arrayOf(
+            val baseMmsProjection = arrayOf(
                 Telephony.Mms._ID,
                 Telephony.Mms.THREAD_ID,
                 Telephony.Mms.DATE,
@@ -369,20 +385,34 @@ class SmsRepository(
                 Telephony.Mms.READ,
                 Telephony.Mms.SUBJECT
             )
+            val mmsProjectionWithSub = baseMmsProjection + Telephony.Mms.SUBSCRIPTION_ID
 
-            contentResolver.query(
-                Telephony.Mms.CONTENT_URI,
-                mmsProjection,
-                "${Telephony.Mms.THREAD_ID} = ?",
-                arrayOf(threadId.toString()),
-                "${Telephony.Mms.DATE} ASC"
-            )?.use { cursor ->
+            val mmsCursor = try {
+                contentResolver.query(
+                    Telephony.Mms.CONTENT_URI,
+                    mmsProjectionWithSub,
+                    "${Telephony.Mms.THREAD_ID} = ?",
+                    arrayOf(threadId.toString()),
+                    "${Telephony.Mms.DATE} ASC"
+                )
+            } catch (_: Throwable) {
+                contentResolver.query(
+                    Telephony.Mms.CONTENT_URI,
+                    baseMmsProjection,
+                    "${Telephony.Mms.THREAD_ID} = ?",
+                    arrayOf(threadId.toString()),
+                    "${Telephony.Mms.DATE} ASC"
+                )
+            }
+
+            mmsCursor?.use { cursor ->
                 val idCol = cursor.getColumnIndex(Telephony.Mms._ID)
                 val threadCol = cursor.getColumnIndex(Telephony.Mms.THREAD_ID)
                 val dateCol = cursor.getColumnIndex(Telephony.Mms.DATE)
                 val boxCol = cursor.getColumnIndex(Telephony.Mms.MESSAGE_BOX)
                 val readCol = cursor.getColumnIndex(Telephony.Mms.READ)
                 val subjCol = cursor.getColumnIndex(Telephony.Mms.SUBJECT)
+                val subCol = cursor.getColumnIndex(Telephony.Mms.SUBSCRIPTION_ID)
 
                 while (cursor.moveToNext()) {
                     val mmsId = cursor.getLong(idCol)
@@ -392,6 +422,7 @@ class SmsRepository(
                     val box = cursor.getInt(boxCol)
                     val isRead = cursor.getInt(readCol) == 1
                     val subject = if (subjCol >= 0) cursor.getString(subjCol) else null
+                    val subId = if (subCol >= 0) cursor.getInt(subCol).takeIf { it >= 0 } else null
 
                     // Type mapping: box 1 = inbox, box 2 = sent
                     val msgType = if (box == Telephony.Mms.MESSAGE_BOX_INBOX) {
@@ -419,7 +450,8 @@ class SmsRepository(
                             isRead = isRead,
                             isMms = true,
                             subject = subject,
-                            parts = parts
+                            parts = parts,
+                            subId = subId
                         )
                     )
                 }

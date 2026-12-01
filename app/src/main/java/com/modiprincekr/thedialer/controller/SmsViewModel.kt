@@ -327,6 +327,10 @@ class SmsViewModel(
     }
 
     fun deleteThread(threadId: Long, onResult: ((Boolean) -> Unit)? = null) {
+        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+            getApplication(),
+            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS
+        )
         SmsCache.removeThreadMessages(threadId)
         if (activeThreadId == threadId) {
             _currentThreadMessages.value = emptyList()
@@ -352,6 +356,10 @@ class SmsViewModel(
     }
 
     fun deleteMessage(messageId: Long, threadId: Long, isMms: Boolean = false) {
+        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+            getApplication(),
+            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS
+        )
         val current = _currentThreadMessages.value.filter { it.id != messageId }
         _currentThreadMessages.value = current
         SmsCache.setThreadMessages(threadId, current)

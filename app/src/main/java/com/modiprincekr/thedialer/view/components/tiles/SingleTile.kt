@@ -72,7 +72,7 @@ fun SingleTile(
     val haptic  = LocalHapticFeedback.current
     val prefs   = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
-    val circleIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CIRCLE_ICONS, false) }
+    val iconShapeKey = remember(settingsVer) { prefs.getIconShape() }
     var showMenu              by remember { mutableStateOf(false) }
     // Sync with external isMenuOpen
     LaunchedEffect(isMenuOpen) { if (isMenuOpen) showMenu = true }
@@ -195,7 +195,7 @@ fun SingleTile(
                                 )
                             else Modifier
                         ),
-                    shape              = if (circleIcons) CircleShape else RoundedCornerShape(14.dp)
+                    shape              = com.modiprincekr.thedialer.view.components.IconShapeHelper.resolveShape(iconShapeKey, 48.dp)
                 )
             }
 

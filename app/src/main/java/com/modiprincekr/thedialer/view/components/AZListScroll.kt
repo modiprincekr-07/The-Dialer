@@ -180,7 +180,12 @@ fun AZListContent(
         }
     }
 
+    val isScrollingDown = rememberIsScrollingDown(listState)
     Box(modifier = modifier.fillMaxSize()) {
+        CompositionLocalProvider(
+            LocalScrollDirectionIsDown provides isScrollingDown,
+            LocalPfpScreen provides "contacts"
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -323,6 +328,7 @@ fun AZListContent(
                     }
                 }
             }
+        }
         }
 
         if (isAlphabetical) {

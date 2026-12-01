@@ -281,7 +281,8 @@ fun SettingsIconButton(
     val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
     val solidIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
     val solidIconsDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false) }
-    val circleIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CIRCLE_ICONS, false) }
+    val iconShapeKey = remember(settingsVer) { prefs.getIconShape() }
+    val hasExplicitIconShape = remember(settingsVer) { prefs.contains(PreferenceManager.KEY_ICON_SHAPE) }
     val solidStyle = remember(settingsVer, isDark) { prefs.getSolidIconsStyle(isDark) }
     val isBackgroundTarget = remember(settingsVer) { prefs.getSaturatedTarget() == PreferenceManager.SATURATED_TARGET_BACKGROUND }
 
@@ -322,13 +323,12 @@ fun SettingsIconButton(
     }
 
     val isExpressive = com.modiprincekr.thedialer.view.theme.isMaterialExpressive()
-    val appRoundness = LocalCardCornerRadius.current.value.coerceAtLeast(0f)
-    val settingsShape = if (circleIcons) {
-        CircleShape
+    val settingsShape = if (hasExplicitIconShape || iconShapeKey == PreferenceManager.ICON_SHAPE_CIRCLE) {
+        IconShapeHelper.resolveShape(iconShapeKey, 40.dp)
     } else if (isExpressive) {
         com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes.Cookie9Sided.toShape()
     } else {
-        RoundedCornerShape((appRoundness * (16f / 28f)).dp)
+        IconShapeHelper.resolveShape(iconShapeKey, 40.dp)
     }
 
     var iconCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -508,6 +508,7 @@ fun SettingsPillTopAppBar(
                                     prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
                                 )
                             }
+                            LiquidRippleController.triggerCentered(context, RippleTrigger.BACK_GESTURES, prefs)
                             onBackClick()
                         },
                         enabled = true,

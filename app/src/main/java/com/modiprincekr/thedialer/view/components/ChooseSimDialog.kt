@@ -92,7 +92,9 @@ private fun RivoChoiceRow(
 ) {
     val prefs = org.koin.compose.koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
-    val circleIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CIRCLE_ICONS, false) }
+    val iconShapeKey = remember(settingsVer) { prefs.getIconShape() }
+    val iconSizeScale = remember(settingsVer) { prefs.getIconSizeScale() }
+    val iconPaddingScale = remember(settingsVer) { prefs.getIconInnerPaddingScale() }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -103,17 +105,18 @@ private fun RivoChoiceRow(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val iconBoxDp = (44f * iconSizeScale).dp
             Surface(
-                shape = if (circleIcons) CircleShape else RoundedCornerShape(14.dp),
+                shape = IconShapeHelper.resolveShape(iconShapeKey, iconBoxDp),
                 color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(iconBoxDp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         icon,
                         contentDescription = null,
                         tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(IconShapeHelper.scaledIconDp(24.dp, iconSizeScale, iconPaddingScale))
                     )
                 }
             }

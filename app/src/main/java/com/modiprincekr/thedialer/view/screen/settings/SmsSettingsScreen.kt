@@ -242,6 +242,9 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
     val showStt = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_STT, true)
     }
+    val showSimsInChat = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_SIMS_IN_CHAT, false)
+    }
     val swipeRightAction = remember(settingsVer) {
         prefs.getString(PreferenceManager.KEY_SMS_SWIPE_RIGHT_ACTION, "none") ?: "none"
     }
@@ -477,6 +480,17 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     iconContainerColor = ColorAmber,
                                     checked = showStt,
                                     onCheckedChange = { prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_STT, it) }
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                // Show SIMs in Chat
+                                RivoSwitchListItem(
+                                    headline = "Show SIMs in Chat",
+                                    supporting = "Display SIM 1 / SIM 2 badge beside message timestamps",
+                                    leadingIcon = Icons.Outlined.SimCard,
+                                    iconContainerColor = ColorBlue,
+                                    checked = showSimsInChat,
+                                    onCheckedChange = { prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_SIMS_IN_CHAT, it) }
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 

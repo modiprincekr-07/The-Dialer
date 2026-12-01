@@ -122,6 +122,8 @@ object BackupManager {
                 key == PreferenceManager.KEY_BLUR_EFFECTS ||
                 key.startsWith("lg_") ||
                 key.startsWith("blur_") ||
+                key.startsWith("sms_lg_") ||
+                key.startsWith("sms_blur_") ||
                 key.endsWith("_blur") ||
                 key.endsWith("_refraction_h") ||
                 key.endsWith("_refraction_a") ||
@@ -308,6 +310,49 @@ object BackupManager {
                                 backedUpFiles.add(f.name)
                             }
                         }
+                    }
+
+                    // Backup SMS chat custom wallpaper files referenced in rivo_prefs
+                    val smsWallpaperMap = JSONObject()
+                    rivoPrefs.all.forEach { (key, value) ->
+                        if ((key == "sms_custom_global_wallpaper_uri" || key.startsWith("sms_custom_wallpaper_uri_")) &&
+                            value is String && value.isNotBlank()
+                        ) {
+                            try {
+                                val parsed = android.net.Uri.parse(value)
+                                val sourceFile = when {
+                                    parsed.scheme == "file" && !parsed.path.isNullOrBlank() -> File(parsed.path!!)
+                                    parsed.scheme == null -> File(value)
+                                    else -> null
+                                }
+                                val entryName = "${key.replace(Regex("[^a-zA-Z0-9_]"), "_")}.img"
+                                val copied = when {
+                                    sourceFile != null && sourceFile.exists() && sourceFile.isFile -> {
+                                        zip.putNextEntry(ZipEntry("sms_wallpapers/$entryName"))
+                                        FileInputStream(sourceFile).use { it.copyTo(zip) }
+                                        zip.closeEntry()
+                                        true
+                                    }
+                                    parsed.scheme == "content" -> {
+                                        context.contentResolver.openInputStream(parsed)?.use { input ->
+                                            zip.putNextEntry(ZipEntry("sms_wallpapers/$entryName"))
+                                            input.copyTo(zip)
+                                            zip.closeEntry()
+                                            true
+                                        } ?: false
+                                    }
+                                    else -> false
+                                }
+                                if (copied) {
+                                    smsWallpaperMap.put(key, entryName)
+                                }
+                            } catch (_: Exception) {}
+                        }
+                    }
+                    if (smsWallpaperMap.length() > 0) {
+                        zip.putNextEntry(ZipEntry("sms_wallpapers/manifest.json"))
+                        zip.write(smsWallpaperMap.toString().toByteArray(Charsets.UTF_8))
+                        zip.closeEntry()
                     }
                 }
 
@@ -811,6 +856,37 @@ object BackupManager {
                                 }
                             }
                         }
+                        name == "sms_wallpapers/manifest.json" -> {
+                            if (restoreSettings) {
+                                try {
+                                    val manifestJson = JSONObject(zip.readBytes().toString(Charsets.UTF_8))
+                                    val wallDir = File(context.filesDir, "sms_wallpapers").apply { if (!exists()) mkdirs() }
+                                    val rivoPrefs = context.getSharedPreferences(PREFS_RIVO, Context.MODE_PRIVATE)
+                                    val editor = rivoPrefs.edit()
+                                    manifestJson.keys().forEach { prefKey ->
+                                        val entryFile = manifestJson.optString(prefKey, "")
+                                        if (entryFile.isNotBlank()) {
+                                            val targetUri = android.net.Uri.fromFile(File(wallDir, entryFile)).toString()
+                                            editor.putString(prefKey, targetUri)
+                                        }
+                                    }
+                                    editor.apply()
+                                    restoredAny = true
+                                } catch (_: Exception) {}
+                            }
+                        }
+                        name.startsWith("sms_wallpapers/") -> {
+                            if (restoreSettings) {
+                                val fileName = name.removePrefix("sms_wallpapers/")
+                                if (fileName.isNotEmpty() && !fileName.contains("..")) {
+                                    val wallDir = File(context.filesDir, "sms_wallpapers").apply { if (!exists()) mkdirs() }
+                                    val outFile = File(wallDir, fileName)
+                                    outFile.parentFile?.mkdirs()
+                                    FileOutputStream(outFile).use { zip.copyTo(it) }
+                                    restoredAny = true
+                                }
+                            }
+                        }
                         name.startsWith("contact_media/") -> {
                             if (restoreCallingCards || restoreSettings) {
                                 val fileName = name.removePrefix("contact_media/")
@@ -1289,6 +1365,12 @@ object BackupManager {
                     val smsAppName = prefMgr?.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
                     val smsIcon = prefMgr?.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, "default") ?: "default"
                     com.modiprincekr.thedialer.view.screen.settings.updateSmsLauncherAliasFull(context, smsIconEnabled, smsAppName, smsIcon)
+
+                    // Re-apply Contacts launcher alias
+                    val contactsIconEnabled = prefMgr?.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false) ?: false
+                    val contactsAppName = prefMgr?.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts"
+                    val contactsIcon = prefMgr?.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, "default") ?: "default"
+                    com.modiprincekr.thedialer.view.screen.settings.updateContactsLauncherAlias(context, contactsIconEnabled, contactsAppName, contactsIcon)
                 }
             } catch (_: Throwable) {}
 

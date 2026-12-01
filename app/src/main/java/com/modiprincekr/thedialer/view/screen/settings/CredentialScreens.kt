@@ -207,7 +207,7 @@ fun PatternLockCanvas(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val minDim = size.minDimension
-            val padding = minDim * 0.16f
+            val padding = minDim * 0.14f
             val spacing = (minDim - 2 * padding) / 2f
 
             // Calculate dot centers
@@ -251,21 +251,33 @@ fun PatternLockCanvas(
                 )
             }
 
-            // Draw dots
+            // Draw dots with expressive contrast & glow
             dotCenters.forEachIndexed { index, center ->
                 val isSelected = selectedDots.contains(index)
                 if (isSelected) {
                     if (isPatternVisible) {
+                        // Outer soft ambient glow
+                        drawCircle(
+                            color = activePathColor.copy(alpha = 0.14f),
+                            radius = 28.dp.toPx(),
+                            center = center
+                        )
                         // Outer halo/ring
                         drawCircle(
                             color = ringColor,
-                            radius = 24.dp.toPx(),
+                            radius = 20.dp.toPx(),
                             center = center
                         )
-                        // Inner circle
+                        // Crisp active node
                         drawCircle(
                             color = activePathColor,
-                            radius = 9.dp.toPx(),
+                            radius = 9.5.dp.toPx(),
+                            center = center
+                        )
+                        // Subtle center specular highlight
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.72f),
+                            radius = 3.2.dp.toPx(),
                             center = center
                         )
                     } else {
@@ -277,10 +289,15 @@ fun PatternLockCanvas(
                         )
                     }
                 } else {
-                    // Resting unselected dot
+                    // Resting unselected dot with soft halo ring for clearer affordance
+                    drawCircle(
+                        color = dotInactiveColor.copy(alpha = 0.22f),
+                        radius = 11.dp.toPx(),
+                        center = center
+                    )
                     drawCircle(
                         color = dotInactiveColor,
-                        radius = 6.dp.toPx(),
+                        radius = 6.5.dp.toPx(),
                         center = center
                     )
                 }
@@ -683,6 +700,7 @@ fun PinCredentialView(
     title: String = if (isVerify) "Enter PIN" else "Set PIN",
     showCloseButton: Boolean = true,
     scrambledDigits: List<Int>? = null,
+    autoEnter: Boolean = false,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -707,6 +725,10 @@ fun PinCredentialView(
         if (pin.length < 12) {
             pin += d
             isError = false
+            if (isVerify && autoEnter && expectedPin.isNotEmpty() && pin == expectedPin) {
+                triggerHapticSuccess(context)
+                onConfirm(pin)
+            }
         }
     }
 
@@ -868,6 +890,7 @@ fun PasswordCredentialView(
     expectedPassword: String = "",
     title: String = if (isVerify) "Enter Password" else "Set Password",
     showCloseButton: Boolean = true,
+    autoEnter: Boolean = false,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1013,7 +1036,14 @@ fun PasswordCredentialView(
             ) {
                 OutlinedTextField(
                     value = password,
-                    onValueChange = { password = it; errorText = "" },
+                    onValueChange = {
+                        password = it
+                        errorText = ""
+                        if (isVerify && autoEnter && expectedPassword.isNotEmpty() && it == expectedPassword) {
+                            triggerHapticSuccess(context)
+                            onConfirm(it)
+                        }
+                    },
                     label = { Text(if (isVerify) "Password" else "New Password") },
                     singleLine = true,
                     colors = textFieldColors,

@@ -429,6 +429,10 @@ fun makeCall(context: Context, number: String, accountHandle: PhoneAccountHandle
     }
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
         try {
+            com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                context,
+                com.modiprincekr.thedialer.view.components.RippleTrigger.PLACE_CALL
+            )
             android.util.Log.d("EverDialerCall", "placeCall uri=$uri account=$accountHandle")
             telecomManager.placeCall(uri, extras)
         } catch (e: Throwable) {

@@ -29,7 +29,21 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.hypot
+import org.koin.compose.koinInject
+
+enum class RippleTrigger {
+    SINGLE_TAP,
+    LONG_PRESS,
+    BEFORE_SCROLL,
+    SECTION_CHANGE,
+    DELETE_ITEMS,
+    PLACE_CALL,
+    SWIPE_GESTURES,
+    VIEW_DETAILS,
+    BACK_GESTURES
+}
 
 data class RippleEvent(
     val id: Long,
@@ -43,12 +57,56 @@ object LiquidRippleController {
     val rippleEvent = _rippleEvent.asStateFlow()
 
     private var eventCounter = 0L
+    private val lastTriggerTimes = java.util.concurrent.ConcurrentHashMap<RippleTrigger, Long>()
 
     fun trigger(x: Float, y: Float) {
         _rippleEvent.value = RippleEvent(
             id = ++eventCounter,
             x = x,
             y = y
+        )
+    }
+
+    fun triggerIfEnabled(
+        prefs: PreferenceManager,
+        trigger: RippleTrigger,
+        x: Float,
+        y: Float
+    ) {
+        if (!prefs.rippleEnabled.value) return
+        val allowed = when (trigger) {
+            RippleTrigger.SINGLE_TAP -> prefs.rippleTriggerSingleTap.value
+            RippleTrigger.LONG_PRESS -> prefs.rippleTriggerLongPress.value
+            RippleTrigger.BEFORE_SCROLL -> prefs.rippleTriggerBeforeScroll.value
+            RippleTrigger.SECTION_CHANGE -> prefs.rippleTriggerSectionChange.value
+            RippleTrigger.DELETE_ITEMS -> prefs.rippleTriggerDeleteItems.value
+            RippleTrigger.PLACE_CALL -> prefs.rippleTriggerPlaceCall.value
+            RippleTrigger.SWIPE_GESTURES -> prefs.rippleTriggerSwipeGestures.value
+            RippleTrigger.VIEW_DETAILS -> prefs.rippleTriggerViewDetails.value
+            RippleTrigger.BACK_GESTURES -> prefs.rippleTriggerBackGestures.value
+        }
+        if (!allowed) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val prev = lastTriggerTimes[trigger] ?: 0L
+        if (now - prev < 120L) return
+        lastTriggerTimes[trigger] = now
+        trigger(x, y)
+    }
+
+    fun triggerCentered(
+        context: android.content.Context,
+        trigger: RippleTrigger,
+        prefs: PreferenceManager? = null
+    ) {
+        val resolvedPrefs = prefs ?: runCatching {
+            org.koin.core.context.GlobalContext.get().get<PreferenceManager>()
+        }.getOrNull() ?: PreferenceManager(context)
+        val dm = context.resources.displayMetrics
+        triggerIfEnabled(
+            prefs = resolvedPrefs,
+            trigger = trigger,
+            x = dm.widthPixels / 2f,
+            y = dm.heightPixels / 2f
         )
     }
 }
@@ -87,26 +145,15 @@ fun LiquidRippleContainer(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val prefs = remember { PreferenceManager(context) }
+    val prefs: PreferenceManager = koinInject()
 
-    val rippleEnabled by remember {
-        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_ANIMATION, true))
-    }
-    val rippleAmount by remember {
-        mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_RIPPLE_AMOUNT, 1.0f))
-    }
-    val triggerSingleTap by remember {
-        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SINGLE_TAP, true))
-    }
-    val triggerLongPress by remember {
-        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_LONG_PRESS, true))
-    }
-    val triggerBeforeScroll by remember {
-        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_BEFORE_SCROLL, true))
-    }
-    val animationSpeed by remember {
-        mutableFloatStateOf(prefs.getAnimationSpeed())
-    }
+    val rippleEnabled by prefs.rippleEnabled.collectAsState()
+    val rippleSpeed by prefs.rippleSpeed.collectAsState()
+    val rippleAmount by prefs.rippleAmount.collectAsState()
+    val triggerSingleTap by prefs.rippleTriggerSingleTap.collectAsState()
+    val triggerLongPress by prefs.rippleTriggerLongPress.collectAsState()
+    val triggerBeforeScroll by prefs.rippleTriggerBeforeScroll.collectAsState()
+    val triggerSwipeGestures by prefs.rippleTriggerSwipeGestures.collectAsState()
 
     var containerSize by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
     val progressAnim = remember { Animatable(0f) }
@@ -114,13 +161,21 @@ fun LiquidRippleContainer(
 
     val activeRipple by LiquidRippleController.rippleEvent.collectAsState()
 
-    val coroutineScope = rememberCoroutineScope()
+    LaunchedEffect(rippleEnabled) {
+        if (!rippleEnabled) {
+            progressAnim.snapTo(0f)
+        }
+    }
 
-    LaunchedEffect(activeRipple) {
+    LaunchedEffect(activeRipple, rippleEnabled) {
         val event = activeRipple ?: return@LaunchedEffect
+        if (!rippleEnabled) {
+            progressAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
         currentCenter = Offset(event.x, event.y)
         progressAnim.snapTo(0f)
-        val durationMs = ((550 / animationSpeed.coerceAtLeast(0.1f)).toInt()).coerceIn(120, 1500)
+        val durationMs = (850f / rippleSpeed.coerceIn(1.0f, 5.0f)).toInt().coerceIn(140, 850)
         progressAnim.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = durationMs, easing = LinearOutSlowInEasing)
@@ -188,7 +243,7 @@ fun LiquidRippleContainer(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { containerSize = it.toSize() }
-            .pointerInput(rippleEnabled, triggerSingleTap, triggerLongPress, triggerBeforeScroll) {
+            .pointerInput(rippleEnabled, triggerSingleTap, triggerLongPress, triggerBeforeScroll, triggerSwipeGestures) {
                 if (!rippleEnabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(pass = PointerEventPass.Initial, requireUnconsumed = false)
@@ -206,22 +261,41 @@ fun LiquidRippleContainer(
 
                         if (!isDragOrScroll && !longPressFired && elapsed >= longPressTimeout) {
                             if (triggerLongPress) {
-                                LiquidRippleController.trigger(downPos.x, downPos.y)
+                                LiquidRippleController.triggerIfEnabled(
+                                    prefs, RippleTrigger.LONG_PRESS, downPos.x, downPos.y
+                                )
                             }
                             longPressFired = true
                         }
 
-                        val diff = (currentChange.position - downPos).getDistance()
+                        val delta = currentChange.position - downPos
+                        val diff = delta.getDistance()
                         if (!isDragOrScroll && diff > touchSlop) {
                             isDragOrScroll = true
-                            if (triggerBeforeScroll) {
-                                LiquidRippleController.trigger(currentChange.position.x, currentChange.position.y)
+                            val isHorizontalSwipe = abs(delta.x) > abs(delta.y) * 1.25f
+                            if (isHorizontalSwipe) {
+                                if (triggerSwipeGestures) {
+                                    LiquidRippleController.triggerIfEnabled(
+                                        prefs, RippleTrigger.SWIPE_GESTURES,
+                                        currentChange.position.x, currentChange.position.y
+                                    )
+                                }
+                            } else {
+                                if (triggerBeforeScroll) {
+                                    LiquidRippleController.triggerIfEnabled(
+                                        prefs, RippleTrigger.BEFORE_SCROLL,
+                                        currentChange.position.x, currentChange.position.y
+                                    )
+                                }
                             }
                         }
 
                         if (!currentChange.pressed) {
                             if (!isDragOrScroll && !longPressFired && triggerSingleTap) {
-                                LiquidRippleController.trigger(currentChange.position.x, currentChange.position.y)
+                                LiquidRippleController.triggerIfEnabled(
+                                    prefs, RippleTrigger.SINGLE_TAP,
+                                    currentChange.position.x, currentChange.position.y
+                                )
                             }
                             break
                         }

@@ -21,7 +21,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material3.*
@@ -30,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -67,7 +71,16 @@ fun DialpadCustomizationScreen(
     val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
     val settingsState by prefs.settingsChanged.collectAsState()
-    val isDark = isSystemInDarkTheme()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val showSimButtons = remember(settingsState) {
+        prefs.getBoolean(PreferenceManager.KEY_SHOW_SIM_BUTTONS_IN_DIALPAD, false)
+    }
+    val sim1Color = remember(settingsState) {
+        Color(prefs.getInt(PreferenceManager.KEY_SIM1_COLOR, PreferenceManager.DEFAULT_SIM1_COLOR))
+    }
+    val sim2Color = remember(settingsState) {
+        Color(prefs.getInt(PreferenceManager.KEY_SIM2_COLOR, PreferenceManager.DEFAULT_SIM2_COLOR))
+    }
 
     var heightScale by remember(settingsState) { mutableFloatStateOf(prefs.getDialpadHeightScale()) }
     var buttonStyle by remember(settingsState) { mutableStateOf(prefs.getDialpadButtonStyle()) }
@@ -180,7 +193,10 @@ fun DialpadCustomizationScreen(
                 bgType = bgType,
                 bgUri = bgUri,
                 bgOpacity = bgOpacity,
-                isDark = isDark
+                isDark = isDark,
+                showSimButtons = showSimButtons,
+                sim1Color = sim1Color,
+                sim2Color = sim2Color
             )
 
             // ── Card 1: Number Pad Height ───────────────────────────────────────
@@ -564,9 +580,22 @@ private fun DialpadLiveMockupCard(
     bgType: String,
     bgUri: String?,
     bgOpacity: Float,
-    isDark: Boolean
+    isDark: Boolean,
+    showSimButtons: Boolean,
+    sim1Color: Color,
+    sim2Color: Color
 ) {
     var typedDigits by remember { mutableStateOf("1#") }
+    val hasCustomBg = bgType != "none" && !bgUri.isNullOrBlank()
+    val colorScheme = MaterialTheme.colorScheme
+    val sheetSurface = if (isDark) colorScheme.surface else Color.White
+    val actionNeutralBg = if (isDark) colorScheme.surfaceContainerHigh else Color(0xFFF2F3F5)
+    val actionNeutralFg = if (isDark) colorScheme.onSurface else Color(0xFF1A1A1C)
+    val scale = heightScale.coerceIn(0.6f, 1.5f)
+    val buttonHeight = (22.dp * scale).coerceIn(15.dp, 31.dp)
+    val actionHeight = (24.dp * scale).coerceIn(17.dp, 33.dp)
+    val isGridStyle = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
+    val isCircleStyle = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
 
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -575,16 +604,16 @@ private fun DialpadLiveMockupCard(
         Surface(
             shape = RoundedCornerShape(30.dp),
             border = BorderStroke(3.dp, if (isDark) Color(0xFF2C2F36) else Color(0xFF1C1D22)),
-            color = if (isDark) Color(0xFF101216) else Color(0xFFF0F2F6),
+            color = colorScheme.background,
             shadowElevation = 10.dp,
             modifier = Modifier
-                .width(195.dp)
-                .height(390.dp)
+                .width(208.dp)
+                .height(412.dp)
                 .clip(RoundedCornerShape(30.dp))
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // 1. Live Background across entire phone screen
-                if (bgType != "none" && !bgUri.isNullOrBlank()) {
+                // 1. Live Wallpaper & Dim Scrim
+                if (hasCustomBg) {
                     AsyncImage(
                         model = Uri.parse(bgUri),
                         contentDescription = null,
@@ -601,196 +630,229 @@ private fun DialpadLiveMockupCard(
                     )
                 }
 
-                // 2. Phone Screen UI Column
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // Top Status Bar & Camera Cutout
-                    Box(
+                // 2. Full Screen Layout Mirroring DIalpad.kt
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Upper Section: Status bar, Search Pill + [X], Recent Call Rows
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(18.dp)
+                            .weight(1f)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = "9:41",
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark || (bgType != "none" && !bgUri.isNullOrBlank())) Color.White else Color.Black,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
-                        )
-                        // Pill camera cutout
+                        // Top Status Bar & Camera Cutout
                         Box(
                             modifier = Modifier
-                                .size(width = 36.dp, height = 9.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black)
-                                .align(Alignment.Center)
-                        )
-                        Row(
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .fillMaxWidth()
+                                .height(16.dp)
                         ) {
-                            Icon(
-                                Icons.Outlined.SignalCellularAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(9.dp),
-                                tint = if (isDark || (bgType != "none" && !bgUri.isNullOrBlank())) Color.White else Color.Black
-                            )
-                            Icon(
-                                Icons.Outlined.Wifi,
-                                contentDescription = null,
-                                modifier = Modifier.size(9.dp),
-                                tint = if (isDark || (bgType != "none" && !bgUri.isNullOrBlank())) Color.White else Color.Black
-                            )
-                            Icon(
-                                Icons.Outlined.BatteryFull,
-                                contentDescription = null,
-                                modifier = Modifier.size(9.dp),
-                                tint = if (isDark || (bgType != "none" && !bgUri.isNullOrBlank())) Color.White else Color.Black
-                            )
-                        }
-                    }
-
-                    // Search Pill
-                    Surface(
-                        shape = CircleShape,
-                        color = (if (isDark) Color(0xFF22252B) else Color.White).copy(alpha = 0.88f),
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(28.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Outlined.Search,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            val statusContentTint = if (isDark || hasCustomBg) Color.White else colorScheme.onBackground
                             Text(
-                                "Search contacts...",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 8.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "9:41",
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = statusContentTint,
+                                modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)
                             )
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 34.dp, height = 8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black)
+                                    .align(Alignment.Center)
+                            )
+                            Row(
+                                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Outlined.SignalCellularAlt, null, modifier = Modifier.size(8.5.dp), tint = statusContentTint)
+                                Icon(Icons.Outlined.Wifi, null, modifier = Modifier.size(8.5.dp), tint = statusContentTint)
+                                Icon(Icons.Outlined.BatteryFull, null, modifier = Modifier.size(8.5.dp), tint = statusContentTint)
+                            }
                         }
-                    }
 
-                    // Contact Rows
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                        // Search Pill + [X] Close Pill (matching DIalpad.kt)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Box(
+                            Surface(
+                                shape = CircleShape,
+                                color = if (hasCustomBg) colorScheme.surfaceContainerHigh.copy(alpha = 0.85f) else colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.35f)),
                                 modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(ColorPurple),
-                                contentAlignment = Alignment.Center
+                                    .weight(1f)
+                                    .height(26.dp)
                             ) {
-                                Text("SC", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Sarah Connor", style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text("+1 (555) 019-2834", fontSize = 7.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.Outlined.Call, contentDescription = null, tint = ColorTeal, modifier = Modifier.size(13.dp))
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(ColorBlue),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("JD", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("John Doe", style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text("+1 (555) 014-9921", fontSize = 7.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.Outlined.Call, contentDescription = null, tint = ColorTeal, modifier = Modifier.size(13.dp))
-                        }
-                    }
-
-                    // Live Interactive Typed Digits Display
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = typedDigits.ifEmpty { " " },
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = {
-                                if (typedDigits.isNotEmpty()) {
-                                    typedDigits = typedDigits.dropLast(1)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Search,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "Search contacts...",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 8.sp,
+                                        color = colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                            },
-                            modifier = Modifier.size(22.dp)
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = if (hasCustomBg) colorScheme.surfaceContainerHigh.copy(alpha = 0.85f) else colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Close",
+                                        modifier = Modifier.size(11.dp),
+                                        tint = colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        // Sample Call Log Rows matching DIalpad.kt upper feed
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = colorScheme.surfaceContainerLow.copy(alpha = if (hasCustomBg) 0.78f else 0.92f),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.Backspace,
-                                contentDescription = "Backspace",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(ColorPurple),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("SC", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Sarah Connor",
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            "Mobile • 2m ago",
+                                            fontSize = 6.5.sp,
+                                            color = Color(0xFFE53935),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Icon(Icons.Outlined.Call, null, tint = ColorTeal, modifier = Modifier.size(12.dp))
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(ColorBlue),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("JD", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "John Doe",
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            "Outgoing • 1h ago",
+                                            fontSize = 6.5.sp,
+                                            color = colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Icon(Icons.Outlined.Call, null, tint = ColorTeal, modifier = Modifier.size(12.dp))
+                                }
+                            }
                         }
                     }
 
-                    // Mockup Keypad Container
-                    val keypadShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
-                    val keypadHeight = (165.dp * heightScale).coerceIn(135.dp, 205.dp)
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(keypadHeight)
-                            .clip(keypadShape)
-                            .background(
-                                (if (isDark) Color(0xFF1E1E1E) else Color.White).copy(
-                                    alpha = if (bgType != "none") 0.75f else 1.0f
-                                )
-                            )
-                            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), keypadShape)
+                    // Bottom Rounded Keypad Sheet (matching DIalpad.kt RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    Surface(
+                        shape = sheetShape,
+                        color = sheetSurface.copy(alpha = if (hasCustomBg) 0.84f else 1f),
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.SpaceEvenly,
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy((4.dp * scale).coerceIn(3.dp, 6.dp)),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            // Live Digits Display + Signature Red Cursor Bar
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Spacer(Modifier.weight(1f))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = typedDigits,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.width(1.5.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.5.dp)
+                                            .height(15.dp)
+                                            .background(Color(0xFFE53935), CircleShape)
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                            }
+
                             val keyRows = listOf(
                                 listOf("1" to "", "2" to "ABC", "3" to "DEF"),
                                 listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
@@ -801,7 +863,7 @@ private fun DialpadLiveMockupCard(
                             keyRows.forEach { rowKeys ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    horizontalArrangement = Arrangement.spacedBy(if (isGridStyle) 0.dp else 5.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     rowKeys.forEach { (digit, letters) ->
@@ -810,8 +872,10 @@ private fun DialpadLiveMockupCard(
                                             letters = letters,
                                             buttonStyle = buttonStyle,
                                             isDark = isDark,
+                                            keyHeight = buttonHeight,
+                                            modifier = Modifier.weight(1f),
                                             onClick = {
-                                                if (typedDigits.length < 16) {
+                                                if (typedDigits.length < 14) {
                                                     typedDigits += digit
                                                 }
                                             }
@@ -820,23 +884,95 @@ private fun DialpadLiveMockupCard(
                                 }
                             }
 
-                            // Green Call Button
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF4CAF50))
-                                    .clickable {
-                                        if (typedDigits.isEmpty()) typedDigits = "1#"
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Call,
-                                    contentDescription = "Call",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                            Spacer(Modifier.height(1.dp))
+
+                            // Bottom Action Row matching DIalpad.kt Dual-SIM vs Single-SIM config
+                            if (showSimButtons) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    MockupActionButton(
+                                        containerColor = actionNeutralBg,
+                                        isCircle = isCircleStyle,
+                                        modifier = Modifier.weight(1f).height(actionHeight),
+                                        onClick = {}
+                                    ) {
+                                        Icon(Icons.Default.PersonAdd, "Add Contact", tint = actionNeutralFg, modifier = Modifier.size(11.dp))
+                                    }
+                                    MockupActionButton(
+                                        containerColor = sim1Color,
+                                        isCircle = isCircleStyle,
+                                        modifier = Modifier.weight(1f).height(actionHeight),
+                                        onClick = { if (typedDigits.isEmpty()) typedDigits = "1#" }
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Icon(Icons.Default.SimCard, "SIM 1", tint = Color.White, modifier = Modifier.size(9.dp))
+                                            Text("1", fontSize = 7.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        }
+                                    }
+                                    MockupActionButton(
+                                        containerColor = sim2Color,
+                                        isCircle = isCircleStyle,
+                                        modifier = Modifier.weight(1f).height(actionHeight),
+                                        onClick = { if (typedDigits.isEmpty()) typedDigits = "1#" }
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Icon(Icons.Default.SimCard, "SIM 2", tint = Color.White, modifier = Modifier.size(9.dp))
+                                            Text("2", fontSize = 7.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        }
+                                    }
+                                    MockupActionButton(
+                                        containerColor = actionNeutralBg,
+                                        isCircle = isCircleStyle,
+                                        modifier = Modifier.weight(1f).height(actionHeight),
+                                        onClick = { if (typedDigits.isNotEmpty()) typedDigits = typedDigits.dropLast(1) }
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.Backspace,
+                                            "Backspace",
+                                            tint = if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    MockupActionButton(
+                                        containerColor = actionNeutralBg,
+                                        isCircle = isCircleStyle,
+                                        modifier = Modifier.weight(1f).height(actionHeight),
+                                        onClick = {}
+                                    ) {
+                                        Icon(Icons.Default.PersonAdd, "Add Contact", tint = actionNeutralFg, modifier = Modifier.size(12.dp))
+                                    }
+                                    MockupActionButton(
+                                        containerColor = Color(0xFF34A853),
+                                        isCircle = isCircleStyle,
+                                        modifier = Modifier.weight(1f).height(actionHeight),
+                                        onClick = { if (typedDigits.isEmpty()) typedDigits = "1#" }
+                                    ) {
+                                        Icon(Icons.Rounded.Call, "Call", tint = Color.White, modifier = Modifier.size(13.dp))
+                                    }
+                                    MockupActionButton(
+                                        containerColor = actionNeutralBg,
+                                        isCircle = isCircleStyle,
+                                        modifier = Modifier.weight(1f).height(actionHeight),
+                                        onClick = { if (typedDigits.isNotEmpty()) typedDigits = typedDigits.dropLast(1) }
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.Backspace,
+                                            "Backspace",
+                                            tint = if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -847,21 +983,43 @@ private fun DialpadLiveMockupCard(
 }
 
 @Composable
+private fun MockupActionButton(
+    containerColor: Color,
+    isCircle: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val shape = if (isCircle) CircleShape else RoundedCornerShape(8.dp)
+    Surface(
+        shape = shape,
+        color = containerColor,
+        modifier = modifier.clip(shape).clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+@Composable
 private fun MockupDialpadKey(
     digit: String,
     letters: String,
     buttonStyle: String,
     isDark: Boolean,
+    keyHeight: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val keyShape = when (buttonStyle) {
         PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE -> CircleShape
         PreferenceManager.DIALPAD_BUTTON_STYLE_GRID -> RoundedCornerShape(0.dp)
-        else -> RoundedCornerShape(6.dp) // Squircle
+        else -> RoundedCornerShape(8.dp) // Squircle
     }
     val keyBg = when (buttonStyle) {
         PreferenceManager.DIALPAD_BUTTON_STYLE_GRID -> Color.Transparent
-        else -> if (isDark) Color(0xFF2C2C2C).copy(alpha = 0.85f) else Color(0xFFEBEBEF).copy(alpha = 0.85f)
+        else -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFF2F3F5)
     }
     val keyBorder = when (buttonStyle) {
         PreferenceManager.DIALPAD_BUTTON_STYLE_GRID -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
@@ -872,9 +1030,9 @@ private fun MockupDialpadKey(
         shape = keyShape,
         color = keyBg,
         border = keyBorder,
-        modifier = Modifier
-            .width(46.dp)
-            .height(23.dp)
+        modifier = modifier
+            .height(keyHeight)
+            .clip(keyShape)
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -884,15 +1042,16 @@ private fun MockupDialpadKey(
         ) {
             Text(
                 text = digit,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
             if (letters.isNotBlank()) {
                 Spacer(Modifier.width(2.dp))
                 Text(
                     text = letters,
-                    fontSize = 6.5.sp,
+                    fontSize = 6.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )

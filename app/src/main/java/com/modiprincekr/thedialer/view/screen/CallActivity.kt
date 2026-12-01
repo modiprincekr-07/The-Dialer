@@ -714,15 +714,60 @@ class CallActivity : FragmentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val session = CallService.currentCallSession.value
-        val isRinging = session?.state == Call.STATE_RINGING
+        val session = CallService.currentCallSession.value ?: CallService.incomingCallSession.value
+        val state = session?.state
+        val isRinging = state == Call.STATE_RINGING
+        val isInCall = state == Call.STATE_ACTIVE || state == Call.STATE_DIALING
+        // Strictly intercept hardware buttons ONLY when a call is actively ringing or in progress
+        if (!isRinging && !isInCall) {
+            return super.onKeyDown(keyCode, event)
+        }
         if (isRinging) {
-            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                com.modiprincekr.thedialer.controller.util.silenceRingingCall(this)
-                return true
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                val action = prefs.getString(PreferenceManager.KEY_HW_VOL_UP_RINGING, "silence") ?: "silence"
+                return handleRingingVolumeAction(action) || super.onKeyDown(keyCode, event)
+            }
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                val action = prefs.getString(PreferenceManager.KEY_HW_VOL_DOWN_RINGING, "silence") ?: "silence"
+                return handleRingingVolumeAction(action) || super.onKeyDown(keyCode, event)
+            }
+        }
+        if (keyCode == KeyEvent.KEYCODE_POWER) {
+            val powerAction = prefs.getString(PreferenceManager.KEY_HW_POWER_ACTION, "default") ?: "default"
+            when (powerAction) {
+                "silence" -> if (isRinging) {
+                    com.modiprincekr.thedialer.controller.util.silenceRingingCall(this)
+                    return true
+                }
+                "end_call" -> {
+                    CallService.declineCall()
+                    return true
+                }
+                "answer_or_end" -> {
+                    if (isRinging) CallService.answerCall() else CallService.declineCall()
+                    return true
+                }
             }
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    private fun handleRingingVolumeAction(action: String): Boolean {
+        return when (action) {
+            "silence" -> {
+                com.modiprincekr.thedialer.controller.util.silenceRingingCall(this)
+                true
+            }
+            "answer" -> {
+                CallService.answerCall()
+                true
+            }
+            "decline" -> {
+                CallService.declineCall()
+                true
+            }
+            else -> false
+        }
     }
 
     override fun onDestroy() {
@@ -933,7 +978,7 @@ private fun CallAvatar(
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { com.modiprincekr.thedialer.controller.util.PreferenceManager(context) }
     val animateShapeRotation = remember { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, true) }
-    val contactInfoShape = remember { prefs.getString(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE, "circle") ?: "circle" }
+    val contactInfoShape = remember { prefs.getPfpShapeForScreen("calling_ui") }
     val effectiveShapeKey = if (config.pfpShape != "circle" && config.pfpShape.isNotBlank()) config.pfpShape else contactInfoShape
     val isRegisteredExpressive = PfpShapeRegistry.isExpressive(effectiveShapeKey)
     val isExpressive = isMaterialExpressive() || isRegisteredExpressive

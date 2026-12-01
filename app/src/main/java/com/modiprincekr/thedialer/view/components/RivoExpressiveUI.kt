@@ -342,18 +342,36 @@ fun RivoAnimatedSection(
         return
     }
 
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVersion by prefs.settingsChanged.collectAsState()
+    val scrollAnimEnabled = remember(settingsVersion) {
+        prefs.getBoolean(PreferenceManager.KEY_SCROLL_ANIMATION, true)
+    }
+    val animSpeed = remember(settingsVersion) { prefs.getAnimationSpeed().coerceAtLeast(0.1f) }
+    val scrollingDown = LocalScrollDirectionIsDown.current
+
+    if (!scrollAnimEnabled) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+
     val anim = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        if (delayMs > 0L) kotlinx.coroutines.delay(delayMs)
+        if (delayMs > 0L) kotlinx.coroutines.delay((delayMs / animSpeed).toLong().coerceAtMost(250L))
+        val durationMs = (240f / animSpeed).toInt().coerceIn(80, 650)
         anim.animateTo(
             targetValue = 1f,
-            animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            animationSpec = tween(durationMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
         )
     }
     Box(
         modifier = modifier.graphicsLayer {
-            alpha = anim.value
-            translationY = (1f - anim.value) * 14.dp.toPx()
+            val p = anim.value
+            val dirSign = if (scrollingDown) 1f else -1f
+            alpha = p
+            translationY = (1f - p) * (26.dp.toPx() * dirSign)
+            rotationX = (1f - p) * (-10f * dirSign)
+            cameraDistance = 12f * density
         }
     ) {
         content()
@@ -544,7 +562,9 @@ fun RivoStatCard(
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
     val solidIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
-    val circleIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CIRCLE_ICONS, false) }
+    val iconShapeKey = remember(settingsVer) { prefs.getIconShape() }
+    val iconSizeScale = remember(settingsVer) { prefs.getIconSizeScale() }
+    val iconInnerPaddingScale = remember(settingsVer) { prefs.getIconInnerPaddingScale() }
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
     val solidStyle = remember(settingsVer, isDark) { prefs.getSolidIconsStyle(isDark) }
@@ -621,12 +641,13 @@ fun RivoStatCard(
                 .padding(12.dp)
         ) {
             // Icon placed in the top right corner
-            val badgeShape = if (circleIcons) CircleShape else RoundedCornerShape(11.dp)
+            val statContainerDp = (34f * iconSizeScale).dp
+            val badgeShape = IconShapeHelper.resolveShape(iconShapeKey, statContainerDp)
             Surface(
                 shape = badgeShape,
                 color = iconBgColor,
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(statContainerDp)
                     .align(Alignment.TopEnd)
             ) {
                 Box(
@@ -636,7 +657,7 @@ fun RivoStatCard(
                         imageVector = icon,
                         contentDescription = null,
                         tint = iconContentColor,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(IconShapeHelper.scaledIconDp(19.dp, iconSizeScale, iconInnerPaddingScale))
                     )
                 }
             }
@@ -815,7 +836,10 @@ fun RivoIconBox(
     val settingsVer by prefs.settingsChanged.collectAsState()
     val isExpressive = isMaterialExpressive()
     val solidIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
-    val circleIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CIRCLE_ICONS, false) }
+    val iconShapeKey = remember(settingsVer) { prefs.getIconShape() }
+    val hasExplicitIconShape = remember(settingsVer) { prefs.contains(PreferenceManager.KEY_ICON_SHAPE) }
+    val iconSizeScale = remember(settingsVer) { prefs.getIconSizeScale() }
+    val iconInnerPaddingScale = remember(settingsVer) { prefs.getIconInnerPaddingScale() }
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val solidIconsDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false) }
     val solidStyle = remember(settingsVer, isDark) { prefs.getSolidIconsStyle(isDark) }
@@ -847,14 +871,15 @@ fun RivoIconBox(
         adjusted.copy(alpha = if (isDark) 0.22f else 0.14f) to adjusted
     }
 
-    val cornerRadius = (size.value * (14f / 44f)).dp
-    val defaultShape = if (circleIcons) {
-        CircleShape
+    val scaledContainerSize = (size.value * iconSizeScale).dp
+    val scaledInnerIconSize = IconShapeHelper.scaledIconDp(iconSize, iconSizeScale, iconInnerPaddingScale)
+    val defaultShape = if (hasExplicitIconShape || iconShapeKey == PreferenceManager.ICON_SHAPE_CIRCLE) {
+        IconShapeHelper.resolveShape(iconShapeKey, scaledContainerSize)
     } else if (isExpressive) {
         val baseColor = iconContainerColor ?: MaterialTheme.colorScheme.primary
         featureShape(baseColor).toShape()
     } else {
-        RoundedCornerShape(cornerRadius)
+        IconShapeHelper.resolveShape(iconShapeKey, scaledContainerSize)
     }
 
     val finalBgColor = if (isExpressive && !solidIcons) {
@@ -873,7 +898,7 @@ fun RivoIconBox(
     }
 
     Surface(
-        modifier = modifier.size(size).scale(iconScale).alpha(iconAlpha),
+        modifier = modifier.size(scaledContainerSize).scale(iconScale).alpha(iconAlpha),
         shape = shape ?: defaultShape,
         color = finalBgColor,
         shadowElevation = 0.dp
@@ -882,7 +907,7 @@ fun RivoIconBox(
             Icon(
                 icon, null,
                 tint = finalFgColor,
-                modifier = Modifier.size(iconSize)
+                modifier = Modifier.size(scaledInnerIconSize)
             )
         }
     }
@@ -1450,43 +1475,72 @@ fun RivoCheckboxListItem(
 
 // ─── Scroll Animated Item ─────────────────────────────────────────────────────
 
+val LocalScrollDirectionIsDown = compositionLocalOf { true }
+
 /**
- * Wraps a list item with a scroll-in fade+slide animation, controlled by the
- * scroll animation preference. Uses a unique composition key so that each time
- * the item is composed (or re-composed after filter changes), the entrance
- * animation replays correctly.
+ * Tracks live scroll direction for any [LazyListState] so items entering the viewport
+ * can animate smoothly in the direction of scroll (true = scrolling down, false = up).
+ */
+@Composable
+fun rememberIsScrollingDown(listState: LazyListState): Boolean {
+    var isScrollingDown by remember(listState) { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        var prevIndex = listState.firstVisibleItemIndex
+        var prevOffset = listState.firstVisibleItemScrollOffset
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                if (index != prevIndex) {
+                    isScrollingDown = index > prevIndex
+                    prevIndex = index
+                    prevOffset = offset
+                } else if (offset != prevOffset) {
+                    isScrollingDown = offset > prevOffset
+                    prevOffset = offset
+                }
+            }
+    }
+    return isScrollingDown
+}
+
+/**
+ * Wraps a list item with a directional 3D flip + vertical slide + fade-in entrance
+ * animation, controlled by the scroll animation preference. Uses a flat
+ * [Modifier.graphicsLayer] (Android 17 HWUI safe).
  */
 @Composable
 fun RivoScrollAnimatedItem(
     delayMs: Long = 0L,
     enabled: Boolean? = null,
+    isScrollingDown: Boolean? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val scrollAnimEnabled = if (enabled != null) {
-        enabled
-    } else {
-        val prefs = koinInject<PreferenceManager>()
-        // Must be keyed on settingsVersion (not a bare remember{}) — otherwise a composable
-        // that was already placed in the lazy list keeps its first-read value forever and
-        // flipping the setting in InterfaceScreen has no visible effect until the process
-        // restarts or the item happens to leave/re-enter composition.
-        val settingsVersion by prefs.settingsChanged.collectAsState()
-        remember(settingsVersion) { prefs.getBoolean(PreferenceManager.KEY_SCROLL_ANIMATION, true) }
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVersion by prefs.settingsChanged.collectAsState()
+    val scrollAnimEnabled = enabled ?: remember(settingsVersion) {
+        prefs.getBoolean(PreferenceManager.KEY_SCROLL_ANIMATION, true)
     }
+    val animSpeed = remember(settingsVersion) { prefs.getAnimationSpeed().coerceAtLeast(0.1f) }
+    val scrollingDown = isScrollingDown ?: LocalScrollDirectionIsDown.current
 
     if (scrollAnimEnabled) {
-        val alphaAnim = remember { Animatable(0.2f) }
+        val progressAnim = remember { Animatable(0f) }
         LaunchedEffect(Unit) {
-            if (delayMs > 0L) kotlinx.coroutines.delay(delayMs)
-            alphaAnim.animateTo(
+            if (delayMs > 0L) kotlinx.coroutines.delay((delayMs / animSpeed).toLong().coerceAtMost(250L))
+            val durationMs = (260f / animSpeed).toInt().coerceIn(80, 700)
+            progressAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(120, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                animationSpec = tween(durationMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
             )
         }
         Box(
             modifier = modifier.graphicsLayer {
-                alpha = alphaAnim.value
+                val p = progressAnim.value
+                val dirSign = if (scrollingDown) 1f else -1f
+                alpha = p
+                translationY = (1f - p) * (26.dp.toPx() * dirSign)
+                rotationX = (1f - p) * (-10f * dirSign)
+                cameraDistance = 12f * density
             }
         ) {
             content()
@@ -1732,7 +1786,9 @@ fun RivoDropdownMenuItem(
             if (icon != null || iconBitmap != null) {
                 val solidIcons = remember(settingsVer2) { prefs2.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
                 val solidIconsDynamic = remember(settingsVer2) { prefs2.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false) }
-                val circleIcons = remember(settingsVer2) { prefs2.getBoolean(PreferenceManager.KEY_CIRCLE_ICONS, false) }
+                val iconShapeKey2 = remember(settingsVer2) { prefs2.getIconShape() }
+                val iconSizeScale2 = remember(settingsVer2) { prefs2.getIconSizeScale() }
+                val iconInnerPaddingScale2 = remember(settingsVer2) { prefs2.getIconInnerPaddingScale() }
                 val solidMode = solidIcons || (liquidGlass2 && lgDropdown)
                 val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
                 val solidStyle = remember(settingsVer2, isDark) { prefs2.getSolidIconsStyle(isDark) }
@@ -1777,24 +1833,25 @@ fun RivoDropdownMenuItem(
                     }
                 }
 
+                val menuIconBoxSize = (36f * iconSizeScale2).dp
                 Surface(
-                    shape = if (circleIcons) CircleShape else RoundedCornerShape(11.dp),
+                    shape = IconShapeHelper.resolveShape(iconShapeKey2, menuIconBoxSize),
                     color = if (iconBitmap != null) Color.Transparent else iconBgColor,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(menuIconBoxSize)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (iconBitmap != null) {
                             androidx.compose.foundation.Image(
                                 bitmap = iconBitmap,
                                 contentDescription = null,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(IconShapeHelper.scaledIconDp(30.dp, iconSizeScale2, iconInnerPaddingScale2))
                             )
                         } else if (icon != null) {
                             Icon(
                                 imageVector        = icon,
                                 contentDescription = null,
                                 tint               = iconTintColor,
-                                modifier           = Modifier.size(22.dp)
+                                modifier           = Modifier.size(IconShapeHelper.scaledIconDp(22.dp, iconSizeScale2, iconInnerPaddingScale2))
                             )
                         }
                     }

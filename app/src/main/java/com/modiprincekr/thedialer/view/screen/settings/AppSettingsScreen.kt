@@ -391,6 +391,16 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                             onClick = { navigator.navigate(RainModeScreenDestination()) }
                         )
                         CardDivider()
+                        RivoListItem(
+                            headline   = "Hardware Buttons",
+                            supporting = "In-call & ringing Volume and Power button actions",
+                            leadingIcon = Icons.Outlined.PowerSettingsNew,
+                            iconContainerColor = Color(0xFF009688),
+                            trailingIcon = Icons.Default.ChevronRight,
+                            modifier = Modifier.settingsSearchHighlight("hardware_buttons_link", highlightedKey) { highlightedKey = null },
+                            onClick = { navigator.navigate(com.ramcosta.composedestinations.generated.destinations.HardwareButtonsScreenDestination()) }
+                        )
+                        CardDivider()
                         RivoSwitchListItem(
                             headline   = "Auto Redial",
                             supporting = "When a call is rejected, unanswered, or busy, show an option to automatically redial",

@@ -239,7 +239,7 @@ fun ContactDetailsScreen(
         prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_PFP_SIZE, 0.60f).coerceIn(0.10f, 1.0f)
     }
     val pfpShapeSetting = remember(settingsVer) {
-        prefs.getString(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE, "circle") ?: "circle"
+        prefs.getPfpShapeForScreen("contacts")
     }
     val animatePfpShape = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, true)

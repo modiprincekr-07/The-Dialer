@@ -610,6 +610,10 @@ class ContactsViewModel(
     fun getContactById(contactId: String): Contact? = contactsRepo.getContactById(contactId)
 
     fun deleteContact(contactId: String, onComplete: () -> Unit = {}) {
+        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+            getApplication(),
+            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS
+        )
         viewModelScope.launch(Dispatchers.IO) {
             contactsRepo.deleteContact(contactId)
             invalidateCallLogs()

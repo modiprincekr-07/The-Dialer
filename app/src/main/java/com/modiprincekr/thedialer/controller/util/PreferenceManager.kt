@@ -50,27 +50,85 @@ class PreferenceManager(context: Context) {
     private val _settingsChanged = MutableStateFlow(0)
     val settingsChanged: StateFlow<Int> = _settingsChanged.asStateFlow()
 
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+    // Reactive StateFlows for Ripple Animation (instant live updates without app restart)
+    private val _rippleEnabled = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_ANIMATION, false))
+    val rippleEnabled: StateFlow<Boolean> = _rippleEnabled.asStateFlow()
+
+    private val _rippleSpeed = MutableStateFlow(prefs.getFloat(KEY_RIPPLE_SPEED, 2.0f).coerceIn(1.0f, 5.0f))
+    val rippleSpeed: StateFlow<Float> = _rippleSpeed.asStateFlow()
+
+    private val _rippleAmount = MutableStateFlow(prefs.getFloat(KEY_RIPPLE_AMOUNT, 1.0f))
+    val rippleAmount: StateFlow<Float> = _rippleAmount.asStateFlow()
+
+    private val _rippleTriggerSingleTap = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_TRIGGER_SINGLE_TAP, true))
+    val rippleTriggerSingleTap: StateFlow<Boolean> = _rippleTriggerSingleTap.asStateFlow()
+
+    private val _rippleTriggerLongPress = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_TRIGGER_LONG_PRESS, true))
+    val rippleTriggerLongPress: StateFlow<Boolean> = _rippleTriggerLongPress.asStateFlow()
+
+    private val _rippleTriggerBeforeScroll = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_TRIGGER_BEFORE_SCROLL, true))
+    val rippleTriggerBeforeScroll: StateFlow<Boolean> = _rippleTriggerBeforeScroll.asStateFlow()
+
+    private val _rippleTriggerSectionChange = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_TRIGGER_SECTION_CHANGE, true))
+    val rippleTriggerSectionChange: StateFlow<Boolean> = _rippleTriggerSectionChange.asStateFlow()
+
+    private val _rippleTriggerDeleteItems = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_TRIGGER_DELETE_ITEMS, true))
+    val rippleTriggerDeleteItems: StateFlow<Boolean> = _rippleTriggerDeleteItems.asStateFlow()
+
+    private val _rippleTriggerPlaceCall = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_TRIGGER_PLACE_CALL, true))
+    val rippleTriggerPlaceCall: StateFlow<Boolean> = _rippleTriggerPlaceCall.asStateFlow()
+
+    private val _rippleTriggerSwipeGestures = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_TRIGGER_SWIPE_GESTURES, true))
+    val rippleTriggerSwipeGestures: StateFlow<Boolean> = _rippleTriggerSwipeGestures.asStateFlow()
+
+    private val _rippleTriggerViewDetails = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_TRIGGER_VIEW_DETAILS, true))
+    val rippleTriggerViewDetails: StateFlow<Boolean> = _rippleTriggerViewDetails.asStateFlow()
+
+    private val _rippleTriggerBackGestures = MutableStateFlow(prefs.getBoolean(KEY_RIPPLE_TRIGGER_BACK_GESTURES, true))
+    val rippleTriggerBackGestures: StateFlow<Boolean> = _rippleTriggerBackGestures.asStateFlow()
+
+    private fun syncRippleFlows() {
+        _rippleEnabled.value = prefs.getBoolean(KEY_RIPPLE_ANIMATION, false)
+        _rippleSpeed.value = prefs.getFloat(KEY_RIPPLE_SPEED, 2.0f).coerceIn(1.0f, 5.0f)
+        _rippleAmount.value = prefs.getFloat(KEY_RIPPLE_AMOUNT, 1.0f)
+        _rippleTriggerSingleTap.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_SINGLE_TAP, true)
+        _rippleTriggerLongPress.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_LONG_PRESS, true)
+        _rippleTriggerBeforeScroll.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_BEFORE_SCROLL, true)
+        _rippleTriggerSectionChange.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_SECTION_CHANGE, true)
+        _rippleTriggerDeleteItems.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_DELETE_ITEMS, true)
+        _rippleTriggerPlaceCall.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_PLACE_CALL, true)
+        _rippleTriggerSwipeGestures.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_SWIPE_GESTURES, true)
+        _rippleTriggerViewDetails.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_VIEW_DETAILS, true)
+        _rippleTriggerBackGestures.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_BACK_GESTURES, true)
+    }
+
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key.startsWith("ripple_")) {
+            syncRippleFlows()
+        }
         _settingsChanged.value += 1
     }
 
-    init { prefs.registerOnSharedPreferenceChangeListener(listener) }
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        syncRippleFlows()
+    }
 
     fun getBoolean(key: String, defaultValue: Boolean) = prefs.getBoolean(key, defaultValue)
-    fun setBoolean(key: String, value: Boolean)        { prefs.edit().putBoolean(key, value).apply(); _settingsChanged.value += 1 }
+    fun setBoolean(key: String, value: Boolean)        { prefs.edit().putBoolean(key, value).apply(); if (key.startsWith("ripple_")) syncRippleFlows(); _settingsChanged.value += 1 }
     fun getString(key: String, defaultValue: String?)  = prefs.getString(key, defaultValue)
     fun setString(key: String, value: String?)         { prefs.edit().putString(key, value).apply(); _settingsChanged.value += 1 }
     fun getInt(key: String, defaultValue: Int)         = prefs.getInt(key, defaultValue)
     fun setInt(key: String, value: Int)                { prefs.edit().putInt(key, value).apply(); _settingsChanged.value += 1 }
     fun getFloat(key: String, defaultValue: Float)     = prefs.getFloat(key, defaultValue)
-    fun setFloat(key: String, value: Float)            { prefs.edit().putFloat(key, value).apply(); _settingsChanged.value += 1 }
+    fun setFloat(key: String, value: Float)            { prefs.edit().putFloat(key, value).apply(); if (key.startsWith("ripple_")) syncRippleFlows(); _settingsChanged.value += 1 }
     fun getLong(key: String, defaultValue: Long)       = prefs.getLong(key, defaultValue)
     fun setLong(key: String, value: Long)              { prefs.edit().putLong(key, value).apply(); _settingsChanged.value += 1 }
-    fun remove(key: String)                            { prefs.edit().remove(key).apply(); _settingsChanged.value += 1 }
+    fun remove(key: String)                            { prefs.edit().remove(key).apply(); if (key.startsWith("ripple_")) syncRippleFlows(); _settingsChanged.value += 1 }
     fun contains(key: String): Boolean                 = prefs.contains(key)
     fun hasKey(key: String): Boolean                   = contains(key)
     fun getAllKeys(): Set<String>                      = prefs.all.keys
-    fun notifyChanged()                                { _settingsChanged.value += 1 }
+    fun notifyChanged()                                { syncRippleFlows(); _settingsChanged.value += 1 }
 
     fun getContactGifBackground(contactKey: String?): String? {
         if (contactKey.isNullOrBlank()) return null
@@ -1107,8 +1165,56 @@ class PreferenceManager(context: Context) {
     fun getSelectedPfpShape(): String = getString(KEY_CONTACT_INFO_PFP_SHAPE, "circle") ?: "circle"
     fun setSelectedPfpShape(shape: String) = setString(KEY_CONTACT_INFO_PFP_SHAPE, shape)
 
+    fun getPfpShapeForScreen(screen: String): String {
+        val key = when (screen) {
+            "calls" -> KEY_PFP_SHAPE_CALLS
+            "contacts" -> KEY_PFP_SHAPE_CONTACTS
+            "messages" -> KEY_PFP_SHAPE_MESSAGES
+            "calling_ui" -> KEY_PFP_SHAPE_CALLING_UI
+            else -> return getSelectedPfpShape()
+        }
+        val specific = getString(key, null)
+        return if (!specific.isNullOrBlank()) specific else getSelectedPfpShape()
+    }
+
+    fun setPfpShapeForScreen(screen: String, shape: String) {
+        when (screen) {
+            "all" -> {
+                setSelectedPfpShape(shape)
+                setString(KEY_PFP_SHAPE_CALLS, shape)
+                setString(KEY_PFP_SHAPE_CONTACTS, shape)
+                setString(KEY_PFP_SHAPE_MESSAGES, shape)
+                setString(KEY_PFP_SHAPE_CALLING_UI, shape)
+            }
+            "calls" -> setString(KEY_PFP_SHAPE_CALLS, shape)
+            "contacts" -> setString(KEY_PFP_SHAPE_CONTACTS, shape)
+            "messages" -> setString(KEY_PFP_SHAPE_MESSAGES, shape)
+            "calling_ui" -> setString(KEY_PFP_SHAPE_CALLING_UI, shape)
+        }
+    }
+
     fun isAnimatePfpShapeRotation(): Boolean = getBoolean(KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, true)
     fun setAnimatePfpShapeRotation(animate: Boolean) = setBoolean(KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, animate)
+
+    fun getIconShape(): String {
+        val stored = getString(KEY_ICON_SHAPE, null)
+        if (!stored.isNullOrBlank()) return stored
+        return if (getBoolean(KEY_CIRCLE_ICONS, false)) ICON_SHAPE_CIRCLE else ICON_SHAPE_ROUNDED_SQUARE
+    }
+
+    fun setIconShape(shape: String) {
+        setString(KEY_ICON_SHAPE, shape)
+        setBoolean(KEY_CIRCLE_ICONS, shape == ICON_SHAPE_CIRCLE)
+    }
+
+    fun getIconSizeScale(): Float = getFloat(KEY_ICON_SIZE_SCALE, 1.0f).coerceIn(0.75f, 1.35f)
+    fun setIconSizeScale(scale: Float) = setFloat(KEY_ICON_SIZE_SCALE, scale.coerceIn(0.75f, 1.35f))
+
+    fun getIconInnerPaddingScale(): Float = getFloat(KEY_ICON_INNER_PADDING, 1.0f).coerceIn(0.6f, 1.4f)
+    fun setIconInnerPaddingScale(scale: Float) = setFloat(KEY_ICON_INNER_PADDING, scale.coerceIn(0.6f, 1.4f))
+
+    fun isAuthAutoEnterEnabled(): Boolean = getBoolean(KEY_AUTH_AUTO_ENTER, false)
+    fun setAuthAutoEnterEnabled(enabled: Boolean) = setBoolean(KEY_AUTH_AUTO_ENTER, enabled)
 
     companion object {
         const val KEY_APP_LANGUAGE = "app_language"
@@ -1516,11 +1622,52 @@ class PreferenceManager(context: Context) {
         const val KEY_BIOMETRICS_OUTGOING_CALL_LOCK_NUMBERS = "biometrics_outgoing_call_lock_numbers"
         // Ripple Animation
         const val KEY_RIPPLE_ANIMATION                 = "ripple_animation"
+        const val KEY_RIPPLE_ENABLED                   = KEY_RIPPLE_ANIMATION
+        const val KEY_RIPPLE_SPEED                     = "ripple_speed"
         const val KEY_RIPPLE_AMOUNT                    = "ripple_amount"
         const val KEY_RIPPLE_TRIGGER_SINGLE_TAP        = "ripple_trigger_single_tap"
         const val KEY_RIPPLE_TRIGGER_LONG_PRESS        = "ripple_trigger_long_press"
         const val KEY_RIPPLE_TRIGGER_BEFORE_SCROLL     = "ripple_trigger_before_scroll"
         const val KEY_RIPPLE_TRIGGER_SECTION_CHANGE    = "ripple_trigger_section_change"
+        const val KEY_RIPPLE_TRIGGER_DELETE_ITEMS      = "ripple_trigger_delete_items"
+        const val KEY_RIPPLE_TRIGGER_PLACE_CALL        = "ripple_trigger_place_call"
+        const val KEY_RIPPLE_TRIGGER_SWIPE_GESTURES    = "ripple_trigger_swipe_gestures"
+        const val KEY_RIPPLE_TRIGGER_VIEW_DETAILS      = "ripple_trigger_view_details"
+        const val KEY_RIPPLE_TRIGGER_BACK_GESTURES     = "ripple_trigger_back_gestures"
+
+        // Hardware Buttons (In-call / Ringing only)
+        const val KEY_HW_VOL_UP_RINGING                = "hw_vol_up_ringing_action"
+        const val KEY_HW_VOL_DOWN_RINGING              = "hw_vol_down_ringing_action"
+        const val KEY_HW_POWER_ACTION                  = "hw_power_button_action"
+
+        // Auth Auto-Enter
+        const val KEY_AUTH_AUTO_ENTER                  = "biometrics_auto_enter"
+
+        // Icon Shape & Size
+        const val KEY_ICON_SHAPE                       = "icon_shape"
+        const val KEY_ICON_SIZE_SCALE                  = "icon_size_scale"
+        const val KEY_ICON_INNER_PADDING               = "icon_inner_padding"
+        const val ICON_SHAPE_CIRCLE                    = "circle"
+        const val ICON_SHAPE_SQUIRCLE                  = "squircle"
+        const val ICON_SHAPE_ROUNDED_SQUARE            = "rounded_square"
+        const val ICON_SHAPE_TEARDROP                  = "teardrop"
+        const val ICON_SHAPE_PEBBLE                    = "pebble"
+        const val ICON_SHAPE_HEXAGON                   = "hexagon"
+        const val ICON_SHAPE_CLOVER                    = "clover"
+
+        // Per-screen PFP Shapes
+        const val KEY_PFP_SHAPE_CALLS                  = "pfp_shape_calls"
+        const val KEY_PFP_SHAPE_CONTACTS               = "pfp_shape_contacts"
+        const val KEY_PFP_SHAPE_MESSAGES               = "pfp_shape_messages"
+        const val KEY_PFP_SHAPE_CALLING_UI             = "pfp_shape_calling_ui"
+
+        // Contacts App Drawer Icon
+        const val KEY_CONTACTS_LAUNCHER_ICON_ENABLED   = "contacts_launcher_icon_enabled"
+        const val KEY_CONTACTS_LAUNCHER_APP_NAME       = "contacts_launcher_app_name"
+        const val KEY_CONTACTS_SELECTED_APP_ICON       = "contacts_selected_app_icon"
+
+        // SMS Chat SIM Badges
+        const val KEY_SMS_SHOW_SIMS_IN_CHAT            = "sms_show_sims_in_chat"
         // Raise to Answer
         const val KEY_RAISE_TO_ANSWER_ENABLED      = "raise_to_answer_enabled"
         const val KEY_RAISE_TO_ANSWER_ANY_ANGLE    = "raise_to_answer_any_angle"

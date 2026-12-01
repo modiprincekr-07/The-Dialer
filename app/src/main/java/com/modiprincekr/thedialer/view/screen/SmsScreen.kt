@@ -553,6 +553,11 @@ fun SmsScreen(
                                         } else {
                                             selectedFilter = key
                                             prefs.setString(PreferenceManager.KEY_SMS_SELECTED_FILTER, key)
+                                            com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                                                context,
+                                                com.modiprincekr.thedialer.view.components.RippleTrigger.SECTION_CHANGE,
+                                                prefs
+                                            )
                                             coroutineScope.launch {
                                                 listStates.getOrPut(key) { LazyListState() }.scrollToItem(0)
                                             }
@@ -714,6 +719,7 @@ fun SmsScreen(
         ) { currentFilter ->
             val currentListState = listStates.getOrPut(currentFilter) { LazyListState() }
             ScrollHapticsEffect(currentListState)
+            val isScrollingDown = com.modiprincekr.thedialer.view.components.rememberIsScrollingDown(currentListState)
             val currentConversations = remember(rawConversations, currentFilter, favoriteNumbers, favoriteNames, customCategories) {
                 filterConversations(currentFilter)
             }
@@ -724,6 +730,10 @@ fun SmsScreen(
                 groupConversations(unpinnedConvs)
             }
 
+            CompositionLocalProvider(
+                com.modiprincekr.thedialer.view.components.LocalScrollDirectionIsDown provides isScrollingDown,
+                com.modiprincekr.thedialer.view.components.LocalPfpScreen provides "messages"
+            ) {
             LazyColumn(
                 state = currentListState,
                 modifier = Modifier.fillMaxSize().scrollMotionBlur(),
@@ -1736,6 +1746,7 @@ fun SmsScreen(
                     }
                 }
             }
+            }
         }
     }
 
@@ -1749,6 +1760,11 @@ fun SmsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                            context,
+                            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS,
+                            prefs
+                        )
                         SmsBinRepository.moveToBin(context, conv)
                         smsVM.reloadConversations()
                         Toast.makeText(context, "Moved to Bin (retained for 30 days)", Toast.LENGTH_SHORT).show()

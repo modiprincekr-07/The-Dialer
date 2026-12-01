@@ -64,6 +64,7 @@ fun AuthLockScreen(
     val expectedPattern = remember { prefs.getString(PreferenceManager.KEY_BIOMETRICS_PATTERN, "") ?: "" }
     val isPatternVisible = remember { prefs.isPatternVisible() }
     val pinPadScramble = remember { prefs.isPinPadScramble() }
+    val authAutoEnter = remember { prefs.isAuthAutoEnterEnabled() }
     val scrambledDigits = remember(pinPadScramble) {
         if (pinPadScramble) (0..9).shuffled() else null
     }
@@ -169,6 +170,7 @@ fun AuthLockScreen(
                             title = "Enter PIN",
                             showCloseButton = canDismiss,
                             scrambledDigits = scrambledDigits,
+                            autoEnter = authAutoEnter,
                             onConfirm = { onSuccess() },
                             onDismiss = {
                                 if (biometricType == "system") {
@@ -250,6 +252,7 @@ fun AuthLockScreen(
                             expectedPassword = expectedPassword,
                             title = "Enter Password",
                             showCloseButton = canDismiss,
+                            autoEnter = authAutoEnter,
                             onConfirm = { onSuccess() },
                             onDismiss = {
                                 if (biometricType == "system") {

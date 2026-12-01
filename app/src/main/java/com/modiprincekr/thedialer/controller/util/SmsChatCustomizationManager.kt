@@ -141,7 +141,7 @@ object SmsChatCustomizationManager {
         }
         val global = prefs.getString(PREF_KEY_GLOBAL_PFP_SHAPE, null)
         if (!global.isNullOrBlank()) return global
-        return prefs.getSelectedPfpShape()
+        return prefs.getPfpShapeForScreen("messages")
     }
 
     fun setPfpShape(prefs: PreferenceManager, address: String, shapeKey: String?) {

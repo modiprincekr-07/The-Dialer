@@ -5,6 +5,29 @@ plugins {
     id 'com.google.devtools.ksp' version '2.3.9'
 }
 
+def runGitCommand = { List<String> args ->
+    try {
+        def pb = new ProcessBuilder(['git'] + args)
+        pb.directory(rootProject.projectDir)
+        pb.redirectErrorStream(false)
+        def proc = pb.start()
+        def out = proc.inputStream.getText('UTF-8').trim()
+        def exit = proc.waitFor()
+        return exit == 0 ? out : ""
+    } catch (Throwable ignored) {
+        return ""
+    }
+}
+
+def gitCommitCountRaw = runGitCommand(['rev-list', '--count', 'HEAD'])
+def gitCommitCount = gitCommitCountRaw.isInteger() ? gitCommitCountRaw.toInteger() : 0
+def gitChangelogRaw = runGitCommand(['log', '-n', '45', '--pretty=format:%h|%ad|%s', '--date=short'])
+def gitChangelogLiteral = '"' + gitChangelogRaw
+    .replace('\\', '\\\\')
+    .replace('"', '\\"')
+    .replace('\r', '')
+    .replace('\n', '\\n') + '"'
+
 android {
     namespace = 'com.modiprincekr.thedialer'
     compileSdk = 36
@@ -13,8 +36,9 @@ android {
         applicationId = "com.modiprincekr.thedialer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "14.1.0"
+        versionCode = 1410 + gitCommitCount
+        versionName = "14.2.${gitCommitCount}"
+        buildConfigField "String", "GIT_CHANGELOG", gitChangelogLiteral
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

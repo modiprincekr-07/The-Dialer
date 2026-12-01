@@ -168,25 +168,21 @@ class AppCallNotificationListenerService : NotificationListenerService() {
 
         val combinedText = "$title $text $subText"
 
-        // Exclude missed calls
+        // Exclude missed calls and chat messages
         if (combinedText.contains("missed")) return false
 
-        // Check actions for call-specific actions (e.g. End call, Decline, Hang up)
-        val hasCallAction = notification.actions?.any { action ->
+        // Strictly require ongoing call actions (Hang up, Decline, Answer, End call, Mute) with FLAG_ONGOING_EVENT,
+        // OR explicit Notification.CATEGORY_CALL. Never fire on generic chat notifications.
+        val hasStrictCallAction = notification.actions?.any { action ->
             val actionTitle = action.title?.toString()?.lowercase(Locale.ROOT) ?: ""
-            actionTitle.contains("decline") || actionTitle.contains("hang up") ||
-            actionTitle.contains("end call") || actionTitle.contains("answer") ||
-            actionTitle.contains("mute") || actionTitle.contains("speaker")
+            actionTitle.contains("hang up") ||
+                actionTitle.contains("decline") ||
+                actionTitle.contains("answer") ||
+                actionTitle.contains("end call") ||
+                actionTitle.contains("mute")
         } == true
 
-        val callKeywords = listOf(
-            "call", "calling", "ringing", "ongoing", "incoming", "outgoing",
-            "voice call", "video call", "in progress"
-        )
-        val hasCallKeyword = callKeywords.any { combinedText.contains(it) }
-
-        return (isOngoing && (isCallCategory || hasCallAction || hasCallKeyword)) ||
-               (isCallCategory && (hasCallAction || hasCallKeyword))
+        return isCallCategory || (isOngoing && hasStrictCallAction)
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
 import com.ramcosta.composedestinations.generated.destinations.CustomFontScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.PfpShapesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallLogsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.DialpadSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettingsScreenDestination
@@ -12,6 +13,7 @@ import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,13 +111,15 @@ private val themeOptions = listOf(
 private fun triggerRestartPrompt(
     scope: CoroutineScope,
     snackbarHostState: SnackbarHostState,
-    context: android.content.Context
+    context: android.content.Context,
+    message: String = "Restart required to apply theme changes fully."
 ) {
     scope.launch {
+        snackbarHostState.currentSnackbarData?.dismiss()
         val result = snackbarHostState.showSnackbar(
-            message = "Restart required to apply theme changes fully.",
+            message = message,
             actionLabel = "Restart",
-            duration = SnackbarDuration.Long
+            duration = SnackbarDuration.Short
         )
         if (result == SnackbarResult.ActionPerformed) {
             val packageManager = context.packageManager
@@ -128,7 +132,7 @@ private fun triggerRestartPrompt(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
 @Composable
 fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = null) {
@@ -160,7 +164,10 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var solidIconsDarkStyle  by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_SOLID_ICONS_DARK, PreferenceManager.SOLID_ICONS_STYLE_DIM) ?: PreferenceManager.SOLID_ICONS_STYLE_DIM) }
     var showSolidIconsLightDialog by remember { mutableStateOf(false) }
     var showSolidIconsDarkDialog  by remember { mutableStateOf(false) }
-    var circleIcons         by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_CIRCLE_ICONS, false)) }
+    var iconShape           by remember { mutableStateOf(prefs.getIconShape()) }
+    var isIconShapeExpanded by remember { mutableStateOf(false) }
+    var iconSizeScale       by remember { mutableFloatStateOf(prefs.getIconSizeScale()) }
+    var iconInnerPadding    by remember { mutableFloatStateOf(prefs.getIconInnerPaddingScale()) }
     var showFirstLetter     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_FIRST_LETTER, true)) }
     var colorfulAvatars     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, true)) }
     var showAvatarsInCalls    by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_AVATARS_CALLS, true)) }
@@ -195,12 +202,18 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
         prefs.getBoolean(PreferenceManager.KEY_RATE_REVIEW_HIDDEN_SECRET, false)
     }
     var scrollAnimation     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SCROLL_ANIMATION, true)) }
-    var rippleAnimation     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_ANIMATION, true)) }
+    var rippleAnimation     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_ANIMATION, false)) }
+    var rippleSpeed         by remember { mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_RIPPLE_SPEED, 2.0f).coerceIn(1.0f, 5.0f)) }
     var rippleAmount        by remember { mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_RIPPLE_AMOUNT, 1.0f)) }
     var rippleSingleTap     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SINGLE_TAP, true)) }
     var rippleLongPress     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_LONG_PRESS, true)) }
     var rippleBeforeScroll  by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_BEFORE_SCROLL, true)) }
     var rippleSectionChange by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SECTION_CHANGE, true)) }
+    var rippleDeleteItems   by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_DELETE_ITEMS, true)) }
+    var ripplePlaceCall     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_PLACE_CALL, true)) }
+    var rippleSwipeGestures by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SWIPE_GESTURES, true)) }
+    var rippleViewDetails   by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_VIEW_DETAILS, true)) }
+    var rippleBackGestures  by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_BACK_GESTURES, true)) }
     var materialThemeStyle  by remember { mutableStateOf(prefs.getMaterialTheme()) }
     var animationStyle      by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_ANIMATION_STYLE, PreferenceManager.ANIMATION_STYLE_ZOOM) ?: PreferenceManager.ANIMATION_STYLE_ZOOM) }
     var showAnimationStyleDialog by remember { mutableStateOf(false) }
@@ -1382,15 +1395,139 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
-                                RivoSwitchListItem(
-                                    headline = "Circle Icons",
-                                    supporting = "Use circle shapes for icons across the app",
-                                    leadingIcon = Icons.Outlined.Lens,
-                                    iconContainerColor = Color(0xFF00BCD4),
-                                    checked = circleIcons,
-                                    modifier = Modifier.settingsSearchHighlight("circle_icons", highlightedKey) { highlightedKey = null },
-                                    onCheckedChange = { circleIcons = it; prefs.setBoolean(PreferenceManager.KEY_CIRCLE_ICONS, it) }
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .settingsSearchHighlight("icon_shape", highlightedKey) { highlightedKey = null }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(if (isInteractive) Modifier.clickable { isIconShapeExpanded = !isIconShapeExpanded } else Modifier)
+                                    ) {
+                                        com.modiprincekr.thedialer.view.components.RivoIconBox(
+                                            icon = Icons.Outlined.Category,
+                                            iconContainerColor = Color(0xFF00BCD4)
+                                        )
+                                        Spacer(Modifier.width(16.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Icon Shape", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "${com.modiprincekr.thedialer.view.components.IconShapeHelper.labelFor(iconShape)} • Size ${(iconSizeScale * 100f).roundToInt()}%",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        FilledTonalIconButton(
+                                            onClick = {
+                                                iconShape = PreferenceManager.ICON_SHAPE_ROUNDED_SQUARE
+                                                iconSizeScale = 1.0f
+                                                iconInnerPadding = 1.0f
+                                                prefs.setIconShape(PreferenceManager.ICON_SHAPE_ROUNDED_SQUARE)
+                                                prefs.setIconSizeScale(1.0f)
+                                                prefs.setIconInnerPaddingScale(1.0f)
+                                            },
+                                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            ),
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset Icon Shape", modifier = Modifier.size(16.dp))
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        Icon(
+                                            if (isIconShapeExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Expand",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    AnimatedVisibility(
+                                        visible = isIconShapeExpanded,
+                                        enter = expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
+                                        exit = shrinkVertically(tween(200)) + fadeOut(tween(150))
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(top = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            FlowRow(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                com.modiprincekr.thedialer.view.components.IconShapeHelper.allShapes.forEach { option ->
+                                                    val isSel = iconShape == option.key
+                                                    val previewShape = com.modiprincekr.thedialer.view.components.IconShapeHelper.resolveShape(option.key, 24.dp)
+                                                    Surface(
+                                                        onClick = {
+                                                            iconShape = option.key
+                                                            prefs.setIconShape(option.key)
+                                                        },
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                        border = if (isSel) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                                        ) {
+                                                            Surface(
+                                                                shape = previewShape,
+                                                                color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                                                                modifier = Modifier.size(22.dp)
+                                                            ) {
+                                                                Box(contentAlignment = Alignment.Center) {
+                                                                    Icon(
+                                                                        Icons.Default.Star,
+                                                                        contentDescription = null,
+                                                                        tint = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                                                        modifier = Modifier.size(12.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                            Text(
+                                                                option.label,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                                color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Column {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("Icon Size", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text("${(iconSizeScale * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                                }
+                                                Slider(
+                                                    value = iconSizeScale,
+                                                    onValueChange = { iconSizeScale = it },
+                                                    onValueChangeFinished = { prefs.setIconSizeScale(iconSizeScale) },
+                                                    valueRange = 0.75f..1.35f,
+                                                    steps = 11
+                                                )
+                                            }
+                                            Column {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("Icon Inner Padding", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text("${(iconInnerPadding * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                                }
+                                                Slider(
+                                                    value = iconInnerPadding,
+                                                    onValueChange = { iconInnerPadding = it },
+                                                    onValueChangeFinished = { prefs.setIconInnerPaddingScale(iconInnerPadding) },
+                                                    valueRange = 0.6f..1.4f,
+                                                    steps = 7
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -1647,30 +1784,51 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        ) {
-                                            Text(
-                                                text = String.format(java.util.Locale.US, "%.1fx", animationSpeed),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = String.format(java.util.Locale.US, "%.1fx", animationSpeed),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                                if (animationSpeed != 1.0f) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            animationSpeed = 1.0f
+                                                            prefs.setAnimationSpeed(1.0f)
+                                                        },
+                                                        modifier = Modifier.size(28.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Outlined.RestartAlt,
+                                                            contentDescription = "Reset",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    Slider(
-                                        value = animationSpeed,
-                                        onValueChange = { animationSpeed = (it * 10f).roundToInt() / 10f },
-                                        onValueChangeFinished = {
-                                            prefs.setAnimationSpeed(animationSpeed)
-                                        },
-                                        valueRange = 0.1f..2.0f,
-                                        steps = 18,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                        Spacer(Modifier.height(8.dp))
+                                        Slider(
+                                            value = animationSpeed.coerceIn(0.1f, 4.0f),
+                                            onValueChange = { animationSpeed = ((it * 10f).roundToInt() / 10f).coerceIn(0.1f, 4.0f) },
+                                            onValueChangeFinished = {
+                                                prefs.setAnimationSpeed(animationSpeed)
+                                            },
+                                            valueRange = 0.1f..4.0f,
+                                            steps = 38,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
@@ -1704,6 +1862,14 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                             }
                             Spacer(Modifier.height(12.dp))
                             RivoExpressiveCard {
+                                fun notifyRippleUpdated() {
+                                    triggerRestartPrompt(
+                                        scope,
+                                        snackbarHostState,
+                                        context,
+                                        "Ripple settings updated • Restart app if needed"
+                                    )
+                                }
                                 RivoSwitchListItem(
                                     headline = "Ripple Animation",
                                     supporting = "Full-screen liquid distortion ripple wave on touch & transitions",
@@ -1714,6 +1880,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     onCheckedChange = {
                                         rippleAnimation = it
                                         prefs.setBoolean(PreferenceManager.KEY_RIPPLE_ANIMATION, it)
+                                        notifyRippleUpdated()
                                     }
                                 )
                                 AnimatedVisibility(
@@ -1730,6 +1897,76 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                             modifier = Modifier.padding(bottom = 12.dp),
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                         )
+                                        // ── Ripple Speed (1.0x .. 5.0x, step 0.5x, default 2.0x) ──
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text(
+                                                    text = "Ripple Speed",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Wave propagation speed (1.0x to 5.0x)",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = String.format(java.util.Locale.US, "%.1fx", rippleSpeed),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        rippleSpeed = 2.0f
+                                                        prefs.setFloat(PreferenceManager.KEY_RIPPLE_SPEED, 2.0f)
+                                                        notifyRippleUpdated()
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.RestartAlt,
+                                                        contentDescription = "Reset Ripple Speed",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Slider(
+                                            value = rippleSpeed.coerceIn(1.0f, 5.0f),
+                                            onValueChange = {
+                                                val snapped = ((it * 2f).roundToInt() / 2f).coerceIn(1.0f, 5.0f)
+                                                rippleSpeed = snapped
+                                                prefs.setFloat(PreferenceManager.KEY_RIPPLE_SPEED, snapped)
+                                            },
+                                            onValueChangeFinished = {
+                                                prefs.setFloat(PreferenceManager.KEY_RIPPLE_SPEED, rippleSpeed)
+                                                notifyRippleUpdated()
+                                            },
+                                            valueRange = 1.0f..5.0f,
+                                            steps = 7,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        // ── Ripple Amount ──
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1768,6 +2005,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                                     onClick = {
                                                         rippleAmount = 1.0f
                                                         prefs.setFloat(PreferenceManager.KEY_RIPPLE_AMOUNT, 1.0f)
+                                                        notifyRippleUpdated()
                                                     },
                                                     modifier = Modifier.size(32.dp)
                                                 ) {
@@ -1783,9 +2021,13 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         Spacer(Modifier.height(6.dp))
                                         Slider(
                                             value = rippleAmount,
-                                            onValueChange = { rippleAmount = (it * 10f).roundToInt() / 10f },
+                                            onValueChange = {
+                                                rippleAmount = (it * 10f).roundToInt() / 10f
+                                                prefs.setFloat(PreferenceManager.KEY_RIPPLE_AMOUNT, rippleAmount)
+                                            },
                                             onValueChangeFinished = {
                                                 prefs.setFloat(PreferenceManager.KEY_RIPPLE_AMOUNT, rippleAmount)
+                                                notifyRippleUpdated()
                                             },
                                             valueRange = 0.2f..2.0f,
                                             steps = 17,
@@ -1799,15 +2041,17 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(Modifier.height(8.dp))
-                                        Row(
+                                        FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             FilterChip(
                                                 selected = rippleSingleTap,
                                                 onClick = {
                                                     rippleSingleTap = !rippleSingleTap
                                                     prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SINGLE_TAP, rippleSingleTap)
+                                                    notifyRippleUpdated()
                                                 },
                                                 label = { Text("Single tap") }
                                             )
@@ -1816,20 +2060,16 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                                 onClick = {
                                                     rippleLongPress = !rippleLongPress
                                                     prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_LONG_PRESS, rippleLongPress)
+                                                    notifyRippleUpdated()
                                                 },
                                                 label = { Text("Long press") }
                                             )
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
                                             FilterChip(
                                                 selected = rippleBeforeScroll,
                                                 onClick = {
                                                     rippleBeforeScroll = !rippleBeforeScroll
                                                     prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_BEFORE_SCROLL, rippleBeforeScroll)
+                                                    notifyRippleUpdated()
                                                 },
                                                 label = { Text("Before scroll") }
                                             )
@@ -1838,8 +2078,54 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                                 onClick = {
                                                     rippleSectionChange = !rippleSectionChange
                                                     prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SECTION_CHANGE, rippleSectionChange)
+                                                    notifyRippleUpdated()
                                                 },
                                                 label = { Text("Tab or section change") }
+                                            )
+                                            FilterChip(
+                                                selected = rippleDeleteItems,
+                                                onClick = {
+                                                    rippleDeleteItems = !rippleDeleteItems
+                                                    prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_DELETE_ITEMS, rippleDeleteItems)
+                                                    notifyRippleUpdated()
+                                                },
+                                                label = { Text("Deleting items") }
+                                            )
+                                            FilterChip(
+                                                selected = ripplePlaceCall,
+                                                onClick = {
+                                                    ripplePlaceCall = !ripplePlaceCall
+                                                    prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_PLACE_CALL, ripplePlaceCall)
+                                                    notifyRippleUpdated()
+                                                },
+                                                label = { Text("Placing a call") }
+                                            )
+                                            FilterChip(
+                                                selected = rippleSwipeGestures,
+                                                onClick = {
+                                                    rippleSwipeGestures = !rippleSwipeGestures
+                                                    prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_SWIPE_GESTURES, rippleSwipeGestures)
+                                                    notifyRippleUpdated()
+                                                },
+                                                label = { Text("Left & right swipe gestures") }
+                                            )
+                                            FilterChip(
+                                                selected = rippleViewDetails,
+                                                onClick = {
+                                                    rippleViewDetails = !rippleViewDetails
+                                                    prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_VIEW_DETAILS, rippleViewDetails)
+                                                    notifyRippleUpdated()
+                                                },
+                                                label = { Text("Viewing details") }
+                                            )
+                                            FilterChip(
+                                                selected = rippleBackGestures,
+                                                onClick = {
+                                                    rippleBackGestures = !rippleBackGestures
+                                                    prefs.setBoolean(PreferenceManager.KEY_RIPPLE_TRIGGER_BACK_GESTURES, rippleBackGestures)
+                                                    notifyRippleUpdated()
+                                                },
+                                                label = { Text("Back gestures") }
                                             )
                                         }
                                     }
@@ -2050,6 +2336,18 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_AVATAR, it)
                                     }
                                 )
+                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                val activePfpLabel = com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.getShapeItem(prefs.getSelectedPfpShape()).label
+                                RivoListItem(
+                                    headline = "PFP Shapes",
+                                    supporting = "$activePfpLabel • 32 expressive shapes per screen",
+                                    leadingIcon = Icons.Outlined.Face,
+                                    iconContainerColor = ColorOrange,
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("pfp_shapes_gallery", highlightedKey) { highlightedKey = null },
+                                    onClick = { navigator.navigate(PfpShapesScreenDestination) }
+                                )
                             }
                         }
                     }
@@ -2085,6 +2383,23 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 iconContainerColor = ColorTeal,
                                 modifier = Modifier.settingsSearchHighlight("app_name_link", highlightedKey) { highlightedKey = null },
                                 onClick = { showAppNameDialog = true }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        RivoExpressiveCard {
+                            val contactsDrawerEnabled = prefs.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false)
+                            RivoListItem(
+                                headline = "Contacts app icon in App Drawer",
+                                supporting = if (contactsDrawerEnabled) "Shown in app drawer • Tap to configure name & icon" else "Add a dedicated Contacts launcher shortcut",
+                                leadingIcon = Icons.Outlined.Contacts,
+                                iconContainerColor = ColorBlue,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("contacts_app_icon_link", highlightedKey) { highlightedKey = null },
+                                onClick = {
+                                    navigator.navigate(ContactInfoSettingsScreenDestination(highlightKey = "contacts_app_icon"))
+                                }
                             )
                         }
                     }
