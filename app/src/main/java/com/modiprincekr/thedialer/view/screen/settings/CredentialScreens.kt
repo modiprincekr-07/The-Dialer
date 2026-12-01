@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.blur
@@ -1034,7 +1035,7 @@ fun PasswordCredentialView(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                OutlinedTextField(
+                AnimatedTypingOutlinedTextField(
                     value = password,
                     onValueChange = {
                         password = it
@@ -1066,7 +1067,7 @@ fun PasswordCredentialView(
                 )
 
                 if (!isVerify) {
-                    OutlinedTextField(
+                    AnimatedTypingOutlinedTextField(
                         value = confirmPassword,
                         onValueChange = { confirmPassword = it; errorText = "" },
                         label = { Text("Confirm Password") },

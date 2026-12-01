@@ -74,6 +74,7 @@ import com.modiprincekr.thedialer.controller.util.VoiceSearchHelper
 import com.modiprincekr.thedialer.controller.util.rememberVoiceSearchLauncher
 import com.modiprincekr.thedialer.modal.`interface`.ICallLogRepository
 import com.modiprincekr.thedialer.modal.`interface`.IContactsRepository
+import com.modiprincekr.thedialer.view.components.AnimatedTypingTextField
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.SearchHistorySection
 import com.modiprincekr.thedialer.view.components.RivoAvatar
@@ -831,7 +832,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         border = BorderStroke(1.dp, if (isSaturatedActive && (isBackgroundTarget || isSaturatedContainer)) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        TextField(
+                        AnimatedTypingTextField(
                             value = settingsSearchQuery,
                             onValueChange = { settingsSearchQuery = it },
                             modifier = Modifier

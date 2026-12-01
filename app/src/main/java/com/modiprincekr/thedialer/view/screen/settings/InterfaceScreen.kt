@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -54,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.modiprincekr.thedialer.view.components.RivoCheckboxListItem
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
@@ -75,6 +77,7 @@ import android.os.Build
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
+import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
@@ -98,6 +101,41 @@ private val ColorGreen  = Color(0xFF4CAF50)
 private val ColorOrange = Color(0xFFFF9800)
 private val ColorIndigo = Color(0xFF3F51B5)
 private val ColorRed    = Color(0xFFE53935)
+
+private data class MaterialYouSwatchTones(
+    val topPrimary: Color,
+    val bottomLeftMid: Color,
+    val bottomRightPastel: Color
+)
+
+private fun materialYouSwatchTones(base: Color): MaterialYouSwatchTones {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(base.toArgb(), hsv)
+    val hue = hsv[0]
+    val sat = hsv[1]
+    val valBright = hsv[2]
+
+    // Top half (180..360 deg): deep rich primary tone
+    val topPrimary = Color(
+        android.graphics.Color.HSVToColor(
+            floatArrayOf(hue, (sat * 1.05f).coerceIn(0.35f, 1f), (valBright * 0.88f).coerceIn(0.28f, 0.90f))
+        )
+    )
+    // Bottom-left quadrant (90..180 deg): vibrant mid / secondary tone
+    val bottomLeftMid = Color(
+        android.graphics.Color.HSVToColor(
+            floatArrayOf((hue + 18f) % 360f, (sat * 0.72f).coerceIn(0.22f, 0.82f), (valBright * 1.15f).coerceIn(0.55f, 0.96f))
+        )
+    )
+    // Bottom-right quadrant (0..90 deg): soft pastel tertiary / container tone
+    val pastelSeed = Color(
+        android.graphics.Color.HSVToColor(
+            floatArrayOf((hue + 328f) % 360f, (sat * 0.42f).coerceIn(0.14f, 0.48f), 0.95f)
+        )
+    )
+    val bottomRightPastel = lerp(pastelSeed, Color.White, 0.25f)
+    return MaterialYouSwatchTones(topPrimary, bottomLeftMid, bottomRightPastel)
+}
 
 data class ThemeOption(val key: String, val label: String)
 
@@ -986,53 +1024,139 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         Column(modifier = Modifier.padding(16.dp)) {
                                             Text("Primary Color", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                             Spacer(Modifier.height(12.dp))
-                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                items(presetColors) { color ->
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(40.dp)
-                                                            .clip(CircleShape)
-                                                            .background(color)
-                                                            .border(
-                                                                width = if (customPrimaryColor == color.toArgb()) 3.dp else 0.dp,
-                                                                color = MaterialTheme.colorScheme.onSurface,
-                                                                shape = CircleShape
-                                                            )
-                                                            .then(
-                                                                if (isInteractive) {
-                                                                    Modifier.clickable {
-                                                                        customPrimaryColor = color.toArgb()
-                                                                        prefs.setInt("custom_primary_color", color.toArgb())
-                                                                        hexInput = String.format("%06X", 0xFFFFFF and color.toArgb())
-                                                                        hexError = false
-                                                                        triggerRestartPrompt(scope, snackbarHostState, context)
-                                                                    }
-                                                                } else Modifier
-                                                            )
-                                                    )
-                                                }
-                                            }
-                                            Spacer(Modifier.height(12.dp))
-                                            OutlinedButton(
-                                                onClick = { showFloatingColorPicker = true },
+                                            val isPresetSelected = presetColors.any { it.toArgb() == customPrimaryColor }
+                                            Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                shape = RoundedCornerShape(50.dp)
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(
-                                                    Icons.Outlined.Colorize,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                                Text("Pick Custom Color (Interactive)")
-                                                Spacer(Modifier.weight(1f))
-                                                Box(
+                                                LazyRow(
+                                                    modifier = Modifier.weight(1f),
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    items(presetColors) { color ->
+                                                        val isSelected = customPrimaryColor == color.toArgb()
+                                                        val tones = remember(color) { materialYouSwatchTones(color) }
+                                                        val containerRadius by animateDpAsState(
+                                                            targetValue = if (isSelected) 16.dp else 24.dp,
+                                                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                                            label = "swatchRadius"
+                                                        )
+                                                        val ringWidth by animateDpAsState(
+                                                            targetValue = if (isSelected) 2.5.dp else 0.dp,
+                                                            animationSpec = tween(200),
+                                                            label = "swatchBorder"
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(48.dp)
+                                                                .clip(RoundedCornerShape(containerRadius))
+                                                                .then(
+                                                                    if (ringWidth > 0.dp) {
+                                                                        Modifier.border(
+                                                                            width = ringWidth,
+                                                                            color = MaterialTheme.colorScheme.primary,
+                                                                            shape = RoundedCornerShape(containerRadius)
+                                                                        )
+                                                                    } else Modifier
+                                                                )
+                                                                .then(
+                                                                    if (isInteractive) {
+                                                                        Modifier.clickable {
+                                                                            customPrimaryColor = color.toArgb()
+                                                                            prefs.setInt("custom_primary_color", color.toArgb())
+                                                                            hexInput = String.format("%06X", 0xFFFFFF and color.toArgb())
+                                                                            hexError = false
+                                                                            triggerRestartPrompt(scope, snackbarHostState, context)
+                                                                        }
+                                                                    } else Modifier
+                                                                )
+                                                                .padding(4.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Canvas(
+                                                                modifier = Modifier
+                                                                    .fillMaxSize()
+                                                                    .clip(CircleShape)
+                                                            ) {
+                                                                // Top half (180..360 deg): deep primary tone
+                                                                drawArc(
+                                                                    color = tones.topPrimary,
+                                                                    startAngle = 180f,
+                                                                    sweepAngle = 180f,
+                                                                    useCenter = true
+                                                                )
+                                                                // Bottom-left quadrant (90..180 deg): vibrant mid / secondary tone
+                                                                drawArc(
+                                                                    color = tones.bottomLeftMid,
+                                                                    startAngle = 90f,
+                                                                    sweepAngle = 90f,
+                                                                    useCenter = true
+                                                                )
+                                                                // Bottom-right quadrant (0..90 deg): soft pastel tertiary / container tone
+                                                                drawArc(
+                                                                    color = tones.bottomRightPastel,
+                                                                    startAngle = 0f,
+                                                                    sweepAngle = 90f,
+                                                                    useCenter = true
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(Modifier.width(10.dp))
+                                                val pickerSelected = !isPresetSelected
+                                                val pickerBorderColor = if (pickerSelected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                }
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (pickerSelected) {
+                                                        Color(customPrimaryColor).copy(alpha = 0.22f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                                    },
+                                                    border = BorderStroke(
+                                                        width = if (pickerSelected) 2.5.dp else 1.dp,
+                                                        color = pickerBorderColor
+                                                    ),
                                                     modifier = Modifier
-                                                        .size(22.dp)
+                                                        .size(48.dp)
                                                         .clip(CircleShape)
-                                                        .background(Color(customPrimaryColor))
-                                                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                                )
+                                                        .then(
+                                                            if (isInteractive) {
+                                                                Modifier.clickable { showFloatingColorPicker = true }
+                                                            } else Modifier
+                                                        )
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                                            val strokeW = 2.5.dp.toPx()
+                                                            drawCircle(
+                                                                brush = Brush.sweepGradient(
+                                                                    colors = listOf(
+                                                                        Color(0xFFE53935),
+                                                                        Color(0xFFFFB300),
+                                                                        Color(0xFF43A047),
+                                                                        Color(0xFF1E88E5),
+                                                                        Color(0xFF8E24AA),
+                                                                        Color(0xFFE53935)
+                                                                    )
+                                                                ),
+                                                                radius = (size.minDimension / 2f) - strokeW * 1.4f,
+                                                                style = Stroke(width = strokeW)
+                                                            )
+                                                        }
+                                                        Icon(
+                                                            Icons.Outlined.Colorize,
+                                                            contentDescription = "Pick Custom Color",
+                                                            tint = MaterialTheme.colorScheme.onSurface,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                             Spacer(Modifier.height(12.dp))
                                             Row(
@@ -1046,7 +1170,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                                         catch (_: Exception) { Color.Gray }
                                                     )
                                                 )
-                                                OutlinedTextField(
+                                                AnimatedTypingOutlinedTextField(
                                                     value = hexInput,
                                                     onValueChange = { v ->
                                                         hexInput = v.trimStart('#').uppercase().take(6)

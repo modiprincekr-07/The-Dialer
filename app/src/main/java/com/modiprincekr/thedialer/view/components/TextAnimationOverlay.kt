@@ -1,0 +1,1670 @@
+package com.modiprincekr.thedialer.view.components
+
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.TextAnimationConfig
+import org.koin.core.context.GlobalContext
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Safely resolves [TextAnimationConfig] reactively from [PreferenceManager] with fallback when
+ * rendered outside a Koin-injected tree.
+ */
+@Composable
+fun rememberTextAnimationConfig(overrideConfig: TextAnimationConfig? = null): TextAnimationConfig {
+    if (overrideConfig != null) return overrideConfig
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        runCatching { GlobalContext.getOrNull()?.get<PreferenceManager>() }.getOrNull()
+            ?: PreferenceManager(context)
+    }
+    val config by prefs.textAnimationConfig.collectAsState()
+    return config
+}
+
+fun textAnimEasing(curve: String): Easing = when (curve) {
+    PreferenceManager.TEXT_ANIM_CURVE_LINEAR -> LinearEasing
+    PreferenceManager.TEXT_ANIM_CURVE_SMOOTH -> FastOutSlowInEasing
+    PreferenceManager.TEXT_ANIM_CURVE_OVERSHOOT -> Easing { x ->
+        val t = x - 1f
+        (t * t * (2.7f * t + 1.7f) + 1f).coerceIn(0f, 1.25f)
+    }
+    PreferenceManager.TEXT_ANIM_CURVE_ELASTIC -> Easing { x ->
+        when {
+            x <= 0f -> 0f
+            x >= 1f -> 1f
+            else -> (2.0.pow(-9.0 * x) * sin((x * 10.0 - 0.75) * (2.0 * PI / 3.0)) + 1.0).toFloat()
+        }
+    }
+    PreferenceManager.TEXT_ANIM_CURVE_BOUNCE -> Easing { x ->
+        val n1 = 7.5625f
+        val d1 = 2.75f
+        when {
+            x < 1f / d1 -> n1 * x * x
+            x < 2f / d1 -> {
+                val t = x - 1.5f / d1
+                n1 * t * t + 0.75f
+            }
+            x < 2.5f / d1 -> {
+                val t = x - 2.25f / d1
+                n1 * t * t + 0.9375f
+            }
+            else -> {
+                val t = x - 2.625f / d1
+                n1 * t * t + 0.984375f
+            }
+        }
+    }
+    else -> CubicBezierEasing(0.22f, 1f, 0.36f, 1f) // "soft"
+}
+
+/**
+ * Coordinates particle burst arcs from the text composer into the Send button when sending.
+ */
+@Stable
+class SendButtonBurstController {
+    var sendButtonCenterInRoot by mutableStateOf<Offset?>(null)
+    var hostOriginInRoot by mutableStateOf(Offset.Zero)
+    internal val burstParticles = mutableStateListOf<AnimParticle>()
+    var burstEpoch by mutableLongStateOf(0L)
+        private set
+
+    fun triggerSendBurst(text: String) {
+        if (text.isNotEmpty()) {
+            pendingBurstText = text
+            burstEpoch++
+        }
+    }
+
+    fun emitBurstFromBoxes(
+        boxesInRoot: List<Pair<Char, Rect>>,
+        config: TextAnimationConfig,
+        tintColor: Color
+    ) {
+        if (!config.scatter || !config.burstIntoSendButton) return
+        val target = sendButtonCenterInRoot ?: return
+        val now = System.currentTimeMillis()
+        val perChar = (config.particlesPerChar / 2).coerceIn(2, 10)
+        val sampled = if (boxesInRoot.size > 18) {
+            val step = (boxesInRoot.size / 18f).coerceAtLeast(1f)
+            buildList {
+                var i = 0f
+                while (i.toInt() < boxesInRoot.size) {
+                    add(boxesInRoot[i.toInt()])
+                    i += step
+                }
+            }
+        } else {
+            boxesInRoot
+        }
+
+        sampled.forEachIndexed { idx, (ch, box) ->
+            val sx = box.center.x
+            val sy = box.center.y
+            repeat(perChar) { p ->
+                val jitterX = (Random.nextFloat() - 0.5f) * 18f
+                val jitterY = (Random.nextFloat() - 0.5f) * 18f
+                val arcLift = (Random.nextFloat() - 0.35f) * 140f
+                burstParticles.add(
+                    AnimParticle(
+                        id = burstEpoch * 1000L + idx * 32L + p,
+                        char = ch,
+                        kind = config.scatterInto,
+                        startX = sx + jitterX,
+                        startY = sy + jitterY,
+                        vx = jitterX * 3f,
+                        vy = -90f + arcLift,
+                        targetX = target.x + (Random.nextFloat() - 0.5f) * 12f,
+                        targetY = target.y + (Random.nextFloat() - 0.5f) * 12f,
+                        sizePx = 4.5f + Random.nextFloat() * 5.5f,
+                        startRot = Random.nextFloat() * 360f,
+                        rotSpeed = (Random.nextFloat() - 0.5f) * 520f,
+                        color = pickParticleColor(config.scatterInto, tintColor),
+                        startMs = now + (idx * 8L),
+                        lifetimeMs = (420L + Random.nextLong(240L)),
+                        flutterPhase = Random.nextFloat() * 6.28f
+                    )
+                )
+            }
+        }
+        burstEpoch++
+    }
+}
+
+@Composable
+fun rememberSendButtonBurstController(): SendButtonBurstController = remember { SendButtonBurstController() }
+
+fun Modifier.trackSendBurstTarget(controller: SendButtonBurstController?): Modifier {
+    if (controller == null) return this
+    return this.onGloballyPositioned { coords ->
+        val pos = coords.positionInRoot()
+        controller.sendButtonCenterInRoot = Offset(
+            pos.x + coords.size.width / 2f,
+            pos.y + coords.size.height / 2f
+        )
+    }
+}
+
+/**
+ * Attach to the outer composer / bottom bar container in chat screens so burst-into-send
+ * particles can fly unclipped across sibling icons cleanly onto the Send button.
+ */
+@Composable
+fun Modifier.drawSendBurstOverlay(controller: SendButtonBurstController?): Modifier {
+    if (controller == null) return this
+    var frameNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(controller.burstParticles.size, controller.burstEpoch) {
+        if (controller.burstParticles.isEmpty()) return@LaunchedEffect
+        while (controller.burstParticles.isNotEmpty()) {
+            withFrameMillis {
+                frameNow = System.currentTimeMillis()
+                controller.burstParticles.removeAll { frameNow - it.startMs > it.lifetimeMs }
+            }
+        }
+    }
+    return this
+        .onGloballyPositioned { coords ->
+            controller.hostOriginInRoot = coords.positionInRoot()
+        }
+        .drawWithContent {
+            drawContent()
+            if (controller.burstParticles.isNotEmpty()) {
+                val origin = controller.hostOriginInRoot
+                drawDeletionParticles(
+                    particles = controller.burstParticles,
+                    nowMs = frameNow,
+                    offsetX = -origin.x,
+                    offsetY = -origin.y
+                )
+            }
+        }
+}
+
+internal data class EnteringGlyphAnim(
+    val id: Long,
+    val index: Int,
+    val char: Char,
+    val startMs: Long,
+    val initialAngleDeg: Float
+)
+
+internal data class DeletedGhostGlyph(
+    val id: Long,
+    val char: Char,
+    val rect: Rect,
+    val fontSizePx: Float,
+    val color: Color,
+    val startMs: Long,
+    val durationMs: Long
+)
+
+internal data class AnimParticle(
+    val id: Long,
+    val char: Char,
+    val kind: String,
+    val startX: Float,
+    val startY: Float,
+    val vx: Float,
+    val vy: Float,
+    val targetX: Float?,
+    val targetY: Float?,
+    val sizePx: Float,
+    val startRot: Float,
+    val rotSpeed: Float,
+    val color: Color,
+    val startMs: Long,
+    val lifetimeMs: Long,
+    val flutterPhase: Float
+)
+
+internal data class CaretTrailSample(
+    val x: Float,
+    val topY: Float,
+    val bottomY: Float,
+    val startMs: Long,
+    val color: Color
+)
+
+private fun pickParticleColor(kind: String, baseTextColor: Color): Color = when (kind) {
+    PreferenceManager.TEXT_ANIM_SCATTER_SAKURA -> {
+        val pinks = listOf(Color(0xFFFFB7C5), Color(0xFFF48FB1), Color(0xFFFFD1DC), Color(0xFFF06292))
+        pinks[Random.nextInt(pinks.size)]
+    }
+    PreferenceManager.TEXT_ANIM_SCATTER_SNOWFLAKES -> {
+        val icy = listOf(Color(0xFFE3F2FD), Color(0xFFBBDEFB), Color.White, baseTextColor.copy(alpha = 0.85f))
+        icy[Random.nextInt(icy.size)]
+    }
+    else -> baseTextColor
+}
+
+internal fun resolveCursorColor(
+    config: TextAnimationConfig,
+    primaryColor: Color,
+    accentColor: Color,
+    nowMs: Long
+): Color = when (config.cursorColor) {
+    PreferenceManager.TEXT_ANIM_CURSOR_COLOR_THEME -> primaryColor
+    PreferenceManager.TEXT_ANIM_CURSOR_COLOR_ACCENT -> accentColor
+    else -> {
+        val hue = ((nowMs / 16f) % 360f)
+        Color.hsv(hue, 0.85f, 0.98f)
+    }
+}
+
+private fun spawnCharParticles(
+    targetList: MutableList<AnimParticle>,
+    ch: Char,
+    box: Rect,
+    config: TextAnimationConfig,
+    baseColor: Color,
+    nowMs: Long,
+    nextId: () -> Long,
+    burstTarget: Offset? = null
+) {
+    if (!config.scatter || ch.isWhitespace()) return
+    val count = config.particlesPerChar
+    repeat(count) { i ->
+        val px = box.left + Random.nextFloat() * max(6f, box.width)
+        val py = box.top + Random.nextFloat() * max(10f, box.height)
+        val angle = Random.nextFloat() * (2f * PI.toFloat())
+        val speed = when (config.scatterInto) {
+            PreferenceManager.TEXT_ANIM_SCATTER_SNOWFLAKES -> 22f + Random.nextFloat() * 48f
+            PreferenceManager.TEXT_ANIM_SCATTER_SAKURA -> 35f + Random.nextFloat() * 75f
+            PreferenceManager.TEXT_ANIM_SCATTER_FALLING_LETTERS -> 25f + Random.nextFloat() * 55f
+            else -> 45f + Random.nextFloat() * 120f
+        }
+        val vx = cos(angle) * speed
+        val vy = when (config.scatterInto) {
+            PreferenceManager.TEXT_ANIM_SCATTER_FALLING_LETTERS -> 35f + Random.nextFloat() * 65f
+            PreferenceManager.TEXT_ANIM_SCATTER_SNOWFLAKES -> 15f + Random.nextFloat() * 45f
+            PreferenceManager.TEXT_ANIM_SCATTER_SAKURA -> 10f + Random.nextFloat() * 50f
+            else -> sin(angle) * speed - 35f
+        }
+        val sizePx = when (config.scatterInto) {
+            PreferenceManager.TEXT_ANIM_SCATTER_LETTERS,
+            PreferenceManager.TEXT_ANIM_SCATTER_FALLING_LETTERS -> max(14f, box.height * 0.55f)
+            PreferenceManager.TEXT_ANIM_SCATTER_SNOWFLAKES -> 5f + Random.nextFloat() * 5f
+            PreferenceManager.TEXT_ANIM_SCATTER_SAKURA -> 5.5f + Random.nextFloat() * 6f
+            else -> 2.8f + Random.nextFloat() * 4.2f
+        }
+        val lifetime = when (config.scatterInto) {
+            PreferenceManager.TEXT_ANIM_SCATTER_SNOWFLAKES,
+            PreferenceManager.TEXT_ANIM_SCATTER_SAKURA,
+            PreferenceManager.TEXT_ANIM_SCATTER_FALLING_LETTERS -> 680L + Random.nextLong(260L)
+            else -> 460L + Random.nextLong(240L)
+        }
+        targetList.add(
+            AnimParticle(
+                id = nextId() + i,
+                char = ch,
+                kind = config.scatterInto,
+                startX = px,
+                startY = py,
+                vx = vx,
+                vy = vy,
+                targetX = if (config.burstIntoSendButton) burstTarget?.x else null,
+                targetY = if (config.burstIntoSendButton) burstTarget?.y else null,
+                sizePx = sizePx,
+                startRot = Random.nextFloat() * 360f,
+                rotSpeed = (Random.nextFloat() - 0.5f) * 440f,
+                color = pickParticleColor(config.scatterInto, baseColor),
+                startMs = nowMs,
+                lifetimeMs = lifetime,
+                flutterPhase = Random.nextFloat() * 6.28f
+            )
+        )
+    }
+}
+
+internal fun DrawScope.drawDeletionParticles(
+    particles: List<AnimParticle>,
+    nowMs: Long,
+    offsetX: Float = 0f,
+    offsetY: Float = 0f
+) {
+    if (particles.isEmpty()) return
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    for (p in particles) {
+        val elapsed = nowMs - p.startMs
+        if (elapsed < 0L || elapsed >= p.lifetimeMs) continue
+        val t = (elapsed.toFloat() / p.lifetimeMs.toFloat()).coerceIn(0f, 1f)
+        val alpha = (1f - t * t).coerceIn(0f, 1f)
+        val sec = elapsed / 1000f
+
+        val posX: Float
+        val posY: Float
+        if (p.targetX != null && p.targetY != null) {
+            val u = (t * 1.12f).coerceIn(0f, 1f)
+            val easedU = u * u * (3f - 2f * u)
+            val midX = (p.startX + p.targetX) * 0.5f + p.vx * 0.25f
+            val midY = (p.startY + p.targetY) * 0.5f - 65f + sin(p.flutterPhase) * 35f
+            val inv = 1f - easedU
+            posX = inv * inv * p.startX + 2f * inv * easedU * midX + easedU * easedU * p.targetX + offsetX
+            posY = inv * inv * p.startY + 2f * inv * easedU * midY + easedU * easedU * p.targetY + offsetY
+        } else {
+            val flutter = when (p.kind) {
+                PreferenceManager.TEXT_ANIM_SCATTER_SNOWFLAKES,
+                PreferenceManager.TEXT_ANIM_SCATTER_SAKURA -> sin(p.flutterPhase + sec * 6f) * 16f
+                else -> 0f
+            }
+            val gravity = when (p.kind) {
+                PreferenceManager.TEXT_ANIM_SCATTER_FALLING_LETTERS -> 380f
+                PreferenceManager.TEXT_ANIM_SCATTER_SNOWFLAKES -> 55f
+                PreferenceManager.TEXT_ANIM_SCATTER_SAKURA -> 45f
+                PreferenceManager.TEXT_ANIM_SCATTER_DUST -> 110f
+                else -> 160f
+            }
+            posX = p.startX + p.vx * sec + flutter + offsetX
+            posY = p.startY + p.vy * sec + 0.5f * gravity * sec * sec + offsetY
+        }
+
+        val scale = (1f - t * 0.45f).coerceAtLeast(0.25f)
+        val rot = p.startRot + p.rotSpeed * sec
+        val drawCol = p.color.copy(alpha = (alpha * 0.92f).coerceIn(0f, 1f))
+
+        when (p.kind) {
+            PreferenceManager.TEXT_ANIM_SCATTER_SNOWFLAKES -> {
+                val r = p.sizePx * scale
+                rotate(degrees = rot, pivot = Offset(posX, posY)) {
+                    for (k in 0 until 3) {
+                        val a = (k * 60.0 * PI / 180.0).toFloat()
+                        val dx = cos(a) * r
+                        val dy = sin(a) * r
+                        drawLine(
+                            color = drawCol,
+                            start = Offset(posX - dx, posY - dy),
+                            end = Offset(posX + dx, posY + dy),
+                            strokeWidth = 1.4f
+                        )
+                    }
+                }
+            }
+            PreferenceManager.TEXT_ANIM_SCATTER_SAKURA -> {
+                val r = p.sizePx * scale
+                rotate(degrees = rot, pivot = Offset(posX, posY)) {
+                    val petal = Path().apply {
+                        moveTo(posX, posY - r)
+                        cubicTo(posX + r * 0.95f, posY - r * 0.35f, posX + r * 0.65f, posY + r * 0.85f, posX, posY + r)
+                        cubicTo(posX - r * 0.65f, posY + r * 0.85f, posX - r * 0.95f, posY - r * 0.35f, posX, posY - r)
+                        close()
+                    }
+                    drawPath(path = petal, color = drawCol)
+                }
+            }
+            PreferenceManager.TEXT_ANIM_SCATTER_LETTERS,
+            PreferenceManager.TEXT_ANIM_SCATTER_FALLING_LETTERS -> {
+                drawIntoCanvas { canvas ->
+                    textPaint.color = drawCol.toArgb()
+                    textPaint.textSize = (p.sizePx * scale).coerceAtLeast(10f)
+                    textPaint.typeface = Typeface.DEFAULT
+                    canvas.nativeCanvas.save()
+                    canvas.nativeCanvas.rotate(rot, posX, posY)
+                    canvas.nativeCanvas.drawText(p.char.toString(), posX, posY, textPaint)
+                    canvas.nativeCanvas.restore()
+                }
+            }
+            else -> {
+                drawCircle(
+                    color = drawCol,
+                    radius = (p.sizePx * scale).coerceAtLeast(1.2f),
+                    center = Offset(posX, posY)
+                )
+            }
+        }
+    }
+}
+
+internal fun DrawScope.drawEnteringGlyphs(
+    entering: List<EnteringGlyphAnim>,
+    layoutResult: TextLayoutResult,
+    text: String,
+    textColor: Color,
+    fontSizePx: Float,
+    config: TextAnimationConfig,
+    nowMs: Long
+) {
+    if (entering.isEmpty() || text.isEmpty()) return
+    val easing = textAnimEasing(config.curve)
+    val duration = config.characterDurationMs.toFloat().coerceAtLeast(60f)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.DEFAULT
+    }
+
+    for (item in entering) {
+        if (item.index < 0 || item.index >= text.length) continue
+        if (text[item.index] != item.char) continue
+        val elapsed = (nowMs - item.startMs).coerceAtLeast(0L)
+        if (elapsed >= duration) continue
+        val rawT = (elapsed.toFloat() / duration).coerceIn(0f, 1f)
+        val p = easing.transform(rawT)
+
+        val box = runCatching { layoutResult.getBoundingBox(item.index) }.getOrNull() ?: continue
+        if (box.width <= 0f && box.height <= 0f) continue
+
+        val slideY = if (config.slideFromAbove) -(1f - p) * (box.height * 0.55f) else 0f
+        val scale = if (config.growFromPoint) (0.22f + 0.78f * p).coerceIn(0.15f, 1.35f) else 1f
+        val rot = if (config.rotateIn) (1f - p) * item.initialAngleDeg else 0f
+        val alpha = (0.15f + 0.85f * rawT.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+        val blurPx = if (config.fromBlur) (1f - rawT) * 9f else 0f
+
+        val cx = box.center.x
+        val cy = box.center.y + slideY
+        val baseline = runCatching {
+            val line = layoutResult.getLineForOffset(item.index)
+            layoutResult.getLineBaseline(line)
+        }.getOrElse { box.bottom - fontSizePx * 0.18f }
+
+        drawIntoCanvas { canvas ->
+            paint.color = textColor.copy(alpha = alpha).toArgb()
+            paint.textSize = fontSizePx
+            paint.maskFilter = if (blurPx > 0.75f) {
+                BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+            } else {
+                null
+            }
+            canvas.nativeCanvas.save()
+            canvas.nativeCanvas.translate(cx, cy)
+            canvas.nativeCanvas.rotate(rot)
+            canvas.nativeCanvas.scale(scale, scale)
+            canvas.nativeCanvas.translate(-cx, -box.center.y)
+            canvas.nativeCanvas.drawText(item.char.toString(), box.left, baseline, paint)
+            canvas.nativeCanvas.restore()
+            paint.maskFilter = null
+        }
+    }
+}
+
+internal fun DrawScope.drawDeletedGhostGlyphs(
+    ghosts: List<DeletedGhostGlyph>,
+    nowMs: Long
+) {
+    if (ghosts.isEmpty()) return
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    for (g in ghosts) {
+        val elapsed = nowMs - g.startMs
+        if (elapsed < 0L || elapsed >= g.durationMs) continue
+        val t = (elapsed.toFloat() / g.durationMs.toFloat()).coerceIn(0f, 1f)
+        val alpha = (1f - t).pow(1.4f).coerceIn(0f, 1f)
+        val yOffset = -t * 10f
+        val scale = (1f - t * 0.2f).coerceAtLeast(0.75f)
+
+        drawIntoCanvas { canvas ->
+            paint.color = g.color.copy(alpha = alpha).toArgb()
+            paint.textSize = g.fontSizePx
+            canvas.nativeCanvas.save()
+            canvas.nativeCanvas.translate(g.rect.center.x, g.rect.center.y + yOffset)
+            canvas.nativeCanvas.scale(scale, scale)
+            canvas.nativeCanvas.translate(-g.rect.center.x, -g.rect.center.y)
+            canvas.nativeCanvas.drawText(
+                g.char.toString(),
+                g.rect.left,
+                g.rect.bottom - g.fontSizePx * 0.18f,
+                paint
+            )
+            canvas.nativeCanvas.restore()
+        }
+    }
+}
+
+internal fun DrawScope.drawLiquidSelection(
+    layoutResult: TextLayoutResult,
+    selection: TextRange,
+    cursorColor: Color,
+    config: TextAnimationConfig,
+    nowMs: Long
+) {
+    if (selection.collapsed) return
+    val start = min(selection.start, selection.end)
+    val end = max(selection.start, selection.end)
+    if (start >= end || end > layoutResult.layoutInput.text.length) return
+
+    val pulse = if (config.liquidSelection) 0.96f + 0.04f * sin(nowMs / 260f) else 1f
+    val startLine = layoutResult.getLineForOffset(start)
+    val endLine = layoutResult.getLineForOffset(end)
+    for (line in startLine..endLine) {
+        val lineStartOffset = max(start, layoutResult.getLineStart(line))
+        val lineEndOffset = min(end, layoutResult.getLineEnd(line, visibleEnd = true))
+        val leftX = layoutResult.getHorizontalPosition(lineStartOffset, usePrimaryDirection = true)
+        val rightX = layoutResult.getHorizontalPosition(lineEndOffset, usePrimaryDirection = true)
+        val top = layoutResult.getLineTop(line) + 2f
+        val bottom = layoutResult.getLineBottom(line) - 2f
+        val rectLeft = min(leftX, rightX)
+        val rectW = abs(rightX - leftX).coerceAtLeast(8f)
+        val radius = if (config.liquidSelection) 9.dp.toPx() * pulse else 3.dp.toPx()
+        drawRoundRect(
+            color = cursorColor.copy(alpha = if (config.liquidSelection) 0.26f else 0.22f),
+            topLeft = Offset(rectLeft - 2f, top),
+            size = Size(rectW + 4f, max(12f, bottom - top)),
+            cornerRadius = CornerRadius(radius, radius)
+        )
+        if (config.liquidSelection) {
+            drawRoundRect(
+                color = cursorColor.copy(alpha = 0.55f),
+                topLeft = Offset(rectLeft - 2f, top),
+                size = Size(rectW + 4f, max(12f, bottom - top)),
+                cornerRadius = CornerRadius(radius, radius),
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+        }
+    }
+}
+
+internal fun DrawScope.drawAnimatedCaretAndTrail(
+    caretX: Float,
+    caretTop: Float,
+    caretBottom: Float,
+    velocityX: Float,
+    charWidthHintPx: Float,
+    trailPoints: List<CaretTrailSample>,
+    cursorColor: Color,
+    config: TextAnimationConfig,
+    lastEditMs: Long,
+    nowMs: Long
+) {
+    // 1. Optional Cursor Trail
+    if (config.cursorTrail && trailPoints.isNotEmpty()) {
+        for (pt in trailPoints) {
+            val age = nowMs - pt.startMs
+            if (age < 0L || age > 280L) continue
+            val ratio = (1f - age / 280f).coerceIn(0f, 1f)
+            val w = 2.dp.toPx() * ratio
+            drawRoundRect(
+                color = pt.color.copy(alpha = 0.32f * ratio),
+                topLeft = Offset(pt.x - w / 2f, pt.topY + 2f),
+                size = Size(w.coerceAtLeast(1f), max(8f, pt.bottomY - pt.topY - 4f)),
+                cornerRadius = CornerRadius(w, w)
+            )
+        }
+    }
+
+    // 2. Blinking Opacity (paused briefly right after typing)
+    val msSinceEdit = (nowMs - lastEditMs).coerceAtLeast(0L)
+    val blinkAlpha = if (msSinceEdit < 420L) {
+        1f
+    } else {
+        val phase = ((msSinceEdit - 420L) % 1000L) / 1000f
+        if (config.softBlinking) {
+            0.22f + 0.78f * (0.5f + 0.5f * cos(phase * 2f * PI.toFloat()))
+        } else {
+            if (phase < 0.5f) 1f else 0f
+        }
+    }
+    if (blinkAlpha <= 0.02f) return
+
+    val h = max(14f, caretBottom - caretTop)
+    val speedStretch = if (config.liquidCursor) (abs(velocityX) / 28f).coerceIn(0f, 10.dp.toPx()) else 0f
+    val col = cursorColor.copy(alpha = blinkAlpha)
+
+    when (config.cursorShape) {
+        PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_THIN -> {
+            val w = 1.3.dp.toPx() + speedStretch * 0.45f
+            val squeezeH = h - speedStretch * 0.25f
+            val yTop = caretTop + (h - squeezeH) / 2f
+            drawRoundRect(
+                color = col,
+                topLeft = Offset(caretX - w / 2f, yTop),
+                size = Size(w, squeezeH),
+                cornerRadius = CornerRadius(w, w)
+            )
+        }
+        PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BOLD -> {
+            val w = 3.8.dp.toPx() + speedStretch * 0.65f
+            val squeezeH = h - speedStretch * 0.35f
+            val yTop = caretTop + (h - squeezeH) / 2f
+            drawRoundRect(
+                color = col,
+                topLeft = Offset(caretX - w / 2f, yTop),
+                size = Size(w, squeezeH),
+                cornerRadius = CornerRadius(w, w)
+            )
+        }
+        PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BLOCK -> {
+            val w = max(charWidthHintPx, 10.dp.toPx()) + speedStretch * 0.5f
+            drawRoundRect(
+                color = cursorColor.copy(alpha = blinkAlpha * 0.36f),
+                topLeft = Offset(caretX, caretTop + 1f),
+                size = Size(w, max(12f, h - 2f)),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+            )
+            drawRoundRect(
+                color = col.copy(alpha = blinkAlpha * 0.7f),
+                topLeft = Offset(caretX, caretTop + 1f),
+                size = Size(w, max(12f, h - 2f)),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                style = Stroke(width = 1.4.dp.toPx())
+            )
+        }
+        PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_UNDERLINE -> {
+            val w = max(charWidthHintPx * 1.05f, 12.dp.toPx()) + speedStretch * 0.6f
+            val barH = 2.6.dp.toPx()
+            if (config.liquidCursor) {
+                drawRoundRect(
+                    color = cursorColor.copy(alpha = blinkAlpha * 0.26f),
+                    topLeft = Offset(caretX - 1.dp.toPx(), caretBottom - barH - 1.dp.toPx()),
+                    size = Size(w + 2.dp.toPx(), barH + 2.dp.toPx()),
+                    cornerRadius = CornerRadius(barH, barH)
+                )
+            }
+            drawRoundRect(
+                color = col,
+                topLeft = Offset(caretX, caretBottom - barH),
+                size = Size(w, barH),
+                cornerRadius = CornerRadius(barH, barH)
+            )
+        }
+        else -> { // "normal"
+            val w = 2.2.dp.toPx() + speedStretch * 0.55f
+            val squeezeH = h - speedStretch * 0.3f
+            val yTop = caretTop + (h - squeezeH) / 2f
+            if (config.liquidCursor && speedStretch > 0.5f) {
+                drawRoundRect(
+                    color = cursorColor.copy(alpha = blinkAlpha * 0.22f),
+                    topLeft = Offset(caretX - w, yTop - 1.dp.toPx()),
+                    size = Size(w * 2f, squeezeH + 2.dp.toPx()),
+                    cornerRadius = CornerRadius(w, w)
+                )
+            }
+            drawRoundRect(
+                color = col,
+                topLeft = Offset(caretX - w / 2f, yTop),
+                size = Size(w, squeezeH),
+                cornerRadius = CornerRadius(w, w)
+            )
+        }
+    }
+}
+
+private class MaskIndicesVisualTransformation(
+    private val base: VisualTransformation,
+    private val maskedIndices: Set<Int>
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val baseTransformed = base.filter(text)
+        if (maskedIndices.isEmpty()) return baseTransformed
+        val origLen = baseTransformed.text.length
+        val styled = buildAnnotatedString {
+            append(baseTransformed.text)
+            for (rawIdx in maskedIndices) {
+                val mappedIdx = runCatching { baseTransformed.offsetMapping.originalToTransformed(rawIdx) }.getOrElse { rawIdx }
+                if (mappedIdx in 0 until origLen) {
+                    addStyle(SpanStyle(color = Color.Transparent), mappedIdx, mappedIdx + 1)
+                }
+            }
+        }
+        return TransformedText(styled, baseTransformed.offsetMapping)
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is MaskIndicesVisualTransformation) return false
+        return base == other.base && maskedIndices == other.maskedIndices
+    }
+
+    override fun hashCode(): Int = 31 * base.hashCode() + maskedIndices.hashCode()
+}
+
+/**
+ * Full pixel-exact per-character Text Animation wrapper around [BasicTextField] (`String` state).
+ */
+@Composable
+fun AnimatedTypingBasicTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
+    interactionSource: MutableInteractionSource? = null,
+    sendBurstController: SendButtonBurstController? = null,
+    animConfigOverride: TextAnimationConfig? = null,
+    decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit = { it() }
+) {
+    var tfv by remember { mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length))) }
+    LaunchedEffect(value) {
+        if (value != tfv.text) {
+            val prevCursor = tfv.selection.start.coerceIn(0, value.length)
+            val newCursor = if (value.isEmpty()) 0 else value.length.coerceAtMost(prevCursor + max(0, value.length - tfv.text.length))
+            tfv = TextFieldValue(
+                text = value,
+                selection = TextRange(if (value.length > tfv.text.length && tfv.text.isEmpty()) value.length else newCursor)
+            )
+        }
+    }
+    AnimatedTypingBasicTextField(
+        value = tfv,
+        onValueChange = { updated ->
+            tfv = updated
+            if (updated.text != value) {
+                onValueChange(updated.text)
+            }
+        },
+        modifier = modifier,
+        enabled = enabled,
+        readOnly = readOnly,
+        textStyle = textStyle,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        singleLine = singleLine,
+        maxLines = maxLines,
+        minLines = minLines,
+        visualTransformation = visualTransformation,
+        onTextLayout = onTextLayout,
+        interactionSource = interactionSource,
+        sendBurstController = sendBurstController,
+        animConfigOverride = animConfigOverride,
+        decorationBox = decorationBox
+    )
+}
+
+/**
+ * Full pixel-exact per-character Text Animation wrapper around [BasicTextField] ([TextFieldValue] state).
+ */
+@Composable
+fun AnimatedTypingBasicTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
+    interactionSource: MutableInteractionSource? = null,
+    sendBurstController: SendButtonBurstController? = null,
+    animConfigOverride: TextAnimationConfig? = null,
+    decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit = { it() }
+) {
+    val config = rememberTextAnimationConfig(animConfigOverride)
+    val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+    val isFocused by resolvedInteraction.collectIsFocusedAsState()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val accentColor = MaterialTheme.colorScheme.tertiary
+    val resolvedTextColor = if (textStyle.color != Color.Unspecified) textStyle.color else MaterialTheme.colorScheme.onSurface
+    val fontSizePx = with(density) { (if (textStyle.fontSize.value > 0f) textStyle.fontSize else 16.sp).toPx() }
+
+    var latestLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var lastText by remember { mutableStateOf(value.text) }
+    var lastLayoutSnapshot by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var innerOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var nextAnimId by remember { mutableLongStateOf(1L) }
+
+    val enteringGlyphs = remember { mutableStateListOf<EnteringGlyphAnim>() }
+    val deletedGhosts = remember { mutableStateListOf<DeletedGhostGlyph>() }
+    val particles = remember { mutableStateListOf<AnimParticle>() }
+    val trailPoints = remember { mutableStateListOf<CaretTrailSample>() }
+
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastEditMs by remember { mutableLongStateOf(0L) }
+    var animCaretX by remember { mutableStateOf<Float?>(null) }
+    var animCaretTop by remember { mutableStateOf<Float?>(null) }
+    var animCaretBottom by remember { mutableStateOf<Float?>(null) }
+    var caretVelX by remember { mutableStateOf(0f) }
+
+    // Detect Send button burst trigger while layout snapshot still has character boxes
+    val lastBurstEpoch = remember { mutableLongStateOf(sendBurstController?.burstEpoch ?: 0L) }
+    if (sendBurstController != null && sendBurstController.burstEpoch != lastBurstEpoch.longValue) {
+        lastBurstEpoch.longValue = sendBurstController.burstEpoch
+    }
+
+    // Track edits for per-char entrance, deletion ghosts/particles, send burst & haptics
+    LaunchedEffect(value.text) {
+        val oldText = lastText
+        val newText = value.text
+        if (oldText == newText) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        lastEditMs = now
+
+        val minLen = min(oldText.length, newText.length)
+        var prefix = 0
+        while (prefix < minLen && oldText[prefix] == newText[prefix]) prefix++
+        var suffix = 0
+        val maxSuffix = minLen - prefix
+        while (suffix < maxSuffix && oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]) {
+            suffix++
+        }
+
+        val removedLen = oldText.length - prefix - suffix
+        val addedLen = newText.length - prefix - suffix
+
+        // Haptic feedback
+        if (config.hapticFeedback && (addedLen > 0 || removedLen > 0)) {
+            runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        }
+
+        // Entering chars
+        val charAnimEnabled = config.fromBlur || config.slideFromAbove || config.growFromPoint || config.rotateIn
+        if (addedLen > 0 && charAnimEnabled && visualTransformation == VisualTransformation.None) {
+            val startIdx = prefix
+            val endIdx = newText.length - suffix
+            for (idx in startIdx until endIdx) {
+                val id = nextAnimId++
+                enteringGlyphs.add(
+                    EnteringGlyphAnim(
+                        id = id,
+                        index = idx,
+                        char = newText[idx],
+                        startMs = now,
+                        initialAngleDeg = if (id % 2L == 0L) 20f else -20f
+                    )
+                )
+            }
+        }
+
+        // Deleted chars -> check if this was triggered by Send burst vs normal backspace
+        val wasClearedBySend = newText.isEmpty() && oldText.isNotEmpty() &&
+            sendBurstController != null &&
+            sendBurstController.pendingBurstText.isNotEmpty() &&
+            config.scatter && config.burstIntoSendButton
+
+        val oldLayout = lastLayoutSnapshot ?: latestLayout
+        if (removedLen > 0 && oldLayout != null) {
+            val endDel = oldText.length - suffix
+            if (wasClearedBySend && sendBurstController != null) {
+                val boxes = buildList {
+                    for (idx in prefix until endDel) {
+                        if (idx < oldLayout.layoutInput.text.length && !oldText[idx].isWhitespace()) {
+                            val b = runCatching { oldLayout.getBoundingBox(idx) }.getOrNull() ?: continue
+                            add(oldText[idx] to Rect(b.left + innerOriginInRoot.x, b.top + innerOriginInRoot.y, b.right + innerOriginInRoot.x, b.bottom + innerOriginInRoot.y))
+                        }
+                    }
+                }
+                sendBurstController.emitBurstFromBoxes(boxes, config, resolvedTextColor)
+                sendBurstController.pendingBurstText = ""
+            } else {
+                val sendLocalTarget = sendBurstController?.sendButtonCenterInRoot?.let {
+                    Offset(it.x - innerOriginInRoot.x, it.y - innerOriginInRoot.y)
+                }
+                for (idx in prefix until endDel) {
+                    if (idx < oldLayout.layoutInput.text.length) {
+                        val b = runCatching { oldLayout.getBoundingBox(idx) }.getOrNull() ?: continue
+                        val ch = oldText[idx]
+                        if (config.fadeOut && !ch.isWhitespace()) {
+                            deletedGhosts.add(
+                                DeletedGhostGlyph(
+                                    id = nextAnimId++,
+                                    char = ch,
+                                    rect = b,
+                                    fontSizePx = fontSizePx,
+                                    color = resolvedTextColor,
+                                    startMs = now,
+                                    durationMs = (config.characterDurationMs * 0.9f).toLong().coerceAtLeast(140L)
+                                )
+                            )
+                        }
+                        spawnCharParticles(
+                            targetList = particles,
+                            ch = ch,
+                            box = b,
+                            config = config,
+                            baseColor = resolvedTextColor,
+                            nowMs = now,
+                            nextId = { nextAnimId++ },
+                            burstTarget = if (particles.size < 36) sendLocalTarget else null
+                        )
+                    }
+                }
+            }
+        }
+
+        lastText = newText
+    }
+
+    val activeMaskedIndices = remember(enteringGlyphs.size, nowMs, config.characterDurationMs) {
+        enteringGlyphs.filter { nowMs - it.startMs < config.characterDurationMs }.map { it.index }.toSet()
+    }
+    val effectiveVisualTransform = remember(visualTransformation, activeMaskedIndices) {
+        if (activeMaskedIndices.isEmpty() || visualTransformation != VisualTransformation.None) {
+            visualTransformation
+        } else {
+            MaskIndicesVisualTransformation(visualTransformation, activeMaskedIndices)
+        }
+    }
+
+    val hasActiveAnims = enteringGlyphs.isNotEmpty() ||
+        deletedGhosts.isNotEmpty() ||
+        particles.isNotEmpty() ||
+        trailPoints.isNotEmpty() ||
+        isFocused
+
+    LaunchedEffect(hasActiveAnims, config.cursorSpeed, config.smoothCursor, config.cursorColor) {
+        if (!hasActiveAnims) return@LaunchedEffect
+        var prevTick = System.currentTimeMillis()
+        while (hasActiveAnims) {
+            withFrameMillis {
+                val t = System.currentTimeMillis()
+                val dtMs = (t - prevTick).coerceIn(1L, 50L)
+                prevTick = t
+                nowMs = t
+
+                val charDur = config.characterDurationMs.toLong()
+                enteringGlyphs.removeAll { t - it.startMs >= charDur }
+                deletedGhosts.removeAll { t - it.startMs >= it.durationMs }
+                particles.removeAll { t - it.startMs >= it.lifetimeMs }
+                trailPoints.removeAll { t - it.startMs >= 280L }
+
+                val layout = latestLayout
+                if (layout != null && isFocused) {
+                    val safeIdx = value.selection.start.coerceIn(0, layout.layoutInput.text.length)
+                    val targetRect = runCatching { layout.getCursorRect(safeIdx) }.getOrNull()
+                    if (targetRect != null) {
+                        val tx = targetRect.left
+                        val tt = targetRect.top
+                        val tb = targetRect.bottom
+                        val prevX = animCaretX
+                        if (prevX == null || !config.smoothCursor) {
+                            animCaretX = tx
+                            animCaretTop = tt
+                            animCaretBottom = tb
+                            caretVelX = 0f
+                        } else {
+                            val lerpFactor = (dtMs.toFloat() / config.cursorDurationMs.toFloat().coerceAtLeast(16f) * 2.2f).coerceIn(0.18f, 1f)
+                            val nextX = prevX + (tx - prevX) * lerpFactor
+                            caretVelX = nextX - prevX
+                            if (config.cursorTrail && abs(caretVelX) > 2.2f) {
+                                trailPoints.add(
+                                    CaretTrailSample(
+                                        x = nextX,
+                                        topY = animCaretTop ?: tt,
+                                        bottomY = animCaretBottom ?: tb,
+                                        startMs = t,
+                                        color = resolveCursorColor(config, primaryColor, accentColor, t)
+                                    )
+                                )
+                            }
+                            animCaretX = nextX
+                            animCaretTop = (animCaretTop ?: tt) + (tt - (animCaretTop ?: tt)) * lerpFactor
+                            animCaretBottom = (animCaretBottom ?: tb) + (tb - (animCaretBottom ?: tb)) * lerpFactor
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    BasicTextField(
+        value = value,
+        onValueChange = { updated ->
+            if (updated.selection != value.selection) {
+                lastEditMs = System.currentTimeMillis()
+            }
+            onValueChange(updated)
+        },
+        modifier = modifier,
+        enabled = enabled,
+        readOnly = readOnly,
+        textStyle = textStyle,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        singleLine = singleLine,
+        maxLines = maxLines,
+        minLines = minLines,
+        visualTransformation = effectiveVisualTransform,
+        onTextLayout = { res ->
+            latestLayout = res
+            if (res.layoutInput.text.text == lastText) {
+                lastLayoutSnapshot = res
+            }
+            onTextLayout(res)
+        },
+        interactionSource = resolvedInteraction,
+        cursorBrush = SolidColor(Color.Transparent),
+        decorationBox = { rawInner ->
+            val wrappedInner: @Composable () -> Unit = {
+                Box(
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            innerOriginInRoot = coords.positionInRoot()
+                        }
+                        .drawWithContent {
+                            latestLayout?.let { layout ->
+                                if (!value.selection.collapsed) {
+                                    val cColor = resolveCursorColor(config, primaryColor, accentColor, nowMs)
+                                    drawLiquidSelection(layout, value.selection, cColor, config, nowMs)
+                                }
+                            }
+                            drawContent()
+                            latestLayout?.let { layout ->
+                                if (enteringGlyphs.isNotEmpty()) {
+                                    drawEnteringGlyphs(enteringGlyphs, layout, value.text, resolvedTextColor, fontSizePx, config, nowMs)
+                                }
+                                if (deletedGhosts.isNotEmpty()) {
+                                    drawDeletedGhostGlyphs(deletedGhosts, nowMs)
+                                }
+                                if (particles.isNotEmpty()) {
+                                    drawDeletionParticles(particles, nowMs)
+                                }
+                                if (isFocused) {
+                                    val cColor = resolveCursorColor(config, primaryColor, accentColor, nowMs)
+                                    val safeIdx = value.selection.start.coerceIn(0, layout.layoutInput.text.length)
+                                    val fallbackRect = runCatching { layout.getCursorRect(safeIdx) }.getOrNull()
+                                    val cx = (animCaretX ?: fallbackRect?.left ?: 0f).coerceIn(0f, max(0f, size.width - 2f))
+                                    val ct = animCaretTop ?: fallbackRect?.top ?: 2f
+                                    val cb = animCaretBottom ?: fallbackRect?.bottom ?: max(ct + fontSizePx, size.height - 2f)
+                                    drawAnimatedCaretAndTrail(
+                                        caretX = cx,
+                                        caretTop = ct,
+                                        caretBottom = cb,
+                                        velocityX = caretVelX,
+                                        charWidthHintPx = fontSizePx * 0.56f,
+                                        trailPoints = trailPoints,
+                                        cursorColor = cColor,
+                                        config = config,
+                                        lastEditMs = lastEditMs,
+                                        nowMs = nowMs
+                                    )
+                                }
+                            }
+                        }
+                ) {
+                    rawInner()
+                }
+            }
+            decorationBox(wrappedInner)
+        }
+    )
+}
+
+/**
+ * Drop-in Material 3 [TextField] wrapper adding Text Animation entrance shimmer, deletion particles,
+ * haptic ticks, and liquid/rainbow cursor halo without altering M3 decoration behavior.
+ */
+@Composable
+fun AnimatedTypingTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    prefix: @Composable (() -> Unit)? = null,
+    suffix: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    interactionSource: MutableInteractionSource? = null,
+    shape: Shape = TextFieldDefaults.shape,
+    colors: TextFieldColors = TextFieldDefaults.colors()
+) {
+    val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+    val isFocused by resolvedInteraction.collectIsFocusedAsState()
+    AnimatedTypingFieldOverlay(
+        text = value,
+        isFocused = isFocused,
+        textStyle = textStyle,
+        hasLeadingIcon = leadingIcon != null,
+        hasLabel = label != null
+    ) { animMod ->
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier.then(animMod),
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = textStyle,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            prefix = prefix,
+            suffix = suffix,
+            supportingText = supportingText,
+            isError = isError,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            interactionSource = resolvedInteraction,
+            shape = shape,
+            colors = colors
+        )
+    }
+}
+
+/**
+ * Drop-in Material 3 [OutlinedTextField] wrapper adding Text Animation deletion particles,
+ * typing haptics, and liquid/rainbow caret feedback while keeping all M3 outline/label/password features intact.
+ */
+@Composable
+fun AnimatedTypingOutlinedTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    prefix: @Composable (() -> Unit)? = null,
+    suffix: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    interactionSource: MutableInteractionSource? = null,
+    shape: Shape = OutlinedTextFieldDefaults.shape,
+    colors: TextFieldColors = OutlinedTextFieldDefaults.colors()
+) {
+    val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+    val isFocused by resolvedInteraction.collectIsFocusedAsState()
+    AnimatedTypingFieldOverlay(
+        text = value,
+        isFocused = isFocused,
+        textStyle = textStyle,
+        hasLeadingIcon = leadingIcon != null,
+        hasLabel = label != null
+    ) { animMod ->
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier.then(animMod),
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = textStyle,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            prefix = prefix,
+            suffix = suffix,
+            supportingText = supportingText,
+            isError = isError,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            interactionSource = resolvedInteraction,
+            shape = shape,
+            colors = colors
+        )
+    }
+}
+
+/**
+ * [TextFieldValue] overload of [AnimatedTypingOutlinedTextField].
+ */
+@Composable
+fun AnimatedTypingOutlinedTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    prefix: @Composable (() -> Unit)? = null,
+    suffix: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    interactionSource: MutableInteractionSource? = null,
+    shape: Shape = OutlinedTextFieldDefaults.shape,
+    colors: TextFieldColors = OutlinedTextFieldDefaults.colors()
+) {
+    val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+    val isFocused by resolvedInteraction.collectIsFocusedAsState()
+    AnimatedTypingFieldOverlay(
+        text = value.text,
+        isFocused = isFocused,
+        textStyle = textStyle,
+        hasLeadingIcon = leadingIcon != null,
+        hasLabel = label != null
+    ) { animMod ->
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier.then(animMod),
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = textStyle,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            prefix = prefix,
+            suffix = suffix,
+            supportingText = supportingText,
+            isError = isError,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            interactionSource = resolvedInteraction,
+            shape = shape,
+            colors = colors
+        )
+    }
+}
+
+@Composable
+private fun AnimatedTypingFieldOverlay(
+    text: String,
+    isFocused: Boolean,
+    textStyle: TextStyle,
+    hasLeadingIcon: Boolean,
+    hasLabel: Boolean,
+    content: @Composable (Modifier) -> Unit
+) {
+    val config = rememberTextAnimationConfig()
+    val haptic = LocalHapticFeedback.current
+    val textMeasurer = rememberTextMeasurer()
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val accentColor = MaterialTheme.colorScheme.tertiary
+    val inkColor = if (textStyle.color != Color.Unspecified) textStyle.color else MaterialTheme.colorScheme.onSurface
+
+    var prevText by remember { mutableStateOf(text) }
+    var nextId by remember { mutableLongStateOf(1L) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastPopMs by remember { mutableLongStateOf(0L) }
+    var popPoint by remember { mutableStateOf(Offset.Zero) }
+    var boxWidthPx by remember { mutableStateOf(300f) }
+    var boxHeightPx by remember { mutableStateOf(56f) }
+    val particles = remember { mutableStateListOf<AnimParticle>() }
+
+    LaunchedEffect(text) {
+        if (text == prevText) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val old = prevText
+        prevText = text
+
+        if (config.hapticFeedback) {
+            runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        }
+
+        val lastLine = text.substringAfterLast('\n')
+        val measured = runCatching {
+            textMeasurer.measure(AnnotatedString(lastLine.ifEmpty { " " }), style = textStyle)
+        }.getOrNull()
+        val densityScale = 3f
+        val startOffsetPx = (if (hasLeadingIcon) 48f else 16f) * densityScale
+        val rawX = startOffsetPx + (measured?.size?.width?.toFloat() ?: 0f)
+        val cx = rawX.coerceIn(startOffsetPx, max(startOffsetPx + 8f, boxWidthPx - 48f))
+        val cy = if (hasLabel) boxHeightPx * 0.54f else boxHeightPx * 0.50f
+
+        if (text.length > old.length) {
+            lastPopMs = now
+            popPoint = Offset(cx, cy)
+        } else if (text.length < old.length && old.isNotEmpty()) {
+            val removed = old.takeLast((old.length - text.length).coerceAtMost(4))
+            removed.forEachIndexed { idx, ch ->
+                spawnCharParticles(
+                    targetList = particles,
+                    ch = ch,
+                    box = Rect(cx - idx * 8f, cy - 12f, cx + 10f, cy + 14f),
+                    config = config,
+                    baseColor = inkColor,
+                    nowMs = now,
+                    nextId = { nextId++ }
+                )
+            }
+        }
+    }
+
+    val animateLoop = particles.isNotEmpty() || (nowMs - lastPopMs < config.characterDurationMs)
+    LaunchedEffect(animateLoop, lastPopMs) {
+        if (!animateLoop) return@LaunchedEffect
+        while (particles.isNotEmpty() || System.currentTimeMillis() - lastPopMs < config.characterDurationMs) {
+            withFrameMillis {
+                val t = System.currentTimeMillis()
+                nowMs = t
+                particles.removeAll { t - it.startMs >= it.lifetimeMs }
+            }
+        }
+    }
+
+    content(
+        Modifier
+            .onGloballyPositioned { coords ->
+                boxWidthPx = coords.size.width.toFloat()
+                boxHeightPx = coords.size.height.toFloat()
+            }
+            .drawWithContent {
+                drawContent()
+                val elapsedPop = nowMs - lastPopMs
+                if (isFocused && elapsedPop in 0L..config.characterDurationMs.toLong() &&
+                    (config.growFromPoint || config.fromBlur)
+                ) {
+                    val t = 1f - (elapsedPop.toFloat() / config.characterDurationMs.toFloat()).coerceIn(0f, 1f)
+                    val col = resolveCursorColor(config, primaryColor, accentColor, nowMs)
+                    drawCircle(
+                        color = col.copy(alpha = 0.25f * t),
+                        radius = 12.dp.toPx() * (1.2f - 0.5f * t),
+                        center = popPoint
+                    )
+                }
+                if (particles.isNotEmpty()) {
+                    drawDeletionParticles(particles, nowMs)
+                }
+            }
+    )
+}
+
+/**
+ * Live per-character animated preview & display canvas used by `TextAnimationScreen` preview box
+ * and non-IME animated text displays.
+ */
+@Composable
+fun AnimatedTypingPreviewCanvas(
+    text: String,
+    selection: TextRange = TextRange(text.length),
+    config: TextAnimationConfig,
+    textStyle: TextStyle,
+    textColor: Color,
+    primaryColor: Color,
+    accentColor: Color,
+    isSendBurstDemoActive: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val fontSizePx = with(density) { (if (textStyle.fontSize.value > 0f) textStyle.fontSize else 18.sp).toPx() }
+
+    val layoutResult = remember(text, textStyle, textMeasurer) {
+        textMeasurer.measure(AnnotatedString(text), style = textStyle)
+    }
+
+    var prevText by remember { mutableStateOf(text) }
+    var prevLayout by remember { mutableStateOf(layoutResult) }
+    var nextId by remember { mutableLongStateOf(1L) }
+
+    val enteringGlyphs = remember { mutableStateListOf<EnteringGlyphAnim>() }
+    val deletedGhosts = remember { mutableStateListOf<DeletedGhostGlyph>() }
+    val particles = remember { mutableStateListOf<AnimParticle>() }
+    val trailPoints = remember { mutableStateListOf<CaretTrailSample>() }
+
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastEditMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var animCaretX by remember { mutableStateOf(0f) }
+    var animCaretTop by remember { mutableStateOf(0f) }
+    var animCaretBottom by remember { mutableStateOf(fontSizePx * 1.2f) }
+    var caretVelX by remember { mutableStateOf(0f) }
+    var sendBurstDot by remember { mutableStateOf<Offset?>(null) }
+
+    LaunchedEffect(text) {
+        val old = prevText
+        if (old == text) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        lastEditMs = now
+
+        val minLen = min(old.length, text.length)
+        var prefix = 0
+        while (prefix < minLen && old[prefix] == text[prefix]) prefix++
+        var suffix = 0
+        val maxSuffix = minLen - prefix
+        while (suffix < maxSuffix && old[old.length - 1 - suffix] == text[text.length - 1 - suffix]) {
+            suffix++
+        }
+
+        val removed = old.length - prefix - suffix
+        val added = text.length - prefix - suffix
+        if (added > 0) {
+            val endIdx = text.length - suffix
+            for (idx in prefix until endIdx) {
+                val id = nextId++
+                enteringGlyphs.add(
+                    EnteringGlyphAnim(
+                        id = id,
+                        index = idx,
+                        char = text[idx],
+                        startMs = now,
+                        initialAngleDeg = if (id % 2L == 0L) 22f else -22f
+                    )
+                )
+            }
+        }
+        if (removed > 0) {
+            val endDel = old.length - suffix
+            val sendTarget = if (isSendBurstDemoActive && config.burstIntoSendButton && sendBurstDot != null) sendBurstDot else null
+            for (idx in prefix until endDel) {
+                if (idx < prevLayout.layoutInput.text.length) {
+                    val b = runCatching { prevLayout.getBoundingBox(idx) }.getOrNull() ?: continue
+                    val ch = old[idx]
+                    if (config.fadeOut && !ch.isWhitespace()) {
+                        deletedGhosts.add(
+                            DeletedGhostGlyph(
+                                id = nextId++,
+                                char = ch,
+                                rect = b,
+                                fontSizePx = fontSizePx,
+                                color = textColor,
+                                startMs = now,
+                                durationMs = (config.characterDurationMs * 0.9f).toLong().coerceAtLeast(140L)
+                            )
+                        )
+                    }
+                    spawnCharParticles(
+                        targetList = particles,
+                        ch = ch,
+                        box = b,
+                        config = config,
+                        baseColor = textColor,
+                        nowMs = now,
+                        nextId = { nextId++ },
+                        burstTarget = sendTarget
+                    )
+                }
+            }
+        }
+        prevText = text
+        prevLayout = layoutResult
+    }
+
+    LaunchedEffect(Unit) {
+        var prevTick = System.currentTimeMillis()
+        while (true) {
+            withFrameMillis {
+                val t = System.currentTimeMillis()
+                val dt = (t - prevTick).coerceIn(1L, 50L)
+                prevTick = t
+                nowMs = t
+
+                val charDur = config.characterDurationMs.toLong()
+                enteringGlyphs.removeAll { t - it.startMs >= charDur }
+                deletedGhosts.removeAll { t - it.startMs >= it.durationMs }
+                particles.removeAll { t - it.startMs >= it.lifetimeMs }
+                trailPoints.removeAll { t - it.startMs >= 280L }
+
+                val safeIdx = selection.start.coerceIn(0, layoutResult.layoutInput.text.length)
+                val targetRect = runCatching { layoutResult.getCursorRect(safeIdx) }.getOrNull()
+                if (targetRect != null) {
+                    if (!config.smoothCursor) {
+                        animCaretX = targetRect.left
+                        animCaretTop = targetRect.top
+                        animCaretBottom = targetRect.bottom
+                        caretVelX = 0f
+                    } else {
+                        val factor = (dt.toFloat() / config.cursorDurationMs.toFloat().coerceAtLeast(16f) * 2.2f).coerceIn(0.18f, 1f)
+                        val nx = animCaretX + (targetRect.left - animCaretX) * factor
+                        caretVelX = nx - animCaretX
+                        if (config.cursorTrail && abs(caretVelX) > 2f) {
+                            trailPoints.add(
+                                CaretTrailSample(
+                                    x = nx,
+                                    topY = animCaretTop,
+                                    bottomY = animCaretBottom,
+                                    startMs = t,
+                                    color = resolveCursorColor(config, primaryColor, accentColor, t)
+                                )
+                            )
+                        }
+                        animCaretX = nx
+                        animCaretTop += (targetRect.top - animCaretTop) * factor
+                        animCaretBottom += (targetRect.bottom - animCaretBottom) * factor
+                    }
+                }
+            }
+        }
+    }
+
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+    ) {
+        sendBurstDot = Offset(size.width - 14.dp.toPx(), size.height - 14.dp.toPx())
+        val cColor = resolveCursorColor(config, primaryColor, accentColor, nowMs)
+
+        if (!selection.collapsed) {
+            drawLiquidSelection(layoutResult, selection, cColor, config, nowMs)
+        }
+
+        val activeSet = enteringGlyphs
+            .filter { nowMs - it.startMs < config.characterDurationMs }
+            .map { it.index }
+            .toSet()
+
+        // Draw settled characters directly from TextLayoutResult
+        drawIntoCanvas { canvas ->
+            paint.color = textColor.toArgb()
+            paint.textSize = fontSizePx
+            paint.maskFilter = null
+            paint.typeface = Typeface.DEFAULT
+            for (i in text.indices) {
+                if (i in activeSet) continue
+                val ch = text[i]
+                if (ch == '\n' || ch.isWhitespace()) continue
+                val box = runCatching { layoutResult.getBoundingBox(i) }.getOrNull() ?: continue
+                val line = layoutResult.getLineForOffset(i)
+                val baseline = layoutResult.getLineBaseline(line)
+                canvas.nativeCanvas.drawText(ch.toString(), box.left, baseline, paint)
+            }
+        }
+
+        drawEnteringGlyphs(enteringGlyphs, layoutResult, text, textColor, fontSizePx, config, nowMs)
+        drawDeletedGhostGlyphs(deletedGhosts, nowMs)
+        drawDeletionParticles(particles, nowMs)
+        drawAnimatedCaretAndTrail(
+            caretX = animCaretX.coerceIn(0f, max(0f, size.width - 2f)),
+            caretTop = animCaretTop,
+            caretBottom = max(animCaretTop + fontSizePx * 1.05f, animCaretBottom),
+            velocityX = caretVelX,
+            charWidthHintPx = fontSizePx * 0.56f,
+            trailPoints = trailPoints,
+            cursorColor = cColor,
+            config = config,
+            lastEditMs = lastEditMs,
+            nowMs = nowMs
+        )
+    }
+}

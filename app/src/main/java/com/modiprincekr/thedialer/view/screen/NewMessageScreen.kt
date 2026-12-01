@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.modal.data.Contact
+import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
@@ -138,7 +139,7 @@ fun NewMessageScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                OutlinedTextField(
+                AnimatedTypingOutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Type a name or phone number", fontSize = 14.sp) },

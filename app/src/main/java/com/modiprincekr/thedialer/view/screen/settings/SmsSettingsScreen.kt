@@ -45,6 +45,7 @@ import com.modiprincekr.thedialer.controller.SmsViewModel
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.DefaultSmsManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
 import com.modiprincekr.thedialer.view.components.ReorderSmsTabsDialog
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoAvatar
@@ -871,7 +872,7 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                         Switch(checked = tempEnabled, onCheckedChange = { tempEnabled = it })
                     }
                     if (tempEnabled) {
-                        OutlinedTextField(
+                        AnimatedTypingOutlinedTextField(
                             value = tempSignature,
                             onValueChange = { tempSignature = it },
                             placeholder = { Text("e.g. Sent via The Dialer") },

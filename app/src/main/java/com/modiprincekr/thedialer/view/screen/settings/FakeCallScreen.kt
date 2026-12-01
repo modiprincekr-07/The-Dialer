@@ -46,6 +46,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.modal.data.FakeCallEntry
+import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
@@ -818,7 +819,7 @@ fun FakeCallAddSheet(
                         }
                     }
                 } else {
-                    OutlinedTextField(
+                    AnimatedTypingOutlinedTextField(
                         value = numberInput,
                         onValueChange = {
                             numberInput = it
@@ -833,7 +834,7 @@ fun FakeCallAddSheet(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                     )
                     if (numberInput.text.isNotBlank()) {
-                        OutlinedTextField(
+                        AnimatedTypingOutlinedTextField(
                             value = displayName,
                             onValueChange = { displayName = it },
                             label = { Text("Display Name (optional)") },
@@ -913,7 +914,7 @@ fun FakeCallAddSheet(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             Icon(Icons.Outlined.Timer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                                            OutlinedTextField(
+                                            AnimatedTypingOutlinedTextField(
                                                 value = timerAmountText,
                                                 onValueChange = { newVal -> timerAmountText = newVal.filter { it.isDigit() }.take(3) },
                                                 singleLine = true,

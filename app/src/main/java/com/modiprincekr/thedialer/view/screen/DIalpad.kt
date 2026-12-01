@@ -79,7 +79,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
+import com.modiprincekr.thedialer.view.components.textAnimEasing
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.focus.onFocusChanged
@@ -1477,7 +1480,7 @@ fun DialPadContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
+                    AnimatedTypingOutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         modifier = Modifier
@@ -2074,7 +2077,7 @@ fun DialPadContent(
             ) {
                 val searchBarBg = if (!isDark) Color(0xFFF2F3F5) else dialpadSearchBarBg
                 val searchBarBorder = if (!isDark) Color.Transparent else dialpadSearchBarBorder
-                OutlinedTextField(
+                AnimatedTypingOutlinedTextField(
                     value = searchQuery,
                     onValueChange = {
                         searchQuery = it
@@ -3522,6 +3525,46 @@ fun DialPadKey(
  * Uses a stable monotonically-increasing ID per character insertion so Compose can
  * distinguish "same char shifted left" from "new char at this slot".
  */
+@Composable
+private fun DialpadStyledCaret(
+    cursorAlpha: Float,
+    fontHeightDp: Dp,
+    cursorShape: String,
+    cursorColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val safeHeight = fontHeightDp.coerceAtLeast(18.dp)
+    val tinted = cursorColor.copy(alpha = cursorAlpha.coerceIn(0f, 1f))
+    when (cursorShape) {
+        PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_THIN -> {
+            Box(modifier = modifier.width(1.4.dp).height(safeHeight).background(tinted, RoundedCornerShape(1.dp)))
+        }
+        PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BOLD -> {
+            Box(modifier = modifier.width(3.8.dp).height(safeHeight).background(tinted, RoundedCornerShape(1.5.dp)))
+        }
+        PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BLOCK -> {
+            Box(
+                modifier = modifier
+                    .width(12.dp)
+                    .height(safeHeight)
+                    .background(cursorColor.copy(alpha = cursorAlpha * 0.35f), RoundedCornerShape(4.dp))
+                    .border(1.4.dp, tinted, RoundedCornerShape(4.dp))
+            )
+        }
+        PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_UNDERLINE -> {
+            Box(
+                modifier = modifier.height(safeHeight),
+                contentAlignment = Alignment.BottomStart
+            ) {
+                Box(modifier = Modifier.width(14.dp).height(2.6.dp).background(tinted, RoundedCornerShape(2.dp)))
+            }
+        }
+        else -> {
+            Box(modifier = modifier.width(2.5.dp).height(safeHeight).background(tinted, RoundedCornerShape(1.dp)))
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DialpadNumberDisplay(
@@ -3534,9 +3577,22 @@ private fun DialpadNumberDisplay(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         val prefs = koinInject<PreferenceManager>()
         val settingsState by prefs.settingsChanged.collectAsState()
+        val animConfig by prefs.textAnimationConfig.collectAsState()
         val fontScale = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_CUSTOM_FONT_SIZE, 1.0f) }
-        val easeOutExpo = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
-        val textColor   = MaterialTheme.colorScheme.onSurface
+        val easeCurve = remember(animConfig.curve) { textAnimEasing(animConfig.curve) }
+        val textColor = MaterialTheme.colorScheme.onSurface
+        val rainbowHueTransition = rememberInfiniteTransition(label = "dialpadRainbow")
+        val rainbowHue by rainbowHueTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(4500, easing = LinearEasing), RepeatMode.Restart),
+            label = "rainbowHue"
+        )
+        val caretColor = when (animConfig.cursorColor) {
+            PreferenceManager.TEXT_ANIM_CURSOR_COLOR_ACCENT -> MaterialTheme.colorScheme.tertiary
+            PreferenceManager.TEXT_ANIM_CURSOR_COLOR_RAINBOW -> Color.hsv(rainbowHue, 0.85f, 0.98f)
+            else -> MaterialTheme.colorScheme.primary
+        }
 
         // Progressively scale down after 6 digits so 13+ digits comfortably fit
         val baseFontSize = fontSize.toFloat()
@@ -3547,9 +3603,7 @@ private fun DialpadNumberDisplay(
             else -> (0.58f - (step - 7) * 0.025f).coerceAtLeast(0.35f)
         }
 
-        // Stable list of (uniqueId, char) — each insertion gets a fresh monotonic id
-        // so position shifts use animateItem, not a full recompose.
-        val idCounter  = remember { mutableStateOf(0) }
+        val idCounter = remember { mutableStateOf(0) }
         val stableChars = remember { mutableStateListOf<Pair<Int, Char>>() }
 
         LaunchedEffect(number) {
@@ -3560,9 +3614,6 @@ private fun DialpadNumberDisplay(
             val current = stableChars.map { it.second }.joinToString("")
             if (number == current) return@LaunchedEffect
 
-            // Diff by common prefix/suffix so an insert or delete anywhere in the middle of the
-            // string (not just at the end) only touches the characters that actually changed —
-            // everything else keeps its stable id and simply slides over.
             val minLen = minOf(current.length, number.length)
             var prefixLen = 0
             while (prefixLen < minLen && current[prefixLen] == number[prefixLen]) prefixLen++
@@ -3583,9 +3634,17 @@ private fun DialpadNumberDisplay(
             }
         }
 
-        // Blinking caret alpha
         val cursorBlink = rememberInfiniteTransition(label = "cursorBlink")
-        val cursorAlpha by cursorBlink.animateFloat(
+        val softCursorAlpha by cursorBlink.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.22f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "softCursorAlpha"
+        )
+        val hardCursorAlpha by cursorBlink.animateFloat(
             initialValue = 1f,
             targetValue = 0f,
             animationSpec = infiniteRepeatable(
@@ -3598,8 +3657,9 @@ private fun DialpadNumberDisplay(
                 },
                 repeatMode = RepeatMode.Restart
             ),
-            label = "cursorAlpha"
+            label = "hardCursorAlpha"
         )
+        val cursorAlpha = if (animConfig.softBlinking) softCursorAlpha else hardCursorAlpha
 
         val clampedCursor = cursorPosition.coerceIn(0, stableChars.size)
 
@@ -3617,7 +3677,6 @@ private fun DialpadNumberDisplay(
             }
             val availableWidthDp = (maxWidth - sideSpacerWidth * 2).coerceAtLeast(40.dp)
 
-            // Ensure at least 13 digits (or current length if greater) fit comfortably within available width
             val targetDigitsToFit = maxOf(number.length, if (number.length > 6) 13 else 6)
             val maxSafeFontSize = (availableWidthDp.value / (targetDigitsToFit * 0.58f * combinedScale)).coerceAtLeast(11f)
 
@@ -3645,11 +3704,11 @@ private fun DialpadNumberDisplay(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(2.5.dp)
-                            .height(with(density) { (textStyle.fontSize.toDp() * 0.95f).coerceAtLeast(20.dp) })
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = cursorAlpha), RoundedCornerShape(1.dp))
+                    DialpadStyledCaret(
+                        cursorAlpha = cursorAlpha,
+                        fontHeightDp = with(density) { (textStyle.fontSize.toDp() * 0.95f).coerceAtLeast(20.dp) },
+                        cursorShape = animConfig.cursorShape,
+                        cursorColor = caretColor
                     )
                 }
             } else {
@@ -3667,9 +3726,6 @@ private fun DialpadNumberDisplay(
                     userScrollEnabled     = number.length > 12,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    // Leading spacer matching the trailing tap zone's width below, so the digits (and the
-                    // cursor) are actually centered in the box instead of being pulled off-center by an
-                    // unbalanced zone that only exists on the trailing side.
                     item(key = "leading_cursor_area") {
                         Box(modifier = Modifier.width(sideSpacerWidth))
                     }
@@ -3680,33 +3736,41 @@ private fun DialpadNumberDisplay(
                         var appeared by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) { appeared = true }
 
+                        val enterDuration = animConfig.characterDurationMs
+                        val startOffsetY = if (animConfig.slideFromAbove) -18.dp else 16.dp
                         val offsetY by animateDpAsState(
-                            targetValue  = if (appeared) 0.dp else 28.dp,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioLowBouncy),
+                            targetValue  = if (appeared) 0.dp else startOffsetY,
+                            animationSpec = tween(enterDuration, easing = easeCurve),
                             label = "charOffY"
                         )
                         val alpha by animateFloatAsState(
                             targetValue  = if (appeared) 1f else 0f,
-                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            animationSpec = tween(enterDuration, easing = FastOutSlowInEasing),
                             label = "charAlpha"
                         )
+                        val startScale = if (animConfig.growFromPoint) 0.3f else 0.92f
                         val scale by animateFloatAsState(
-                            targetValue  = if (appeared) 1f else 0.7f,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioLowBouncy),
+                            targetValue  = if (appeared) 1f else startScale,
+                            animationSpec = tween(enterDuration, easing = easeCurve),
                             label = "charScale"
+                        )
+                        val startRot = if (animConfig.rotateIn) (if (pair.first % 2 == 0) 18f else -18f) else 0f
+                        val rotZ by animateFloatAsState(
+                            targetValue = if (appeared) 0f else startRot,
+                            animationSpec = tween(enterDuration, easing = easeCurve),
+                            label = "charRotZ"
                         )
 
                         Box(contentAlignment = Alignment.CenterStart) {
-                            // A thin blinking bar rendered just before this character when the cursor sits
-                            // here, so it visually sits between the two adjacent digits.
                             if (clampedCursor == index) {
-                                Box(
+                                DialpadStyledCaret(
+                                    cursorAlpha = cursorAlpha,
+                                    fontHeightDp = with(density) { (textStyle.fontSize.toDp() * 0.95f).coerceAtLeast(18.dp) },
+                                    cursorShape = animConfig.cursorShape,
+                                    cursorColor = caretColor,
                                     modifier = Modifier
                                         .offset(x = (-2).dp)
-                                        .width(2.5.dp)
-                                        .height(with(density) { (textStyle.fontSize.toDp() * 0.95f).coerceAtLeast(18.dp) })
                                         .align(Alignment.CenterStart)
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = cursorAlpha), RoundedCornerShape(1.dp))
                                 )
                             }
                             Text(
@@ -3716,18 +3780,20 @@ private fun DialpadNumberDisplay(
                                 modifier = Modifier
                                     .animateItem(
                                         placementSpec  = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
-                                        fadeInSpec     = tween(240, easing = FastOutSlowInEasing),
-                                        fadeOutSpec    = tween(180, easing = FastOutLinearInEasing)
+                                        fadeInSpec     = tween(enterDuration, easing = FastOutSlowInEasing),
+                                        fadeOutSpec    = tween((enterDuration * 0.8f).toInt().coerceAtLeast(120), easing = FastOutLinearInEasing)
                                     )
-                                    .offset(y = offsetY)
-                                    .alpha(alpha)
-                                    .scale(scale)
+                                    .graphicsLayer {
+                                        translationY = with(density) { offsetY.toPx() }
+                                        scaleX = scale
+                                        scaleY = scale
+                                        rotationZ = rotZ
+                                        this.alpha = alpha
+                                    }
                                     .pointerInput(pair.first) {
                                         detectTapGestures(
                                             onLongPress = { onLongPress() }
                                         ) { tapOffset ->
-                                            // Tapping the left half of a digit places the cursor before it,
-                                            // the right half places it after — like a normal text field.
                                             val newPos = if (tapOffset.x < size.width / 2f) index else index + 1
                                             onCursorPositionChange(newPos)
                                         }
@@ -3735,8 +3801,6 @@ private fun DialpadNumberDisplay(
                             )
                         }
                     }
-                    // Trailing tap target so the user can move the cursor to the very end even when there's
-                    // no character there (e.g. an empty number, or after the last digit).
                     item(key = "trailing_cursor_area") {
                         Box(
                             modifier = Modifier
@@ -3750,11 +3814,11 @@ private fun DialpadNumberDisplay(
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (clampedCursor == stableChars.size) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(2.5.dp)
-                                        .height(with(density) { (textStyle.fontSize.toDp() * 0.95f).coerceAtLeast(18.dp) })
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = cursorAlpha), RoundedCornerShape(1.dp))
+                                DialpadStyledCaret(
+                                    cursorAlpha = cursorAlpha,
+                                    fontHeightDp = with(density) { (textStyle.fontSize.toDp() * 0.95f).coerceAtLeast(18.dp) },
+                                    cursorShape = animConfig.cursorShape,
+                                    cursorColor = caretColor
                                 )
                             }
                         }

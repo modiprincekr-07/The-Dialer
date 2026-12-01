@@ -94,10 +94,14 @@ import com.modiprincekr.thedialer.modal.data.SmsMessage
 import com.modiprincekr.thedialer.modal.data.SmsConversation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.File
+import com.modiprincekr.thedialer.view.components.AnimatedTypingBasicTextField
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenuItem
+import com.modiprincekr.thedialer.view.components.drawSendBurstOverlay
+import com.modiprincekr.thedialer.view.components.rememberSendButtonBurstController
+import com.modiprincekr.thedialer.view.components.trackSendBurstTarget
 import com.modiprincekr.thedialer.view.theme.SettingsClickTracker
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -285,6 +289,7 @@ fun SmsChatScreen(
     val sendButtonScale = remember { Animatable(1f) }
     val sendIconOffset = remember { Animatable(0f) }
     val sendIconRotation = remember { Animatable(0f) }
+    val sendBurstController = rememberSendButtonBurstController()
 
     var messageText by remember(initialText) { mutableStateOf(initialText ?: "") }
     var showMenu by remember { mutableStateOf(false) }
@@ -777,6 +782,7 @@ fun SmsChatScreen(
         val textToProcess = messageText.trim()
         val uriToSend = attachedUri
         val mimeToSend = attachedMimeType ?: "image/jpeg"
+        sendBurstController.triggerSendBurst(textToProcess)
         messageText = ""
         attachedUri = null
         attachedMimeType = null
@@ -1793,6 +1799,7 @@ fun SmsChatScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.CenterHorizontally)
+                .drawSendBurstOverlay(sendBurstController)
         ) {
             val composerShape = RoundedCornerShape(28.dp)
             Surface(
@@ -1950,21 +1957,34 @@ fun SmsChatScreen(
                             )
                         }
 
-                        TextField(
+                        AnimatedTypingBasicTextField(
                             value = messageText,
                             onValueChange = { messageText = it },
                             modifier = Modifier
                                 .weight(1f)
                                 .contentReceiver(gboardContentReceiver),
-                            placeholder = { Text(if (attachedUri != null) "Add a caption..." else "Text message") },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
                             maxLines = 5,
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                disabledContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            )
+                            sendBurstController = sendBurstController,
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp, horizontal = 4.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (messageText.isEmpty()) {
+                                        Text(
+                                            text = if (attachedUri != null) "Add a caption..." else "Text message",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
                         )
 
                         if (sortedSims.size >= 2) {
@@ -2017,6 +2037,7 @@ fun SmsChatScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
                                         .size(42.dp)
+                                        .trackSendBurstTarget(sendBurstController)
                                         .graphicsLayer {
                                             scaleX = sendButtonScale.value
                                             scaleY = sendButtonScale.value

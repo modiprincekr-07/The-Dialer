@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.SimCard
 import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.SwipeVertical
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.VolumeUp
@@ -118,6 +119,7 @@ import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettin
 import com.ramcosta.composedestinations.generated.destinations.CustomFontScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.PfpShapesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.DialpadSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.TextAnimationScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SpeedDialScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.UssdCodesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.FavouritesSettingsScreenDestination
@@ -273,6 +275,10 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("4G/5G Switcher", "Quickly switch network mode per app", "network_switcher", Icons.Outlined.NetworkCell, GsColorBlue) { it.navigate(AppSettingsScreenDestination(highlightKey = "network_switcher")) },
         GlobalSettingsSearchEntry("Integrate Notes Section", "Show notes alongside call recordings", "integrate_notes", Icons.Outlined.Notes, GsColorGreen) { it.navigate(AppSettingsScreenDestination(highlightKey = "integrate_notes")) },
         GlobalSettingsSearchEntry("Delete Notes With Recording", "Remove the note when its recording is deleted", "delete_notes_with_recording", Icons.Outlined.NoteAlt, GsColorRed) { it.navigate(AppSettingsScreenDestination(highlightKey = "delete_notes_with_recording")) },
+        GlobalSettingsSearchEntry("Text Animation", "Character typing, deletion particles & liquid cursor effects", "text_animation_link", Icons.Outlined.TextFields, GsColorPink) { it.navigate(TextAnimationScreenDestination()) },
+        GlobalSettingsSearchEntry("Text Animation — Appearance & Speed", "Blur, slide from above, grow from a point, rotate in & curves", "text_anim_speed", Icons.Outlined.TextFields, GsColorBlue) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_speed")) },
+        GlobalSettingsSearchEntry("Text Animation — Deletion Scatter", "Dust, snowflakes, sakura petals, letters & burst into send button", "text_anim_scatter", Icons.Outlined.TextFields, GsColorAmber) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_scatter")) },
+        GlobalSettingsSearchEntry("Text Animation — Liquid Cursor & Selection", "Cursor shape, rainbow color, soft blinking & trail", "text_anim_liquid_cursor", Icons.Outlined.TextFields, GsColorPurple) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_liquid_cursor")) },
 
         // ── Sim And Call Placement screen ──────────────────────────────────────
         GlobalSettingsSearchEntry("Sim And Call Placement", "Default SIM, SIM colors, confirm calls, contacts", "sim_and_call_placement", Icons.Outlined.SimCard, GsColorGreen) { it.navigate(SimAndCallPlacementScreenDestination(highlightKey = "sim_and_call_placement")) },
@@ -535,16 +541,52 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth().clip(searchShape)
         ) {
-            TextField(
+            AnimatedTypingBasicTextField(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { isFocused = it.isFocused },
-                placeholder = { Text("Search settings") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onSearch = {
+                        saveQuery()
+                        keyboardController?.hide()
+                    }
+                ),
+                singleLine = true,
+                decorationBox = { innerTextField ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    "Search settings",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            innerTextField()
+                        }
                         AnimatedVisibility(visible = query.isNotEmpty(), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
                             IconButton(onClick = { query = "" }) {
                                 Icon(Icons.Default.Close, contentDescription = "Clear")
@@ -560,23 +602,7 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
                             )
                         }
                     }
-                },
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Search
-                ),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                    onSearch = {
-                        saveQuery()
-                        keyboardController?.hide()
-                    }
-                ),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent
-                ),
-                singleLine = true
+                }
             )
         }
 

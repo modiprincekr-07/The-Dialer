@@ -36,6 +36,7 @@ import com.modiprincekr.thedialer.modal.data.ContactEvent
 import com.modiprincekr.thedialer.modal.data.ContactPhone
 import com.modiprincekr.thedialer.modal.data.ContactSaveTarget
 import com.modiprincekr.thedialer.modal.data.getPhoneTypeLabel
+import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.PfpCropDialog
 import com.modiprincekr.thedialer.view.components.RivoAvatar
@@ -550,7 +551,7 @@ fun ContactEditScreen(
                 RivoSectionHeader(title = "Identity")
                 RivoExpressiveCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
+                        AnimatedTypingOutlinedTextField(
                             value = prefix,
                             onValueChange = { prefix = it },
                             label = { Text("Prefix (optional)") },
@@ -563,7 +564,7 @@ fun ContactEditScreen(
                                 focusedBorderColor = MaterialTheme.colorScheme.primary
                             )
                         )
-                        OutlinedTextField(
+                        AnimatedTypingOutlinedTextField(
                             value = firstName,
                             onValueChange = { firstName = it },
                             label = { Text("First Name") },
@@ -576,7 +577,7 @@ fun ContactEditScreen(
                                 focusedBorderColor = MaterialTheme.colorScheme.primary
                             )
                         )
-                        OutlinedTextField(
+                        AnimatedTypingOutlinedTextField(
                             value = middleName,
                             onValueChange = { middleName = it },
                             label = { Text("Middle Name (optional)") },
@@ -589,7 +590,7 @@ fun ContactEditScreen(
                                 focusedBorderColor = MaterialTheme.colorScheme.primary
                             )
                         )
-                        OutlinedTextField(
+                        AnimatedTypingOutlinedTextField(
                             value = lastName,
                             onValueChange = { lastName = it },
                             label = { Text("Last Name (optional)") },
@@ -602,7 +603,7 @@ fun ContactEditScreen(
                                 focusedBorderColor = MaterialTheme.colorScheme.primary
                             )
                         )
-                        OutlinedTextField(
+                        AnimatedTypingOutlinedTextField(
                             value = suffix,
                             onValueChange = { suffix = it },
                             label = { Text("Suffix (optional)") },
@@ -735,7 +736,7 @@ fun ContactEditScreen(
             item {
                 RivoSectionHeader(title = "Birthday")
                 RivoExpressiveCard {
-                    OutlinedTextField(
+                    AnimatedTypingOutlinedTextField(
                         value = birthday,
                         onValueChange = { birthday = it },
                         label = { Text("Birthday") },
@@ -784,7 +785,7 @@ fun ContactEditScreen(
             item {
                 RivoSectionHeader(title = "Description")
                 RivoExpressiveCard {
-                    OutlinedTextField(
+                    AnimatedTypingOutlinedTextField(
                         value = description,
                         onValueChange = { description = it },
                         label = { Text("Description") },
@@ -1152,7 +1153,7 @@ fun ContactEditScreen(
                 )
             },
             text = {
-                OutlinedTextField(
+                AnimatedTypingOutlinedTextField(
                     value = customPhoneLabelInput,
                     onValueChange = { customPhoneLabelInput = it },
                     label = { Text("Label name") },
@@ -1216,7 +1217,7 @@ fun EditField(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
-        OutlinedTextField(
+        AnimatedTypingOutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             label = { Text(label) },

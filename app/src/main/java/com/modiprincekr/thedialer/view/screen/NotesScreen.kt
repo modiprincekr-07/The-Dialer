@@ -43,6 +43,7 @@ import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.NoteEntry
 import com.modiprincekr.thedialer.controller.util.NoteManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
 import com.modiprincekr.thedialer.view.components.SwipeableItemContainer
 import com.modiprincekr.thedialer.controller.util.SwipeActionHelper
 import com.modiprincekr.thedialer.view.components.RivoAvatar
@@ -736,7 +737,7 @@ fun NoteEditorDialog(
                     ) { Text("Save") }
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                AnimatedTypingOutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
                     modifier = Modifier

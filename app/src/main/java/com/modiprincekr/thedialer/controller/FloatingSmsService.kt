@@ -73,6 +73,7 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.modal.data.SmsMessage
 import com.modiprincekr.thedialer.modal.`interface`.ISmsRepository
+import com.modiprincekr.thedialer.view.components.AnimatedTypingTextField
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenuItem
 import com.modiprincekr.thedialer.view.screen.SimCardIconWithNumber
@@ -1275,7 +1276,7 @@ private fun FloatingChatOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TextField(
+                        AnimatedTypingTextField(
                             value = inputText,
                             onValueChange = { inputText = it },
                             textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, color = MaterialTheme.colorScheme.onSurface),

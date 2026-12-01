@@ -54,6 +54,7 @@ import com.ramcosta.composedestinations.generated.destinations.RainModeScreenDes
 import com.ramcosta.composedestinations.generated.destinations.RaiseToAnswerScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.VolumeDndScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SwipeActionsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.TextAnimationScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -457,7 +458,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
-                                OutlinedTextField(
+                                AnimatedTypingOutlinedTextField(
                                     value = quickReply1,
                                     onValueChange = {
                                         quickReply1 = it
@@ -470,7 +471,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
-                                OutlinedTextField(
+                                AnimatedTypingOutlinedTextField(
                                     value = quickReply2,
                                     onValueChange = {
                                         quickReply2 = it
@@ -483,7 +484,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
-                                OutlinedTextField(
+                                AnimatedTypingOutlinedTextField(
                                     value = quickReply3,
                                     onValueChange = {
                                         quickReply3 = it
@@ -597,6 +598,24 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                             trailingIcon = Icons.Default.ChevronRight,
                             modifier = Modifier.settingsSearchHighlight("swipe_actions", highlightedKey) { highlightedKey = null },
                             onClick = { navigator.navigate(SwipeActionsScreenDestination()) }
+                        )
+                    }
+                }
+            }
+
+            // ── Text Animation ────────────────────────────────────────────────
+            RivoAnimatedSection(delayMs = 25L) {
+                Column {
+                    AppSettingsSectionLabel("Typing Effects")
+                    RivoExpressiveCard {
+                        RivoListItem(
+                            headline = "Text Animation",
+                            supporting = "Character typing, deletion particles & liquid cursor effects",
+                            leadingIcon = Icons.Outlined.TextFields,
+                            iconContainerColor = Color(0xFFE91E63),
+                            trailingIcon = Icons.Default.ChevronRight,
+                            modifier = Modifier.settingsSearchHighlight("text_animation_link", highlightedKey) { highlightedKey = null },
+                            onClick = { navigator.navigate(TextAnimationScreenDestination()) }
                         )
                     }
                 }

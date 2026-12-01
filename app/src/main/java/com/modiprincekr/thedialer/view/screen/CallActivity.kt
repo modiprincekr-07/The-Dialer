@@ -26,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -64,6 +65,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp as colorLerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1184,41 +1188,64 @@ private fun FullScreenCallingCardBackground(
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var highResModel by remember(contactId, phoneNumber, photoUri) { mutableStateOf<Any?>(null) }
+    var contactPhotoBitmap by remember(contactId, phoneNumber, photoUri) { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(contactId, phoneNumber, photoUri) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            // 1. Check ContactMediaManager / contact_pfp/ full-res file first
-            val mediaPath = com.modiprincekr.thedialer.controller.util.ContactMediaManager.getContactMedia(context, contactId, phoneNumber)
-            if (!mediaPath.isNullOrBlank() && java.io.File(mediaPath).exists()) {
-                highResModel = java.io.File(mediaPath)
-                return@withContext
+        val loadedBitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            fun decodeBitmapBytes(bytes: ByteArray?): ImageBitmap? {
+                if (bytes == null || bytes.isEmpty()) return null
+                return try {
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                    var sample = 1
+                    while (maxDim / sample > 2400) sample *= 2
+                    val opts = android.graphics.BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                    }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+                } catch (_: Exception) {
+                    null
+                }
             }
 
+            fun decodeFileBitmap(file: java.io.File): ImageBitmap? {
+                if (!file.exists() || !file.isFile) return null
+                return try {
+                    file.inputStream().use { decodeBitmapBytes(it.readBytes()) }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
+            // 1. Check ContactMediaManager / contact_pfp/ full-res local file first
+            val mediaPath = com.modiprincekr.thedialer.controller.util.ContactMediaManager.getContactMedia(context, contactId, phoneNumber)
+            if (!mediaPath.isNullOrBlank()) {
+                decodeFileBitmap(java.io.File(mediaPath))?.let { return@withContext it }
+            }
+
+            val cleanId = contactId?.takeIf { it.isNotBlank() && it != "null" }
             val pfpDir = java.io.File(context.filesDir, "contact_pfp")
-            if (pfpDir.exists() && !contactId.isNullOrBlank()) {
-                val sanitized = contactId.replace(Regex("[^a-zA-Z0-9_]"), "_")
+            if (pfpDir.exists() && !cleanId.isNullOrBlank()) {
+                val sanitized = cleanId.replace(Regex("[^a-zA-Z0-9_]"), "_")
                 val localFile = pfpDir.listFiles { _, name ->
-                    name.startsWith("${sanitized}_") || name.startsWith("${contactId}_")
+                    name.startsWith("${sanitized}_") || name.startsWith("${cleanId}_")
                 }?.maxByOrNull { it.lastModified() }
-                if (localFile != null && localFile.exists()) {
-                    highResModel = localFile
-                    return@withContext
+                if (localFile != null) {
+                    decodeFileBitmap(localFile)?.let { return@withContext it }
                 }
             }
 
             if (!photoUri.isNullOrBlank() && (photoUri.startsWith("file://") || photoUri.startsWith("/"))) {
                 val path = if (photoUri.startsWith("file://")) photoUri.removePrefix("file://") else photoUri
-                val f = java.io.File(path)
-                if (f.exists()) {
-                    highResModel = f
-                    return@withContext
-                }
+                decodeFileBitmap(java.io.File(path))?.let { return@withContext it }
             }
 
-            // 2. Resolve contactId via PhoneLookup if missing, then read full-res contact photo stream
-            var targetContactId = contactId?.takeIf { it.isNotBlank() }
-            if (targetContactId == null && phoneNumber.isNotBlank()) {
+            // 2. Resolve contactId & photoUri via PhoneLookup if missing, then read full-res HD contact photo stream
+            var targetContactId = cleanId
+            var lookupPhotoUri: String? = photoUri?.takeIf { it.isNotBlank() && it != "null" }
+            if ((targetContactId == null || lookupPhotoUri == null) && phoneNumber.isNotBlank()) {
                 try {
                     val lookupUri = android.net.Uri.withAppendedPath(
                         android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
@@ -1226,17 +1253,24 @@ private fun FullScreenCallingCardBackground(
                     )
                     context.contentResolver.query(
                         lookupUri,
-                        arrayOf(android.provider.ContactsContract.PhoneLookup.CONTACT_ID),
+                        arrayOf(
+                            android.provider.ContactsContract.PhoneLookup.CONTACT_ID,
+                            android.provider.ContactsContract.PhoneLookup.PHOTO_URI
+                        ),
                         null, null, null
                     )?.use { c ->
                         if (c.moveToFirst()) {
-                            targetContactId = c.getLong(0).toString()
+                            if (targetContactId == null) {
+                                targetContactId = c.getLong(0).toString()
+                            }
+                            if (lookupPhotoUri == null && c.columnCount > 1) {
+                                lookupPhotoUri = c.getString(1)?.takeIf { it.isNotBlank() }
+                            }
                         }
                     }
                 } catch (_: Exception) {}
             }
 
-            var resolvedBytes: ByteArray? = null
             val resolvedContactId = targetContactId
             if (!resolvedContactId.isNullOrBlank()) {
                 val idLong = resolvedContactId.toLongOrNull()
@@ -1252,34 +1286,50 @@ private fun FullScreenCallingCardBackground(
                         baseContactUri,
                         true
                     )?.use { stream ->
-                        resolvedBytes = stream.readBytes()
+                        decodeBitmapBytes(stream.readBytes())?.let { return@withContext it }
                     }
                 } catch (_: Exception) {}
             }
 
-            if (resolvedBytes == null && !photoUri.isNullOrBlank()) {
+            // 3. Fallback: try openContactPhotoInputStream & openInputStream on resolved photoUri
+            if (!lookupPhotoUri.isNullOrBlank()) {
                 try {
-                    val parsedUri = android.net.Uri.parse(photoUri)
+                    val parsedUri = android.net.Uri.parse(lookupPhotoUri)
                     android.provider.ContactsContract.Contacts.openContactPhotoInputStream(
                         context.contentResolver,
                         parsedUri,
                         true
                     )?.use { stream ->
-                        resolvedBytes = stream.readBytes()
+                        decodeBitmapBytes(stream.readBytes())?.let { return@withContext it }
+                    }
+                } catch (_: Exception) {}
+
+                try {
+                    val parsedUri = android.net.Uri.parse(lookupPhotoUri)
+                    context.contentResolver.openInputStream(parsedUri)?.use { stream ->
+                        decodeBitmapBytes(stream.readBytes())?.let { return@withContext it }
                     }
                 } catch (_: Exception) {}
             }
 
-            if (resolvedBytes != null && resolvedBytes!!.isNotEmpty()) {
-                highResModel = resolvedBytes
-            } else if (!photoUri.isNullOrBlank()) {
-                highResModel = photoUri
-            }
+            null
         }
+        contactPhotoBitmap = loadedBitmap
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (fallbackConfig != null && fallbackConfig.hasCustomBg && fallbackConfig.bgFile != null) {
+        val loadedPhoto = contactPhotoBitmap
+        if (loadedPhoto != null) {
+            // Render contact's full-screen HD photo as the topmost background layer
+            Image(
+                bitmap = loadedPhoto,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (fallbackConfig != null && fallbackConfig.hasCustomBg && fallbackConfig.bgFile != null) {
+            // Fall back to custom call wallpaper/GIF/video only if contact has no photo
             CallBackgroundLayer(
                 config = fallbackConfig,
                 photoUri = photoUri,
@@ -1288,7 +1338,7 @@ private fun FullScreenCallingCardBackground(
                 driftY = driftY,
                 modifier = Modifier.fillMaxSize()
             )
-        } else if (highResModel == null) {
+        } else {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1301,19 +1351,6 @@ private fun FullScreenCallingCardBackground(
                             )
                         )
                     )
-            )
-        }
-
-        if (highResModel != null) {
-            coil.compose.AsyncImage(
-                model = coil.request.ImageRequest.Builder(context)
-                    .data(highResModel)
-                    .size(coil.size.Size.ORIGINAL)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
             )
         }
 
