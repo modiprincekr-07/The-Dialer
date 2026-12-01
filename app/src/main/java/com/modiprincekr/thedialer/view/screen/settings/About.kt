@@ -48,7 +48,6 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.*
-import com.modiprincekr.thedialer.APP_VERSION
 import com.modiprincekr.thedialer.controller.util.GitChangelogHelper
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -100,6 +99,7 @@ private val ColorDeepPurp = Color(0xFF7C4DFF)
 private val ColorOrange   = Color(0xFFFF9800)
 private val ColorCyan     = Color(0xFF00BCD4)
 private val ColorTeal     = Color(0xFF009688)
+private val ColorPurple   = Color(0xFF9C27B0)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)

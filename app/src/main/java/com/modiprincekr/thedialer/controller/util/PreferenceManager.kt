@@ -1216,6 +1216,12 @@ class PreferenceManager(context: Context) {
     fun isAuthAutoEnterEnabled(): Boolean = getBoolean(KEY_AUTH_AUTO_ENTER, false)
     fun setAuthAutoEnterEnabled(enabled: Boolean) = setBoolean(KEY_AUTH_AUTO_ENTER, enabled)
 
+    fun getContactsLauncherSelectedAppIcon(): String =
+        getString(KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, "default") ?: "default"
+
+    fun setContactsLauncherSelectedAppIcon(iconKey: String) =
+        setString(KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, iconKey)
+
     companion object {
         const val KEY_APP_LANGUAGE = "app_language"
         const val LANGUAGE_SYSTEM = "system"
@@ -1665,6 +1671,7 @@ class PreferenceManager(context: Context) {
         const val KEY_CONTACTS_LAUNCHER_ICON_ENABLED   = "contacts_launcher_icon_enabled"
         const val KEY_CONTACTS_LAUNCHER_APP_NAME       = "contacts_launcher_app_name"
         const val KEY_CONTACTS_SELECTED_APP_ICON       = "contacts_selected_app_icon"
+        const val KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON = KEY_CONTACTS_SELECTED_APP_ICON
 
         // SMS Chat SIM Badges
         const val KEY_SMS_SHOW_SIMS_IN_CHAT            = "sms_show_sims_in_chat"
