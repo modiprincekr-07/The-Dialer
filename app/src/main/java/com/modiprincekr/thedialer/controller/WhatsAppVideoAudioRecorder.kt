@@ -24,7 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.nio.ByteBuffer
@@ -207,7 +206,7 @@ class WhatsAppVideoAudioRecorder(
         val mixedBytes = ByteArray(byteLen)
         var totalSamples = 0L
 
-        while (isActive && isRunning.get()) {
+        while (!Thread.currentThread().isInterrupted && isRunning.get()) {
             val pbRead = playbackRecord?.let { rec ->
                 try { rec.read(pbBuf, 0, sampleCount) } catch (_: Throwable) { 0 }
             } ?: 0
@@ -280,7 +279,8 @@ class WhatsAppVideoAudioRecorder(
                         if (!muxerStarted && readyForVideo && readyForAudio) {
                             m.start()
                             muxerStarted = true
-                            muxerLock.notifyAll()
+                            @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+                            (muxerLock as java.lang.Object).notifyAll()
                         }
                     }
                 }
@@ -290,7 +290,8 @@ class WhatsAppVideoAudioRecorder(
                         synchronized(muxerLock) {
                             while (!muxerStarted && isRunning.get()) {
                                 try {
-                                    (muxerLock as Object).wait(50)
+                                    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+                                    (muxerLock as java.lang.Object).wait(50)
                                 } catch (_: InterruptedException) {
                                     break
                                 }
