@@ -1237,12 +1237,13 @@ private fun FullScreenCallingCardBackground(
             }
 
             var resolvedBytes: ByteArray? = null
-            if (!targetContactId.isNullOrBlank()) {
-                val idLong = targetContactId.toLongOrNull()
+            val resolvedContactId = targetContactId
+            if (!resolvedContactId.isNullOrBlank()) {
+                val idLong = resolvedContactId.toLongOrNull()
                 val baseContactUri = if (idLong != null) {
                     android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Contacts.CONTENT_URI, idLong)
                 } else {
-                    android.net.Uri.withAppendedPath(android.provider.ContactsContract.Contacts.CONTENT_URI, targetContactId)
+                    android.net.Uri.withAppendedPath(android.provider.ContactsContract.Contacts.CONTENT_URI, resolvedContactId)
                 }
 
                 try {
