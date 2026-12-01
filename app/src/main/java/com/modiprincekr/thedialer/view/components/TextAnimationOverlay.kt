@@ -142,6 +142,7 @@ class SendButtonBurstController {
     var sendButtonCenterInRoot by mutableStateOf<Offset?>(null)
     var hostOriginInRoot by mutableStateOf(Offset.Zero)
     internal val burstParticles = mutableStateListOf<AnimParticle>()
+    var pendingBurstText by mutableStateOf("")
     var burstEpoch by mutableLongStateOf(0L)
         private set
 
