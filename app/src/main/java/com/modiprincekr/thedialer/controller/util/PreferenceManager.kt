@@ -2085,18 +2085,18 @@ data class TextAnimationConfig(
 ) {
     val characterDurationMs: Int
         get() = when (speed) {
-            PreferenceManager.TEXT_ANIM_SPEED_FAST -> 130
-            PreferenceManager.TEXT_ANIM_SPEED_SMOOTH -> 280
-            PreferenceManager.TEXT_ANIM_SPEED_SLOW -> 420
-            else -> 200
+            PreferenceManager.TEXT_ANIM_SPEED_FAST -> 150
+            PreferenceManager.TEXT_ANIM_SPEED_SMOOTH -> 520
+            PreferenceManager.TEXT_ANIM_SPEED_SLOW -> 820
+            else -> 300
         }
 
     val cursorDurationMs: Int
         get() = when (cursorSpeed) {
             PreferenceManager.TEXT_ANIM_CURSOR_SPEED_VERY_FAST -> 45
-            PreferenceManager.TEXT_ANIM_CURSOR_SPEED_FAST -> 75
-            PreferenceManager.TEXT_ANIM_CURSOR_SPEED_NORMAL -> 115
-            else -> 165
+            PreferenceManager.TEXT_ANIM_CURSOR_SPEED_FAST -> 95
+            PreferenceManager.TEXT_ANIM_CURSOR_SPEED_NORMAL -> 175
+            else -> 310
         }
 
     val particlesPerChar: Int

@@ -47,6 +47,7 @@ import com.modiprincekr.thedialer.liquidglass.effects.*
 import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.FloatingColorPickerDialog
+import com.modiprincekr.thedialer.view.components.MaterialYouColorPaletteRow
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
@@ -339,39 +340,19 @@ fun SmsChatCustomizationScreen(
                         0xFFF5EBE1.toInt()
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            items(bgPresets) { cInt ->
-                                ColorSwatchCircle(
-                                    color = Color(cInt),
-                                    isSelected = bgColorInt == cInt && wallpaperUri == null,
-                                    onClick = {
-                                        wallpaperUri = null
-                                        bgColorInt = cInt
-                                        SmsChatCustomizationManager.setWallpaperUri(prefs, effectiveAddress, null)
-                                        SmsChatCustomizationManager.setBackgroundColor(prefs, effectiveAddress, cInt)
-                                    }
-                                )
-                            }
-                        }
-
-                        OutlinedButton(
-                            onClick = { showBgColorPicker = true },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Outlined.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Custom Color", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
+                    MaterialYouColorPaletteRow(
+                        presets = bgPresets,
+                        selectedColorInt = if (wallpaperUri == null) bgColorInt else null,
+                        isPresetActive = wallpaperUri == null && bgColorInt != null && bgColorInt in bgPresets,
+                        isCustomSelected = wallpaperUri == null && bgColorInt != null && bgColorInt !in bgPresets,
+                        onPresetSelected = { cInt ->
+                            wallpaperUri = null
+                            bgColorInt = cInt
+                            SmsChatCustomizationManager.setWallpaperUri(prefs, effectiveAddress, null)
+                            SmsChatCustomizationManager.setBackgroundColor(prefs, effectiveAddress, cInt)
+                        },
+                        onPickerClick = { showBgColorPicker = true }
+                    )
                 }
             }
 
@@ -466,43 +447,23 @@ fun SmsChatCustomizationScreen(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            items(bubblePresets) { cInt ->
-                                val isSel = if (bubbleTab == 0) outgoingColorInt == cInt else incomingColorInt == cInt
-                                ColorSwatchCircle(
-                                    color = Color(cInt),
-                                    isSelected = isSel,
-                                    onClick = {
-                                        if (bubbleTab == 0) {
-                                            outgoingColorInt = cInt
-                                            SmsChatCustomizationManager.setOutgoingBubbleColor(prefs, effectiveAddress, cInt)
-                                        } else {
-                                            incomingColorInt = cInt
-                                            SmsChatCustomizationManager.setIncomingBubbleColor(prefs, effectiveAddress, cInt)
-                                        }
-                                    }
-                                )
+                    val activeBubbleColor = if (bubbleTab == 0) outgoingColorInt else incomingColorInt
+                    MaterialYouColorPaletteRow(
+                        presets = bubblePresets,
+                        selectedColorInt = activeBubbleColor,
+                        isPresetActive = activeBubbleColor != null && activeBubbleColor in bubblePresets,
+                        isCustomSelected = activeBubbleColor != null && activeBubbleColor !in bubblePresets,
+                        onPresetSelected = { cInt ->
+                            if (bubbleTab == 0) {
+                                outgoingColorInt = cInt
+                                SmsChatCustomizationManager.setOutgoingBubbleColor(prefs, effectiveAddress, cInt)
+                            } else {
+                                incomingColorInt = cInt
+                                SmsChatCustomizationManager.setIncomingBubbleColor(prefs, effectiveAddress, cInt)
                             }
-                        }
-
-                        OutlinedButton(
-                            onClick = { showBubbleColorPicker = true },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Outlined.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Custom Color", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
+                        },
+                        onPickerClick = { showBubbleColorPicker = true }
+                    )
                 }
             }
 
@@ -1146,40 +1107,6 @@ private fun LiveChatPreviewCard(
             }
         }
     }
-}
-
-@Composable
-private fun ColorSwatchCircle(
-    color: Color,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(color)
-            .border(
-                width = if (isSelected) 3.dp else 1.dp,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                shape = CircleShape
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        if (isSelected) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = if (color.luminance() > 0.5f) Color.Black else Color.White,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
-
-private fun Color.luminance(): Float {
-    return 0.299f * red + 0.587f * green + 0.114f * blue
 }
 
 @Composable

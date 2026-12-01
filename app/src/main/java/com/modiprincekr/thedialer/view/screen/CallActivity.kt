@@ -1176,6 +1176,14 @@ private fun CallAvatar(
  * decoded via Coil at full dimensions (Size.ORIGINAL, ContentScale.Crop).
  * Adds a subtle bottom-to-middle dark gradient scrim for text legibility.
  */
+private fun isFullScreenCallingCardStyle(style: String?): Boolean = when (style?.lowercase()?.trim()) {
+    PreferenceManager.ANSWER_STYLE_CALLING_CARD,
+    "full_screen_card",
+    "calling_card",
+    "2" -> true
+    else -> false
+}
+
 @Composable
 private fun FullScreenCallingCardBackground(
     contactId: String?,
@@ -1189,11 +1197,25 @@ private fun FullScreenCallingCardBackground(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var contactPhotoBitmap by remember(contactId, phoneNumber, photoUri) { mutableStateOf<ImageBitmap?>(null) }
+    var isPhotoLookupFinished by remember(contactId, phoneNumber, photoUri) { mutableStateOf(false) }
 
     LaunchedEffect(contactId, phoneNumber, photoUri) {
+        isPhotoLookupFinished = false
         val loadedBitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             fun decodeBitmapBytes(bytes: ByteArray?): ImageBitmap? {
                 if (bytes == null || bytes.isEmpty()) return null
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    try {
+                        val src = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+                        return android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                            val maxDim = maxOf(info.size.width, info.size.height)
+                            var sample = 1
+                            while (maxDim / sample > 2400) sample *= 2
+                            if (sample > 1) decoder.setTargetSampleSize(sample)
+                        }.asImageBitmap()
+                    } catch (_: Exception) {}
+                }
                 return try {
                     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -1210,6 +1232,16 @@ private fun FullScreenCallingCardBackground(
                 }
             }
 
+            fun decodeUriStream(uri: android.net.Uri): ImageBitmap? {
+                return try {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        decodeBitmapBytes(stream.readBytes())
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
             fun decodeFileBitmap(file: java.io.File): ImageBitmap? {
                 if (!file.exists() || !file.isFile) return null
                 return try {
@@ -1219,13 +1251,19 @@ private fun FullScreenCallingCardBackground(
                 }
             }
 
+            val cleanPhone = phoneNumber.substringBefore(';').substringBefore('@').trim()
+            val cleanId = contactId?.takeIf { it.isNotBlank() && it != "null" }
+
             // 1. Check ContactMediaManager / contact_pfp/ full-res local file first
-            val mediaPath = com.modiprincekr.thedialer.controller.util.ContactMediaManager.getContactMedia(context, contactId, phoneNumber)
+            val mediaPath = com.modiprincekr.thedialer.controller.util.ContactMediaManager.getContactMedia(
+                context,
+                cleanId,
+                cleanPhone
+            )
             if (!mediaPath.isNullOrBlank()) {
                 decodeFileBitmap(java.io.File(mediaPath))?.let { return@withContext it }
             }
 
-            val cleanId = contactId?.takeIf { it.isNotBlank() && it != "null" }
             val pfpDir = java.io.File(context.filesDir, "contact_pfp")
             if (pfpDir.exists() && !cleanId.isNullOrBlank()) {
                 val sanitized = cleanId.replace(Regex("[^a-zA-Z0-9_]"), "_")
@@ -1242,44 +1280,78 @@ private fun FullScreenCallingCardBackground(
                 decodeFileBitmap(java.io.File(path))?.let { return@withContext it }
             }
 
-            // 2. Resolve contactId & photoUri via PhoneLookup if missing, then read full-res HD contact photo stream
-            var targetContactId = cleanId
-            var lookupPhotoUri: String? = photoUri?.takeIf { it.isNotBlank() && it != "null" }
-            if ((targetContactId == null || lookupPhotoUri == null) && phoneNumber.isNotBlank()) {
+            // 2. Collect candidate contact IDs & photo URIs from passed args + ContactsContract.PhoneLookup
+            val candidateContactIds = linkedSetOf<String>()
+            val candidateLookupPairs = mutableListOf<Pair<Long, String?>>()
+            val candidatePhotoUris = linkedSetOf<String>()
+
+            if (!cleanId.isNullOrBlank()) candidateContactIds.add(cleanId)
+            photoUri?.takeIf { it.isNotBlank() && it != "null" }?.let { candidatePhotoUris.add(it) }
+
+            val queryNumbers = linkedSetOf<String>().apply {
+                if (cleanPhone.isNotBlank()) add(cleanPhone)
+                val digitsPlus = cleanPhone.filter { it.isDigit() || it == '+' }
+                if (digitsPlus.isNotBlank()) add(digitsPlus)
+            }
+
+            for (qNum in queryNumbers) {
                 try {
                     val lookupUri = android.net.Uri.withAppendedPath(
                         android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-                        android.net.Uri.encode(phoneNumber)
+                        android.net.Uri.encode(qNum)
                     )
                     context.contentResolver.query(
                         lookupUri,
                         arrayOf(
                             android.provider.ContactsContract.PhoneLookup.CONTACT_ID,
-                            android.provider.ContactsContract.PhoneLookup.PHOTO_URI
+                            android.provider.ContactsContract.PhoneLookup.LOOKUP_KEY,
+                            android.provider.ContactsContract.PhoneLookup.PHOTO_URI,
+                            android.provider.ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI
                         ),
                         null, null, null
                     )?.use { c ->
-                        if (c.moveToFirst()) {
-                            if (targetContactId == null) {
-                                targetContactId = c.getLong(0).toString()
+                        while (c.moveToNext()) {
+                            val cidLong = if (!c.isNull(0)) c.getLong(0) else 0L
+                            val lKey = if (!c.isNull(1)) c.getString(1) else null
+                            val pUri = if (!c.isNull(2)) c.getString(2) else null
+                            val tUri = if (!c.isNull(3)) c.getString(3) else null
+                            if (cidLong > 0L) {
+                                candidateContactIds.add(cidLong.toString())
+                                candidateLookupPairs.add(cidLong to lKey)
                             }
-                            if (lookupPhotoUri == null && c.columnCount > 1) {
-                                lookupPhotoUri = c.getString(1)?.takeIf { it.isNotBlank() }
-                            }
+                            if (!pUri.isNullOrBlank()) candidatePhotoUris.add(pUri)
+                            if (!tUri.isNullOrBlank()) candidatePhotoUris.add(tUri)
                         }
                     }
                 } catch (_: Exception) {}
             }
 
-            val resolvedContactId = targetContactId
-            if (!resolvedContactId.isNullOrBlank()) {
-                val idLong = resolvedContactId.toLongOrNull()
-                val baseContactUri = if (idLong != null) {
-                    android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Contacts.CONTENT_URI, idLong)
-                } else {
-                    android.net.Uri.withAppendedPath(android.provider.ContactsContract.Contacts.CONTENT_URI, resolvedContactId)
+            // 3. Try full-res DISPLAY_PHOTO and fallback contact photo stream for every candidate contact URI
+            val candidateContactUris = linkedSetOf<android.net.Uri>()
+            for ((cidLong, lKey) in candidateLookupPairs) {
+                candidateContactUris.add(
+                    android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Contacts.CONTENT_URI, cidLong)
+                )
+                if (!lKey.isNullOrBlank()) {
+                    candidateContactUris.add(
+                        android.provider.ContactsContract.Contacts.getLookupUri(cidLong, lKey)
+                    )
                 }
+            }
+            for (cid in candidateContactIds) {
+                val idLong = cid.toLongOrNull()
+                if (idLong != null) {
+                    candidateContactUris.add(
+                        android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Contacts.CONTENT_URI, idLong)
+                    )
+                } else {
+                    candidateContactUris.add(
+                        android.net.Uri.withAppendedPath(android.provider.ContactsContract.Contacts.CONTENT_URI, cid)
+                    )
+                }
+            }
 
+            for (baseContactUri in candidateContactUris) {
                 try {
                     android.provider.ContactsContract.Contacts.openContactPhotoInputStream(
                         context.contentResolver,
@@ -1289,38 +1361,34 @@ private fun FullScreenCallingCardBackground(
                         decodeBitmapBytes(stream.readBytes())?.let { return@withContext it }
                     }
                 } catch (_: Exception) {}
-            }
-
-            // 3. Fallback: try openContactPhotoInputStream & openInputStream on resolved photoUri
-            if (!lookupPhotoUri.isNullOrBlank()) {
                 try {
-                    val parsedUri = android.net.Uri.parse(lookupPhotoUri)
                     android.provider.ContactsContract.Contacts.openContactPhotoInputStream(
                         context.contentResolver,
-                        parsedUri,
-                        true
+                        baseContactUri,
+                        false
                     )?.use { stream ->
                         decodeBitmapBytes(stream.readBytes())?.let { return@withContext it }
                     }
                 } catch (_: Exception) {}
+            }
 
+            // 4. Fallback: try opening any resolved PHOTO_URI / PHOTO_THUMBNAIL_URI directly
+            for (uriStr in candidatePhotoUris) {
                 try {
-                    val parsedUri = android.net.Uri.parse(lookupPhotoUri)
-                    context.contentResolver.openInputStream(parsedUri)?.use { stream ->
-                        decodeBitmapBytes(stream.readBytes())?.let { return@withContext it }
-                    }
+                    decodeUriStream(android.net.Uri.parse(uriStr))?.let { return@withContext it }
                 } catch (_: Exception) {}
             }
 
             null
         }
         contactPhotoBitmap = loadedBitmap
+        isPhotoLookupFinished = true
     }
 
     Box(modifier = modifier.fillMaxSize()) {
         val loadedPhoto = contactPhotoBitmap
         if (loadedPhoto != null) {
-            // Render contact's full-screen HD photo as the topmost background layer
+            // Render contact's full-screen HD photo as the primary topmost background layer
             Image(
                 bitmap = loadedPhoto,
                 contentDescription = null,
@@ -1328,7 +1396,7 @@ private fun FullScreenCallingCardBackground(
                 filterQuality = FilterQuality.High,
                 modifier = Modifier.fillMaxSize()
             )
-        } else if (fallbackConfig != null && fallbackConfig.hasCustomBg && fallbackConfig.bgFile != null) {
+        } else if (isPhotoLookupFinished && fallbackConfig != null && fallbackConfig.hasCustomBg && fallbackConfig.bgFile != null) {
             // Fall back to custom call wallpaper/GIF/video only if contact has no photo
             CallBackgroundLayer(
                 config = fallbackConfig,
@@ -2427,10 +2495,12 @@ fun ExpressiveCallScreen(
     val showContactPfp = currentBgConfig.showContactPfp
     val showPhoneNumber = currentBgConfig.showPhoneNumber
     val showIncomingMuteButton = remember(settingsVersion) { prefs?.getBoolean(PreferenceManager.KEY_INCOMING_SHOW_MUTE_BUTTON, false) ?: false }
-    val incomingAnswerStyle = remember(settingsVersion) {
-        prefs?.getString(PreferenceManager.KEY_INCOMING_ANSWER_STYLE, PreferenceManager.ANSWER_STYLE_MODERN) ?: PreferenceManager.ANSWER_STYLE_MODERN
+    val incomingAnswerStyle = remember(settingsVersion, callState) {
+        prefs?.getString(PreferenceManager.KEY_INCOMING_ANSWER_STYLE, null)
+            ?: prefs?.getString("answer_style", PreferenceManager.ANSWER_STYLE_MODERN)
+            ?: PreferenceManager.ANSWER_STYLE_MODERN
     }
-    val isCallingCardStyle = isIncomingMode && incomingAnswerStyle == PreferenceManager.ANSWER_STYLE_CALLING_CARD
+    val isCallingCardStyle = isIncomingMode && isFullScreenCallingCardStyle(incomingAnswerStyle)
     val carrierName = remember(simSlot) { getSimCarrierName(context, simSlot) }
 
     val isIncomingElementsDark = when (incomingBgConfig.elementsTheme) {
@@ -2741,7 +2811,7 @@ fun ExpressiveCallScreen(
                      (incomingBgConfig.bgFile != null && ongoingBgConfig.bgFile != null &&
                       incomingBgConfig.bgFile.length() == ongoingBgConfig.bgFile.length() && incomingBgConfig.bgFile.length() > 0))) || isBothVideo
 
-            val isCallingCardActive = incomingAnswerStyle == PreferenceManager.ANSWER_STYLE_CALLING_CARD
+            val isCallingCardActive = isFullScreenCallingCardStyle(incomingAnswerStyle)
             val hasCustomOngoingBg = ongoingBgConfig.hasCustomBg && ongoingBgConfig.bgFile != null
 
             if (isCallingCardActive) {

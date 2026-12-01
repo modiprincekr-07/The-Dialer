@@ -132,10 +132,17 @@ fun TextAnimationScreen(navigator: DestinationsNavigator, highlightKey: String? 
     var previewText by remember { mutableStateOf("") }
     var previewSelection by remember { mutableStateOf(TextRange.Zero) }
     var previewSendBurst by remember { mutableStateOf(false) }
+    val liveConfig by rememberUpdatedState(config)
 
     LaunchedEffect(Unit) {
         val line1 = "Typing smoothly"
         val line2 = "\nAnd a second line"
+        fun charStepDelayMs(): Long = when (liveConfig.speed) {
+            PreferenceManager.TEXT_ANIM_SPEED_FAST -> 55L
+            PreferenceManager.TEXT_ANIM_SPEED_SMOOTH -> 165L
+            PreferenceManager.TEXT_ANIM_SPEED_SLOW -> 260L
+            else -> 105L
+        }
         while (true) {
             previewSendBurst = false
             // Phase 1: type "Typing smoothly"
@@ -143,40 +150,40 @@ fun TextAnimationScreen(navigator: DestinationsNavigator, highlightKey: String? 
                 val sub = line1.substring(0, i)
                 previewText = sub
                 previewSelection = TextRange(sub.length)
-                delay(105L)
+                delay(charStepDelayMs())
             }
-            delay(450L)
+            delay(900L)
 
             // Phase 2: briefly show selection highlight ("smoothly")
             previewSelection = TextRange(7, line1.length)
-            delay(520L)
+            delay(650L)
             previewSelection = TextRange(line1.length)
-            delay(200L)
+            delay(280L)
 
             // Phase 3: backspace " smoothly" down to "Typing"
             for (i in (line1.length - 1) downTo 6) {
                 val sub = line1.substring(0, i)
                 previewText = sub
                 previewSelection = TextRange(sub.length)
-                delay(95L)
+                delay(charStepDelayMs())
             }
-            delay(320L)
+            delay(900L)
 
             // Phase 4: type "\nAnd a second line"
             for (i in 1..line2.length) {
                 val sub = "Typing" + line2.substring(0, i)
                 previewText = sub
                 previewSelection = TextRange(sub.length)
-                delay(95L)
+                delay(charStepDelayMs())
             }
-            delay(850L)
+            delay(900L)
 
             // Phase 5: clear/send burst to demonstrate burst-into-send & scatter
             previewSendBurst = true
-            delay(30L)
+            delay(35L)
             previewText = ""
             previewSelection = TextRange.Zero
-            delay(950L)
+            delay(900L)
         }
     }
 
