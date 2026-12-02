@@ -499,7 +499,6 @@ fun buildGlobalSettingsSearchEntries(): List<GlobalSettingsSearchEntry> = global
  * here searches every setting across every settings page; tapping a result navigates straight
  * to it (or back to the main Settings screen with that row highlighted, if it lives there).
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifier = Modifier) {
     var query by rememberSaveable { mutableStateOf("") }

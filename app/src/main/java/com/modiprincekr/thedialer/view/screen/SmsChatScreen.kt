@@ -21,10 +21,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.content.ReceiveContentListener
-import androidx.compose.foundation.content.hasMediaType
-import androidx.compose.foundation.content.MediaType
-import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,14 +39,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import coil.ImageLoader
 import coil.request.ImageRequest
-import com.modiprincekr.thedialer.controller.util.SmsStickerRepository
 import com.modiprincekr.thedialer.controller.util.rememberGifImageLoader
-import com.modiprincekr.thedialer.view.components.SmsStickerGifSheet
-import com.modiprincekr.thedialer.view.components.StickerPeeledSquareIcon
 import com.modiprincekr.thedialer.controller.FloatingSmsService
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import androidx.compose.material3.*
@@ -335,7 +326,6 @@ fun SmsChatScreen(
     var attachedUri by remember { mutableStateOf<Uri?>(null) }
     var attachedMimeType by remember { mutableStateOf<String?>(null) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
-    var showStickerGifSheet by remember { mutableStateOf(false) }
     val gifImageLoader = rememberGifImageLoader()
 
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -364,37 +354,6 @@ fun SmsChatScreen(
             } else {
                 attachedUri = it
                 attachedMimeType = context.contentResolver.getType(it) ?: "*/*"
-            }
-        }
-    }
-
-    // Gboard GIF & Sticker content receiver: copies transient IME content URI immediately into cacheDir/mms_media/
-    val gboardContentReceiver = remember {
-        ReceiveContentListener { transferableContent ->
-            val acceptsImage = transferableContent.hasMediaType(MediaType.Image) ||
-                transferableContent.hasMediaType(MediaType("image/gif")) ||
-                transferableContent.hasMediaType(MediaType("image/png")) ||
-                transferableContent.hasMediaType(MediaType("image/webp")) ||
-                transferableContent.hasMediaType(MediaType("image/jpeg"))
-            if (acceptsImage) {
-                transferableContent.consume { item ->
-                    val itemUri = item.uri
-                    if (itemUri != null) {
-                        val copied = SmsStickerRepository.copyUriToMmsMediaCache(context, itemUri)
-                        if (copied != null) {
-                            attachedUri = copied.first
-                            attachedMimeType = copied.second
-                            performAppHaptic(context, "light")
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    }
-                }
-            } else {
-                transferableContent
             }
         }
     }
@@ -1747,7 +1706,6 @@ fun SmsChatScreen(
                         ),
                         maxLines = 5,
                         sendBurstController = sendBurstController,
-                        receiveContentListener = gboardContentReceiver,
                         decorationBox = { innerTextField ->
                             Box(
                                 modifier = Modifier
@@ -1766,21 +1724,6 @@ fun SmsChatScreen(
                             }
                         }
                     )
-
-                    IconButton(
-                        onClick = {
-                            performAppHaptic(context, "tick")
-                            showStickerGifSheet = !showStickerGifSheet
-                        },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .semantics { contentDescription = "Stickers & GIFs" }
-                    ) {
-                        StickerPeeledSquareIcon(
-                            tint = if (showStickerGifSheet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
 
                     IconButton(
                         onClick = {
@@ -1915,35 +1858,6 @@ fun SmsChatScreen(
     }
 }
 }
-
-    if (showStickerGifSheet) {
-        SmsStickerGifSheet(
-            gifImageLoader = gifImageLoader,
-            onDismiss = { showStickerGifSheet = false },
-            onAttachMedia = { uri, mime ->
-                attachedUri = uri
-                attachedMimeType = mime
-            },
-            onSendMediaNow = { uri, mime ->
-                userJustSentMessage = true
-                val caption = messageText.trim()
-                messageText = ""
-                attachedUri = null
-                attachedMimeType = null
-                smsVM.sendMms(address, caption, uri, mime, selectedSubId) { success ->
-                    if (!success) {
-                        coroutineScope.launch(Dispatchers.Main) {
-                            Toast.makeText(context, "Failed to send sticker", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-                coroutineScope.launch {
-                    delay(50)
-                    listState.animateScrollToItem(0)
-                }
-            }
-        )
-    }
 
     // Attachment bottom sheet
     if (showAttachmentSheet) {

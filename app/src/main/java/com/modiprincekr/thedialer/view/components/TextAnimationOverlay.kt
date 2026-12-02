@@ -12,9 +12,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.content.ReceiveContentListener
-import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -24,11 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.OutputTransformation
-import androidx.compose.foundation.text.input.TextFieldDecorator
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -48,7 +40,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -874,8 +865,7 @@ private class MaskIndicesVisualTransformation(
 }
 
 /**
- * Shared animation state & decorator driver used by both legacy [TextFieldValue] and
- * [TextFieldState]-backed [AnimatedTypingBasicTextField] implementations.
+ * Shared animation state & decorator driver for [AnimatedTypingBasicTextField].
  */
 private class BasicFieldAnimDriver(
     initialText: String,
@@ -1221,11 +1211,7 @@ private fun AnimatedBasicFieldInnerBox(
 
 /**
  * Full pixel-exact per-character Text Animation wrapper around [BasicTextField] (`String` state).
- * When [receiveContentListener] is provided, uses the [TextFieldState]-backed [BasicTextField]
- * with [Modifier.contentReceiver] attached directly to the [BasicTextField] modifier chain so
- * IME rich content (Gboard GIFs & stickers) works reliably.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AnimatedTypingBasicTextField(
     value: String,
@@ -1244,115 +1230,8 @@ fun AnimatedTypingBasicTextField(
     interactionSource: MutableInteractionSource? = null,
     sendBurstController: SendButtonBurstController? = null,
     animConfigOverride: TextAnimationConfig? = null,
-    receiveContentListener: ReceiveContentListener? = null,
     decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit = { it() }
 ) {
-    if (receiveContentListener != null && visualTransformation == VisualTransformation.None) {
-        val textFieldState = rememberTextFieldState(initialText = value)
-        val pendingEchoes = remember { ArrayDeque<String>() }
-        val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
-        val isFocused by resolvedInteraction.collectIsFocusedAsState()
-
-        LaunchedEffect(value) {
-            val currentStateText = textFieldState.text.toString()
-            if (value == currentStateText) {
-                pendingEchoes.clear()
-            } else if (pendingEchoes.contains(value)) {
-                while (pendingEchoes.isNotEmpty()) {
-                    if (pendingEchoes.removeFirst() == value) break
-                }
-            } else {
-                pendingEchoes.clear()
-                textFieldState.setTextAndPlaceCursorAtEnd(value)
-            }
-        }
-
-        val currentText = textFieldState.text.toString()
-        val currentSelection = textFieldState.selection
-
-        LaunchedEffect(textFieldState) {
-            snapshotFlow { textFieldState.text.toString() }.collect { updatedText ->
-                if (updatedText != value) {
-                    pendingEchoes.addLast(updatedText)
-                    onValueChange(updatedText)
-                }
-            }
-        }
-
-        val (driver, animatedCursorColor) = rememberBasicFieldAnimDriver(
-            text = currentText,
-            selection = currentSelection,
-            isFocused = isFocused,
-            textStyle = textStyle,
-            visualTransformation = visualTransformation,
-            sendBurstController = sendBurstController,
-            animConfigOverride = animConfigOverride
-        )
-
-        LaunchedEffect(currentSelection) {
-            driver.lastEditMs = System.currentTimeMillis()
-        }
-
-        val activeMaskedIndices = remember(driver.enteringGlyphs.size, driver.nowMs, driver.config.characterDurationMs) {
-            driver.enteringGlyphs.filter { driver.nowMs - it.startMs < driver.config.characterDurationMs }.map { it.index }.toSet()
-        }
-        val outputTransform = remember(activeMaskedIndices) {
-            if (activeMaskedIndices.isEmpty()) {
-                null
-            } else {
-                OutputTransformation {
-                    for (idx in activeMaskedIndices) {
-                        if (idx in 0 until length) {
-                            addStyle(SpanStyle(color = Color.Transparent), idx, idx + 1)
-                        }
-                    }
-                }
-            }
-        }
-
-        BasicTextField(
-            state = textFieldState,
-            modifier = modifier.contentReceiver(receiveContentListener),
-            enabled = enabled,
-            readOnly = readOnly,
-            textStyle = textStyle,
-            keyboardOptions = keyboardOptions,
-            lineLimits = if (singleLine) {
-                TextFieldLineLimits.SingleLine
-            } else {
-                TextFieldLineLimits.MultiLine(
-                    minHeightInLines = minLines.coerceAtLeast(1),
-                    maxHeightInLines = maxLines.coerceAtLeast(minLines.coerceAtLeast(1))
-                )
-            },
-            onTextLayout = { getResult ->
-                getResult()?.let { res ->
-                    driver.onTextLayoutResult(res)
-                    onTextLayout(res)
-                }
-            },
-            interactionSource = resolvedInteraction,
-            cursorBrush = SolidColor(Color.Transparent),
-            outputTransformation = outputTransform,
-            decorator = TextFieldDecorator { innerTextField ->
-                val wrappedInner: @Composable () -> Unit = {
-                    AnimatedBasicFieldInnerBox(
-                        driver = driver,
-                        animatedCursorColor = animatedCursorColor,
-                        text = currentText,
-                        selection = currentSelection,
-                        isFocused = isFocused,
-                        singleLine = singleLine,
-                        textStyle = textStyle,
-                        rawInner = innerTextField
-                    )
-                }
-                decorationBox(wrappedInner)
-            }
-        )
-        return
-    }
-
     var tfv by remember { mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length))) }
     LaunchedEffect(value) {
         if (value != tfv.text) {
