@@ -153,6 +153,7 @@ object MmsHelper {
                     contentType.contains("gif") -> "gif"
                     contentType.contains("png") -> "png"
                     contentType.contains("webp") -> "webp"
+                    contentType.contains("jpeg") || contentType.contains("jpg") -> "jpg"
                     else -> "dat"
                 }
                 val partValues = ContentValues().apply {
@@ -278,6 +279,7 @@ object MmsHelper {
             attachmentContentType.contains("gif") -> "gif"
             attachmentContentType.contains("png") -> "png"
             attachmentContentType.contains("webp") -> "webp"
+            attachmentContentType.contains("jpeg") || attachmentContentType.contains("jpg") -> "jpg"
             else -> "dat"
         }
         val mediaHeaderStream = ByteArrayOutputStream()

@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
-import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.telephony.PhoneNumberUtils
@@ -23,7 +22,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.ReceiveContentListener
-import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.content.MediaType
 import androidx.compose.foundation.content.consume
@@ -41,9 +39,18 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import coil.ImageLoader
+import coil.request.ImageRequest
+import com.modiprincekr.thedialer.controller.util.SmsStickerRepository
+import com.modiprincekr.thedialer.controller.util.rememberGifImageLoader
+import com.modiprincekr.thedialer.view.components.SmsStickerGifSheet
+import com.modiprincekr.thedialer.view.components.StickerPeeledSquareIcon
 import com.modiprincekr.thedialer.controller.FloatingSmsService
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import androidx.compose.material3.*
@@ -328,6 +335,8 @@ fun SmsChatScreen(
     var attachedUri by remember { mutableStateOf<Uri?>(null) }
     var attachedMimeType by remember { mutableStateOf<String?>(null) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
+    var showStickerGifSheet by remember { mutableStateOf(false) }
+    val gifImageLoader = rememberGifImageLoader()
 
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
@@ -358,31 +367,34 @@ fun SmsChatScreen(
             }
         }
     }
-    val gifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        uri?.let {
-            attachedUri = it
-            attachedMimeType = "image/gif"
-        }
-    }
 
-    // Gboard GIF & Sticker content receiver
+    // Gboard GIF & Sticker content receiver: copies transient IME content URI immediately into cacheDir/mms_media/
     val gboardContentReceiver = remember {
-        object : ReceiveContentListener {
-            override fun onReceive(transferableContent: androidx.compose.foundation.content.TransferableContent): androidx.compose.foundation.content.TransferableContent? {
-                if (transferableContent.hasMediaType(MediaType.Image)) {
-                    return transferableContent.consume { item ->
-                        val itemUri = item.uri
-                        if (itemUri != null) {
-                            val mime = context.contentResolver.getType(itemUri) ?: "image/gif"
-                            attachedUri = itemUri
-                            attachedMimeType = mime
+        ReceiveContentListener { transferableContent ->
+            val acceptsImage = transferableContent.hasMediaType(MediaType.Image) ||
+                transferableContent.hasMediaType(MediaType("image/gif")) ||
+                transferableContent.hasMediaType(MediaType("image/png")) ||
+                transferableContent.hasMediaType(MediaType("image/webp")) ||
+                transferableContent.hasMediaType(MediaType("image/jpeg"))
+            if (acceptsImage) {
+                transferableContent.consume { item ->
+                    val itemUri = item.uri
+                    if (itemUri != null) {
+                        val copied = SmsStickerRepository.copyUriToMmsMediaCache(context, itemUri)
+                        if (copied != null) {
+                            attachedUri = copied.first
+                            attachedMimeType = copied.second
+                            performAppHaptic(context, "light")
                             true
                         } else {
                             false
                         }
+                    } else {
+                        false
                     }
                 }
-                return transferableContent
+            } else {
+                transferableContent
             }
         }
     }
@@ -474,111 +486,6 @@ fun SmsChatScreen(
             locationPermissionLauncher.launch(
                 arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             )
-        }
-    }
-
-    // Voice recording state
-    var isVoiceRecording by remember { mutableStateOf(false) }
-    var isVoicePaused by remember { mutableStateOf(false) }
-    var voiceSeconds by remember { mutableIntStateOf(0) }
-    val voiceAmplitudes = remember { mutableStateListOf<Float>() }
-    var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    var voiceOutputFile by remember { mutableStateOf<File?>(null) }
-
-    fun startVoiceRecord() {
-        try {
-            val f = File(context.cacheDir, "voice_msg_${System.currentTimeMillis()}.amr")
-            voiceOutputFile = f
-            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            try {
-                recorder.setOutputFormat(MediaRecorder.OutputFormat.AMR_WB)
-                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_WB)
-                recorder.setAudioSamplingRate(16000)
-                recorder.setAudioEncodingBitRate(23850)
-            } catch (_: Throwable) {
-                recorder.setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
-                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB)
-                recorder.setAudioSamplingRate(8000)
-                recorder.setAudioEncodingBitRate(12200)
-            }
-            recorder.setOutputFile(f.absolutePath)
-            recorder.prepare()
-            recorder.start()
-            voiceRecorder = recorder
-            isVoiceRecording = true
-            isVoicePaused = false
-            voiceSeconds = 0
-            voiceAmplitudes.clear()
-            performAppHaptic(context, "light")
-        } catch (e: Exception) {
-            Toast.makeText(context, "Could not start recording: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    fun stopVoiceRecord(discard: Boolean) {
-        try {
-            voiceRecorder?.stop()
-        } catch (_: Exception) {}
-        try {
-            voiceRecorder?.reset()
-            voiceRecorder?.release()
-        } catch (_: Exception) {}
-        voiceRecorder = null
-        isVoiceRecording = false
-        isVoicePaused = false
-
-        if (discard) {
-            voiceOutputFile?.delete()
-            voiceOutputFile = null
-            voiceAmplitudes.clear()
-            voiceSeconds = 0
-        } else {
-            voiceOutputFile?.let { f ->
-                if (f.exists() && f.length() > 0) {
-                    attachedUri = Uri.fromFile(f)
-                    attachedMimeType = "audio/amr"
-                }
-            }
-        }
-        performAppHaptic(context, "light")
-    }
-
-    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-        if (isGranted) {
-            startVoiceRecord()
-        } else {
-            Toast.makeText(context, "Microphone permission is required to record voice notes", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    LaunchedEffect(isVoiceRecording, isVoicePaused) {
-        if (isVoiceRecording && !isVoicePaused) {
-            var counter = 0
-            while (isActive) {
-                delay(100)
-                counter++
-                val maxAmp = try { voiceRecorder?.maxAmplitude ?: 0 } catch (_: Exception) { 0 }
-                val norm = (maxAmp / 32767f).coerceIn(0.08f, 1f)
-                voiceAmplitudes.add(norm)
-                if (voiceAmplitudes.size > 28) voiceAmplitudes.removeAt(0)
-                if (counter % 10 == 0) {
-                    voiceSeconds++
-                }
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            try { voiceRecorder?.stop() } catch (_: Exception) {}
-            try { voiceRecorder?.release() } catch (_: Exception) {}
-            voiceRecorder = null
         }
     }
 
@@ -826,9 +733,12 @@ fun SmsChatScreen(
         }
 
         if (uriToSend != null) {
+            userJustSentMessage = true
             smsVM.sendMms(address, textToProcess, uriToSend, mimeToSend, selectedSubId) { success ->
                 if (!success) {
-                    Toast.makeText(context, "Failed to send MMS", Toast.LENGTH_SHORT).show()
+                    coroutineScope.launch(Dispatchers.Main) {
+                        Toast.makeText(context, "Failed to send MMS", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             coroutineScope.launch {
@@ -967,6 +877,7 @@ fun SmsChatScreen(
                                     message = message,
                                     timeStr = timeFormat.format(Date(message.date)),
                                     fontSize = chatFontSize.sp,
+                                    gifImageLoader = gifImageLoader,
                                     outgoingCustomColor = customOutgoingColorInt?.let { Color(it) },
                                     incomingCustomColor = customIncomingColorInt?.let { Color(it) },
                                     isTranslucentBubbles = useBubblesGlass,
@@ -1724,13 +1635,20 @@ fun SmsChatScreen(
                     ) {
                         val mime = attachedMimeType ?: ""
                         if (mime.startsWith("image/") || mime == "image/gif") {
+                            val previewRequest = remember(uri) {
+                                ImageRequest.Builder(context)
+                                    .data(uri)
+                                    .crossfade(false)
+                                    .build()
+                            }
                             AsyncImage(
-                                model = uri,
+                                model = previewRequest,
+                                imageLoader = gifImageLoader,
                                 contentDescription = "Attachment preview",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                             )
                         } else if (mime.startsWith("audio/")) {
                             Box(
@@ -1813,309 +1731,182 @@ fun SmsChatScreen(
                 shadowElevation = 0.dp,
                 tonalElevation = if (useLgBottomBar || useBlurBottomBar) 0.dp else 2.dp
             ) {
-                if (isVoiceRecording) {
-                    // Expressive Recording Bar
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-                        val dotAlpha by infiniteTransition.animateFloat(
-                            initialValue = 1f,
-                            targetValue = 0.2f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(600, easing = LinearEasing),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "dotAlpha"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .graphicsLayer { alpha = dotAlpha }
-                                .background(Color.Red, CircleShape)
-                        )
-
-                        val timerText = remember(voiceSeconds) {
-                            String.format(Locale.US, "%02d:%02d", voiceSeconds / 60, voiceSeconds % 60)
-                        }
-                        Text(
-                            text = timerText,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AnimatedTypingBasicTextField(
+                        value = messageText,
+                        onValueChange = { messageText = it },
+                        modifier = Modifier.weight(1f),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(30.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val displayAmps = if (voiceAmplitudes.isEmpty()) List(16) { 0.15f } else voiceAmplitudes.takeLast(20)
-                            displayAmps.forEach { amp ->
-                                val barHeight = (30.dp * amp.coerceIn(0.12f, 1f))
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height(barHeight)
-                                        .clip(RoundedCornerShape(1.5.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = { stopVoiceRecord(discard = true) },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                Icons.Outlined.Delete,
-                                contentDescription = "Cancel Recording",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                            IconButton(
-                                onClick = {
-                                    if (isVoicePaused) {
-                                        try { voiceRecorder?.resume(); isVoicePaused = false } catch (_: Exception) {}
-                                    } else {
-                                        try { voiceRecorder?.pause(); isVoicePaused = true } catch (_: Exception) {}
-                                    }
-                                },
-                                modifier = Modifier.size(36.dp)
+                        ),
+                        maxLines = 5,
+                        sendBurstController = sendBurstController,
+                        receiveContentListener = gboardContentReceiver,
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                                contentAlignment = Alignment.CenterStart
                             ) {
-                                Icon(
-                                    if (isVoicePaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                    contentDescription = if (isVoicePaused) "Resume" else "Pause",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                if (messageText.isEmpty()) {
+                                    Text(
+                                        text = if (attachedUri != null) "Add a caption..." else "Text message",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                innerTextField()
                             }
                         }
+                    )
 
+                    IconButton(
+                        onClick = {
+                            performAppHaptic(context, "tick")
+                            showStickerGifSheet = !showStickerGifSheet
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .semantics { contentDescription = "Stickers & GIFs" }
+                    ) {
+                        StickerPeeledSquareIcon(
+                            tint = if (showStickerGifSheet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            performAppHaptic(context, "tick")
+                            showAttachmentSheet = true
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "Add attachment",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    if (sortedSims.size >= 2) {
+                        val currentSim = sortedSims.find { it.subscriptionId == selectedSubId } ?: sortedSims.firstOrNull()
+                        val currentSlot = (currentSim?.simSlotIndex ?: 0) + 1
                         Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    stopVoiceRecord(discard = false)
-                                    voiceOutputFile?.let { f ->
-                                        if (f.exists() && f.length() > 0) {
-                                            smsVM.sendMms(
-                                                address = address,
-                                                body = messageText.trim(),
-                                                attachmentUri = Uri.fromFile(f),
-                                                contentType = "audio/amr",
-                                                subId = selectedSubId
-                                            )
-                                            messageText = ""
-                                            attachedUri = null
-                                            attachedMimeType = null
-                                            coroutineScope.launch {
-                                                listState.animateScrollToItem(0)
-                                            }
+                                    val nextSim = sortedSims.firstOrNull { it.subscriptionId != selectedSubId } ?: sortedSims.firstOrNull()
+                                    if (nextSim != null) {
+                                        userSelectedSimManually = true
+                                        selectedSubId = nextSim.subscriptionId
+                                        prefs.setInt("last_used_sms_sub_id", nextSim.subscriptionId)
+                                        if (address.isNotBlank()) {
+                                            prefs.setInt("last_used_sms_sub_id_$address", nextSim.subscriptionId)
                                         }
+                                        performAppHaptic(context, "tick")
                                     }
                                 }
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send Voice Message",
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(20.dp)
+                                    Icons.Default.SimCard,
+                                    contentDescription = "SIM",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "SIM $currentSlot",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(
-                            onClick = { showAttachmentSheet = true },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Add,
-                                contentDescription = "Add attachments",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
 
-                        AnimatedTypingBasicTextField(
-                            value = messageText,
-                            onValueChange = { messageText = it },
+                    val canSend = messageText.isNotBlank() || attachedUri != null
+                    Box {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (canSend) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                            },
                             modifier = Modifier
-                                .weight(1f)
-                                .contentReceiver(gboardContentReceiver),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            maxLines = 5,
-                            sendBurstController = sendBurstController,
-                            decorationBox = { innerTextField ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 12.dp, horizontal = 4.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (messageText.isEmpty()) {
-                                        Text(
-                                            text = if (attachedUri != null) "Add a caption..." else "Text message",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    innerTextField()
+                                .size(42.dp)
+                                .trackSendBurstTarget(sendBurstController)
+                                .graphicsLayer {
+                                    scaleX = sendButtonScale.value
+                                    scaleY = sendButtonScale.value
                                 }
-                            }
-                        )
-
-                        if (sortedSims.size >= 2) {
-                            val currentSim = sortedSims.find { it.subscriptionId == selectedSubId } ?: sortedSims.firstOrNull()
-                            val currentSlot = (currentSim?.simSlotIndex ?: 0) + 1
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        val nextSim = sortedSims.firstOrNull { it.subscriptionId != selectedSubId } ?: sortedSims.firstOrNull()
-                                        if (nextSim != null) {
-                                            userSelectedSimManually = true
-                                            selectedSubId = nextSim.subscriptionId
-                                            prefs.setInt("last_used_sms_sub_id", nextSim.subscriptionId)
-                                            if (address.isNotBlank()) {
-                                                prefs.setInt("last_used_sms_sub_id_$address", nextSim.subscriptionId)
-                                            }
-                                            performAppHaptic(context, "tick")
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    enabled = canSend,
+                                    onClick = { initiateSend() },
+                                    onLongClick = {
+                                        if (canSend) {
+                                            showScheduleDialog = true
                                         }
                                     }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.SimCard,
-                                        contentDescription = "SIM",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "SIM $currentSlot",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "Send",
+                                    tint = if (canSend) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+                                    },
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .graphicsLayer {
+                                            translationX = sendIconOffset.value * 0.7f
+                                            translationY = sendIconOffset.value * 0.7f
+                                            rotationZ = sendIconRotation.value
+                                        }
+                                )
                             }
                         }
 
-                        val canSend = messageText.isNotBlank() || attachedUri != null
-                        if (canSend) {
-                            Box {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .trackSendBurstTarget(sendBurstController)
-                                        .graphicsLayer {
-                                            scaleX = sendButtonScale.value
-                                            scaleY = sendButtonScale.value
-                                        }
-                                        .clip(CircleShape)
-                                        .combinedClickable(
-                                            enabled = true,
-                                            onClick = { initiateSend() },
-                                            onLongClick = {
-                                                if (canSend) {
-                                                    showScheduleDialog = true
-                                                }
-                                            }
-                                        )
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.Send,
-                                            contentDescription = "Send",
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .graphicsLayer {
-                                                    translationX = sendIconOffset.value * 0.7f
-                                                    translationY = sendIconOffset.value * 0.7f
-                                                    rotationZ = sendIconRotation.value
-                                                }
-                                        )
+                        if (showScheduleDialog) {
+                            TextScheduleDialog(
+                                onDismissRequest = { showScheduleDialog = false },
+                                onSchedule = { timestamp, subId ->
+                                    showScheduleDialog = false
+                                    scheduleMessageAt(timestamp, subId)
+                                },
+                                selectedSubId = selectedSubId,
+                                sortedSims = sortedSims,
+                                onSubIdSelected = { subId ->
+                                    selectedSubId = subId
+                                    prefs.setInt("last_used_sms_sub_id", subId)
+                                    if (address.isNotBlank()) {
+                                        prefs.setInt("last_used_sms_sub_id_$address", subId)
                                     }
+                                },
+                                onPickCustom = {
+                                    showScheduleDialog = false
+                                    openDatePicker()
                                 }
-
-                                if (showScheduleDialog) {
-                                    TextScheduleDialog(
-                                        onDismissRequest = { showScheduleDialog = false },
-                                        onSchedule = { timestamp, subId ->
-                                            showScheduleDialog = false
-                                            scheduleMessageAt(timestamp, subId)
-                                        },
-                                        selectedSubId = selectedSubId,
-                                        sortedSims = sortedSims,
-                                        onSubIdSelected = { subId ->
-                                            selectedSubId = subId
-                                            prefs.setInt("last_used_sms_sub_id", subId)
-                                            if (address.isNotBlank()) {
-                                                prefs.setInt("last_used_sms_sub_id_$address", subId)
-                                            }
-                                        },
-                                        onPickCustom = {
-                                            showScheduleDialog = false
-                                            openDatePicker()
-                                        }
-                                    )
-                                }
-                            }
-                        } else {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                            startVoiceRecord()
-                                        } else {
-                                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                        }
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Default.Mic,
-                                        contentDescription = "Record Voice Message",
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -2124,6 +1915,35 @@ fun SmsChatScreen(
     }
 }
 }
+
+    if (showStickerGifSheet) {
+        SmsStickerGifSheet(
+            gifImageLoader = gifImageLoader,
+            onDismiss = { showStickerGifSheet = false },
+            onAttachMedia = { uri, mime ->
+                attachedUri = uri
+                attachedMimeType = mime
+            },
+            onSendMediaNow = { uri, mime ->
+                userJustSentMessage = true
+                val caption = messageText.trim()
+                messageText = ""
+                attachedUri = null
+                attachedMimeType = null
+                smsVM.sendMms(address, caption, uri, mime, selectedSubId) { success ->
+                    if (!success) {
+                        coroutineScope.launch(Dispatchers.Main) {
+                            Toast.makeText(context, "Failed to send sticker", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                coroutineScope.launch {
+                    delay(50)
+                    listState.animateScrollToItem(0)
+                }
+            }
+        )
+    }
 
     // Attachment bottom sheet
     if (showAttachmentSheet) {
@@ -2421,6 +2241,7 @@ private fun ChatBubble(
     message: SmsMessage,
     timeStr: String,
     fontSize: TextUnit,
+    gifImageLoader: ImageLoader,
     outgoingCustomColor: Color? = null,
     incomingCustomColor: Color? = null,
     isTranslucentBubbles: Boolean = false,
@@ -2546,17 +2367,25 @@ private fun ChatBubble(
             showSpecularSheen = isTranslucentBubbles
         ) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                // MMS Image and Audio attachments
+                // MMS Image, GIF, Sticker and Audio attachments
                 if (message.isMms && message.parts.isNotEmpty()) {
                     for (part in message.parts.filter { it.isImage && !it.uri.isNullOrBlank() }) {
+                        val partUri = remember(part.uri) { Uri.parse(part.uri) }
+                        val imageReq = remember(partUri) {
+                            ImageRequest.Builder(context)
+                                .data(partUri)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = Uri.parse(part.uri),
-                            contentDescription = "MMS Image",
-                            contentScale = ContentScale.Crop,
+                            model = imageReq,
+                            imageLoader = gifImageLoader,
+                            contentDescription = if (part.contentType.contains("gif", ignoreCase = true)) "Animated GIF" else "MMS Image",
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 240.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .padding(bottom = 6.dp)
                         )
                     }

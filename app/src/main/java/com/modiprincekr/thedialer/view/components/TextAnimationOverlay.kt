@@ -12,6 +12,9 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -21,6 +24,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -865,8 +874,358 @@ private class MaskIndicesVisualTransformation(
 }
 
 /**
- * Full pixel-exact per-character Text Animation wrapper around [BasicTextField] (`String` state).
+ * Shared animation state & decorator driver used by both legacy [TextFieldValue] and
+ * [TextFieldState]-backed [AnimatedTypingBasicTextField] implementations.
  */
+private class BasicFieldAnimDriver(
+    initialText: String,
+    private val fontSizePx: Float,
+    private val resolvedTextColor: Color,
+    val config: TextAnimationConfig
+) {
+    var latestLayout by mutableStateOf<TextLayoutResult?>(null)
+    var lastText by mutableStateOf(initialText)
+    var lastLayoutSnapshot by mutableStateOf<TextLayoutResult?>(null)
+    var innerOriginInRoot by mutableStateOf(Offset.Zero)
+    var nextAnimId by mutableLongStateOf(1L)
+
+    val enteringGlyphs = mutableStateListOf<EnteringGlyphAnim>()
+    val deletedGhosts = mutableStateListOf<DeletedGhostGlyph>()
+    val particles = mutableStateListOf<AnimParticle>()
+    val trailPoints = mutableStateListOf<CaretTrailSample>()
+
+    var nowMs by mutableLongStateOf(System.currentTimeMillis())
+    var lastEditMs by mutableLongStateOf(0L)
+    var rainbowCharStep by mutableIntStateOf(0)
+    var animCaretX by mutableStateOf<Float?>(null)
+    var caretVelX by mutableStateOf(0f)
+
+    val animatedCursorTop = Animatable(0f)
+    val animatedCursorHeight = Animatable(fontSizePx * 0.54f)
+    val animatedBlockWidth = Animatable(fontSizePx * 0.56f)
+    var hasInitializedVertCaret by mutableStateOf(false)
+
+    fun onTextLayoutResult(res: TextLayoutResult) {
+        latestLayout = res
+        if (res.layoutInput.text.text == lastText) {
+            lastLayoutSnapshot = res
+        }
+    }
+}
+
+@Composable
+private fun rememberBasicFieldAnimDriver(
+    text: String,
+    selection: TextRange,
+    isFocused: Boolean,
+    textStyle: TextStyle,
+    visualTransformation: VisualTransformation,
+    sendBurstController: SendButtonBurstController?,
+    animConfigOverride: TextAnimationConfig?
+): Pair<BasicFieldAnimDriver, Color> {
+    val config = rememberTextAnimationConfig(animConfigOverride)
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val accentColor = MaterialTheme.colorScheme.tertiary
+    val resolvedTextColor = if (textStyle.color != Color.Unspecified) textStyle.color else MaterialTheme.colorScheme.onSurface
+    val fontSizePx = with(density) { (if (textStyle.fontSize.value > 0f) textStyle.fontSize else 16.sp).toPx() }
+
+    val driver = remember(fontSizePx, resolvedTextColor, config) {
+        BasicFieldAnimDriver(text, fontSizePx, resolvedTextColor, config)
+    }
+
+    val targetCursorColor = resolveCursorColor(config, primaryColor, accentColor, driver.rainbowCharStep)
+    val animatedCursorColor by animateColorAsState(
+        targetValue = targetCursorColor,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "basicCursorRainbowColor"
+    )
+    val liveCursorColor by rememberUpdatedState(animatedCursorColor)
+
+    val lastBurstEpoch = remember { mutableLongStateOf(sendBurstController?.burstEpoch ?: 0L) }
+    if (sendBurstController != null && sendBurstController.burstEpoch != lastBurstEpoch.longValue) {
+        lastBurstEpoch.longValue = sendBurstController.burstEpoch
+    }
+
+    LaunchedEffect(text) {
+        val oldText = driver.lastText
+        val newText = text
+        if (oldText == newText) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        driver.lastEditMs = now
+        driver.rainbowCharStep++
+
+        val minLen = min(oldText.length, newText.length)
+        var prefix = 0
+        while (prefix < minLen && oldText[prefix] == newText[prefix]) prefix++
+        var suffix = 0
+        val maxSuffix = minLen - prefix
+        while (suffix < maxSuffix && oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]) {
+            suffix++
+        }
+
+        val removedLen = oldText.length - prefix - suffix
+        val addedLen = newText.length - prefix - suffix
+
+        if (config.hapticFeedback && (addedLen > 0 || removedLen > 0)) {
+            runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        }
+
+        val charAnimEnabled = config.fromBlur || config.slideFromAbove || config.growFromPoint || config.rotateIn
+        if (addedLen > 0 && charAnimEnabled && visualTransformation == VisualTransformation.None) {
+            val startIdx = prefix
+            val endIdx = newText.length - suffix
+            for (idx in startIdx until endIdx) {
+                val id = driver.nextAnimId++
+                driver.enteringGlyphs.add(
+                    EnteringGlyphAnim(
+                        id = id,
+                        index = idx,
+                        char = newText[idx],
+                        startMs = now,
+                        initialAngleDeg = -26f
+                    )
+                )
+            }
+        }
+
+        val wasClearedBySend = newText.isEmpty() && oldText.isNotEmpty() &&
+            sendBurstController != null &&
+            sendBurstController.pendingBurstText.isNotEmpty() &&
+            config.scatter && config.burstIntoSendButton
+
+        val oldLayout = driver.lastLayoutSnapshot ?: driver.latestLayout
+        if (removedLen > 0 && oldLayout != null) {
+            val endDel = oldText.length - suffix
+            if (wasClearedBySend && sendBurstController != null) {
+                val boxes = buildList {
+                    for (idx in prefix until endDel) {
+                        if (idx < oldLayout.layoutInput.text.length && !oldText[idx].isWhitespace()) {
+                            val b = runCatching { oldLayout.getBoundingBox(idx) }.getOrNull() ?: continue
+                            add(
+                                oldText[idx] to Rect(
+                                    b.left + driver.innerOriginInRoot.x,
+                                    b.top + driver.innerOriginInRoot.y,
+                                    b.right + driver.innerOriginInRoot.x,
+                                    b.bottom + driver.innerOriginInRoot.y
+                                )
+                            )
+                        }
+                    }
+                }
+                sendBurstController.emitBurstFromBoxes(boxes, config, resolvedTextColor)
+                sendBurstController.pendingBurstText = ""
+            } else {
+                val sendLocalTarget = sendBurstController?.sendButtonCenterInRoot?.let {
+                    Offset(it.x - driver.innerOriginInRoot.x, it.y - driver.innerOriginInRoot.y)
+                }
+                for (idx in prefix until endDel) {
+                    if (idx < oldLayout.layoutInput.text.length) {
+                        val b = runCatching { oldLayout.getBoundingBox(idx) }.getOrNull() ?: continue
+                        val ch = oldText[idx]
+                        if (config.fadeOut && !ch.isWhitespace()) {
+                            driver.deletedGhosts.add(
+                                DeletedGhostGlyph(
+                                    id = driver.nextAnimId++,
+                                    char = ch,
+                                    rect = b,
+                                    fontSizePx = fontSizePx,
+                                    color = resolvedTextColor,
+                                    startMs = now,
+                                    durationMs = (config.characterDurationMs * 0.9f).toLong().coerceAtLeast(140L)
+                                )
+                            )
+                        }
+                        spawnCharParticles(
+                            targetList = driver.particles,
+                            ch = ch,
+                            box = b,
+                            config = config,
+                            baseColor = resolvedTextColor,
+                            nowMs = now,
+                            nextId = { driver.nextAnimId++ },
+                            burstTarget = if (driver.particles.size < 36) sendLocalTarget else null
+                        )
+                    }
+                }
+            }
+        }
+
+        driver.lastText = newText
+    }
+
+    val liveText by rememberUpdatedState(text)
+    val liveSelection by rememberUpdatedState(selection)
+    val liveConfig by rememberUpdatedState(config)
+    val liveLayout by rememberUpdatedState(driver.latestLayout)
+
+    val caretTarget = remember(driver.latestLayout, text, selection.start, fontSizePx) {
+        driver.latestLayout?.let {
+            computeGlyphAwareCaretTarget(it, text, selection.start, fontSizePx * 0.56f)
+        }
+    }
+
+    LaunchedEffect(caretTarget, config.smoothCursor, config.cursorSpeed) {
+        val target = caretTarget ?: return@LaunchedEffect
+        if (!driver.hasInitializedVertCaret || !config.smoothCursor) {
+            driver.animatedCursorTop.snapTo(target.top)
+            driver.animatedCursorHeight.snapTo(target.height)
+            driver.animatedBlockWidth.snapTo(target.blockWidth)
+            driver.hasInitializedVertCaret = true
+        } else {
+            val springSpec = spring<Float>(
+                dampingRatio = 0.80f,
+                stiffness = cursorSpringStiffness(config.cursorSpeed)
+            )
+            launch { driver.animatedCursorTop.animateTo(target.top, springSpec) }
+            launch { driver.animatedCursorHeight.animateTo(target.height, springSpec) }
+            launch { driver.animatedBlockWidth.animateTo(target.blockWidth, springSpec) }
+        }
+    }
+
+    val hasActiveAnims = driver.enteringGlyphs.isNotEmpty() ||
+        driver.deletedGhosts.isNotEmpty() ||
+        driver.particles.isNotEmpty() ||
+        driver.trailPoints.isNotEmpty() ||
+        isFocused
+
+    LaunchedEffect(hasActiveAnims) {
+        if (!hasActiveAnims) return@LaunchedEffect
+        var prevTick = System.currentTimeMillis()
+        while (hasActiveAnims) {
+            withFrameMillis {
+                val t = System.currentTimeMillis()
+                val dtMs = (t - prevTick).coerceIn(1L, 50L)
+                prevTick = t
+                driver.nowMs = t
+
+                val cfg = liveConfig
+                val curSel = liveSelection
+                val layout = liveLayout
+
+                val charDur = cfg.characterDurationMs.toLong()
+                driver.enteringGlyphs.removeAll { t - it.startMs >= charDur }
+                driver.deletedGhosts.removeAll { t - it.startMs >= it.durationMs }
+                driver.particles.removeAll { t - it.startMs >= it.lifetimeMs }
+                driver.trailPoints.removeAll { t - it.startMs >= 320L }
+
+                if (layout != null && isFocused) {
+                    val safeIdx = curSel.start.coerceIn(0, layout.layoutInput.text.length)
+                    val targetRect = runCatching { layout.getCursorRect(safeIdx) }.getOrNull()
+                    if (targetRect != null) {
+                        val tx = targetRect.left
+                        val prevX = driver.animCaretX
+                        val curTop = driver.animatedCursorTop.value
+                        val curBot = curTop + driver.animatedCursorHeight.value
+                        if (prevX == null || !cfg.smoothCursor) {
+                            driver.animCaretX = tx
+                            driver.caretVelX = 0f
+                        } else {
+                            val durMs = cfg.cursorDurationMs.toFloat().coerceAtLeast(16f)
+                            val lerpFactor = (dtMs.toFloat() / durMs * 3.0f).coerceIn(0.08f, 1f)
+                            val nextX = prevX + (tx - prevX) * lerpFactor
+                            driver.caretVelX = nextX - prevX
+                            if (cfg.cursorTrail && (abs(driver.caretVelX) > 0.8f || abs(tx - prevX) > 2f)) {
+                                driver.trailPoints.add(
+                                    CaretTrailSample(
+                                        x = nextX,
+                                        topY = curTop,
+                                        bottomY = curBot,
+                                        startMs = t,
+                                        color = liveCursorColor
+                                    )
+                                )
+                                while (driver.trailPoints.size > 6) {
+                                    driver.trailPoints.removeAt(0)
+                                }
+                            }
+                            driver.animCaretX = nextX
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return driver to animatedCursorColor
+}
+
+@Composable
+private fun AnimatedBasicFieldInnerBox(
+    driver: BasicFieldAnimDriver,
+    animatedCursorColor: Color,
+    text: String,
+    selection: TextRange,
+    isFocused: Boolean,
+    singleLine: Boolean,
+    textStyle: TextStyle,
+    rawInner: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    val resolvedTextColor = if (textStyle.color != Color.Unspecified) textStyle.color else MaterialTheme.colorScheme.onSurface
+    val fontSizePx = with(density) { (if (textStyle.fontSize.value > 0f) textStyle.fontSize else 16.sp).toPx() }
+    Box(
+        modifier = Modifier
+            .onGloballyPositioned { coords ->
+                driver.innerOriginInRoot = coords.positionInRoot()
+            }
+            .drawWithContent {
+                driver.latestLayout?.let { layout ->
+                    if (!selection.collapsed) {
+                        drawLiquidSelection(layout, selection, animatedCursorColor, driver.config, driver.nowMs)
+                    }
+                }
+                drawContent()
+                driver.latestLayout?.let { layout ->
+                    if (driver.enteringGlyphs.isNotEmpty()) {
+                        drawEnteringGlyphs(driver.enteringGlyphs, layout, text, resolvedTextColor, fontSizePx, driver.config, driver.nowMs)
+                    }
+                    if (driver.deletedGhosts.isNotEmpty()) {
+                        drawDeletedGhostGlyphs(driver.deletedGhosts, driver.nowMs)
+                    }
+                    if (driver.particles.isNotEmpty()) {
+                        drawDeletionParticles(driver.particles, driver.nowMs)
+                    }
+                    if (isFocused) {
+                        val safeIdx = selection.start.coerceIn(0, layout.layoutInput.text.length)
+                        val targetRect = runCatching { layout.getCursorRect(safeIdx) }.getOrNull()
+                        val rawTargetX = targetRect?.left ?: 0f
+                        val hScrollOffset = if (singleLine && rawTargetX > size.width) (rawTargetX - size.width + 4.dp.toPx()) else 0f
+                        val cx = ((driver.animCaretX ?: rawTargetX) - hScrollOffset).coerceIn(0f, max(0f, size.width - 2f))
+                        val fallbackBottom = targetRect?.let { it.top + it.height * 0.84f } ?: max(fontSizePx * 0.84f, size.height - 2f)
+                        val ct = if (driver.hasInitializedVertCaret) driver.animatedCursorTop.value else (fallbackBottom - fontSizePx * 0.54f)
+                        val cb = if (driver.hasInitializedVertCaret) (driver.animatedCursorTop.value + driver.animatedCursorHeight.value) else fallbackBottom
+                        val dxRemaining = rawTargetX - (driver.animCaretX ?: rawTargetX)
+                        drawAnimatedCaretAndTrail(
+                            caretX = cx,
+                            caretTop = ct,
+                            caretBottom = cb,
+                            dxRemaining = dxRemaining,
+                            velocityX = driver.caretVelX,
+                            charWidthHintPx = driver.animatedBlockWidth.value,
+                            trailPoints = driver.trailPoints.map { it.copy(x = it.x - hScrollOffset) },
+                            cursorColor = animatedCursorColor,
+                            config = driver.config,
+                            lastEditMs = driver.lastEditMs,
+                            nowMs = driver.nowMs
+                        )
+                    }
+                }
+            }
+    ) {
+        rawInner()
+    }
+}
+
+/**
+ * Full pixel-exact per-character Text Animation wrapper around [BasicTextField] (`String` state).
+ * When [receiveContentListener] is provided, uses the [TextFieldState]-backed [BasicTextField]
+ * with [Modifier.contentReceiver] attached directly to the [BasicTextField] modifier chain so
+ * IME rich content (Gboard GIFs & stickers) works reliably.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AnimatedTypingBasicTextField(
     value: String,
@@ -885,8 +1244,115 @@ fun AnimatedTypingBasicTextField(
     interactionSource: MutableInteractionSource? = null,
     sendBurstController: SendButtonBurstController? = null,
     animConfigOverride: TextAnimationConfig? = null,
+    receiveContentListener: ReceiveContentListener? = null,
     decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit = { it() }
 ) {
+    if (receiveContentListener != null && visualTransformation == VisualTransformation.None) {
+        val textFieldState = rememberTextFieldState(initialText = value)
+        val pendingEchoes = remember { ArrayDeque<String>() }
+        val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+        val isFocused by resolvedInteraction.collectIsFocusedAsState()
+
+        LaunchedEffect(value) {
+            val currentStateText = textFieldState.text.toString()
+            if (value == currentStateText) {
+                pendingEchoes.clear()
+            } else if (pendingEchoes.contains(value)) {
+                while (pendingEchoes.isNotEmpty()) {
+                    if (pendingEchoes.removeFirst() == value) break
+                }
+            } else {
+                pendingEchoes.clear()
+                textFieldState.setTextAndPlaceCursorAtEnd(value)
+            }
+        }
+
+        val currentText = textFieldState.text.toString()
+        val currentSelection = textFieldState.selection
+
+        LaunchedEffect(textFieldState) {
+            snapshotFlow { textFieldState.text.toString() }.collect { updatedText ->
+                if (updatedText != value) {
+                    pendingEchoes.addLast(updatedText)
+                    onValueChange(updatedText)
+                }
+            }
+        }
+
+        val (driver, animatedCursorColor) = rememberBasicFieldAnimDriver(
+            text = currentText,
+            selection = currentSelection,
+            isFocused = isFocused,
+            textStyle = textStyle,
+            visualTransformation = visualTransformation,
+            sendBurstController = sendBurstController,
+            animConfigOverride = animConfigOverride
+        )
+
+        LaunchedEffect(currentSelection) {
+            driver.lastEditMs = System.currentTimeMillis()
+        }
+
+        val activeMaskedIndices = remember(driver.enteringGlyphs.size, driver.nowMs, driver.config.characterDurationMs) {
+            driver.enteringGlyphs.filter { driver.nowMs - it.startMs < driver.config.characterDurationMs }.map { it.index }.toSet()
+        }
+        val outputTransform = remember(activeMaskedIndices) {
+            if (activeMaskedIndices.isEmpty()) {
+                null
+            } else {
+                OutputTransformation {
+                    for (idx in activeMaskedIndices) {
+                        if (idx in 0 until length) {
+                            addStyle(SpanStyle(color = Color.Transparent), idx, idx + 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        BasicTextField(
+            state = textFieldState,
+            modifier = modifier.contentReceiver(receiveContentListener),
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = textStyle,
+            keyboardOptions = keyboardOptions,
+            lineLimits = if (singleLine) {
+                TextFieldLineLimits.SingleLine
+            } else {
+                TextFieldLineLimits.MultiLine(
+                    minHeightInLines = minLines.coerceAtLeast(1),
+                    maxHeightInLines = maxLines.coerceAtLeast(minLines.coerceAtLeast(1))
+                )
+            },
+            onTextLayout = { getResult ->
+                getResult()?.let { res ->
+                    driver.onTextLayoutResult(res)
+                    onTextLayout(res)
+                }
+            },
+            interactionSource = resolvedInteraction,
+            cursorBrush = SolidColor(Color.Transparent),
+            outputTransformation = outputTransform,
+            decorator = TextFieldDecorator { innerTextField ->
+                val wrappedInner: @Composable () -> Unit = {
+                    AnimatedBasicFieldInnerBox(
+                        driver = driver,
+                        animatedCursorColor = animatedCursorColor,
+                        text = currentText,
+                        selection = currentSelection,
+                        isFocused = isFocused,
+                        singleLine = singleLine,
+                        textStyle = textStyle,
+                        rawInner = innerTextField
+                    )
+                }
+                decorationBox(wrappedInner)
+            }
+        )
+        return
+    }
+
     var tfv by remember { mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length))) }
     LaunchedEffect(value) {
         if (value != tfv.text) {
@@ -947,159 +1413,21 @@ fun AnimatedTypingBasicTextField(
     animConfigOverride: TextAnimationConfig? = null,
     decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit = { it() }
 ) {
-    val config = rememberTextAnimationConfig(animConfigOverride)
     val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
     val isFocused by resolvedInteraction.collectIsFocusedAsState()
-    val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
 
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val accentColor = MaterialTheme.colorScheme.tertiary
-    val resolvedTextColor = if (textStyle.color != Color.Unspecified) textStyle.color else MaterialTheme.colorScheme.onSurface
-    val fontSizePx = with(density) { (if (textStyle.fontSize.value > 0f) textStyle.fontSize else 16.sp).toPx() }
-
-    var latestLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var lastText by remember { mutableStateOf(value.text) }
-    var lastLayoutSnapshot by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var innerOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-    var nextAnimId by remember { mutableLongStateOf(1L) }
-
-    val enteringGlyphs = remember { mutableStateListOf<EnteringGlyphAnim>() }
-    val deletedGhosts = remember { mutableStateListOf<DeletedGhostGlyph>() }
-    val particles = remember { mutableStateListOf<AnimParticle>() }
-    val trailPoints = remember { mutableStateListOf<CaretTrailSample>() }
-
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var lastEditMs by remember { mutableLongStateOf(0L) }
-    var rainbowCharStep by remember { mutableIntStateOf(0) }
-    var animCaretX by remember { mutableStateOf<Float?>(null) }
-    var caretVelX by remember { mutableStateOf(0f) }
-
-    val animatedCursorTop = remember { Animatable(0f) }
-    val animatedCursorHeight = remember { Animatable(fontSizePx * 0.54f) }
-    val animatedBlockWidth = remember { Animatable(fontSizePx * 0.56f) }
-    var hasInitializedVertCaret by remember { mutableStateOf(false) }
-
-    val targetCursorColor = resolveCursorColor(config, primaryColor, accentColor, rainbowCharStep)
-    val animatedCursorColor by animateColorAsState(
-        targetValue = targetCursorColor,
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-        label = "basicCursorRainbowColor"
+    val (driver, animatedCursorColor) = rememberBasicFieldAnimDriver(
+        text = value.text,
+        selection = value.selection,
+        isFocused = isFocused,
+        textStyle = textStyle,
+        visualTransformation = visualTransformation,
+        sendBurstController = sendBurstController,
+        animConfigOverride = animConfigOverride
     )
-    val liveCursorColor by rememberUpdatedState(animatedCursorColor)
 
-    // Detect Send button burst trigger while layout snapshot still has character boxes
-    val lastBurstEpoch = remember { mutableLongStateOf(sendBurstController?.burstEpoch ?: 0L) }
-    if (sendBurstController != null && sendBurstController.burstEpoch != lastBurstEpoch.longValue) {
-        lastBurstEpoch.longValue = sendBurstController.burstEpoch
-    }
-
-    // Track edits for per-char entrance, deletion ghosts/particles, send burst & haptics
-    LaunchedEffect(value.text) {
-        val oldText = lastText
-        val newText = value.text
-        if (oldText == newText) return@LaunchedEffect
-        val now = System.currentTimeMillis()
-        lastEditMs = now
-        rainbowCharStep++
-
-        val minLen = min(oldText.length, newText.length)
-        var prefix = 0
-        while (prefix < minLen && oldText[prefix] == newText[prefix]) prefix++
-        var suffix = 0
-        val maxSuffix = minLen - prefix
-        while (suffix < maxSuffix && oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]) {
-            suffix++
-        }
-
-        val removedLen = oldText.length - prefix - suffix
-        val addedLen = newText.length - prefix - suffix
-
-        // Haptic feedback
-        if (config.hapticFeedback && (addedLen > 0 || removedLen > 0)) {
-            runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-        }
-
-        // Entering chars
-        val charAnimEnabled = config.fromBlur || config.slideFromAbove || config.growFromPoint || config.rotateIn
-        if (addedLen > 0 && charAnimEnabled && visualTransformation == VisualTransformation.None) {
-            val startIdx = prefix
-            val endIdx = newText.length - suffix
-            for (idx in startIdx until endIdx) {
-                val id = nextAnimId++
-                enteringGlyphs.add(
-                    EnteringGlyphAnim(
-                        id = id,
-                        index = idx,
-                        char = newText[idx],
-                        startMs = now,
-                        initialAngleDeg = -26f
-                    )
-                )
-            }
-        }
-
-        // Deleted chars -> check if this was triggered by Send burst vs normal backspace
-        val wasClearedBySend = newText.isEmpty() && oldText.isNotEmpty() &&
-            sendBurstController != null &&
-            sendBurstController.pendingBurstText.isNotEmpty() &&
-            config.scatter && config.burstIntoSendButton
-
-        val oldLayout = lastLayoutSnapshot ?: latestLayout
-        if (removedLen > 0 && oldLayout != null) {
-            val endDel = oldText.length - suffix
-            if (wasClearedBySend && sendBurstController != null) {
-                val boxes = buildList {
-                    for (idx in prefix until endDel) {
-                        if (idx < oldLayout.layoutInput.text.length && !oldText[idx].isWhitespace()) {
-                            val b = runCatching { oldLayout.getBoundingBox(idx) }.getOrNull() ?: continue
-                            add(oldText[idx] to Rect(b.left + innerOriginInRoot.x, b.top + innerOriginInRoot.y, b.right + innerOriginInRoot.x, b.bottom + innerOriginInRoot.y))
-                        }
-                    }
-                }
-                sendBurstController.emitBurstFromBoxes(boxes, config, resolvedTextColor)
-                sendBurstController.pendingBurstText = ""
-            } else {
-                val sendLocalTarget = sendBurstController?.sendButtonCenterInRoot?.let {
-                    Offset(it.x - innerOriginInRoot.x, it.y - innerOriginInRoot.y)
-                }
-                for (idx in prefix until endDel) {
-                    if (idx < oldLayout.layoutInput.text.length) {
-                        val b = runCatching { oldLayout.getBoundingBox(idx) }.getOrNull() ?: continue
-                        val ch = oldText[idx]
-                        if (config.fadeOut && !ch.isWhitespace()) {
-                            deletedGhosts.add(
-                                DeletedGhostGlyph(
-                                    id = nextAnimId++,
-                                    char = ch,
-                                    rect = b,
-                                    fontSizePx = fontSizePx,
-                                    color = resolvedTextColor,
-                                    startMs = now,
-                                    durationMs = (config.characterDurationMs * 0.9f).toLong().coerceAtLeast(140L)
-                                )
-                            )
-                        }
-                        spawnCharParticles(
-                            targetList = particles,
-                            ch = ch,
-                            box = b,
-                            config = config,
-                            baseColor = resolvedTextColor,
-                            nowMs = now,
-                            nextId = { nextAnimId++ },
-                            burstTarget = if (particles.size < 36) sendLocalTarget else null
-                        )
-                    }
-                }
-            }
-        }
-
-        lastText = newText
-    }
-
-    val activeMaskedIndices = remember(enteringGlyphs.size, nowMs, config.characterDurationMs) {
-        enteringGlyphs.filter { nowMs - it.startMs < config.characterDurationMs }.map { it.index }.toSet()
+    val activeMaskedIndices = remember(driver.enteringGlyphs.size, driver.nowMs, driver.config.characterDurationMs) {
+        driver.enteringGlyphs.filter { driver.nowMs - it.startMs < driver.config.characterDurationMs }.map { it.index }.toSet()
     }
     val effectiveVisualTransform = remember(visualTransformation, activeMaskedIndices) {
         if (activeMaskedIndices.isEmpty() || visualTransformation != VisualTransformation.None) {
@@ -1109,103 +1437,11 @@ fun AnimatedTypingBasicTextField(
         }
     }
 
-    val liveValue by rememberUpdatedState(value)
-    val liveConfig by rememberUpdatedState(config)
-    val liveLayout by rememberUpdatedState(latestLayout)
-
-    val caretTarget = remember(latestLayout, value.text, value.selection.start, fontSizePx) {
-        latestLayout?.let {
-            computeGlyphAwareCaretTarget(it, value.text, value.selection.start, fontSizePx * 0.56f)
-        }
-    }
-
-    LaunchedEffect(caretTarget, config.smoothCursor, config.cursorSpeed) {
-        val target = caretTarget ?: return@LaunchedEffect
-        if (!hasInitializedVertCaret || !config.smoothCursor) {
-            animatedCursorTop.snapTo(target.top)
-            animatedCursorHeight.snapTo(target.height)
-            animatedBlockWidth.snapTo(target.blockWidth)
-            hasInitializedVertCaret = true
-        } else {
-            val springSpec = spring<Float>(
-                dampingRatio = 0.80f,
-                stiffness = cursorSpringStiffness(config.cursorSpeed)
-            )
-            launch { animatedCursorTop.animateTo(target.top, springSpec) }
-            launch { animatedCursorHeight.animateTo(target.height, springSpec) }
-            launch { animatedBlockWidth.animateTo(target.blockWidth, springSpec) }
-        }
-    }
-
-    val hasActiveAnims = enteringGlyphs.isNotEmpty() ||
-        deletedGhosts.isNotEmpty() ||
-        particles.isNotEmpty() ||
-        trailPoints.isNotEmpty() ||
-        isFocused
-
-    LaunchedEffect(hasActiveAnims) {
-        if (!hasActiveAnims) return@LaunchedEffect
-        var prevTick = System.currentTimeMillis()
-        while (hasActiveAnims) {
-            withFrameMillis {
-                val t = System.currentTimeMillis()
-                val dtMs = (t - prevTick).coerceIn(1L, 50L)
-                prevTick = t
-                nowMs = t
-
-                val cfg = liveConfig
-                val curVal = liveValue
-                val layout = liveLayout
-
-                val charDur = cfg.characterDurationMs.toLong()
-                enteringGlyphs.removeAll { t - it.startMs >= charDur }
-                deletedGhosts.removeAll { t - it.startMs >= it.durationMs }
-                particles.removeAll { t - it.startMs >= it.lifetimeMs }
-                trailPoints.removeAll { t - it.startMs >= 320L }
-
-                if (layout != null && isFocused) {
-                    val safeIdx = curVal.selection.start.coerceIn(0, layout.layoutInput.text.length)
-                    val targetRect = runCatching { layout.getCursorRect(safeIdx) }.getOrNull()
-                    if (targetRect != null) {
-                        val tx = targetRect.left
-                        val prevX = animCaretX
-                        val curTop = animatedCursorTop.value
-                        val curBot = curTop + animatedCursorHeight.value
-                        if (prevX == null || !cfg.smoothCursor) {
-                            animCaretX = tx
-                            caretVelX = 0f
-                        } else {
-                            val durMs = cfg.cursorDurationMs.toFloat().coerceAtLeast(16f)
-                            val lerpFactor = (dtMs.toFloat() / durMs * 3.0f).coerceIn(0.08f, 1f)
-                            val nextX = prevX + (tx - prevX) * lerpFactor
-                            caretVelX = nextX - prevX
-                            if (cfg.cursorTrail && (abs(caretVelX) > 0.8f || abs(tx - prevX) > 2f)) {
-                                trailPoints.add(
-                                    CaretTrailSample(
-                                        x = nextX,
-                                        topY = curTop,
-                                        bottomY = curBot,
-                                        startMs = t,
-                                        color = liveCursorColor
-                                    )
-                                )
-                                while (trailPoints.size > 6) {
-                                    trailPoints.removeAt(0)
-                                }
-                            }
-                            animCaretX = nextX
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     BasicTextField(
         value = value,
         onValueChange = { updated ->
             if (updated.selection != value.selection) {
-                lastEditMs = System.currentTimeMillis()
+                driver.lastEditMs = System.currentTimeMillis()
             }
             onValueChange(updated)
         },
@@ -1220,67 +1456,23 @@ fun AnimatedTypingBasicTextField(
         minLines = minLines,
         visualTransformation = effectiveVisualTransform,
         onTextLayout = { res ->
-            latestLayout = res
-            if (res.layoutInput.text.text == lastText) {
-                lastLayoutSnapshot = res
-            }
+            driver.onTextLayoutResult(res)
             onTextLayout(res)
         },
         interactionSource = resolvedInteraction,
         cursorBrush = SolidColor(Color.Transparent),
         decorationBox = { rawInner ->
             val wrappedInner: @Composable () -> Unit = {
-                Box(
-                    modifier = Modifier
-                        .onGloballyPositioned { coords ->
-                            innerOriginInRoot = coords.positionInRoot()
-                        }
-                        .drawWithContent {
-                            latestLayout?.let { layout ->
-                                if (!value.selection.collapsed) {
-                                    drawLiquidSelection(layout, value.selection, animatedCursorColor, config, nowMs)
-                                }
-                            }
-                            drawContent()
-                            latestLayout?.let { layout ->
-                                if (enteringGlyphs.isNotEmpty()) {
-                                    drawEnteringGlyphs(enteringGlyphs, layout, value.text, resolvedTextColor, fontSizePx, config, nowMs)
-                                }
-                                if (deletedGhosts.isNotEmpty()) {
-                                    drawDeletedGhostGlyphs(deletedGhosts, nowMs)
-                                }
-                                if (particles.isNotEmpty()) {
-                                    drawDeletionParticles(particles, nowMs)
-                                }
-                                if (isFocused) {
-                                    val safeIdx = value.selection.start.coerceIn(0, layout.layoutInput.text.length)
-                                    val targetRect = runCatching { layout.getCursorRect(safeIdx) }.getOrNull()
-                                    val rawTargetX = targetRect?.left ?: 0f
-                                    val hScrollOffset = if (singleLine && rawTargetX > size.width) (rawTargetX - size.width + 4.dp.toPx()) else 0f
-                                    val cx = ((animCaretX ?: rawTargetX) - hScrollOffset).coerceIn(0f, max(0f, size.width - 2f))
-                                    val fallbackBottom = targetRect?.let { it.top + it.height * 0.84f } ?: max(fontSizePx * 0.84f, size.height - 2f)
-                                    val ct = if (hasInitializedVertCaret) animatedCursorTop.value else (fallbackBottom - fontSizePx * 0.54f)
-                                    val cb = if (hasInitializedVertCaret) (animatedCursorTop.value + animatedCursorHeight.value) else fallbackBottom
-                                    val dxRemaining = rawTargetX - (animCaretX ?: rawTargetX)
-                                    drawAnimatedCaretAndTrail(
-                                        caretX = cx,
-                                        caretTop = ct,
-                                        caretBottom = cb,
-                                        dxRemaining = dxRemaining,
-                                        velocityX = caretVelX,
-                                        charWidthHintPx = animatedBlockWidth.value,
-                                        trailPoints = trailPoints.map { it.copy(x = it.x - hScrollOffset) },
-                                        cursorColor = animatedCursorColor,
-                                        config = config,
-                                        lastEditMs = lastEditMs,
-                                        nowMs = nowMs
-                                    )
-                                }
-                            }
-                        }
-                ) {
-                    rawInner()
-                }
+                AnimatedBasicFieldInnerBox(
+                    driver = driver,
+                    animatedCursorColor = animatedCursorColor,
+                    text = value.text,
+                    selection = value.selection,
+                    isFocused = isFocused,
+                    singleLine = singleLine,
+                    textStyle = textStyle,
+                    rawInner = rawInner
+                )
             }
             decorationBox(wrappedInner)
         }
