@@ -647,8 +647,8 @@ object AnimatedGifGenerator {
         canvas.rotate(rotDeg)
         val p = Path().apply {
             moveTo(0f, -12f)
-            quadraticTo(10f, 2f, 0f, 12f)
-            quadraticTo(-10f, 2f, 0f, -12f)
+            quadTo(10f, 2f, 0f, 12f)
+            quadTo(-10f, 2f, 0f, -12f)
             close()
         }
         canvas.drawPath(p, paint)
@@ -658,10 +658,10 @@ object AnimatedGifGenerator {
     private fun drawSparkleStar(canvas: Canvas, x: Float, y: Float, r: Float, paint: Paint) {
         val p = Path().apply {
             moveTo(x, y - r)
-            quadraticTo(x, y, x + r, y)
-            quadraticTo(x, y, x, y + r)
-            quadraticTo(x, y, x - r, y)
-            quadraticTo(x, y, x, y - r)
+            quadTo(x, y, x + r, y)
+            quadTo(x, y, x, y + r)
+            quadTo(x, y, x - r, y)
+            quadTo(x, y, x, y - r)
             close()
         }
         canvas.drawPath(p, paint)
