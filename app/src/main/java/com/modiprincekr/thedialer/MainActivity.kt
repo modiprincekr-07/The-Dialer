@@ -1051,7 +1051,10 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingIntent = intent
-        com.modiprincekr.thedialer.view.screen.settings.syncTaskDescription(this, prefs)
+        try {
+            val prefs = GlobalContext.get().get<PreferenceManager>()
+            com.modiprincekr.thedialer.view.screen.settings.syncTaskDescription(this, prefs)
+        } catch (_: Throwable) {}
     }
 
     private data class ResolvedCallTarget(
