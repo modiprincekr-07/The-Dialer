@@ -245,6 +245,7 @@ class MainActivity : FragmentActivity() {
         } catch (_: Exception) {}
 
         pendingIntent = intent
+        com.modiprincekr.thedialer.view.screen.settings.syncTaskDescription(this, prefs)
 
         setContent {
             Rivo4Theme {
@@ -271,6 +272,10 @@ class MainActivity : FragmentActivity() {
 
                 // ── Biometric app-lock ──────────────────────────────────────
                 val settingsVer by prefs.settingsChanged.collectAsState()
+
+                LaunchedEffect(settingsVer) {
+                    com.modiprincekr.thedialer.view.screen.settings.syncTaskDescription(this@MainActivity, prefs)
+                }
 
                 val activePfpShape = remember(settingsVer) { prefs.getSelectedPfpShape() }
                 val animatePfpShape = remember(settingsVer) { prefs.isAnimatePfpShapeRotation() }
@@ -1046,6 +1051,7 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingIntent = intent
+        com.modiprincekr.thedialer.view.screen.settings.syncTaskDescription(this, prefs)
     }
 
     private data class ResolvedCallTarget(
@@ -1552,6 +1558,10 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         isAppInForeground = true
+        try {
+            val prefs = org.koin.core.context.GlobalContext.get().get<PreferenceManager>()
+            com.modiprincekr.thedialer.view.screen.settings.syncTaskDescription(this, prefs)
+        } catch (_: Throwable) {}
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED) {
             com.modiprincekr.thedialer.controller.util.MissedCallBadgeManager.markMissedCallsAsRead(this)
             try {

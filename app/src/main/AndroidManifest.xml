@@ -1314,12 +1314,84 @@
         </activity-alias>
 
 
+        <!-- Dialer Launcher Aliases: 12 Custom Icons x 7 App Name Variants -->
+
         <activity-alias
-            android:name=".MainActivityDefaultIcon"
+            android:name=".MainActivityCustomIcon1"
             android:targetActivity=".MainActivity"
-            android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_1"
+            android:roundIcon="@mipmap/ic_launcher_custom_1_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityCustomIcon2"
+            android:targetActivity=".MainActivity"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_2"
+            android:roundIcon="@mipmap/ic_launcher_custom_2_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityCustomIcon3"
+            android:targetActivity=".MainActivity"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_3"
+            android:roundIcon="@mipmap/ic_launcher_custom_3_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityCustomIcon4"
+            android:targetActivity=".MainActivity"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_4"
+            android:roundIcon="@mipmap/ic_launcher_custom_4_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityCustomIcon5"
+            android:targetActivity=".MainActivity"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_5"
+            android:roundIcon="@mipmap/ic_launcher_custom_5_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityCustomIcon6"
+            android:targetActivity=".MainActivity"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_6"
+            android:roundIcon="@mipmap/ic_launcher_custom_6_round"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
@@ -1329,11 +1401,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityPhoneIcon"
+            android:name=".MainActivityCustomIcon7"
             android:targetActivity=".MainActivity"
-            android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher_phone"
-            android:roundIcon="@mipmap/ic_launcher_phone_round"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_7"
+            android:roundIcon="@mipmap/ic_launcher_custom_7_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1343,11 +1415,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityCustomPhoneIcon"
+            android:name=".MainActivityCustomIcon8"
             android:targetActivity=".MainActivity"
-            android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher_custom_phone"
-            android:roundIcon="@mipmap/ic_launcher_custom_phone_round"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_8"
+            android:roundIcon="@mipmap/ic_launcher_custom_8_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1357,11 +1429,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityRadiumGreenPhoneIcon"
+            android:name=".MainActivityCustomIcon9"
             android:targetActivity=".MainActivity"
-            android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher_radium_green_phone"
-            android:roundIcon="@mipmap/ic_launcher_radium_green_phone_round"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_9"
+            android:roundIcon="@mipmap/ic_launcher_custom_9_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1371,11 +1443,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityGoogleDialerIcon"
+            android:name=".MainActivityCustomIcon10"
             android:targetActivity=".MainActivity"
-            android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher_google_dialer"
-            android:roundIcon="@mipmap/ic_launcher_google_dialer_round"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_10"
+            android:roundIcon="@mipmap/ic_launcher_custom_10_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1385,11 +1457,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNothingIcon"
+            android:name=".MainActivityCustomIcon11"
             android:targetActivity=".MainActivity"
-            android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher_nothing"
-            android:roundIcon="@mipmap/ic_launcher_nothing_round"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_11"
+            android:roundIcon="@mipmap/ic_launcher_custom_11_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1399,29 +1471,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityLineageOSIcon"
+            android:name=".MainActivityCustomIcon12"
             android:targetActivity=".MainActivity"
-            android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher_lineageos"
-            android:roundIcon="@mipmap/ic_launcher_lineageos_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- App Name presets combined with the currently selected icon — only one
-             alias total is ever enabled at a time (see applyLauncherAlias in AppIconScreen.kt),
-             so a name change here keeps whatever custom icon is already active. -->
-
-        <activity-alias
-            android:name=".MainActivityNameCallDefault"
-            android:targetActivity=".MainActivity"
-            android:label="Call"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="The-Dialer"
+            android:icon="@mipmap/ic_launcher_custom_12"
+            android:roundIcon="@mipmap/ic_launcher_custom_12_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1431,389 +1485,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNameCallPhone"
-            android:targetActivity=".MainActivity"
-            android:label="Call"
-            android:icon="@mipmap/ic_launcher_phone"
-            android:roundIcon="@mipmap/ic_launcher_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameCallCustomPhone"
-            android:targetActivity=".MainActivity"
-            android:label="Call"
-            android:icon="@mipmap/ic_launcher_custom_phone"
-            android:roundIcon="@mipmap/ic_launcher_custom_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameCallRadiumGreenPhone"
-            android:targetActivity=".MainActivity"
-            android:label="Call"
-            android:icon="@mipmap/ic_launcher_radium_green_phone"
-            android:roundIcon="@mipmap/ic_launcher_radium_green_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameCallGoogle"
-            android:targetActivity=".MainActivity"
-            android:label="Call"
-            android:icon="@mipmap/ic_launcher_google_dialer"
-            android:roundIcon="@mipmap/ic_launcher_google_dialer_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameCallNothing"
-            android:targetActivity=".MainActivity"
-            android:label="Call"
-            android:icon="@mipmap/ic_launcher_nothing"
-            android:roundIcon="@mipmap/ic_launcher_nothing_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameCallLineageOS"
-            android:targetActivity=".MainActivity"
-            android:label="Call"
-            android:icon="@mipmap/ic_launcher_lineageos"
-            android:roundIcon="@mipmap/ic_launcher_lineageos_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameDialDefault"
-            android:targetActivity=".MainActivity"
-            android:label="Dial"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameDialPhone"
-            android:targetActivity=".MainActivity"
-            android:label="Dial"
-            android:icon="@mipmap/ic_launcher_phone"
-            android:roundIcon="@mipmap/ic_launcher_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameDialCustomPhone"
-            android:targetActivity=".MainActivity"
-            android:label="Dial"
-            android:icon="@mipmap/ic_launcher_custom_phone"
-            android:roundIcon="@mipmap/ic_launcher_custom_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameDialRadiumGreenPhone"
-            android:targetActivity=".MainActivity"
-            android:label="Dial"
-            android:icon="@mipmap/ic_launcher_radium_green_phone"
-            android:roundIcon="@mipmap/ic_launcher_radium_green_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameDialGoogle"
-            android:targetActivity=".MainActivity"
-            android:label="Dial"
-            android:icon="@mipmap/ic_launcher_google_dialer"
-            android:roundIcon="@mipmap/ic_launcher_google_dialer_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameDialNothing"
-            android:targetActivity=".MainActivity"
-            android:label="Dial"
-            android:icon="@mipmap/ic_launcher_nothing"
-            android:roundIcon="@mipmap/ic_launcher_nothing_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameDialLineageOS"
-            android:targetActivity=".MainActivity"
-            android:label="Dial"
-            android:icon="@mipmap/ic_launcher_lineageos"
-            android:roundIcon="@mipmap/ic_launcher_lineageos_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameTruePhoneDefault"
-            android:targetActivity=".MainActivity"
-            android:label="True Phone"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameTruePhonePhone"
-            android:targetActivity=".MainActivity"
-            android:label="True Phone"
-            android:icon="@mipmap/ic_launcher_phone"
-            android:roundIcon="@mipmap/ic_launcher_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameTruePhoneCustomPhone"
-            android:targetActivity=".MainActivity"
-            android:label="True Phone"
-            android:icon="@mipmap/ic_launcher_custom_phone"
-            android:roundIcon="@mipmap/ic_launcher_custom_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameTruePhoneRadiumGreenPhone"
-            android:targetActivity=".MainActivity"
-            android:label="True Phone"
-            android:icon="@mipmap/ic_launcher_radium_green_phone"
-            android:roundIcon="@mipmap/ic_launcher_radium_green_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameTruePhoneGoogle"
-            android:targetActivity=".MainActivity"
-            android:label="True Phone"
-            android:icon="@mipmap/ic_launcher_google_dialer"
-            android:roundIcon="@mipmap/ic_launcher_google_dialer_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameTruePhoneNothing"
-            android:targetActivity=".MainActivity"
-            android:label="True Phone"
-            android:icon="@mipmap/ic_launcher_nothing"
-            android:roundIcon="@mipmap/ic_launcher_nothing_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNameTruePhoneLineageOS"
-            android:targetActivity=".MainActivity"
-            android:label="True Phone"
-            android:icon="@mipmap/ic_launcher_lineageos"
-            android:roundIcon="@mipmap/ic_launcher_lineageos_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNamePhoneDialerDefault"
-            android:targetActivity=".MainActivity"
-            android:label="Phone Dialer"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNamePhoneDialerPhone"
-            android:targetActivity=".MainActivity"
-            android:label="Phone Dialer"
-            android:icon="@mipmap/ic_launcher_phone"
-            android:roundIcon="@mipmap/ic_launcher_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNamePhoneDialerCustomPhone"
-            android:targetActivity=".MainActivity"
-            android:label="Phone Dialer"
-            android:icon="@mipmap/ic_launcher_custom_phone"
-            android:roundIcon="@mipmap/ic_launcher_custom_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNamePhoneDialerRadiumGreenPhone"
-            android:targetActivity=".MainActivity"
-            android:label="Phone Dialer"
-            android:icon="@mipmap/ic_launcher_radium_green_phone"
-            android:roundIcon="@mipmap/ic_launcher_radium_green_phone_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNamePhoneDialerGoogle"
-            android:targetActivity=".MainActivity"
-            android:label="Phone Dialer"
-            android:icon="@mipmap/ic_launcher_google_dialer"
-            android:roundIcon="@mipmap/ic_launcher_google_dialer_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNamePhoneDialerNothing"
-            android:targetActivity=".MainActivity"
-            android:label="Phone Dialer"
-            android:icon="@mipmap/ic_launcher_nothing"
-            android:roundIcon="@mipmap/ic_launcher_nothing_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNamePhoneDialerLineageOS"
-            android:targetActivity=".MainActivity"
-            android:label="Phone Dialer"
-            android:icon="@mipmap/ic_launcher_lineageos"
-            android:roundIcon="@mipmap/ic_launcher_lineageos_round"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityNamePhoneDefault"
+            android:name=".MainActivityNamePhoneCustomIcon1"
             android:targetActivity=".MainActivity"
             android:label="Phone"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:icon="@mipmap/ic_launcher_custom_1"
+            android:roundIcon="@mipmap/ic_launcher_custom_1_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1823,11 +1499,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNamePhonePhone"
+            android:name=".MainActivityNamePhoneCustomIcon2"
             android:targetActivity=".MainActivity"
             android:label="Phone"
-            android:icon="@mipmap/ic_launcher_phone"
-            android:roundIcon="@mipmap/ic_launcher_phone_round"
+            android:icon="@mipmap/ic_launcher_custom_2"
+            android:roundIcon="@mipmap/ic_launcher_custom_2_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1837,11 +1513,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNamePhoneCustomPhone"
+            android:name=".MainActivityNamePhoneCustomIcon3"
             android:targetActivity=".MainActivity"
             android:label="Phone"
-            android:icon="@mipmap/ic_launcher_custom_phone"
-            android:roundIcon="@mipmap/ic_launcher_custom_phone_round"
+            android:icon="@mipmap/ic_launcher_custom_3"
+            android:roundIcon="@mipmap/ic_launcher_custom_3_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1851,11 +1527,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNamePhoneRadiumGreenPhone"
+            android:name=".MainActivityNamePhoneCustomIcon4"
             android:targetActivity=".MainActivity"
             android:label="Phone"
-            android:icon="@mipmap/ic_launcher_radium_green_phone"
-            android:roundIcon="@mipmap/ic_launcher_radium_green_phone_round"
+            android:icon="@mipmap/ic_launcher_custom_4"
+            android:roundIcon="@mipmap/ic_launcher_custom_4_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1865,11 +1541,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNamePhoneGoogle"
+            android:name=".MainActivityNamePhoneCustomIcon5"
             android:targetActivity=".MainActivity"
             android:label="Phone"
-            android:icon="@mipmap/ic_launcher_google_dialer"
-            android:roundIcon="@mipmap/ic_launcher_google_dialer_round"
+            android:icon="@mipmap/ic_launcher_custom_5"
+            android:roundIcon="@mipmap/ic_launcher_custom_5_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1879,11 +1555,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNamePhoneNothing"
+            android:name=".MainActivityNamePhoneCustomIcon6"
             android:targetActivity=".MainActivity"
             android:label="Phone"
-            android:icon="@mipmap/ic_launcher_nothing"
-            android:roundIcon="@mipmap/ic_launcher_nothing_round"
+            android:icon="@mipmap/ic_launcher_custom_6"
+            android:roundIcon="@mipmap/ic_launcher_custom_6_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1893,11 +1569,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNamePhoneLineageOS"
+            android:name=".MainActivityNamePhoneCustomIcon7"
             android:targetActivity=".MainActivity"
             android:label="Phone"
-            android:icon="@mipmap/ic_launcher_lineageos"
-            android:roundIcon="@mipmap/ic_launcher_lineageos_round"
+            android:icon="@mipmap/ic_launcher_custom_7"
+            android:roundIcon="@mipmap/ic_launcher_custom_7_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1907,11 +1583,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNameDialerDefault"
+            android:name=".MainActivityNamePhoneCustomIcon8"
             android:targetActivity=".MainActivity"
-            android:label="Dialer"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="Phone"
+            android:icon="@mipmap/ic_launcher_custom_8"
+            android:roundIcon="@mipmap/ic_launcher_custom_8_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1921,11 +1597,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNameDialerPhone"
+            android:name=".MainActivityNamePhoneCustomIcon9"
             android:targetActivity=".MainActivity"
-            android:label="Dialer"
-            android:icon="@mipmap/ic_launcher_phone"
-            android:roundIcon="@mipmap/ic_launcher_phone_round"
+            android:label="Phone"
+            android:icon="@mipmap/ic_launcher_custom_9"
+            android:roundIcon="@mipmap/ic_launcher_custom_9_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1935,11 +1611,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNameDialerCustomPhone"
+            android:name=".MainActivityNamePhoneCustomIcon10"
             android:targetActivity=".MainActivity"
-            android:label="Dialer"
-            android:icon="@mipmap/ic_launcher_custom_phone"
-            android:roundIcon="@mipmap/ic_launcher_custom_phone_round"
+            android:label="Phone"
+            android:icon="@mipmap/ic_launcher_custom_10"
+            android:roundIcon="@mipmap/ic_launcher_custom_10_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1949,11 +1625,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNameDialerRadiumGreenPhone"
+            android:name=".MainActivityNamePhoneCustomIcon11"
             android:targetActivity=".MainActivity"
-            android:label="Dialer"
-            android:icon="@mipmap/ic_launcher_radium_green_phone"
-            android:roundIcon="@mipmap/ic_launcher_radium_green_phone_round"
+            android:label="Phone"
+            android:icon="@mipmap/ic_launcher_custom_11"
+            android:roundIcon="@mipmap/ic_launcher_custom_11_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1963,11 +1639,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNameDialerGoogle"
+            android:name=".MainActivityNamePhoneCustomIcon12"
             android:targetActivity=".MainActivity"
-            android:label="Dialer"
-            android:icon="@mipmap/ic_launcher_google_dialer"
-            android:roundIcon="@mipmap/ic_launcher_google_dialer_round"
+            android:label="Phone"
+            android:icon="@mipmap/ic_launcher_custom_12"
+            android:roundIcon="@mipmap/ic_launcher_custom_12_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1977,11 +1653,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNameDialerNothing"
+            android:name=".MainActivityNameDialerCustomIcon1"
             android:targetActivity=".MainActivity"
             android:label="Dialer"
-            android:icon="@mipmap/ic_launcher_nothing"
-            android:roundIcon="@mipmap/ic_launcher_nothing_round"
+            android:icon="@mipmap/ic_launcher_custom_1"
+            android:roundIcon="@mipmap/ic_launcher_custom_1_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>
@@ -1991,11 +1667,823 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".MainActivityNameDialerLineageOS"
+            android:name=".MainActivityNameDialerCustomIcon2"
             android:targetActivity=".MainActivity"
             android:label="Dialer"
-            android:icon="@mipmap/ic_launcher_lineageos"
-            android:roundIcon="@mipmap/ic_launcher_lineageos_round"
+            android:icon="@mipmap/ic_launcher_custom_2"
+            android:roundIcon="@mipmap/ic_launcher_custom_2_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon3"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_3"
+            android:roundIcon="@mipmap/ic_launcher_custom_3_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon4"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_4"
+            android:roundIcon="@mipmap/ic_launcher_custom_4_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon5"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_5"
+            android:roundIcon="@mipmap/ic_launcher_custom_5_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon6"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_6"
+            android:roundIcon="@mipmap/ic_launcher_custom_6_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon7"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_7"
+            android:roundIcon="@mipmap/ic_launcher_custom_7_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon8"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_8"
+            android:roundIcon="@mipmap/ic_launcher_custom_8_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon9"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_9"
+            android:roundIcon="@mipmap/ic_launcher_custom_9_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon10"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_10"
+            android:roundIcon="@mipmap/ic_launcher_custom_10_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon11"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_11"
+            android:roundIcon="@mipmap/ic_launcher_custom_11_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialerCustomIcon12"
+            android:targetActivity=".MainActivity"
+            android:label="Dialer"
+            android:icon="@mipmap/ic_launcher_custom_12"
+            android:roundIcon="@mipmap/ic_launcher_custom_12_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon1"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_1"
+            android:roundIcon="@mipmap/ic_launcher_custom_1_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon2"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_2"
+            android:roundIcon="@mipmap/ic_launcher_custom_2_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon3"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_3"
+            android:roundIcon="@mipmap/ic_launcher_custom_3_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon4"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_4"
+            android:roundIcon="@mipmap/ic_launcher_custom_4_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon5"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_5"
+            android:roundIcon="@mipmap/ic_launcher_custom_5_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon6"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_6"
+            android:roundIcon="@mipmap/ic_launcher_custom_6_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon7"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_7"
+            android:roundIcon="@mipmap/ic_launcher_custom_7_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon8"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_8"
+            android:roundIcon="@mipmap/ic_launcher_custom_8_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon9"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_9"
+            android:roundIcon="@mipmap/ic_launcher_custom_9_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon10"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_10"
+            android:roundIcon="@mipmap/ic_launcher_custom_10_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon11"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_11"
+            android:roundIcon="@mipmap/ic_launcher_custom_11_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameCallCustomIcon12"
+            android:targetActivity=".MainActivity"
+            android:label="Call"
+            android:icon="@mipmap/ic_launcher_custom_12"
+            android:roundIcon="@mipmap/ic_launcher_custom_12_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon1"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_1"
+            android:roundIcon="@mipmap/ic_launcher_custom_1_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon2"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_2"
+            android:roundIcon="@mipmap/ic_launcher_custom_2_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon3"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_3"
+            android:roundIcon="@mipmap/ic_launcher_custom_3_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon4"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_4"
+            android:roundIcon="@mipmap/ic_launcher_custom_4_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon5"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_5"
+            android:roundIcon="@mipmap/ic_launcher_custom_5_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon6"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_6"
+            android:roundIcon="@mipmap/ic_launcher_custom_6_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon7"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_7"
+            android:roundIcon="@mipmap/ic_launcher_custom_7_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon8"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_8"
+            android:roundIcon="@mipmap/ic_launcher_custom_8_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon9"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_9"
+            android:roundIcon="@mipmap/ic_launcher_custom_9_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon10"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_10"
+            android:roundIcon="@mipmap/ic_launcher_custom_10_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon11"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_11"
+            android:roundIcon="@mipmap/ic_launcher_custom_11_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameDialCustomIcon12"
+            android:targetActivity=".MainActivity"
+            android:label="Dial"
+            android:icon="@mipmap/ic_launcher_custom_12"
+            android:roundIcon="@mipmap/ic_launcher_custom_12_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon1"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_1"
+            android:roundIcon="@mipmap/ic_launcher_custom_1_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon2"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_2"
+            android:roundIcon="@mipmap/ic_launcher_custom_2_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon3"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_3"
+            android:roundIcon="@mipmap/ic_launcher_custom_3_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon4"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_4"
+            android:roundIcon="@mipmap/ic_launcher_custom_4_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon5"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_5"
+            android:roundIcon="@mipmap/ic_launcher_custom_5_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon6"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_6"
+            android:roundIcon="@mipmap/ic_launcher_custom_6_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon7"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_7"
+            android:roundIcon="@mipmap/ic_launcher_custom_7_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon8"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_8"
+            android:roundIcon="@mipmap/ic_launcher_custom_8_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon9"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_9"
+            android:roundIcon="@mipmap/ic_launcher_custom_9_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon10"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_10"
+            android:roundIcon="@mipmap/ic_launcher_custom_10_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon11"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_11"
+            android:roundIcon="@mipmap/ic_launcher_custom_11_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNameTruePhoneCustomIcon12"
+            android:targetActivity=".MainActivity"
+            android:label="True Phone"
+            android:icon="@mipmap/ic_launcher_custom_12"
+            android:roundIcon="@mipmap/ic_launcher_custom_12_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon1"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_1"
+            android:roundIcon="@mipmap/ic_launcher_custom_1_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon2"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_2"
+            android:roundIcon="@mipmap/ic_launcher_custom_2_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon3"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_3"
+            android:roundIcon="@mipmap/ic_launcher_custom_3_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon4"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_4"
+            android:roundIcon="@mipmap/ic_launcher_custom_4_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon5"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_5"
+            android:roundIcon="@mipmap/ic_launcher_custom_5_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon6"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_6"
+            android:roundIcon="@mipmap/ic_launcher_custom_6_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon7"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_7"
+            android:roundIcon="@mipmap/ic_launcher_custom_7_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon8"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_8"
+            android:roundIcon="@mipmap/ic_launcher_custom_8_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon9"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_9"
+            android:roundIcon="@mipmap/ic_launcher_custom_9_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon10"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_10"
+            android:roundIcon="@mipmap/ic_launcher_custom_10_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon11"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_11"
+            android:roundIcon="@mipmap/ic_launcher_custom_11_round"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNamePhoneDialerCustomIcon12"
+            android:targetActivity=".MainActivity"
+            android:label="Phone Dialer"
+            android:icon="@mipmap/ic_launcher_custom_12"
+            android:roundIcon="@mipmap/ic_launcher_custom_12_round"
             android:enabled="false"
             android:exported="true">
             <intent-filter>

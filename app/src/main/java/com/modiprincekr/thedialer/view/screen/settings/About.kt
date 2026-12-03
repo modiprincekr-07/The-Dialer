@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -113,10 +115,18 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
     // "Hide Rate And Review" toggle in Appearance so there's no visible trace of it :)
     var hariTapCount by remember { mutableStateOf(0) }
     var lastHariTapTime by remember { mutableStateOf(0L) }
-    val selectedAppNameKey = prefs.getString(PreferenceManager.KEY_APP_NAME_PRESET, "default") ?: "default"
-    val displayAppName = buildAppNamePresets(context).firstOrNull { it.key == selectedAppNameKey }?.label
-        ?.substringBefore(" (Default)")
-        ?: com.modiprincekr.thedialer.APP_NAME
+    val settingsVer by prefs.settingsChanged.collectAsState()
+    val selectedAppNameKey = remember(settingsVer) {
+        prefs.getString(PreferenceManager.KEY_APP_NAME_PRESET, "default") ?: "default"
+    }
+    val displayAppName = remember(selectedAppNameKey) {
+        buildAppNamePresets(context).firstOrNull { it.key == selectedAppNameKey }?.label
+            ?.substringBefore(" (Default)")
+            ?: com.modiprincekr.thedialer.APP_NAME
+    }
+    val selectedIconEntry = remember(settingsVer) {
+        resolveSelectedAppIconEntry(context, prefs)
+    }
     var highlightedKey by remember { mutableStateOf(highlightKey) }
     var showDonateDialog by remember { mutableStateOf(false) }
     var showBmacDialog by remember { mutableStateOf(false) }
@@ -191,14 +201,13 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(R.mipmap.ic_launcher)
-                                            .crossfade(true)
-                                            .build(),
-                                        contentDescription = "The Dialer Icon",
-                                        modifier = Modifier.size(68.dp),
-                                        contentScale = ContentScale.Fit
+                                    Image(
+                                        painter = painterResource(id = selectedIconEntry.previewRes),
+                                        contentDescription = "$displayAppName Icon",
+                                        modifier = Modifier
+                                            .size(68.dp)
+                                            .clip(RoundedCornerShape(18.dp)),
+                                        contentScale = ContentScale.Crop
                                     )
                                 }
                             }

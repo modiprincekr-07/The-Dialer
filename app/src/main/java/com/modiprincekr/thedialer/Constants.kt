@@ -1,6 +1,6 @@
 package com.modiprincekr.thedialer
 
-val APP_NAME = "The Dialer"
+val APP_NAME = "The-Dialer"
 // Sourced from app/build.gradle's defaultConfig.versionName — never hardcode it here,
 // BuildConfig.VERSION_NAME is regenerated from Gradle on every build.
 val APP_VERSION = BuildConfig.VERSION_NAME

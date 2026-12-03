@@ -60,7 +60,12 @@ class RivoApp : Application() {
     private fun restoreSavedAppIcon() {
         try {
             val prefs = PreferenceManager(this)
-            val savedKey = prefs.getString(com.modiprincekr.thedialer.view.screen.settings.KEY_SELECTED_APP_ICON, "default") ?: "default"
+            val savedKey = com.modiprincekr.thedialer.view.screen.settings.normalizeAppIconKey(
+                prefs.getString(
+                    com.modiprincekr.thedialer.view.screen.settings.KEY_SELECTED_APP_ICON,
+                    com.modiprincekr.thedialer.view.screen.settings.DEFAULT_APP_ICON_KEY
+                )
+            )
             val icons = buildIcons(this)
             val entry = icons.find { it.key == savedKey } ?: icons.first()
             applyIcon(this, prefs, entry)

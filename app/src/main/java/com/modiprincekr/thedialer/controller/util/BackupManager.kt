@@ -1354,8 +1354,13 @@ object BackupManager {
                 prefMgr?.notifyChanged()
 
                 if (restoreSettings) {
-                    // Re-apply Ever Dialer launcher icon and app name preset
-                    val selectedIcon = prefMgr?.getString("selected_app_icon", "default") ?: "default"
+                    // Re-apply The-Dialer launcher icon and app name preset
+                    val selectedIcon = com.modiprincekr.thedialer.view.screen.settings.normalizeAppIconKey(
+                        prefMgr?.getString(
+                            "selected_app_icon",
+                            com.modiprincekr.thedialer.view.screen.settings.DEFAULT_APP_ICON_KEY
+                        )
+                    )
                     val appNamePreset = prefMgr?.getString(PreferenceManager.KEY_APP_NAME_PRESET, "default") ?: "default"
                     val dialerAlias = com.modiprincekr.thedialer.view.screen.settings.aliasNameFor(selectedIcon, appNamePreset)
                     com.modiprincekr.thedialer.view.screen.settings.applyLauncherAlias(context, dialerAlias)

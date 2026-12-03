@@ -1,11 +1,13 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import android.app.Activity
+import android.app.ActivityManager
 import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.AdaptiveIconDrawable
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.BitmapFactory
+import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,20 +17,23 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
+import com.modiprincekr.thedialer.APP_NAME
+import com.modiprincekr.thedialer.R
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
@@ -38,58 +43,71 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
 internal const val KEY_SELECTED_APP_ICON = "selected_app_icon"
+internal const val DEFAULT_APP_ICON_KEY = "custom_6"
 
 data class AppIconEntry(
     val key: String,
     val label: String,
     val aliasName: String?,
-    @DrawableRes val previewRes: Int
+    @DrawableRes val previewRes: Int,
+    @DrawableRes val mipmapRes: Int = 0
 )
 
-internal fun buildIcons(context: android.content.Context) = listOf(
-    AppIconEntry("default",  "Default", "MainActivityDefaultIcon",      context.resources.getIdentifier("ic_launcher",              "mipmap", context.packageName)),
-    AppIconEntry("phone",    "Phone",   "MainActivityPhoneIcon",        context.resources.getIdentifier("ic_launcher_phone",        "mipmap", context.packageName)),
-    AppIconEntry("custom_phone", "Vertical phone", "MainActivityCustomPhoneIcon", context.resources.getIdentifier("ic_launcher_custom_phone", "mipmap", context.packageName)),
-    AppIconEntry("radium_green_phone", "Radium Green Phone", "MainActivityRadiumGreenPhoneIcon", context.resources.getIdentifier("ic_launcher_radium_green_phone", "mipmap", context.packageName)),
-    AppIconEntry("google",   "Google",  "MainActivityGoogleDialerIcon", context.resources.getIdentifier("ic_launcher_google_dialer","mipmap", context.packageName)),
-    AppIconEntry("nothing",  "NOTHING", "MainActivityNothingIcon",      context.resources.getIdentifier("ic_launcher_nothing",      "mipmap", context.packageName)),
-    AppIconEntry("lineageos", "LineageOS Dialer", "MainActivityLineageOSIcon", context.resources.getIdentifier("ic_launcher_lineageos", "mipmap", context.packageName))
+private val CUSTOM_ICON_SPECS = listOf(
+    Triple(1,  R.drawable.ic_launcher_custom_1_fg,  R.mipmap.ic_launcher_custom_1),
+    Triple(2,  R.drawable.ic_launcher_custom_2_fg,  R.mipmap.ic_launcher_custom_2),
+    Triple(3,  R.drawable.ic_launcher_custom_3_fg,  R.mipmap.ic_launcher_custom_3),
+    Triple(4,  R.drawable.ic_launcher_custom_4_fg,  R.mipmap.ic_launcher_custom_4),
+    Triple(5,  R.drawable.ic_launcher_custom_5_fg,  R.mipmap.ic_launcher_custom_5),
+    Triple(6,  R.drawable.ic_launcher_custom_6_fg,  R.mipmap.ic_launcher_custom_6),
+    Triple(7,  R.drawable.ic_launcher_custom_7_fg,  R.mipmap.ic_launcher_custom_7),
+    Triple(8,  R.drawable.ic_launcher_custom_8_fg,  R.mipmap.ic_launcher_custom_8),
+    Triple(9,  R.drawable.ic_launcher_custom_9_fg,  R.mipmap.ic_launcher_custom_9),
+    Triple(10, R.drawable.ic_launcher_custom_10_fg, R.mipmap.ic_launcher_custom_10),
+    Triple(11, R.drawable.ic_launcher_custom_11_fg, R.mipmap.ic_launcher_custom_11),
+    Triple(12, R.drawable.ic_launcher_custom_12_fg, R.mipmap.ic_launcher_custom_12)
 )
 
-// Curated App Name presets. "default" reuses the same alias as the Default app icon in
-// combination with whatever icon is currently selected — see aliasNameFor() below, which
-// computes a combined icon+name alias so changing one never resets the other.
-internal fun buildAppNamePresets(context: android.content.Context) = listOf(
-    AppIconEntry("default",          "The Dialer (Default)", null, context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)),
-    AppIconEntry("name_phone",       "Phone",                  null, context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)),
-    AppIconEntry("name_dialer",      "Dialer",                 null, context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)),
-    AppIconEntry("name_call",        "Call",                  null, context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)),
-    AppIconEntry("name_dial",        "Dial",                  null, context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)),
-    AppIconEntry("name_truephone",   "True Phone",             null, context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName)),
-    AppIconEntry("name_phonedialer", "Phone Dialer",           null, context.resources.getIdentifier("ic_launcher", "mipmap", context.packageName))
-)
-
-private fun iconSuffix(iconKey: String): String = when (iconKey) {
-    "default"            -> "Default"
-    "phone"              -> "Phone"
-    "custom_phone"       -> "CustomPhone"
-    "radium_green_phone" -> "RadiumGreenPhone"
-    "google"             -> "Google"
-    "nothing"            -> "Nothing"
-    "lineageos"          -> "LineageOS"
-    else                 -> "Default"
+internal fun normalizeAppIconKey(iconKey: String?): String {
+    if (iconKey != null && iconKey.startsWith("custom_")) {
+        val index = iconKey.removePrefix("custom_").toIntOrNull()
+        if (index != null && index in 1..12) return "custom_$index"
+    }
+    return DEFAULT_APP_ICON_KEY
 }
 
-private fun plainIconAliasName(iconKey: String): String = when (iconKey) {
-    "default"            -> "MainActivityDefaultIcon"
-    "phone"              -> "MainActivityPhoneIcon"
-    "custom_phone"       -> "MainActivityCustomPhoneIcon"
-    "radium_green_phone" -> "MainActivityRadiumGreenPhoneIcon"
-    "google"             -> "MainActivityGoogleDialerIcon"
-    "nothing"            -> "MainActivityNothingIcon"
-    "lineageos"          -> "MainActivityLineageOSIcon"
-    else                 -> "MainActivityDefaultIcon"
+internal fun buildIcons(@Suppress("UNUSED_PARAMETER") context: Context): List<AppIconEntry> =
+    CUSTOM_ICON_SPECS.map { (index, fgRes, mipmapRes) ->
+        val label = if (index == 6) "Icon 06 (Default)" else "Icon %02d".format(index)
+        AppIconEntry(
+            key = "custom_$index",
+            label = label,
+            aliasName = "MainActivityCustomIcon$index",
+            previewRes = fgRes,
+            mipmapRes = mipmapRes
+        )
+    }
+
+// Curated App Name presets. "default" reuses the base alias for the selected custom icon
+// ("The-Dialer") — see aliasNameFor(), which computes the combined icon×name alias.
+internal fun buildAppNamePresets(@Suppress("UNUSED_PARAMETER") context: Context) = listOf(
+    AppIconEntry("default",          "The-Dialer (Default)", null, R.drawable.ic_launcher_custom_6_fg, R.mipmap.ic_launcher_custom_6),
+    AppIconEntry("name_phone",       "Phone",                null, R.drawable.ic_launcher_custom_6_fg, R.mipmap.ic_launcher_custom_6),
+    AppIconEntry("name_dialer",      "Dialer",               null, R.drawable.ic_launcher_custom_6_fg, R.mipmap.ic_launcher_custom_6),
+    AppIconEntry("name_call",        "Call",                 null, R.drawable.ic_launcher_custom_6_fg, R.mipmap.ic_launcher_custom_6),
+    AppIconEntry("name_dial",        "Dial",                 null, R.drawable.ic_launcher_custom_6_fg, R.mipmap.ic_launcher_custom_6),
+    AppIconEntry("name_truephone",   "True Phone",           null, R.drawable.ic_launcher_custom_6_fg, R.mipmap.ic_launcher_custom_6),
+    AppIconEntry("name_phonedialer", "Phone Dialer",         null, R.drawable.ic_launcher_custom_6_fg, R.mipmap.ic_launcher_custom_6)
+)
+
+private fun iconIndexFor(iconKey: String): Int {
+    val normalized = normalizeAppIconKey(iconKey)
+    return normalized.removePrefix("custom_").toIntOrNull() ?: 6
 }
+
+private fun iconSuffix(iconKey: String): String = "CustomIcon${iconIndexFor(iconKey)}"
+
+private fun plainIconAliasName(iconKey: String): String = "MainActivityCustomIcon${iconIndexFor(iconKey)}"
 
 private fun nameSuffix(nameKey: String): String? = when (nameKey) {
     "name_call"        -> "Call"
@@ -98,7 +116,7 @@ private fun nameSuffix(nameKey: String): String? = when (nameKey) {
     "name_phonedialer" -> "PhoneDialer"
     "name_phone"       -> "Phone"
     "name_dialer"      -> "Dialer"
-    else               -> null // "default" — no separate name alias needed
+    else               -> null // "default" — The-Dialer
 }
 
 /** Resolves the exact activity-alias short name for a given (icon, name) combination. */
@@ -107,7 +125,7 @@ internal fun aliasNameFor(iconKey: String, nameKey: String): String {
     return "MainActivityName$nSuffix${iconSuffix(iconKey)}"
 }
 
-private val ALL_ICON_KEYS = listOf("default", "phone", "custom_phone", "radium_green_phone", "google", "nothing", "lineageos")
+private val ALL_ICON_KEYS = (1..12).map { "custom_$it" }
 private val ALL_NAME_KEYS = listOf("default", "name_phone", "name_dialer", "name_call", "name_dial", "name_truephone", "name_phonedialer")
 
 private fun allLauncherAliasNames(): List<String> =
@@ -118,7 +136,7 @@ private fun allLauncherAliasNames(): List<String> =
  * would show multiple separate launcher icons for this app. This disables every possible
  * icon×name combo alias, then enables only [targetAliasName].
  */
-internal fun applyLauncherAlias(context: android.content.Context, targetAliasName: String) {
+internal fun applyLauncherAlias(context: Context, targetAliasName: String) {
     val pm  = context.packageManager
     val pkg = context.packageName
 
@@ -130,36 +148,69 @@ internal fun applyLauncherAlias(context: android.content.Context, targetAliasNam
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED
         else
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-        pm.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+        try {
+            if (pm.getComponentEnabledSetting(component) != state) {
+                pm.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+            }
+        } catch (_: Exception) {}
     }
 }
 
-internal fun applyIcon(context: android.content.Context, prefs: PreferenceManager, entry: AppIconEntry) {
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+internal fun resolveSelectedAppName(context: Context, prefs: PreferenceManager): String {
+    val selectedNameKey = prefs.getString(PreferenceManager.KEY_APP_NAME_PRESET, "default") ?: "default"
+    return buildAppNamePresets(context)
+        .firstOrNull { it.key == selectedNameKey }
+        ?.label
+        ?.substringBefore(" (Default)")
+        ?: APP_NAME
+}
+
+internal fun resolveSelectedAppIconEntry(context: Context, prefs: PreferenceManager): AppIconEntry {
+    val savedKey = normalizeAppIconKey(prefs.getString(KEY_SELECTED_APP_ICON, DEFAULT_APP_ICON_KEY))
+    val icons = buildIcons(context)
+    return icons.firstOrNull { it.key == savedKey } ?: icons.first { it.key == DEFAULT_APP_ICON_KEY }
+}
+
+/** Updates Android Recents / Overview header with the currently selected icon and app name. */
+internal fun syncTaskDescription(context: Context, prefs: PreferenceManager) {
+    val activity = context.findActivity() ?: return
+    try {
+        val currentAppName = resolveSelectedAppName(activity, prefs)
+        val iconEntry = resolveSelectedAppIconEntry(activity, prefs)
+        val currentIconResId = if (iconEntry.mipmapRes != 0) iconEntry.mipmapRes else R.mipmap.ic_launcher
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            activity.setTaskDescription(
+                ActivityManager.TaskDescription.Builder()
+                    .setLabel(currentAppName)
+                    .setIcon(currentIconResId)
+                    .build()
+            )
+        } else {
+            val iconBitmap = BitmapFactory.decodeResource(activity.resources, iconEntry.previewRes)
+            @Suppress("DEPRECATION")
+            activity.setTaskDescription(
+                ActivityManager.TaskDescription(currentAppName, iconBitmap)
+            )
+        }
+    } catch (_: Throwable) {}
+}
+
+internal fun applyIcon(context: Context, prefs: PreferenceManager, entry: AppIconEntry) {
     val currentNameKey = prefs.getString(PreferenceManager.KEY_APP_NAME_PRESET, "default") ?: "default"
     applyLauncherAlias(context, aliasNameFor(entry.key, currentNameKey))
+    syncTaskDescription(context, prefs)
 }
 
-internal fun applyAppNamePreset(context: android.content.Context, prefs: PreferenceManager, entry: AppIconEntry) {
-    val currentIconKey = prefs.getString(KEY_SELECTED_APP_ICON, "default") ?: "default"
+internal fun applyAppNamePreset(context: Context, prefs: PreferenceManager, entry: AppIconEntry) {
+    val currentIconKey = normalizeAppIconKey(prefs.getString(KEY_SELECTED_APP_ICON, DEFAULT_APP_ICON_KEY))
     applyLauncherAlias(context, aliasNameFor(currentIconKey, entry.key))
-}
-
-private fun loadBitmapFromRes(context: android.content.Context, @DrawableRes resId: Int): Bitmap? {
-    if (resId == 0) return null
-    return try {
-        val drawable = context.resources.getDrawable(resId, context.theme)
-        when (drawable) {
-            is BitmapDrawable         -> drawable.bitmap
-            is AdaptiveIconDrawable   -> {
-                val bmp = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                drawable.setBounds(0, 0, 192, 192)
-                drawable.draw(canvas)
-                bmp
-            }
-            else -> drawable.toBitmap(192, 192)
-        }
-    } catch (e: Exception) { null }
+    syncTaskDescription(context, prefs)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -172,13 +223,7 @@ fun AppIconScreen(navigator: DestinationsNavigator) {
     val icons = remember { buildIcons(context) }
 
     var selectedKey by remember {
-        mutableStateOf(prefs.getString(KEY_SELECTED_APP_ICON, "default") ?: "default")
-    }
-
-    val iconBitmaps = remember {
-        icons.associate { entry ->
-            entry.key to loadBitmapFromRes(context, entry.previewRes)?.asImageBitmap()
-        }
+        mutableStateOf(normalizeAppIconKey(prefs.getString(KEY_SELECTED_APP_ICON, DEFAULT_APP_ICON_KEY)))
     }
 
     Scaffold(
@@ -194,46 +239,73 @@ fun AppIconScreen(navigator: DestinationsNavigator) {
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).padding(horizontal = 16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding())
+                .padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp + navBarBottom),
             verticalArrangement = Arrangement.spacedBy(20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-
-            itemsIndexed(icons) { _, entry ->
+            itemsIndexed(icons, key = { _, item -> item.key }) { _, entry ->
                 val isSelected = selectedKey == entry.key
-                val bitmap     = iconBitmaps[entry.key]
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .clickable {
                             selectedKey = entry.key
                             prefs.setString(KEY_SELECTED_APP_ICON, entry.key)
                             applyIcon(context, prefs, entry)
                         }
-                        .padding(8.dp)
+                        .padding(6.dp)
                 ) {
                     Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(80.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .then(
-                                if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
-                                else Modifier
-                            )
+                        modifier = Modifier.size(90.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (bitmap != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(84.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .border(
+                                    width = if (isSelected) 3.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(22.dp)
+                                )
+                        ) {
                             Image(
-                                bitmap = bitmap,
+                                painter = painterResource(id = entry.previewRes),
                                 contentDescription = entry.label,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .fillMaxSize()
+                                    .padding(6.dp)
+                                    .clip(RoundedCornerShape(17.dp))
                             )
+                        }
+
+                        if (isSelected) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
 
@@ -244,8 +316,9 @@ fun AppIconScreen(navigator: DestinationsNavigator) {
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
+                        else MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
                     )
                 }
             }

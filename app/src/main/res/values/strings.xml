@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">The Dialer</string>
+    <string name="app_name">The-Dialer</string>
     <string name="widget_description">Recent calls with quick dial</string>
     <string name="widget_direct_call_title">Direct Dial</string>
     <string name="widget_direct_call_description">Call a contact with one tap</string>
