@@ -1,6 +1,7 @@
 package com.modiprincekr.thedialer.view.screen
 
 import android.app.Activity
+import android.content.ContextWrapper
 import android.Manifest
 import android.content.res.Configuration
 import com.modiprincekr.thedialer.view.theme.TabTransitionStyle
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.currentBackStackEntryAsState
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.rememberPermissionState
@@ -140,6 +142,38 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
 
     // Hoisted selection state
     val context = LocalContext.current
+    val recentsLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var isCallLogAllowed by remember {
+        mutableStateOf(com.modiprincekr.thedialer.controller.util.DefaultDialerManager.isCallLogAccessAllowed(context))
+    }
+    val defaultDialerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) {
+        val allowed = com.modiprincekr.thedialer.controller.util.DefaultDialerManager.isCallLogAccessAllowed(context)
+        isCallLogAllowed = allowed
+        if (allowed) {
+            try {
+                org.koin.core.context.GlobalContext.get().getOrNull<CallLogViewModel>()?.refreshLogs()
+            } catch (_: Throwable) {}
+        }
+    }
+    DisposableEffect(recentsLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val allowed = com.modiprincekr.thedialer.controller.util.DefaultDialerManager.isCallLogAccessAllowed(context)
+                if (allowed != isCallLogAllowed) {
+                    isCallLogAllowed = allowed
+                    if (allowed) {
+                        try {
+                            org.koin.core.context.GlobalContext.get().getOrNull<CallLogViewModel>()?.refreshLogs()
+                        } catch (_: Throwable) {}
+                    }
+                }
+            }
+        }
+        recentsLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { recentsLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedLogs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showSelectionDeleteConfirm by remember { mutableStateOf(false) }
@@ -152,17 +186,28 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
 
     var fabCenter by remember { mutableStateOf<Offset?>(null) }
     var dialpadClosing by remember { mutableStateOf(false) }
-    val dialpadProgress = remember { Animatable(0f) }
+    val dialpadProgress = remember { Animatable(if (showDialpad) 1f else 0f) }
+
+    val currentNavEntry by navController.currentBackStackEntryAsState()
+    val isRecentsTop = currentNavEntry?.destination?.route?.contains(RecentScreenDestination.baseRoute, ignoreCase = true) == true
+
+    SideEffect {
+        if (showDialpad && !dialpadClosing) {
+            NavBarVisibilityState.hideForDialpad = true
+        }
+    }
 
     LaunchedEffect(showDialpad) {
         NavBarVisibilityState.hideForDialpad = showDialpad
         if (showDialpad) {
             dialpadClosing = false
-            dialpadProgress.snapTo(0f)
-            dialpadProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 680, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))
-            )
+            if (dialpadProgress.value < 0.99f) {
+                dialpadProgress.snapTo(0f)
+                dialpadProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(680), easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))
+                )
+            }
         } else {
             dialpadProgress.snapTo(0f)
         }
@@ -181,7 +226,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             scope.launch {
                 dialpadProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 520, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+                    animationSpec = tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(520), easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
                 )
                 showDialpad = false
                 dialpadClosing = false
@@ -195,30 +240,27 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
     }
 
     if (predictiveBackEnabled) {
-        PredictiveBackHandler(enabled = showDialpad && !dialpadClosing) { progressFlow ->
+        PredictiveBackHandler(enabled = showDialpad && !dialpadClosing && isRecentsTop) { progressFlow ->
+            var isCommitted = false
             try {
                 progressFlow.collect { backEvent ->
                     // Interactive scrub: scale down smoothly with gesture progress
                     val p = 1f - (backEvent.progress * 0.45f)
                     dialpadProgress.snapTo(p)
                 }
-                // When back gesture commits, collapse back into FAB
-                dialpadClosing = true
-                NavBarVisibilityState.hideForDialpad = false
-                dialpadProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 520, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
-                )
-                showDialpad = false
-                dialpadClosing = false
+                isCommitted = true
             } catch (e: CancellationException) {
-                // If user cancels back gesture, snap/animate back to full open state
-                dialpadClosing = false
-                dialpadProgress.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
+                if (!isCommitted) {
+                    dialpadClosing = false
+                    dialpadProgress.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
+                }
+            }
+            if (isCommitted) {
+                closeDialpad(null)
             }
         }
     } else {
-        BackHandler(enabled = showDialpad && !dialpadClosing) {
+        BackHandler(enabled = showDialpad && !dialpadClosing && isRecentsTop) {
             closeDialpad(null)
         }
     }
@@ -328,11 +370,35 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
 
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val recentsBackdrop = rememberLayerBackdrop()
+    val settingsVersion by prefs.settingsChanged.collectAsState()
+    val dialpadBgType = remember(settingsVersion) { prefs.getString(PreferenceManager.KEY_DIALPAD_BG_TYPE, "none") ?: "none" }
+    val dialpadBgPath = remember(settingsVersion) { prefs.getString(PreferenceManager.KEY_DIALPAD_BG_PATH, "") ?: "" }
+    val dialpadBgFile = remember(dialpadBgPath) { if (dialpadBgPath.isNotEmpty()) java.io.File(dialpadBgPath) else null }
+    val hasDialpadCustomBg = (dialpadBgType == "wallpaper") || ((dialpadBgType == "picture" || dialpadBgType == "video") && dialpadBgFile != null && dialpadBgFile.exists())
+    val dialpadBgZoom = remember(settingsVersion) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_ZOOM, 1f) }
+    val dialpadBgPanX = remember(settingsVersion) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_PAN_X, 0f) }
+    val dialpadBgPanY = remember(settingsVersion) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_PAN_Y, 0f) }
+    val dialpadBgDim = remember(settingsVersion) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_DIM, 0f) }
+    val dialpadBgBlur = remember(settingsVersion) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_BLUR, 0f) }
+    val dialpadBgVideoSpeed = remember(settingsVersion) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_VIDEO_SPEED, 1.0f) }
+
+    val activity = remember(context) {
+        var c: Context? = context
+        while (c is ContextWrapper) {
+            if (c is Activity) break
+            c = c.baseContext
+        }
+        c as? Activity
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val p = dialpadProgress.value
+                alpha = if (dialpadBgType == "wallpaper" && p > 0.05f) (1f - p * 1.5f).coerceIn(0f, 1f) else 1f
+            }
             .nestedScroll(nestedScrollConnection)
             .pointerInput(isRtl) {
                 // Use PointerEventPass.Final so children (LazyColumn) get events first.
@@ -518,8 +584,15 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             CallLogFullContent(
                 navController = navController,
                 navigator = navigator,
-                isGranted = permState.status == PermissionStatus.Granted,
-                onRequestPermission = { permState.launchPermissionRequest() },
+                isGranted = permState.status == PermissionStatus.Granted && isCallLogAllowed,
+                needsDefaultDialer = !isCallLogAllowed,
+                onRequestPermission = {
+                    if (!isCallLogAllowed) {
+                        com.modiprincekr.thedialer.controller.util.DefaultDialerManager.requestDefaultDialer(defaultDialerLauncher, context)
+                    } else {
+                        permState.launchPermissionRequest()
+                    }
+                },
                 listState = listState,
                 selectionMode = selectionMode,
                 selectedLogs = selectedLogs,
@@ -605,18 +678,47 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
         }
 
         val p = dialpadProgress.value
+        val isWallpaperActive = p > 0.05f && dialpadBgType == "wallpaper"
+        DisposableEffect(isWallpaperActive) {
+            com.modiprincekr.thedialer.controller.util.WallpaperWindowManager.setWallpaperActive(
+                activity,
+                "RecentsDialpad",
+                isWallpaperActive
+            )
+            onDispose {
+                com.modiprincekr.thedialer.controller.util.WallpaperWindowManager.setWallpaperActive(
+                    activity,
+                    "RecentsDialpad",
+                    false
+                )
+            }
+        }
+
         if (p > 0.001f || showDialpad) {
             // Scrim
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(20f)
-                    .background(Color.Black.copy(alpha = 0.45f * p))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { closeDialpad(null) }
-            )
+            if (dialpadBgType != "wallpaper") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(20f)
+                        .background(Color.Black.copy(alpha = 0.45f * p))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { closeDialpad(null) }
+                )
+            } else if (dialpadBgDim > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(20f)
+                        .background(Color.Black.copy(alpha = dialpadBgDim * p))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { closeDialpad(null) }
+                )
+            }
 
             // Expanding Dialpad Container originating at the FAB
             Box(
@@ -646,13 +748,37 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         bottomStart = 0.dp,
                         bottomEnd = 0.dp
                     ),
-                    color = if (isLight) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.surface,
-                    tonalElevation = if (isLight) 0.dp else 4.dp
+                    color = if (hasDialpadCustomBg) Color.Transparent else if (isLight) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.surface,
+                    tonalElevation = if (hasDialpadCustomBg || isLight) 0.dp else 4.dp
                 ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (hasDialpadCustomBg) {
+                            if (dialpadBgType == "wallpaper") {
+                                if (dialpadBgDim > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = dialpadBgDim))
+                                    )
+                                }
+                            } else if (dialpadBgFile != null) {
+                                com.modiprincekr.thedialer.view.components.DialpadBackgroundLayer(
+                                    bgType = dialpadBgType,
+                                    bgFile = dialpadBgFile,
+                                    bgZoom = dialpadBgZoom,
+                                    bgPanX = dialpadBgPanX,
+                                    bgPanY = dialpadBgPanY,
+                                    bgDim = dialpadBgDim,
+                                    bgBlur = dialpadBgBlur,
+                                    bgVideoSpeed = dialpadBgVideoSpeed,
+                                    modifier = Modifier.matchParentSize()
+                                )
+                            }
+                        }
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(if (isLight) Color(0xFFFFFFFF) else Color.Transparent)
+                            .background(if (!hasDialpadCustomBg && isLight) Color(0xFFFFFFFF) else Color.Transparent)
                             .statusBarsPadding()
                             .navigationBarsPadding()
                     ) {
@@ -671,7 +797,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(3.dp),
-                                color = if (isLight) Color(0xFF74777F).copy(alpha = 0.4f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                color = if (hasDialpadCustomBg) Color.White.copy(alpha = 0.5f) else if (isLight) Color(0xFF74777F).copy(alpha = 0.4f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
                                 modifier = Modifier.size(width = 36.dp, height = 4.dp)
                             ) {}
                         }
@@ -681,17 +807,16 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                                 onDismiss = { closeDialpad(null) },
                                 closing = dialpadClosing,
                                 onNavigateToContact = { contactId, phoneNumber ->
-                                    closeDialpad {
-                                        navigator.navigate(
-                                            ContactDetailsScreenDestination(
-                                                contactId = contactId,
-                                                phoneNumber = phoneNumber
-                                            )
+                                    navigator.navigate(
+                                        ContactDetailsScreenDestination(
+                                            contactId = contactId,
+                                            phoneNumber = phoneNumber
                                         )
-                                    }
+                                    )
                                 }
                             )
                         }
+                    }
                     }
                 }
             }
@@ -839,6 +964,7 @@ fun CallLogFullContent(
     navController: NavController,
     navigator: DestinationsNavigator,
     isGranted: Boolean,
+    needsDefaultDialer: Boolean = false,
     onRequestPermission: () -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState,
     selectionMode: Boolean = false,
@@ -1032,7 +1158,12 @@ fun CallLogFullContent(
             map
         }
 
-        val avatarConfig = com.modiprincekr.thedialer.view.components.rememberAvatarDisplayConfig(prefs, settingsVersion)
+        val avatarConfig = com.modiprincekr.thedialer.view.components.rememberAvatarDisplayConfig(
+            prefs,
+            settingsVersion,
+            PreferenceManager.KEY_CALL_LOGS_PFP_SHAPE,
+            PreferenceManager.KEY_CALL_LOGS_PFP_SHAPE_ANIMATE
+        )
         val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
         val isSaturatedActive = remember(settingsVersion, isDark) { prefs.isSaturatedForTheme(isDark) }
         val colorScheme = MaterialTheme.colorScheme
@@ -1114,6 +1245,20 @@ fun CallLogFullContent(
         // identity changed) and, only when the user was already near the top of the list, scroll
         // them to it automatically. If they've scrolled down into older history, leave their
         // position alone rather than yanking them back up.
+        val currentCallSession by com.modiprincekr.thedialer.controller.CallService.currentCallSession.collectAsState()
+        val incomingCallSession by com.modiprincekr.thedialer.controller.CallService.incomingCallSession.collectAsState()
+        val inCall = currentCallSession != null || incomingCallSession != null
+        var wasInCall by remember { mutableStateOf(false) }
+
+        LaunchedEffect(inCall) {
+            if (inCall) {
+                wasInCall = true
+            } else if (wasInCall) {
+                wasInCall = false
+                listState.scrollToItem(0)
+            }
+        }
+
         val topEntryKey = remember(groupedLogs) {
             groupedLogs.entries.firstOrNull()?.value?.firstOrNull()?.let { "${it.number}_${it.date}" }
         }
@@ -1859,9 +2004,14 @@ fun CallLogFullContent(
         }
     } else {
         PermissionDeniedView(
-            icon = Icons.Default.Call,
-            title = "Call History",
-            description = "The Dialer needs access to your call logs to show your recent activity and missed calls.",
+            icon = if (needsDefaultDialer) Icons.Default.PhoneAndroid else Icons.Default.Call,
+            title = if (needsDefaultDialer) "Default Phone App" else "Call History",
+            description = if (needsDefaultDialer) {
+                "Set The Dialer as your default phone app to view and manage your call history."
+            } else {
+                "The Dialer needs access to your call logs to show your recent activity and missed calls."
+            },
+            buttonLabel = if (needsDefaultDialer) "Set as Default" else "Grant Permission",
             onGrantClick = onRequestPermission
         )
     }

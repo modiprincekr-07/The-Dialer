@@ -106,19 +106,40 @@ import androidx.compose.material.icons.outlined.CallReceived
 import androidx.compose.material.icons.outlined.CallMade
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.VerticalAlignBottom
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.outlined.Panorama
+import androidx.compose.material.icons.outlined.PhoneCallback
+import androidx.compose.material.icons.outlined.PhoneInTalk
+import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.filled.PhotoSizeSelectLarge
+import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Favorite
+import com.modiprincekr.thedialer.view.screen.settings.CardDivider
 import com.ramcosta.composedestinations.generated.destinations.AboutAppScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BackupSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.LanguageSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.AnswerStyleScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.AppSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.AvatarsSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.BackgroundsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BiometricScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallLogsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallerUIScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ContactsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CustomFontScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.IconShapesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.PfpShapesScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.PfpShapesSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.DialpadSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.DialpadCustomizationScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.DialpadButtonShapesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.TextAnimationScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SpeedDialScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.UssdCodesScreenDestination
@@ -358,6 +379,7 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         // ── Interface screen ──────────────────────────────────────────────────────
         GlobalSettingsSearchEntry("Dynamic Colors", "Match app colors to your wallpaper (Material You)", "dynamic_colors", Icons.Outlined.Palette, GsColorPurple) { it.navigate(InterfaceScreenDestination(highlightKey = "dynamic_colors")) },
         GlobalSettingsSearchEntry("Saturated Colors", "Apply rich saturated colors behind containers", "saturated_colors", Icons.Outlined.Palette, GsColorAmber) { it.navigate(InterfaceScreenDestination(highlightKey = "saturated_colors")) },
+        GlobalSettingsSearchEntry("Show Back button and settings heading at bottom", "Move header pill to bottom center", "settings_header_at_bottom", Icons.Outlined.VerticalAlignBottom, GsColorTeal) { it.navigate(InterfaceScreenDestination(highlightKey = "settings_header_at_bottom")) },
         GlobalSettingsSearchEntry("Material Liquid You Glass", "Liquid glass visual effects", "liquid_glass_toggle", Icons.Outlined.Palette, GsColorBlue) { it.navigate(InterfaceScreenDestination(highlightKey = "liquid_glass_toggle")) },
         GlobalSettingsSearchEntry("Elements to have liquid glass effect", "Choose where liquid glass effects apply", "liquid_glass_elements_link", Icons.Outlined.Palette, GsColorBlue) { it.navigate(InterfaceScreenDestination(highlightKey = "liquid_glass_elements_link")) },
         GlobalSettingsSearchEntry("Material Blur Effects", "Blur effects across the interface", "blur_effects_toggle", Icons.Outlined.Palette, GsColorIndigo) { it.navigate(InterfaceScreenDestination(highlightKey = "blur_effects_toggle")) },
@@ -371,24 +393,48 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Call Overview Card", "Call Logs: Show call summary cards at the top of call logs", "call_overview_card", Icons.Default.DashboardCustomize, GsColorOrange) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "call_overview_card")) },
 
         // ── UI Elements ──────────────────────────────────────────────────────────
-        GlobalSettingsSearchEntry("UI Elements", "Call Logs, Dialpad, Contact info, Favourites, Navigation, Context Menu and Contact Info Elements", "ui_elements_section", Icons.Outlined.Widgets, GsColorPurple) { it.navigate(InterfaceScreenDestination(highlightKey = "call_logs_settings_link")) },
+        GlobalSettingsSearchEntry("UI Elements", "Backgrounds, Call Logs, Contacts, Dialpad, Contact info, Favourites, Navigation, Context Menu and Contact Info Elements", "ui_elements_section", Icons.Outlined.Widgets, GsColorPurple) { it.navigate(InterfaceScreenDestination(highlightKey = "backgrounds_settings_link")) },
+        GlobalSettingsSearchEntry("Backgrounds", "Custom wallpapers, headers & backgrounds for calls, contact info, dialpad, and SMS", "backgrounds_settings_link", Icons.Outlined.Wallpaper, GsColorPurple) { it.navigate(BackgroundsSettingsScreenDestination()) },
+        GlobalSettingsSearchEntry("Backgrounds — Incoming Call Background & PFP", "Backgrounds: Customize incoming call screen background and avatar photo", "bg_incoming_call", Icons.Outlined.PhoneCallback, GsColorPurple) { it.navigate(BackgroundsSettingsScreenDestination(highlightKey = "bg_incoming_call")) },
+        GlobalSettingsSearchEntry("Backgrounds — Ongoing Call Background & PFP", "Backgrounds: Customize ongoing call screen background and avatar photo", "bg_ongoing_call", Icons.Outlined.PhoneInTalk, GsColorBlue) { it.navigate(BackgroundsSettingsScreenDestination(highlightKey = "bg_ongoing_call")) },
+        GlobalSettingsSearchEntry("Backgrounds — Custom Header (Contact Info)", "Backgrounds: Customize contact info header banner behind PFP", "bg_contact_header", Icons.Outlined.Panorama, GsColorTeal) { it.navigate(BackgroundsSettingsScreenDestination(highlightKey = "bg_contact_header")) },
+        GlobalSettingsSearchEntry("Backgrounds — Custom Background (Contact Info)", "Backgrounds: Customize entire Contact Info screen background", "bg_contact_info", Icons.Outlined.Wallpaper, GsColorPink) { it.navigate(BackgroundsSettingsScreenDestination(highlightKey = "bg_contact_info")) },
+        GlobalSettingsSearchEntry("Backgrounds — Customise Dialpad", "Backgrounds: Set dialpad background, button styles & layout", "bg_dialpad_customise", Icons.Outlined.Dialpad, GsColorGreen) { it.navigate(BackgroundsSettingsScreenDestination(highlightKey = "bg_dialpad_customise")) },
+        GlobalSettingsSearchEntry("Backgrounds — Chat Customisation", "Backgrounds: SMS chat wallpaper, bubble colors & text animation", "bg_sms_chat_customisation", Icons.Outlined.Chat, GsColorTeal) { it.navigate(BackgroundsSettingsScreenDestination(highlightKey = "bg_sms_chat_customisation")) },
         GlobalSettingsSearchEntry("Call Logs Settings", "UI Elements: Customize call log grouping, SIM icons, call counts, formatting and auto-deletion", "call_logs_settings_link", Icons.Outlined.Call, GsColorGreen) { it.navigate(CallLogsSettingsScreenDestination()) },
+        GlobalSettingsSearchEntry("Contacts Settings", "UI Elements: Customize contacts display, sorting, avatars and PFP shape", "contacts_settings_link", Icons.Outlined.Person, GsColorBlue) { it.navigate(ContactsSettingsScreenDestination()) },
         GlobalSettingsSearchEntry("Dialpad Settings", "UI Elements: Customize dialpad memory, search list call logs, and startup behavior", "dialpad_settings_link", Icons.Outlined.Dialpad, GsColorBlue) { it.navigate(DialpadSettingsScreenDestination()) },
         GlobalSettingsSearchEntry("Speed Dial", "Dialpad: Configure 3x3 speed dial grid (Keys 1–9) and voicemail", "speed_dial", Icons.Outlined.Speed, GsColorTeal) { it.navigate(SpeedDialScreenDestination()) },
         GlobalSettingsSearchEntry("USSD Codes", "Dialpad: Carrier balances, IMEI, network shortcuts, and hardware diagnostics", "ussd_codes", Icons.Outlined.Numbers, GsColorPurple) { it.navigate(UssdCodesScreenDestination()) },
         GlobalSettingsSearchEntry("Circle buttons", "Dialpad: Use circular buttons on the dialpad", "circle_buttons", Icons.Outlined.Lens, GsColorPurple) { it.navigate(DialpadSettingsScreenDestination(highlightKey = "circle_buttons")) },
+        GlobalSettingsSearchEntry("Customise Dialpad", "Dialpad: Customize dialpad height, spacing, button size, style & background", "customise_dialpad", Icons.Outlined.Dialpad, GsColorPurple) { it.navigate(DialpadCustomizationScreenDestination()) },
+        GlobalSettingsSearchEntry("Dialpad Button Shapes", "Dialpad: Customize button shapes, rotation & letter size", "dialpad_button_shapes", Icons.Outlined.Category, GsColorPurple) { it.navigate(DialpadButtonShapesScreenDestination()) },
         GlobalSettingsSearchEntry("Contact info Settings", "UI Elements: Customize contact info display and duplicate numbers", "contact_info_settings_link", Icons.Outlined.Person, GsColorPurple) { it.navigate(ContactInfoSettingsScreenDestination()) },
         GlobalSettingsSearchEntry("Favourites Settings", "UI Elements: Customize favourites layout and view mode", "favourites_settings_link", Icons.Outlined.Star, Color(0xFFE91E63)) { it.navigate(FavouritesSettingsScreenDestination()) },
+        GlobalSettingsSearchEntry("Call Logs PFP Shape", "Call Logs: Choose avatar shape, 360° rotation animation & multiple shapes", "call_logs_pfp_shape", Icons.Outlined.AccountCircle, GsColorGreen) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "call_logs_pfp_shape")) },
+        GlobalSettingsSearchEntry("Contacts PFP Shape", "Contacts: Choose avatar shape, 360° rotation animation & multiple shapes", "contacts_pfp_shape", Icons.Outlined.AccountCircle, GsColorBlue) { it.navigate(ContactsSettingsScreenDestination(highlightKey = "contacts_pfp_shape")) },
+        GlobalSettingsSearchEntry("Dialpad PFP Shape", "Dialpad: Choose avatar shape, 360° rotation animation & multiple shapes", "dialpad_pfp_shape", Icons.Outlined.AccountCircle, GsColorTeal) { it.navigate(DialpadSettingsScreenDestination(highlightKey = "dialpad_pfp_shape")) },
+        GlobalSettingsSearchEntry("Favourites PFP Shape", "Favourites: Choose avatar shape, 360° rotation animation & multiple shapes", "favorites_pfp_shape", Icons.Outlined.AccountCircle, Color(0xFFE91E63)) { it.navigate(FavouritesSettingsScreenDestination(highlightKey = "favorites_pfp_shape")) },
+        GlobalSettingsSearchEntry("Contact Info PFP Shape", "Contact Info: Choose avatar shape, 360° rotation animation & multiple shapes", "contact_info_pfp_shape", Icons.Outlined.AccountCircle, Color(0xFF673AB7)) { it.navigate(ContactInfoSettingsScreenDestination(highlightKey = "contact_info_pfp_shape")) },
+        GlobalSettingsSearchEntry("Contact Info PFP Size", "Contact Info: Adjust profile picture size slider", "contact_info_pfp_size", Icons.Default.PhotoSizeSelectLarge, Color(0xFF009688)) { it.navigate(ContactInfoSettingsScreenDestination(highlightKey = "contact_info_pfp_size")) },
+        GlobalSettingsSearchEntry("SMS PFP Shape", "SMS: Choose avatar shape, 360° rotation animation & multiple shapes", "sms_pfp_shape", Icons.Outlined.AccountCircle, GsColorPurple) { it.navigate(SmsSettingsScreenDestination(highlightKey = "sms_pfp_shape")) },
+        GlobalSettingsSearchEntry("Ongoing Call PFP Shape", "Ongoing Call: Choose avatar shape, 360° rotation animation & multiple shapes", "ongoing_pfp_shape", Icons.Outlined.AccountCircle, GsColorBlue) { it.navigate(CallerUIScreenDestination(highlightKey = "ongoing_pfp_shape")) },
+        GlobalSettingsSearchEntry("Incoming Call PFP Shape", "Incoming Call: Choose avatar shape, 360° rotation animation & multiple shapes", "incoming_pfp_shape", Icons.Outlined.AccountCircle, GsColorGreen) { it.navigate(IncomingCallUIScreenDestination(highlightKey = "incoming_pfp_shape")) },
+        GlobalSettingsSearchEntry("Animate Shape Rotation", "PFP Shape: Smooth 360° rotating mask while contact photo stays upright", "animate_shape_rotation", Icons.Default.Autorenew, GsColorPurple) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "call_logs_pfp_shape")) },
+        GlobalSettingsSearchEntry("Choose Multiple Shapes", "PFP Shape: Select multiple designs to randomize avatar shape per contact", "choose_multiple_shapes", Icons.Default.Category, GsColorAmber) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "call_logs_pfp_shape")) },
+        GlobalSettingsSearchEntry("Pfp Shapes", "UI Elements: Customize avatar and profile picture shapes across all screens", "pfp_shapes_settings_link", Icons.Outlined.AccountCircle, GsColorPurple) { it.navigate(PfpShapesSettingsScreenDestination()) },
         GlobalSettingsSearchEntry("Navigation Settings", "UI Elements: Customize tab sections, default tab, and bottom bar appearance", "navigation_settings_link", Icons.Default.ViewWeek, GsColorIndigo) { it.navigate(NavigationSettingsScreenDestination()) },
         GlobalSettingsSearchEntry("Context Menu Elements", "UI Elements: Customize Favourites, Call Logs, and Contacts context menus", "context_menu_elements", Icons.Default.MoreVert, GsColorTeal) { it.navigate(InterfaceScreenDestination(highlightKey = "context_menu_elements")) },
         GlobalSettingsSearchEntry("Contact Info Elements", "UI Elements: Toggle and drag to reorder elements in contact details", "contact_info_elements", Icons.Default.Contacts, GsColorAmber) { it.navigate(ContactInfoSettingsScreenDestination(highlightKey = "contact_info_elements")) },
         GlobalSettingsSearchEntry("Tab Sections", "UI Elements: Choose which bottom tabs are visible", "tab_sections", Icons.Outlined.Palette, GsColorAmber) { it.navigate(NavigationSettingsScreenDestination(highlightKey = "tab_sections")) },
         GlobalSettingsSearchEntry("Animation Style", "Zoom (in/out), Cards, or Windows Phone transition", "animation_style", Icons.Outlined.Animation, GsColorTeal) { it.navigate(InterfaceScreenDestination(highlightKey = "animation_style")) },
+        GlobalSettingsSearchEntry("App Animations", "Adjust animation speed scale across the whole app", "animation_scale", Icons.Outlined.Speed, GsColorTeal) { it.navigate(InterfaceScreenDestination(highlightKey = "animation_scale")) },
         GlobalSettingsSearchEntry("Motion Blur in Animation", "Apply dynamic motion blur during page transitions", "motion_blur_animation", Icons.Outlined.BlurOn, GsColorPurple) { it.navigate(InterfaceScreenDestination(highlightKey = "motion_blur_animation")) },
         GlobalSettingsSearchEntry("Scroll Animation", "Animate list scrolling", "scroll_animation", Icons.Outlined.Palette, GsColorBlue) { it.navigate(InterfaceScreenDestination(highlightKey = "scroll_animation")) },
         GlobalSettingsSearchEntry("Scroll Indication", "UI Elements: Show floating line indicator when tabs are scrollable", "scroll_indication", Icons.Outlined.Palette, GsColorPurple) { it.navigate(NavigationSettingsScreenDestination(highlightKey = "scroll_indication")) },
         GlobalSettingsSearchEntry("Pill Style Navigation", "UI Elements: Pill-shaped bottom navigation bar", "pill_style_nav", Icons.Outlined.Palette, GsColorPurple) { it.navigate(NavigationSettingsScreenDestination(highlightKey = "pill_style_nav")) },
         GlobalSettingsSearchEntry("Group numbers in call logs based on latest calls", "UI Elements: Group call logs by number and sort by latest calls", "group_calls_by_latest", Icons.Outlined.Palette, GsColorBlue) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "group_calls_by_latest")) },
+        GlobalSettingsSearchEntry("Combine and show group calls", "UI Elements: Combine simultaneous or conference calls in call logs", "combine_group_calls", Icons.Outlined.Group, GsColorTeal) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "combine_group_calls")) },
         GlobalSettingsSearchEntry("Show Sims In Call Logs", "UI Elements: Show which SIM a call used in the call log", "show_sims_call_logs", Icons.Outlined.Palette, GsColorGreen) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "show_sims_call_logs")) },
         GlobalSettingsSearchEntry("Show total number of calls made", "UI Elements: Show total call count in call logs", "show_total_calls_made", Icons.Outlined.Palette, GsColorPurple) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "show_total_calls_made")) },
         GlobalSettingsSearchEntry("Hide Duplicate Numbers In A Contact", "UI Elements: Show only one of multiple identical phone numbers", "hide_duplicate_numbers_in_contact", Icons.Outlined.Palette, GsColorPurple) { it.navigate(ContactInfoSettingsScreenDestination(highlightKey = "hide_duplicate_numbers_in_contact")) },
@@ -404,6 +450,9 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Show favourites in list", "UI Elements: Display favourites in a vertical list instead of grid", "favorites_in_list", Icons.Outlined.Palette, GsColorPink) { it.navigate(FavouritesSettingsScreenDestination(highlightKey = "favorites_in_list")) },
         GlobalSettingsSearchEntry("Hide Rate and Review", "Hide Rate and Review tile in settings", "hide_rate_and_review", Icons.Outlined.Palette, GsColorTeal) { it.navigate(InterfaceScreenDestination(highlightKey = "hide_rate_and_review")) },
         GlobalSettingsSearchEntry("Show First Letter in Avatar", "Fallback avatar shows a contact's initial", "avatar_first_letter", Icons.Outlined.Palette, GsColorAmber) { it.navigate(InterfaceScreenDestination(highlightKey = "avatar_first_letter")) },
+        GlobalSettingsSearchEntry("Avatars", "Visibility in calls, contacts & SMS, picture, initials, and colors", "avatars_settings_link", Icons.Outlined.AccountCircle, GsColorPurple) { it.navigate(AvatarsSettingsScreenDestination()) },
+        GlobalSettingsSearchEntry("Icon Shapes and Size", "Appearance: Customize icon shapes and size across the app", "icon_shapes", Icons.Outlined.Category, GsColorCyan) { it.navigate(IconShapesScreenDestination()) },
+        GlobalSettingsSearchEntry("Icon Size", "Appearance: Adjust icon size across the app", "icon_size", Icons.Default.PhotoSizeSelectLarge, GsColorCyan) { it.navigate(IconShapesScreenDestination()) },
         GlobalSettingsSearchEntry("Solid Icons", "Use solid background behind icons without colors", "solid_icons", Icons.Outlined.Palette, GsColorBluGrey) { it.navigate(InterfaceScreenDestination(highlightKey = "solid_icons")) },
         GlobalSettingsSearchEntry("Icon Shape & Size", "Choose Circle, Squircle, Teardrop, Pebble, Hexagon, Clover & icon sizing", "icon_shape", Icons.Outlined.Palette, GsColorCyan) { it.navigate(InterfaceScreenDestination(highlightKey = "icon_shape")) },
         GlobalSettingsSearchEntry("PFP Shapes", "32 expressive animated avatar shapes for All Screens, Calls, Contacts, Messages, and Calling UI", "pfp_shapes_gallery", Icons.Outlined.Face, GsColorOrange) { it.navigate(PfpShapesScreenDestination) },
@@ -668,12 +717,7 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
                                 }
                             }
                         )
-                        if (index < filtered.size - 1) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
-                        }
+                        if (index < filtered.size - 1) CardDivider()
                     }
                 }
             }

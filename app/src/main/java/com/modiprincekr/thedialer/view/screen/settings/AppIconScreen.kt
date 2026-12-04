@@ -226,7 +226,7 @@ fun AppIconScreen(navigator: DestinationsNavigator) {
         mutableStateOf(normalizeAppIconKey(prefs.getString(KEY_SELECTED_APP_ICON, DEFAULT_APP_ICON_KEY)))
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -236,7 +236,7 @@ fun AppIconScreen(navigator: DestinationsNavigator) {
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier

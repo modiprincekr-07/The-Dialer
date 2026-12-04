@@ -88,7 +88,7 @@ fun NotificationsSettingsScreen(
         mutableStateOf(if (AppFeatures.isNetworkSwitchAvailable) AppFeatures.isNetworkSwitchNotificationsEnabled(context) else false)
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -98,7 +98,7 @@ fun NotificationsSettingsScreen(
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Column(
             modifier = Modifier
                 .fillMaxSize()

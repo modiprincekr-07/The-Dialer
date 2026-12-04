@@ -75,7 +75,7 @@ fun ContactsHiderScreen(navigator: DestinationsNavigator) {
         contactsVM.updateHiddenContacts(ids)
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -86,7 +86,7 @@ fun ContactsHiderScreen(navigator: DestinationsNavigator) {
         },
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()

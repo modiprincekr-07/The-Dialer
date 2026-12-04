@@ -729,7 +729,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
 
     // ── Screen ────────────────────────────────────────────────────────────────
     com.modiprincekr.thedialer.view.theme.ExpandingScreenContainer(onClose = { navigator.navigateUp() }) { closeWithAnimation ->
-        Scaffold(
+        com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
             modifier = Modifier.settingsMotionBlur(),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
@@ -744,12 +744,15 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
         ) { padding ->
             ScrollHapticsEffect(listState = listState)
             val isScrollingDown = com.modiprincekr.thedialer.view.components.rememberIsScrollingDown(listState)
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            padding.calculateBottomPadding()
+        )
         CompositionLocalProvider(com.modiprincekr.thedialer.view.components.LocalScrollDirectionIsDown provides isScrollingDown) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding(),
-            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
+            modifier = Modifier.fillMaxSize().imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding() + 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
             // While showing search results, every visible item below the search field is one
             // row of the same result group, so the list-wide gap must be 0 there — otherwise the
             // grouped rows render with a visible gap between them despite [groupedRowShape]

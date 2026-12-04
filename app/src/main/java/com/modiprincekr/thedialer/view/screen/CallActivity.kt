@@ -5,6 +5,7 @@ import com.modiprincekr.thedialer.R
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.*
@@ -38,6 +39,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.core.view.WindowCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
@@ -310,6 +312,14 @@ class CallActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val launchPrefs = PreferenceManager(this)
+        val incomingWallpaper = launchPrefs.getString(PreferenceManager.KEY_INCOMING_BG_TYPE, "none") == "wallpaper"
+        val ongoingWallpaper = launchPrefs.getString(PreferenceManager.KEY_ONGOING_BG_TYPE, "none") == "wallpaper"
+        if (incomingWallpaper || ongoingWallpaper) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
+        }
         super.onCreate(savedInstanceState)
         showWhenLockedAndTurnScreenOn()
         // Prevent notification shade from being pulled down during a call
@@ -358,7 +368,22 @@ class CallActivity : FragmentActivity() {
 
         setContent {
             Rivo4Theme {
-                val session by CallService.currentCallSession.collectAsState()
+                val infiniteTransition = rememberInfiniteTransition(label = "globalCallPfpRotation")
+                val rot = infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 12000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "callPfpAngle"
+                )
+                val globalPfpRotationAngle: () -> Float = remember(rot) { { rot.value } }
+
+                CompositionLocalProvider(
+                    com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle provides globalPfpRotationAngle
+                ) {
+                    val session by CallService.currentCallSession.collectAsState()
                 val heldSession by CallService.heldCallSession.collectAsState()
                 val incomingSession by CallService.incomingCallSession.collectAsState()
                 val audioState by CallService.audioState.collectAsState()
@@ -688,6 +713,7 @@ class CallActivity : FragmentActivity() {
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -912,7 +938,8 @@ private data class CallBackgroundConfig(
     val pfpExceptPfp: Boolean = true,
     val pfpShowForNoPfp: Boolean = true,
     val pfpSize: Float = 0.5f,
-    val pfpShape: String = "circle"
+    val pfpShape: String = "circle",
+    val animatePfpShape: Boolean = false
 )
 
 @Composable
@@ -936,10 +963,19 @@ private fun CallAvatar(
     val prefs = remember { com.modiprincekr.thedialer.controller.util.PreferenceManager(context) }
     val animateShapeRotation = remember { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, true) }
     val contactInfoShape = remember { prefs.getPfpShapeForScreen("calling_ui") }
-    val effectiveShapeKey = if (config.pfpShape != "circle" && config.pfpShape.isNotBlank()) config.pfpShape else contactInfoShape
+    val rawShapeKey = if (config.pfpShape != "circle" && config.pfpShape.isNotBlank()) config.pfpShape else contactInfoShape
+    val shapeKeys = remember(rawShapeKey) {
+        PfpShapeRegistry.parseShapeKeys(rawShapeKey)
+    }
+    val effectiveShapeKey = if (shapeKeys.size <= 1) {
+        shapeKeys.firstOrNull() ?: "circle"
+    } else {
+        val key = contactName.ifBlank { phoneNumber }.ifBlank { "unknown" }
+        shapeKeys[kotlin.math.abs(key.hashCode()) % shapeKeys.size]
+    }
     val isRegisteredExpressive = PfpShapeRegistry.isExpressive(effectiveShapeKey)
     val isExpressive = isMaterialExpressive() || isRegisteredExpressive
-    val isCircle = effectiveShapeKey != "square" && !isRegisteredExpressive
+    val isCircle = effectiveShapeKey != "square" && effectiveShapeKey != "diamond" && !isRegisteredExpressive
     val avatarShape = when {
         isRegisteredExpressive -> PfpShapeRegistry.getShape(effectiveShapeKey)
         isExpressive && effectiveShapeKey == "circle" -> {
@@ -977,7 +1013,7 @@ private fun CallAvatar(
     RotatingPfpShapeContainer(
         shapeKey = effectiveShapeKey,
         shape = avatarShape,
-        animateRotation = animateShapeRotation && isNonCircular,
+        animateRotation = (config.animatePfpShape || animateShapeRotation) && isNonCircular,
         modifier = modifier.size(avatarSize)
     ) {
         Box(
@@ -1827,45 +1863,56 @@ private fun CallBackgroundLayer(
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        if (config.hasCustomBg && config.bgFile != null) {
+        if (config.hasCustomBg) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (config.bgType == "video") {
-                    com.modiprincekr.thedialer.view.components.LoopingVideoPlayer(
-                        videoFile = config.bgFile,
-                        videoSpeed = config.bgVideoSpeed,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = config.bgZoom
-                                scaleY = config.bgZoom
-                                translationX = config.bgPanX
-                                translationY = config.bgPanY
-                            }
-                            .then(if (config.bgBlur > 0f) Modifier.blur(config.bgBlur.dp) else Modifier)
-                    )
-                } else {
-                    AsyncImage(
-                        model = config.bgFile,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = config.bgZoom
-                                scaleY = config.bgZoom
-                                translationX = config.bgPanX
-                                translationY = config.bgPanY
-                            }
-                            .then(if (config.bgBlur > 0f) Modifier.blur(config.bgBlur.dp) else Modifier)
-                    )
-                }
+                if (config.bgType == "wallpaper") {
+                    // Wallpaper is displayed natively behind window via FLAG_SHOW_WALLPAPER
+                    if (config.bgDim > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = config.bgDim))
+                        )
+                    }
+                } else if (config.bgFile != null) {
+                    if (config.bgType == "video") {
+                        com.modiprincekr.thedialer.view.components.LoopingVideoPlayer(
+                            videoFile = config.bgFile,
+                            videoSpeed = config.bgVideoSpeed,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = config.bgZoom
+                                    scaleY = config.bgZoom
+                                    translationX = config.bgPanX
+                                    translationY = config.bgPanY
+                                }
+                                .then(if (config.bgBlur > 0f) Modifier.blur(config.bgBlur.dp) else Modifier)
+                        )
+                    } else {
+                        AsyncImage(
+                            model = config.bgFile,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = config.bgZoom
+                                    scaleY = config.bgZoom
+                                    translationX = config.bgPanX
+                                    translationY = config.bgPanY
+                                }
+                                .then(if (config.bgBlur > 0f) Modifier.blur(config.bgBlur.dp) else Modifier)
+                        )
+                    }
 
-                if (config.bgDim > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = config.bgDim))
-                    )
+                    if (config.bgDim > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = config.bgDim))
+                        )
+                    }
                 }
             }
         } else {
@@ -2422,6 +2469,7 @@ fun ExpressiveCallScreen(
         val defaultPfpShowForNoPfp = if (isForIncoming) prefs?.getBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHOW_FOR_NO_PFP, true) else prefs?.getBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHOW_FOR_NO_PFP, true)
         val defaultPfpSize = if (isForIncoming) prefs?.getFloat(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SIZE, 0.5f) else prefs?.getFloat(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SIZE, 0.5f)
         val defaultPfpShape = if (isForIncoming) prefs?.getString(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE, "circle") else prefs?.getString(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE, "circle")
+        val defaultPfpShapeAnimate = if (isForIncoming) prefs?.getBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE, false) ?: false else prefs?.getBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE, false) ?: false
 
         val isContactSpecific = prefix.startsWith("contact_")
 
@@ -2438,9 +2486,10 @@ fun ExpressiveCallScreen(
         val pfpShowForNoPfp = if (isContactSpecific && prefs?.contains("${prefix}_custom_pfp_show_for_no_pfp") == true) prefs.getBoolean("${prefix}_custom_pfp_show_for_no_pfp", defaultPfpShowForNoPfp ?: true) else (defaultPfpShowForNoPfp ?: true)
         val pfpSize = if (isContactSpecific && prefs?.contains("${prefix}_custom_pfp_size") == true) prefs.getFloat("${prefix}_custom_pfp_size", defaultPfpSize ?: 0.5f) else (defaultPfpSize ?: 0.5f)
         val pfpShape = if (isContactSpecific && prefs?.contains("${prefix}_custom_pfp_shape") == true) prefs.getString("${prefix}_custom_pfp_shape", defaultPfpShape ?: "circle") ?: (defaultPfpShape ?: "circle") else (defaultPfpShape ?: "circle")
+        val pfpShapeAnimate = if (isContactSpecific && prefs?.contains("${prefix}_custom_pfp_shape_animate") == true) prefs.getBoolean("${prefix}_custom_pfp_shape_animate", defaultPfpShapeAnimate) else defaultPfpShapeAnimate
 
         val bgFile = if (bgPath.isNotEmpty()) java.io.File(bgPath) else null
-        val hasCustomBg = (bgType == "wallpaper" || bgType == "picture" || bgType == "video") && bgFile != null && bgFile.exists()
+        val hasCustomBg = (bgType == "wallpaper") || ((bgType == "picture" || bgType == "video") && bgFile != null && bgFile.exists())
 
         val pfpFile = if (pfpPath.isNotEmpty()) java.io.File(pfpPath) else null
         val hasCustomPfp = (pfpType == "wallpaper" || pfpType == "picture" || pfpType == "video") && pfpFile != null && pfpFile.exists()
@@ -2477,7 +2526,8 @@ fun ExpressiveCallScreen(
             pfpExceptPfp = pfpExceptPfp,
             pfpShowForNoPfp = pfpShowForNoPfp,
             pfpSize = pfpSize,
-            pfpShape = pfpShape
+            pfpShape = pfpShape,
+            animatePfpShape = pfpShapeAnimate
         )
     }
 
@@ -2525,11 +2575,22 @@ fun ExpressiveCallScreen(
         else -> MaterialTheme.colorScheme.onPrimaryContainer
     }
 
+    val currentBgLuminance = remember(currentBgConfig, settingsVersion) {
+        if (currentBgConfig.bgType == "wallpaper") {
+            com.modiprincekr.thedialer.controller.util.BackgroundMediaManager.getWallpaperLuminance(context, currentBgConfig.bgDim)
+        } else if (currentBgConfig.hasCustomBg && currentBgConfig.bgFile != null) {
+            com.modiprincekr.thedialer.controller.util.BackgroundMediaManager.calculateMediaLuminance(currentBgConfig.bgFile, currentBgConfig.bgType == "video", currentBgConfig.bgDim)
+        } else {
+            if (isDark) 0.1f else 0.9f
+        }
+    }
+    val isStatusBgBright = currentBgLuminance > 0.48f
+
     val effectiveOnBgColor = if (fontColorMode == "custom") Color(customFontColorInt)
-        else if (hasCustomBg) Color.White
+        else if (hasCustomBg) (if (isStatusBgBright) Color(0xFF1C1B1F) else Color.White)
         else MaterialTheme.colorScheme.onSurface
     val effectiveSubtleColor = if (fontColorMode == "custom") Color(customFontColorInt).copy(alpha = 0.85f)
-        else if (hasCustomBg) Color.White.copy(alpha = 0.85f)
+        else if (hasCustomBg) (if (isStatusBgBright) Color(0xFF1C1B1F).copy(alpha = 0.80f) else Color.White.copy(alpha = 0.85f))
         else MaterialTheme.colorScheme.onSurfaceVariant
     val textShadow = if (currentBgConfig.fontShadow) androidx.compose.ui.graphics.Shadow(
         color = Color.Black.copy(alpha = 0.80f),
@@ -2537,7 +2598,44 @@ fun ExpressiveCallScreen(
         offset = androidx.compose.ui.geometry.Offset(0f, 2f)
     ) else null
 
-    val bgColor = colorLerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primary, 0.035f)
+    val isWallpaperMode = hasCustomBg && currentBgConfig.bgType == "wallpaper"
+    val callActivity = remember(context) {
+        var c: Context? = context
+        while (c is ContextWrapper) {
+            if (c is Activity) break
+            c = c.baseContext
+        }
+        c as? Activity
+    }
+
+    SideEffect {
+        val win = callActivity?.window ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(win, win.decorView)
+        if (isCallingCardStyle) {
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        } else if (hasCustomBg) {
+            controller.isAppearanceLightStatusBars = isStatusBgBright
+            controller.isAppearanceLightNavigationBars = isStatusBgBright
+        } else {
+            controller.isAppearanceLightStatusBars = !isDark
+            controller.isAppearanceLightNavigationBars = !isDark
+        }
+    }
+    DisposableEffect(isWallpaperMode) {
+        val win = callActivity?.window
+        if (isWallpaperMode && win != null) {
+            win.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        } else if (win != null) {
+            win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        }
+        onDispose {
+            win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        }
+    }
+
+    val bgColor = if (isWallpaperMode) Color.Transparent else colorLerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primary, 0.035f)
     val onBgColor = effectiveOnBgColor
     val subtleColor = effectiveSubtleColor
     val overlayColor = if (hasCustomBg) Color.Black.copy(0.35f) else (if (isDark) Color.White.copy(0.08f) else Color.Black.copy(0.06f))
@@ -2898,6 +2996,23 @@ fun ExpressiveCallScreen(
                             )
                     )
                 }
+            }
+
+            if (hasCustomBg && !isCallingCardActive) {
+                val scrimColor = if (isStatusBgBright) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.38f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() + 16.dp })
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    scrimColor,
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
             }
 
             if (isLandscape) {
@@ -3415,7 +3530,15 @@ fun ExpressiveCallScreen(
                         )
 
                         val isPfpLarge = pfpFraction >= 0.85f
-                        val isCircleShape = currentBgConfig.pfpShape != "square"
+                        val effectiveCallShapeKey = remember(currentBgConfig.pfpShape, contactName, phoneNumber) {
+                            val keys = PfpShapeRegistry.parseShapeKeys(currentBgConfig.pfpShape)
+                            if (keys.size <= 1) keys.firstOrNull() ?: "circle"
+                            else {
+                                val key = contactName.ifBlank { phoneNumber }.ifBlank { "unknown" }
+                                keys[kotlin.math.abs(key.hashCode()) % keys.size]
+                            }
+                        }
+                        val isCircleShape = effectiveCallShapeKey != "square" && effectiveCallShapeKey != "diamond"
                         val shouldShowAvatar = showContactPfp && (!photoUri.isNullOrEmpty() || currentBgConfig.pfpShowForNoPfp || currentBgConfig.hasCustomPfp || isMultiCallDisplay)
                         if (shouldShowAvatar) {
                             CallAvatar(

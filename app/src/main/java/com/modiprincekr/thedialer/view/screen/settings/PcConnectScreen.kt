@@ -76,7 +76,7 @@ fun PcConnectScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_PC_SYNC_DYNAMIC_COLORS, true))
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -102,7 +102,7 @@ fun PcConnectScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Column(
             modifier = Modifier
                 .fillMaxSize()

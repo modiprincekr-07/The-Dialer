@@ -1,7 +1,14 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
 import com.ramcosta.composedestinations.generated.destinations.CustomFontScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.IconShapesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.PfpShapesScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.PfpShapesSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.AvatarsSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.BackgroundsSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ContactsSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SwipeActionsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.TextAnimationScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallLogsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.DialpadSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettingsScreenDestination
@@ -198,6 +205,9 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var saturationLevelDark  by remember { mutableFloatStateOf(prefs.getSaturationLevel(true)) }
     var cornerRadius        by remember { mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_CORNER_RADIUS, 28f)) }
     var isRoundnessExpanded by remember { mutableStateOf(false) }
+    var settingsHeaderAtBottom by remember(rateReviewToggleSettingsVersion) {
+        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SETTINGS_HEADER_AT_BOTTOM, false))
+    }
     var solidIcons          by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false)) }
     var solidIconsDynamic   by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false)) }
     var solidIconsLightStyle by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_SOLID_ICONS_LIGHT, PreferenceManager.SOLID_ICONS_STYLE_DIM) ?: PreferenceManager.SOLID_ICONS_STYLE_DIM) }
@@ -257,7 +267,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var materialThemeStyle  by remember { mutableStateOf(prefs.getMaterialTheme()) }
     var animationStyle      by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_ANIMATION_STYLE, PreferenceManager.ANIMATION_STYLE_ZOOM) ?: PreferenceManager.ANIMATION_STYLE_ZOOM) }
     var showAnimationStyleDialog by remember { mutableStateOf(false) }
-    var animationSpeed      by remember { mutableFloatStateOf(prefs.getAnimationSpeed()) }
+    var animationScale      by remember { mutableFloatStateOf(prefs.getAnimationScale()) }
     var motionBlurAnimation by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_MOTION_BLUR_ANIMATION, false)) }
     val liquidGlass = remember(rateReviewToggleSettingsVersion) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
     val blurEffects = remember(rateReviewToggleSettingsVersion) { prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) }
@@ -815,7 +825,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
         }
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -827,14 +837,17 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            padding.calculateBottomPadding()
+        )
         val scrollState = rememberScrollState()
-        Box(modifier = Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
+                    .padding(start = 16.dp, top = padding.calculateTopPadding() + 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
 
@@ -1433,6 +1446,19 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
+                                RivoListItem(
+                                    headline = "Icon Shapes and Size",
+                                    supporting = "32 expressive shapes, Solid Icons, animation & sizing",
+                                    leadingIcon = Icons.Outlined.Category,
+                                    iconContainerColor = Color(0xFF009688),
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("icon_shapes", highlightedKey) { highlightedKey = null },
+                                    onClick = { navigator.navigate(IconShapesScreenDestination()) }
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
                                 RivoSwitchListItem(
                                     headline = "Solid Icons",
                                     supporting = "Use solid colorful backgrounds behind icons",
@@ -1680,6 +1706,19 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     trailingIcon = Icons.Default.ChevronRight,
                                     onClick = { navigator.navigate(CustomFontScreenDestination()) }
                                 )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                                RivoListItem(
+                                    headline = "Text animation",
+                                    supporting = "Character typing, deletion particles & cursor effects",
+                                    leadingIcon = Icons.Outlined.TextFields,
+                                    iconContainerColor = ColorPink,
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("text_animation_link", highlightedKey) { highlightedKey = null },
+                                    onClick = { navigator.navigate(TextAnimationScreenDestination()) }
+                                )
                             }
                         }
                     }
@@ -1799,6 +1838,22 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         }
                                     }
                                 }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                                RivoSwitchListItem(
+                                    headline = "Show Back button and settings heading at bottom",
+                                    supporting = "Move header pill to bottom center",
+                                    leadingIcon = Icons.Outlined.VerticalAlignBottom,
+                                    iconContainerColor = ColorTeal,
+                                    checked = settingsHeaderAtBottom,
+                                    modifier = Modifier.settingsSearchHighlight("settings_header_at_bottom", highlightedKey) { highlightedKey = null },
+                                    onCheckedChange = {
+                                        settingsHeaderAtBottom = it
+                                        prefs.setBoolean(PreferenceManager.KEY_SETTINGS_HEADER_AT_BOTTOM, it)
+                                    }
+                                )
                             }
                         }
                     }
@@ -1877,12 +1932,14 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     modifier = Modifier.settingsSearchHighlight("animation_style", highlightedKey) { highlightedKey = null },
                                     onClick = { showAnimationStyleDialog = true }
                                 )
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            RivoExpressiveCard {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .settingsSearchHighlight("animation_scale", highlightedKey) { highlightedKey = null }
                                         .padding(horizontal = 16.dp, vertical = 14.dp)
                                 ) {
                                     Row(
@@ -1890,64 +1947,50 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                            Text(
-                                                text = "Animation Speed",
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            com.modiprincekr.thedialer.view.components.RivoIconBox(
+                                                icon = Icons.Outlined.Speed,
+                                                iconContainerColor = ColorTeal
                                             )
-                                            Text(
-                                                text = "Speed multiplier for transitions and navigations",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                                ) {
-                                                    Text(
-                                                        text = String.format(java.util.Locale.US, "%.1fx", animationSpeed),
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                                    )
-                                                }
-                                                if (animationSpeed != 1.0f) {
-                                                    IconButton(
-                                                        onClick = {
-                                                            animationSpeed = 1.0f
-                                                            prefs.setAnimationSpeed(1.0f)
-                                                        },
-                                                        modifier = Modifier.size(28.dp)
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.RestartAlt,
-                                                            contentDescription = "Reset",
-                                                            tint = MaterialTheme.colorScheme.primary,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
-                                                }
+                                            Column {
+                                                Text(
+                                                    "App Animations",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    "Adjust animation speed across the whole app",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
                                         }
-                                        Spacer(Modifier.height(8.dp))
-                                        Slider(
-                                            value = animationSpeed.coerceIn(0.1f, 4.0f),
-                                            onValueChange = { animationSpeed = ((it * 10f).roundToInt() / 10f).coerceIn(0.1f, 4.0f) },
-                                            onValueChangeFinished = {
-                                                prefs.setAnimationSpeed(animationSpeed)
-                                            },
-                                            valueRange = 0.1f..4.0f,
-                                            steps = 38,
-                                            modifier = Modifier.fillMaxWidth()
+                                        val displayScaleText = if (animationScale % 1.0f == 0.0f) "${animationScale.toInt()}x" else String.format(java.util.Locale.US, "%.1fx", animationScale)
+                                        Text(
+                                            displayScaleText,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
                                         )
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    Slider(
+                                        value = animationScale,
+                                        onValueChange = {
+                                            val snapped = ((it * 10f).roundToInt() / 10f).coerceIn(0.2f, 4.0f)
+                                            animationScale = snapped
+                                            prefs.setAnimationScale(snapped)
+                                            prefs.setAnimationSpeed(snapped)
+                                        },
+                                        valueRange = 0.2f..4.0f,
+                                        steps = 37,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
@@ -2306,6 +2349,17 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
                             RivoExpressiveCard {
                                 RivoListItem(
+                                    headline = "Backgrounds",
+                                    supporting = "Custom wallpapers, headers & backgrounds for calls, contact info, dialpad, and SMS",
+                                    leadingIcon = Icons.Outlined.Wallpaper,
+                                    iconContainerColor = Color(0xFF9C27B0),
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("backgrounds_settings_link", highlightedKey) { highlightedKey = null },
+                                    onClick = { navigator.navigate(BackgroundsSettingsScreenDestination()) }
+                                )
+                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                RivoListItem(
                                     headline = "Call Logs",
                                     supporting = "Customize call log grouping, SIM icons, call counts, formatting and auto-deletion",
                                     leadingIcon = Icons.Outlined.Call,
@@ -2313,6 +2367,17 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     trailingIcon = Icons.Default.ChevronRight,
                                     modifier = Modifier.settingsSearchHighlight("call_logs_settings_link", highlightedKey) { highlightedKey = null },
                                     onClick = { navigator.navigate(CallLogsSettingsScreenDestination()) }
+                                )
+                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                RivoListItem(
+                                    headline = "Contacts",
+                                    supporting = "Customize contacts to display and profile picture shape",
+                                    leadingIcon = Icons.Outlined.Contacts,
+                                    iconContainerColor = ColorTeal,
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("contacts_settings_link", highlightedKey) { highlightedKey = null },
+                                    onClick = { navigator.navigate(ContactsSettingsScreenDestination()) }
                                 )
                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -2350,6 +2415,17 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 RivoListItem(
+                                    headline = "Pfp shapes",
+                                    supporting = "Customize profile picture shapes across all screens",
+                                    leadingIcon = Icons.Outlined.AccountCircle,
+                                    iconContainerColor = ColorPurple,
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("pfp_shapes_settings_link", highlightedKey) { highlightedKey = null },
+                                    onClick = { navigator.navigate(PfpShapesSettingsScreenDestination()) }
+                                )
+                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                RivoListItem(
                                     headline = "Notes",
                                     supporting = "Customize swipe actions and settings for notes",
                                     leadingIcon = Icons.Outlined.Description,
@@ -2368,6 +2444,17 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     trailingIcon = Icons.Default.ChevronRight,
                                     modifier = Modifier.settingsSearchHighlight("navigation_settings_link", highlightedKey) { highlightedKey = null },
                                     onClick = { navigator.navigate(NavigationSettingsScreenDestination()) }
+                                )
+                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                RivoListItem(
+                                    headline = "Swipe Actions",
+                                    supporting = "Configure left and right swipe gestures for Call Logs, Contacts, Call Recordings, Notes, and Messages",
+                                    leadingIcon = Icons.Outlined.Swipe,
+                                    iconContainerColor = Color(0xFF673AB7),
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("swipe_actions", highlightedKey) { highlightedKey = null },
+                                    onClick = { navigator.navigate(SwipeActionsScreenDestination()) }
                                 )
                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -2462,6 +2549,17 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         showAvatarSms = it
                                         prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_AVATAR, it)
                                     }
+                                )
+                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                RivoListItem(
+                                    headline = "Avatars",
+                                    supporting = "Visibility in calls, contacts and SMS, contact picture, initials, and colors",
+                                    leadingIcon = Icons.Outlined.AccountCircle,
+                                    iconContainerColor = ColorPurple,
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("avatars_settings_link", highlightedKey) { highlightedKey = null },
+                                    onClick = { navigator.navigate(AvatarsSettingsScreenDestination()) }
                                 )
                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

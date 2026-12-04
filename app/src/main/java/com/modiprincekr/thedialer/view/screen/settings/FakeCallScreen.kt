@@ -105,7 +105,7 @@ fun FakeCallScreen(navigator: DestinationsNavigator) {
         )
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {

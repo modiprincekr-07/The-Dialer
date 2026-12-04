@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.navigation.NavBackStackEntry
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.ramcosta.composedestinations.animations.NavHostAnimatedDestinationStyle
@@ -86,15 +87,20 @@ const val SETTINGS_SCALE_EXIT_TO = 0.96f
 fun getAnimationSpeedMultiplier(): Float {
     return try {
         val prefs = GlobalContext.getOrNull()?.getOrNull<PreferenceManager>()
-        prefs?.getAnimationSpeed() ?: 1.0f
+        prefs?.getAnimationSpeed() ?: PreferenceManager.currentAnimationScale
     } catch (_: Throwable) {
-        1.0f
+        PreferenceManager.currentAnimationScale
     }
 }
 
+fun animDuration(baseMillis: Int): Int {
+    val speed = PreferenceManager.currentAnimationScale.coerceIn(0.1f, 10.0f)
+    return (baseMillis / speed).roundToInt().coerceAtLeast(10)
+}
+
 fun scaledDuration(baseMs: Int): Int {
-    val mult = getAnimationSpeedMultiplier().coerceIn(0.1f, 2.0f)
-    return (baseMs / mult).toInt().coerceAtLeast(15)
+    val mult = (PreferenceManager.currentAnimationScale * getAnimationSpeedMultiplier()).coerceIn(0.1f, 4.0f)
+    return (baseMs / mult).roundToInt().coerceAtLeast(10)
 }
 
 fun isSmsChatRoute(route: String?): Boolean {
@@ -295,16 +301,29 @@ val settingsRoutes = setOf(
     "rain_mode_screen",
     "fake_call_screen",
     "contacts_hider_screen",
+    "alternate_numbers_screen",
+    "hardware_buttons_screen",
+    "text_animation_screen",
+    "sms_chat_customization_screen",
+    "backgrounds_settings_screen",
     "custom_background_picker_screen",
     "contact_pfp_customization_screen",
+    "pfp_shape_chooser_screen",
+    "pfp_shapes_settings_screen",
+    "icon_shapes_screen",
+    "icon_shapes_and_size_screen",
     "liquid_glass_elements_screen",
     "blur_effects_elements_screen",
     "backup_settings_screen",
     "auto_backup_settings_screen",
     "app_icon_screen",
     "sms_app_icon_screen",
+    "contacts_app_icon_screen",
     "custom_font_screen",
     "dialpad_settings_screen",
+    "dialpad_customisation_screen",
+    "dialpad_customization_screen",
+    "dialpad_button_shapes_screen",
     "default_message_app_screen",
     "navigation_settings_screen",
     "pc_connect_screen",
@@ -312,6 +331,7 @@ val settingsRoutes = setOf(
     "language_settings_screen",
     "favourites_settings_screen",
     "contact_info_settings_screen",
+    "contacts_settings_screen",
     "updates_screen",
     "about_app_screen",
     "about_screen",
@@ -320,6 +340,14 @@ val settingsRoutes = setOf(
     "ratings_web_view_screen",
     "donate_web_view_screen",
     "sms_settings_screen",
+    "sms_appearance_settings_screen",
+    "sms_sending_receiving_settings_screen",
+    "avatars_settings_screen",
+    "sms_archive_settings_screen",
+    "sms_archive_list_screen",
+    "sms_trash_list_screen",
+    "scheduled_messages_screen",
+    "ussd_codes_screen",
     "sms_chat_screen",
     "new_message_screen",
     "blocked_numbers_screen",
@@ -340,7 +368,28 @@ fun isSettingsRoute(route: String?): Boolean {
     if (route == null) return false
     val base = route.substringBefore("?").substringBefore("/")
     if (route.contains("recordings_screen", ignoreCase = true) && route.contains("openedFromSettings=true", ignoreCase = true)) return true
-    return base in settingsRoutes || base.contains("settings", ignoreCase = true) || base.contains("about", ignoreCase = true) || base.contains("contact_details", ignoreCase = true) || base.contains("call_log_detail", ignoreCase = true) || base.contains("search", ignoreCase = true) || base.contains("contact_edit", ignoreCase = true) || base.contains("sms_chat", ignoreCase = true) || base.contains("new_message", ignoreCase = true) || base.contains("blocked", ignoreCase = true)
+    return base in settingsRoutes ||
+        base.contains("icon_shape", ignoreCase = true) ||
+        base.contains("pfp_shape", ignoreCase = true) ||
+        base.contains("settings", ignoreCase = true) ||
+        base.contains("customis", ignoreCase = true) ||
+        base.contains("customiz", ignoreCase = true) ||
+        base.contains("about", ignoreCase = true) ||
+        base.contains("contact_details", ignoreCase = true) ||
+        base.contains("call_log_detail", ignoreCase = true) ||
+        base.contains("search", ignoreCase = true) ||
+        base.contains("contact_edit", ignoreCase = true) ||
+        base.contains("sms_chat", ignoreCase = true) ||
+        base.contains("new_message", ignoreCase = true) ||
+        base.contains("blocked", ignoreCase = true) ||
+        base.contains("ussd", ignoreCase = true) ||
+        base.contains("scheduled", ignoreCase = true) ||
+        base.contains("sms_archive", ignoreCase = true) ||
+        base.contains("sms_trash", ignoreCase = true) ||
+        base.contains("avatars", ignoreCase = true) ||
+        base.contains("alternate_numbers", ignoreCase = true) ||
+        base.contains("hardware_buttons", ignoreCase = true) ||
+        base.contains("text_animation", ignoreCase = true)
 }
 
 fun isSettingsRoute(entry: NavBackStackEntry?): Boolean {
@@ -741,7 +790,7 @@ fun Modifier.settingsMotionBlur(maxBlurDp: Float = 6f): Modifier {
         }
         val cardProgress by animateFloatAsState(
             targetValue = if (isSettled) 0f else 1f,
-            animationSpec = tween(durationMillis = CARDS_PUSH_DURATION, easing = PetalPopSlideEasing),
+            animationSpec = tween(durationMillis = animDuration(CARDS_PUSH_DURATION), easing = PetalPopSlideEasing),
             label = "cardsCornerProgress"
         )
         val corner = 32.dp * cardProgress

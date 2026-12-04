@@ -693,6 +693,48 @@ class MainActivity : FragmentActivity() {
                         com.modiprincekr.thedialer.view.components.TabNavigationHelper.navigateToTab(navController, route)
                     }
 
+                    val currentRoute = currentDest?.route ?: ""
+                    val dialpadBgType = remember(settingsVer) {
+                        prefs.getString(PreferenceManager.KEY_DIALPAD_BG_TYPE, "none") ?: "none"
+                    }
+                    val contactInfoBgType = remember(settingsVer) {
+                        prefs.getString(PreferenceManager.KEY_CONTACT_INFO_BG_TYPE, "none") ?: "none"
+                    }
+                    val contactHeaderBgType = remember(settingsVer) {
+                        prefs.getString(PreferenceManager.KEY_CONTACT_HEADER_BG_TYPE, "none") ?: "none"
+                    }
+
+                    val isDialpadActive = currentRoute.contains("dial_pad_screen", ignoreCase = true) ||
+                        (currentRoute.contains("recent_screen", ignoreCase = true) &&
+                            com.modiprincekr.thedialer.view.components.NavBarVisibilityState.hideForDialpad)
+                    val isContactDetailsActive = currentRoute.contains("contact_details_screen", ignoreCase = true)
+                    val isDialpadCustomizeActive = currentRoute.contains("dialpad_customization_screen", ignoreCase = true)
+
+                    val isWallpaperActive = (isDialpadActive && dialpadBgType == "wallpaper") ||
+                        (isContactDetailsActive && (contactInfoBgType == "wallpaper" || contactHeaderBgType == "wallpaper")) ||
+                        (isDialpadCustomizeActive && dialpadBgType == "wallpaper")
+
+                    val scaffoldBgColor by animateColorAsState(
+                        targetValue = if (isWallpaperActive) Color.Transparent else MaterialTheme.colorScheme.surface,
+                        animationSpec = tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(350)),
+                        label = "scaffoldBgColor"
+                    )
+
+                    DisposableEffect(isWallpaperActive) {
+                        com.modiprincekr.thedialer.controller.util.WallpaperWindowManager.setWallpaperActive(
+                            this@MainActivity,
+                            "MainActivity",
+                            isWallpaperActive
+                        )
+                        onDispose {
+                            com.modiprincekr.thedialer.controller.util.WallpaperWindowManager.setWallpaperActive(
+                                this@MainActivity,
+                                "MainActivity",
+                                false
+                            )
+                        }
+                    }
+
                     if (isLandscape) {
                         // The rail's own windowInsetsPadding(displayCutout) below already keeps
                         // the whole column clear of the camera cutout — no need for any per-item
@@ -949,7 +991,7 @@ class MainActivity : FragmentActivity() {
                             }
                             // ── Main content fills the rest, edge-to-edge ──────────────────────
                             Surface(
-                                color = MaterialTheme.colorScheme.surface,
+                                color = scaffoldBgColor,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
@@ -964,7 +1006,7 @@ class MainActivity : FragmentActivity() {
                         CompositionLocalProvider(LocalLiquidGlassBackdrop provides liquidGlassBackdrop) {
                             Scaffold(
                                 bottomBar = { BottomBar(navController) },
-                                containerColor = MaterialTheme.colorScheme.surface,
+                                containerColor = scaffoldBgColor,
                                 contentWindowInsets = WindowInsets(0)
                             ) { scaffoldPadding ->
                                 Box(
@@ -1565,7 +1607,9 @@ class MainActivity : FragmentActivity() {
             val prefs = org.koin.core.context.GlobalContext.get().get<PreferenceManager>()
             com.modiprincekr.thedialer.view.screen.settings.syncTaskDescription(this, prefs)
         } catch (_: Throwable) {}
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED) {
+        if (DefaultDialerManager.isCallLogAccessAllowed(this) &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+        ) {
             com.modiprincekr.thedialer.controller.util.MissedCallBadgeManager.markMissedCallsAsRead(this)
             try {
                 org.koin.core.context.GlobalContext.get().getOrNull<com.modiprincekr.thedialer.controller.CallLogViewModel>()?.refreshLogs()

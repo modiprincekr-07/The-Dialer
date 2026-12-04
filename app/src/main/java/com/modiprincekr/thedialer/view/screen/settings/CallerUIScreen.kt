@@ -19,11 +19,13 @@ import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
+import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ActionButtonsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CustomBackgroundPickerScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.PfpShapeChooserScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -54,6 +56,9 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
     var showPhoneNumber by remember {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_ONGOING_SHOW_PHONE_NUMBER, true))
     }
+    var ongoingPfpShape by remember(settingsVersion) {
+        mutableStateOf(prefs.getString(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE, "circle") ?: "circle")
+    }
 
     val bgLabel = when (ongoingBgType) {
         "wallpaper" -> "Device Wallpaper"
@@ -62,7 +67,7 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
         else        -> "None (Default)"
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -73,15 +78,13 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
         },
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Box(
-            modifier = Modifier
-                .padding(top = padding.calculateTopPadding())
-                .fillMaxSize()
+            modifier = Modifier.fillMaxSize()
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
+                contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding() + 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 item {
@@ -144,12 +147,12 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                             )
                             RivoExpressiveCard {
                                 RivoListItem(
-                                    headline = "Call Screen Background",
-                                    supporting = bgLabel,
+                                    headline = "Background And Contact PFP Customisation",
+                                    supporting = "Currently: $bgLabel",
                                     leadingIcon = Icons.Outlined.Wallpaper,
                                     iconContainerColor = Color(0xFF9C27B0),
                                     trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("ongoing_call_background", highlightedKey) { highlightedKey = null },
+                                    modifier = Modifier.settingsSearchHighlight("ongoing_custom_background", highlightedKey) { highlightedKey = null },
                                     onClick = {
                                         navigator.navigate(CustomBackgroundPickerScreenDestination(isIncoming = false))
                                     }
@@ -169,6 +172,27 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                         prefs.setBoolean(PreferenceManager.KEY_ONGOING_SHOW_CONTACT_PFP, it)
                                     },
                                     modifier = Modifier.settingsSearchHighlight("ongoing_show_contact_pfp", highlightedKey) { highlightedKey = null }
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                                RivoListItem(
+                                    headline = "PFP Shape",
+                                    supporting = PfpShapeRegistry.getDisplayLabel(ongoingPfpShape),
+                                    leadingIcon = if (ongoingPfpShape.contains("square")) Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
+                                    iconContainerColor = Color(0xFF9C27B0),
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("ongoing_pfp_shape", highlightedKey) { highlightedKey = null },
+                                    onClick = {
+                                        navigator.navigate(
+                                            PfpShapeChooserScreenDestination(
+                                                title = "Ongoing Call PFP Shape",
+                                                shapePrefKey = PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE,
+                                                animatePrefKey = PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE
+                                            )
+                                        )
+                                    }
                                 )
                                 HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 16.dp),

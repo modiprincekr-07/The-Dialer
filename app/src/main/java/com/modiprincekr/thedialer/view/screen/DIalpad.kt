@@ -83,6 +83,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
 import com.modiprincekr.thedialer.view.components.textAnimEasing
+import com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig
+import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
+import com.modiprincekr.thedialer.view.components.rememberAvatarDisplayConfig
+import com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.focus.onFocusChanged
@@ -114,12 +118,16 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.ramcosta.composedestinations.generated.destinations.DialPadScreenDestination
 import com.modiprincekr.thedialer.controller.CallLogViewModel
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.DialpadToneStyle
 import com.modiprincekr.thedialer.controller.util.DialpadTonePlayer
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.BackgroundMediaManager
+import com.modiprincekr.thedialer.controller.util.WallpaperWindowManager
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.normalizeNumberDigits
 import com.modiprincekr.thedialer.controller.util.getWhatsAppIcon
@@ -141,6 +149,8 @@ import com.modiprincekr.thedialer.view.components.SelectExistingContactDialog
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.ramcosta.composedestinations.generated.destinations.ContactEditScreenDestination
 import com.modiprincekr.thedialer.view.components.CallChatViaOverlay
+import com.modiprincekr.thedialer.view.components.DialpadBackgroundLayer
+import com.modiprincekr.thedialer.view.components.NavBarVisibilityState
 import com.modiprincekr.thedialer.controller.UssdRepository
 import com.modiprincekr.thedialer.controller.UssdCategory
 import com.modiprincekr.thedialer.controller.UssdCodeItem
@@ -345,43 +355,13 @@ fun DialPadScreen(
     navigator: DestinationsNavigator,
     initialNumber: String? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { true }
-    )
     val sheetScope = rememberCoroutineScope()
 
-    // See DialPadContent's `closing` param doc — flipping this (rather than clearing focus from
-    // out here) is what actually reaches the search field's real focus manager, since the sheet
-    // renders in its own separate Dialog window.
+    // See DialPadContent's `closing` param doc — flipping this clears focus and hides IME
+    // cleanly before the slide-down starts.
     var dialpadClosing by remember { mutableStateOf(false) }
-    // Catch a swipe-down or scrim-tap dismiss the moment the drag/tap decides to close the sheet
-    // (sheetState.targetValue flips to Hidden), not only once onDismissRequest fires after the
-    // sheet's own hide animation has already finished playing — otherwise the search field keeps
-    // its focus and the keyboard stays up for that whole animation before finally hiding, which is
-    // exactly the "sometimes" glitch (X button / back already set dialpadClosing immediately and
-    // don't have this gap; only swipe/scrim-tap went through the delayed onDismissRequest path).
-    //
-    // sheetState.targetValue actually starts at Hidden too, for the single frame before the sheet's
-    // own internal LaunchedEffect calls show() to open it — so naively treating "target == Hidden"
-    // as "closing" misfired on that very first frame and permanently blocked the search field from
-    // ever focusing (via DialPadContent's `closing`-gated focusProperties) even on a fresh open.
-    // hasOpenedOnce guards against that: we only start treating a Hidden target as a real close
-    // once the sheet has actually reached a non-Hidden target at least once first.
-    var hasOpenedOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(sheetState) {
-        snapshotFlow { sheetState.targetValue }.collect { target ->
-            if (target != SheetValue.Hidden) {
-                hasOpenedOnce = true
-            } else if (hasOpenedOnce) {
-                dialpadClosing = true
-            }
-        }
-    }
 
-    // Lock the window so the keyboard never pushes the bottom sheet up.
-    // WindowCompat.setDecorFitsSystemWindows(false) in MainActivity normally causes
-    // the sheet to resize with the IME; overriding softInputMode here prevents that.
+    // Lock the window so the keyboard never pushes the dialpad up.
     val view = LocalView.current
     val isDarkTheme = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     DisposableEffect(isDarkTheme) {
@@ -402,6 +382,7 @@ fun DialPadScreen(
         }
         onDispose {
             window?.setSoftInputMode(prevMode)
+            NavBarVisibilityState.hideForDialpad = false
             if (!isDarkTheme && window != null) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.isAppearanceLightStatusBars = !isDarkTheme
@@ -412,49 +393,45 @@ fun DialPadScreen(
         }
     }
 
-    // ModalBottomSheet.animateTo(targetValue, animationSpec) is internal, so we can't hand it a
-    // custom spec to slow down its own animation. Instead we drive a manual slide + scrim fade
-    // over the sheet content ourselves — slow and smooth — then finish the real dismiss/
-    // navigation once that completes. Animating the scrim's alpha down alongside the slide (not
-    // just translating the content) avoids the dim background cutting out abruptly the instant
-    // the Dialog is torn down at the end, leaving the same (quicker) swipe-to-dismiss untouched.
-    val closeProgress = remember { Animatable(0f) }
-    val slowSlideSpec = tween<Float>(durationMillis = 150, easing = FastOutLinearInEasing)
-    // Fixed dp offsets don't clear the screen on taller devices, so the sheet gets torn down
-    // mid-slide and appears to vanish abruptly. Basing it on the actual screen height (plus a
-    // buffer for the status/nav bars) guarantees it's fully off-screen before removal.
-    val dialpadConfiguration = LocalConfiguration.current
-    val slideDistance = dialpadConfiguration.screenHeightDp.dp + 150.dp
-
-    // ModalBottomSheet fires onDismissRequest itself once sheetState reaches Hidden (e.g. after
-    // a swipe-down completes). Without this guard, that auto-fire would also call navigateUp()
-    // right after we navigate forward to Contact Info, popping DialPadScreen off the back stack —
-    // so pressing back from Contact Info would skip past the dialpad entirely instead of
-    // returning to it.
-    var didNavigateAway by remember { mutableStateOf(false) }
-
-    fun finishDismiss() {
-        if (!didNavigateAway) {
-            didNavigateAway = true
-            if (navController.currentDestination?.route?.contains("dial_pad_screen") == true) {
-                navigator.navigateUp()
-            }
+    SideEffect {
+        if (!dialpadClosing) {
+            NavBarVisibilityState.hideForDialpad = true
         }
     }
 
-    // Used by swipe-down / scrim tap / predictive back — sheetState has already played its own
-    // (quicker) hide animation by the time onDismissRequest fires, so just finish up.
-    fun animateDismiss() {
-        if (didNavigateAway) return
-        dialpadClosing = true
-        finishDismiss()
+    val currentNavEntry by navController.currentBackStackEntryAsState()
+    val isDialpadTop = currentNavEntry?.destination?.route?.contains(DialPadScreenDestination.baseRoute, ignoreCase = true) == true
+
+    var hasEnteredOnce by rememberSaveable { mutableStateOf(false) }
+    val closeProgress = remember { Animatable(0f) }
+    val openAlpha = remember { Animatable(if (hasEnteredOnce) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!hasEnteredOnce) {
+            hasEnteredOnce = true
+            openAlpha.animateTo(1f, tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(400), easing = FastOutSlowInEasing))
+        } else {
+            openAlpha.snapTo(1f)
+        }
+    }
+    LaunchedEffect(dialpadClosing) {
+        if (dialpadClosing && closeProgress.value < 1f && !closeProgress.isRunning) {
+            closeProgress.animateTo(1f, tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(280), easing = FastOutLinearInEasing))
+        }
+    }
+    val slowSlideSpec = tween<Float>(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(650), easing = FastOutSlowInEasing)
+    val dialpadConfiguration = LocalConfiguration.current
+    val slideDistance = dialpadConfiguration.screenHeightDp.dp + 150.dp
+
+    fun finishDismiss() {
+        if (navController.currentDestination?.route?.contains("dial_pad_screen") == true) {
+            navigator.navigateUp()
+        }
     }
 
-    // Used by the X button — plays our own slow, smooth slide-down instead of relying on the
-    // sheet's quicker default.
     fun closeWithSlowAnimation() {
-        if (didNavigateAway) return
+        if (dialpadClosing) return
         dialpadClosing = true
+        NavBarVisibilityState.hideForDialpad = false
         sheetScope.launch {
             closeProgress.animateTo(1f, slowSlideSpec)
         }.invokeOnCompletion {
@@ -462,197 +439,219 @@ fun DialPadScreen(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { animateDismiss() },
-        sheetState = sheetState,
-        // The default containerColor/shape/dragHandle paint their own background surface that
-        // sits BEHIND whatever we put in the content slot below. Animating only our content with
-        // Modifier.offset moved the buttons/text but left that background surface fixed in
-        // place, so the background appeared static while only the elements slid down. Making the
-        // sheet itself fully transparent and drawing our own background + handle inside the
-        // offset Box (below) means the background now moves together with the content as one
-        // unit during the slide.
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = if (!isDarkTheme) Color(0xFFFFFFFF) else Color.Transparent,
-        tonalElevation = 0.dp,
-        // No dim behind the sheet.
-        scrimColor = Color.Transparent,
-        // Stop the sheet from reserving its own system-bar inset padding around the content —
-        // that reserved space stayed transparent once containerColor became Transparent, showing
-        // as a gap between the sheet's visible bottom and the actual screen edge. We apply the
-        // navigation-bar inset ourselves inside the Surface below instead, so the background
-        // extends all the way to the screen edge and only the content is padded above it.
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        dragHandle = null
-    ) {
+    // Hosted directly inside NavHost so navigating to Contact Info keeps the dialpad open
+    // underneath and native window wallpaper rendering works seamlessly.
+    Box(modifier = Modifier.fillMaxSize()) {
         val prefs = koinInject<PreferenceManager>()
-        val themeMode = remember(prefs.settingsChanged.collectAsState().value) {
-            prefs.getString(PreferenceManager.KEY_THEME_MODE, "auto") ?: "auto"
+        val settingsState by prefs.settingsChanged.collectAsState()
+        val bgType = remember(settingsState) { prefs.getString(PreferenceManager.KEY_DIALPAD_BG_TYPE, "none") ?: "none" }
+        val bgPath = remember(settingsState) { prefs.getString(PreferenceManager.KEY_DIALPAD_BG_PATH, "") ?: "" }
+        val bgFile = remember(bgPath) { if (bgPath.isNotEmpty()) java.io.File(bgPath) else null }
+        val hasCustomBg = (bgType == "wallpaper") || ((bgType == "picture" || bgType == "video") && bgFile != null && bgFile.exists())
+        val bgZoom = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_ZOOM, 1f) }
+        val bgPanX = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_PAN_X, 0f) }
+        val bgPanY = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_PAN_Y, 0f) }
+        val bgDim = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_DIM, 0f) }
+        val bgBlur = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_BLUR, 0f) }
+        val bgVideoSpeed = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_VIDEO_SPEED, 1.0f) }
+
+        val bgLuminance = remember(settingsState, bgType, bgPath, bgDim) {
+            if (bgType == "wallpaper") {
+                BackgroundMediaManager.getWallpaperLuminance(view.context, bgDim)
+            } else if (hasCustomBg && bgFile != null && bgFile.exists()) {
+                BackgroundMediaManager.getOrCalculateDialpadLuminance(prefs, bgFile, bgType == "video", bgDim)
+            } else 0.2f
         }
-        val sheetView = LocalView.current
-        SideEffect {
-            var parent = sheetView.parent
-            var dialogWindow: android.view.Window? = null
-            while (parent != null) {
-                if (parent is DialogWindowProvider) {
-                    dialogWindow = parent.window
-                    break
-                }
-                parent = parent.parent
+        val isBrightBg = hasCustomBg && bgLuminance > 0.48f
+
+        val isWallpaper = bgType == "wallpaper"
+        DisposableEffect(isWallpaper) {
+            val activityWindow = (view.context as? Activity)?.window
+            if (isWallpaper && activityWindow != null) {
+                WallpaperWindowManager.setWallpaperActive(activityWindow, "DialpadActivity", true)
             }
-            val targetWindow = dialogWindow ?: (sheetView.context as? Activity)?.window
-            if (!isDarkTheme && targetWindow != null) {
-                val controller = WindowCompat.getInsetsController(targetWindow, targetWindow.decorView)
-                controller.isAppearanceLightStatusBars = true
-                controller.isAppearanceLightNavigationBars = true
-                targetWindow.statusBarColor = android.graphics.Color.WHITE
-                targetWindow.navigationBarColor = android.graphics.Color.WHITE
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    targetWindow.isStatusBarContrastEnforced = false
-                    targetWindow.isNavigationBarContrastEnforced = false
+            onDispose {
+                if (activityWindow != null) {
+                    WallpaperWindowManager.setWallpaperActive(activityWindow, "DialpadActivity", false)
                 }
             }
         }
-        val sheetScreenHeight = dialpadConfiguration.screenHeightDp.dp
+
+        val wallpaperDisplayAlpha = (openAlpha.value * (1f - closeProgress.value)).coerceIn(0f, 1f)
+
         com.modiprincekr.thedialer.view.theme.ProvideScaledDensity(prefs = prefs) {
-            Box(
+            Surface(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = sheetScreenHeight)
-                    .fillMaxHeight()
-                    .offset(y = slideDistance * closeProgress.value)
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .background(if (!isDarkTheme) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.surface)
+                    .fillMaxSize()
+                    .offset(y = slideDistance * closeProgress.value),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = if (hasCustomBg) Color.Transparent else if (!isDarkTheme) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.surface,
+                tonalElevation = if (hasCustomBg) 0.dp else 4.dp
             ) {
-                val predictiveBackEnabled = remember(prefs.settingsChanged.collectAsState().value) {
-                    prefs.getBoolean(PreferenceManager.KEY_PREDICTIVE_BACK_GESTURE, true)
-                }
-                if (predictiveBackEnabled) {
-                    PredictiveBackHandler(enabled = !dialpadClosing && !didNavigateAway) { progressFlow ->
-                        try {
-                            progressFlow.collect { backEvent ->
-                                closeProgress.snapTo(backEvent.progress * 0.45f)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (hasCustomBg) {
+                        if (bgType == "wallpaper") {
+                            if (wallpaperDisplayAlpha < 1f) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = (1f - wallpaperDisplayAlpha).coerceIn(0f, 1f)))
+                                )
                             }
-                            dialpadClosing = true
-                            closeProgress.animateTo(1f, slowSlideSpec)
-                            finishDismiss()
-                        } catch (e: CancellationException) {
-                            dialpadClosing = false
-                            closeProgress.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                            if (bgDim > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .background(Color.Black.copy(alpha = bgDim * wallpaperDisplayAlpha))
+                                )
+                            }
+                        } else if (bgFile != null) {
+                            DialpadBackgroundLayer(
+                                bgType = bgType,
+                                bgFile = bgFile,
+                                bgZoom = bgZoom,
+                                bgPanX = bgPanX,
+                                bgPanY = bgPanY,
+                                bgDim = bgDim,
+                                bgBlur = bgBlur,
+                                bgVideoSpeed = bgVideoSpeed,
+                                modifier = Modifier.matchParentSize()
+                            )
                         }
                     }
-                } else {
-                    BackHandler(enabled = !dialpadClosing && !didNavigateAway) { closeWithSlowAnimation() }
-                }
-                val density = LocalDensity.current
-                val slideDistancePx = with(density) { slideDistance.toPx() }
-                val keyboardController = LocalSoftwareKeyboardController.current
-                val focusManager = LocalFocusManager.current
-                val haptic = LocalHapticFeedback.current
 
-                var isDraggingHandle by remember { mutableStateOf(false) }
-                val handleWidth by animateDpAsState(
-                    targetValue = if (isDraggingHandle) 52.dp else 36.dp,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "handleWidth"
-                )
-                val handleHeight by animateDpAsState(
-                    targetValue = if (isDraggingHandle) 5.dp else 4.dp,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "handleHeight"
-                )
-                val handleColor by animateColorAsState(
-                    targetValue = if (!isDarkTheme) {
-                        if (isDraggingHandle) Color(0xFF1F1F1F) else Color(0xFF74777F).copy(alpha = 0.4f)
-                    } else {
-                        if (isDraggingHandle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                    },
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "handleColor"
-                )
-
-                val handleDraggableState = rememberDraggableState { delta ->
-                    val currentOffset = closeProgress.value * slideDistancePx
-                    val newOffset = (currentOffset + delta).coerceAtLeast(0f)
-                    val newProgress = (newOffset / slideDistancePx).coerceIn(0f, 1f)
-                    sheetScope.launch {
-                        closeProgress.snapTo(newProgress)
+                    val predictiveBackEnabled = remember(settingsState) {
+                        prefs.getBoolean(PreferenceManager.KEY_PREDICTIVE_BACK_GESTURE, true)
                     }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(if (!isDarkTheme) Color(0xFFFFFFFF) else Color.Transparent)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp)
-                            .draggable(
-                                state = handleDraggableState,
-                                orientation = Orientation.Vertical,
-                                onDragStarted = {
-                                    isDraggingHandle = true
-                                    keyboardController?.hide()
-                                    focusManager.clearFocus()
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                },
-                                onDragStopped = { velocity ->
-                                    isDraggingHandle = false
-                                    val progress = closeProgress.value
-                                    val offsetPx = progress * slideDistancePx
-                                    val dismissThresholdPx = with(density) { 90.dp.toPx() }
-                                    val shouldDismiss = progress > 0.15f || offsetPx > dismissThresholdPx || velocity > 1000f
-
-                                    sheetScope.launch {
-                                        if (shouldDismiss) {
-                                            dialpadClosing = true
-                                            val duration = ((1f - progress) * 360).toInt().coerceIn(160, 380)
-                                            closeProgress.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = tween(durationMillis = duration, easing = FastOutSlowInEasing)
-                                            )
-                                            finishDismiss()
-                                        } else {
-                                            dialpadClosing = false
-                                            closeProgress.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = spring(
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                    dampingRatio = Spring.DampingRatioLowBouncy
-                                                )
-                                            )
-                                        }
-                                    }
+                    if (predictiveBackEnabled) {
+                        PredictiveBackHandler(enabled = !dialpadClosing && isDialpadTop) { progressFlow ->
+                            var isCommitted = false
+                            try {
+                                progressFlow.collect { backEvent ->
+                                    closeProgress.snapTo(backEvent.progress * 0.45f)
                                 }
-                            ),
-                        contentAlignment = Alignment.Center
+                                isCommitted = true
+                            } catch (e: CancellationException) {
+                                if (!isCommitted) {
+                                    dialpadClosing = false
+                                    closeProgress.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                }
+                            }
+                            if (isCommitted) {
+                                closeWithSlowAnimation()
+                            }
+                        }
+                    } else {
+                        BackHandler(enabled = !dialpadClosing && isDialpadTop) { closeWithSlowAnimation() }
+                    }
+                    val density = LocalDensity.current
+                    val slideDistancePx = with(density) { slideDistance.toPx() }
+                    val keyboardController = LocalSoftwareKeyboardController.current
+                    val focusManager = LocalFocusManager.current
+                    val haptic = LocalHapticFeedback.current
+
+                    var isDraggingHandle by remember { mutableStateOf(false) }
+                    val handleWidth by animateDpAsState(
+                        targetValue = if (isDraggingHandle) 52.dp else 36.dp,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "handleWidth"
+                    )
+                    val handleHeight by animateDpAsState(
+                        targetValue = if (isDraggingHandle) 5.dp else 4.dp,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "handleHeight"
+                    )
+                    val handleColor by animateColorAsState(
+                        targetValue = if (isDraggingHandle) {
+                            if (!isDarkTheme && !hasCustomBg) Color(0xFF1F1F1F) else MaterialTheme.colorScheme.primary
+                        } else if (hasCustomBg) {
+                            if (isBrightBg) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.6f)
+                        } else if (!isDarkTheme) {
+                            Color(0xFF74777F).copy(alpha = 0.4f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        },
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "handleColor"
+                    )
+
+                    val handleDraggableState = rememberDraggableState { delta ->
+                        val currentOffset = closeProgress.value * slideDistancePx
+                        val newOffset = (currentOffset + delta).coerceAtLeast(0f)
+                        val newProgress = (newOffset / slideDistancePx).coerceIn(0f, 1f)
+                        sheetScope.launch {
+                            closeProgress.snapTo(newProgress)
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(if (!hasCustomBg && !isDarkTheme) Color(0xFFFFFFFF) else Color.Transparent)
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(width = handleWidth, height = handleHeight)
-                                .background(handleColor, RoundedCornerShape(percent = 50))
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .draggable(
+                                    state = handleDraggableState,
+                                    orientation = Orientation.Vertical,
+                                    onDragStarted = {
+                                        isDraggingHandle = true
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                    onDragStopped = { velocity ->
+                                        isDraggingHandle = false
+                                        val progress = closeProgress.value
+                                        val offsetPx = progress * slideDistancePx
+                                        val dismissThresholdPx = with(density) { 90.dp.toPx() }
+                                        val shouldDismiss = progress > 0.15f || offsetPx > dismissThresholdPx || velocity > 1000f
+
+                                        sheetScope.launch {
+                                            if (shouldDismiss) {
+                                                dialpadClosing = true
+                                                NavBarVisibilityState.hideForDialpad = false
+                                                val duration = ((1f - progress) * 360).toInt().coerceIn(160, 380)
+                                                closeProgress.animateTo(
+                                                    targetValue = 1f,
+                                                    animationSpec = tween(durationMillis = duration, easing = FastOutSlowInEasing)
+                                                )
+                                                finishDismiss()
+                                            } else {
+                                                dialpadClosing = false
+                                                closeProgress.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = spring(
+                                                        stiffness = Spring.StiffnessMediumLow,
+                                                        dampingRatio = Spring.DampingRatioLowBouncy
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = handleWidth, height = handleHeight)
+                                    .background(handleColor, RoundedCornerShape(percent = 50))
+                            )
+                        }
+                        DialPadContent(
+                            initialNumber = initialNumber,
+                            navigator = navigator,
+                            onDismiss = { closeWithSlowAnimation() },
+                            closing = dialpadClosing,
+                            onNavigateToContact = { contactId, phoneNumber ->
+                                navigator.navigate(ContactDetailsScreenDestination(contactId = contactId, phoneNumber = phoneNumber))
+                            }
                         )
                     }
-                    DialPadContent(
-                        initialNumber = initialNumber,
-                        navigator = navigator,
-                        onDismiss = { closeWithSlowAnimation() },
-                        closing = dialpadClosing,
-                        // Because this screen's content is a ModalBottomSheet (its own Dialog window), the
-                        // NavHost's normal slide/fade destination transition can't visually animate it — a
-                        // Dialog window ignores the parent's transition offsets. So instead of navigating
-                        // immediately (which just swapped destinations with no visible motion), we play our
-                        // own slow, smooth slide-down first, then navigate once it's finished — giving
-                        // Contact Info a gentle reveal instead of popping in instantly.
-                        onNavigateToContact = { contactId, phoneNumber ->
-                            didNavigateAway = true
-                            navigator.navigate(ContactDetailsScreenDestination(contactId = contactId, phoneNumber = phoneNumber))
-                        }
-                    )
                 }
             }
         }
@@ -704,6 +703,19 @@ fun DialPadContent(
     val settingsState by prefs.settingsChanged.collectAsState()
     val themeMode = remember(settingsState) { prefs.getString(PreferenceManager.KEY_THEME_MODE, "auto") ?: "auto" }
     val isWhiteMode = themeMode == "white"
+    val bgType = remember(settingsState) { prefs.getString(PreferenceManager.KEY_DIALPAD_BG_TYPE, "none") ?: "none" }
+    val bgPath = remember(settingsState) { prefs.getString(PreferenceManager.KEY_DIALPAD_BG_PATH, "") ?: "" }
+    val bgFile = remember(bgPath) { if (bgPath.isNotEmpty()) java.io.File(bgPath) else null }
+    val hasCustomBg = (bgType == "wallpaper") || ((bgType == "picture" || bgType == "video") && bgFile != null && bgFile.exists())
+    val bgDim = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_BG_DIM, 0f) }
+    val bgLuminance = remember(settingsState, bgType, bgPath, bgDim) {
+        if (bgType == "wallpaper") {
+            BackgroundMediaManager.getWallpaperLuminance(view.context, bgDim)
+        } else if (hasCustomBg && bgFile != null && bgFile.exists()) {
+            BackgroundMediaManager.getOrCalculateDialpadLuminance(prefs, bgFile, bgType == "video", bgDim)
+        } else 0.2f
+    }
+    val isBrightBg = hasCustomBg && bgLuminance > 0.48f
     // Settings → App Settings → Call Settings → "Direct Call on Tap". When off, tapping a
     // search-result row (saved contact or non-contact) should open Contact Info instead of
     // placing a call directly — same behaviour Recents/Favorites already apply.
@@ -712,14 +724,13 @@ fun DialPadContent(
     // number survives the Dialpad being closed or a call being placed. When off, the Dialpad is
     // wiped clean in both of those cases.
     val dialpadMemoryEnabled = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_DIALPAD_MEMORY, true) }
-    val dialpadHeightScale = remember(settingsState) { prefs.getDialpadHeightScale() }
-    val dialpadButtonStyle = remember(settingsState) { prefs.getDialpadButtonStyle() }
-    val dialpadBgType = remember(settingsState) { prefs.getDialpadBgType() }
-    val dialpadBgUri = remember(settingsState) { prefs.getDialpadBgUri() }
-    val dialpadBgOpacity = remember(settingsState) { prefs.getDialpadBgOpacity() }
+    val dialpadHeightScale = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, 1.0f).coerceIn(0.80f, 1.30f) }
 
     val allContacts by contactsVM.allContacts.collectAsState()
     fun navigateToContact(contactId: String? = null, phoneNumber: String? = null) {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        ViewCompat.getWindowInsetsController(view)?.hide(WindowInsetsCompat.Type.ime())
         if (onNavigateToContact != null) onNavigateToContact(contactId, phoneNumber)
         else navigator?.navigate(ContactDetailsScreenDestination(contactId = contactId, phoneNumber = phoneNumber))
     }
@@ -952,14 +963,8 @@ fun DialPadContent(
     val sim1Color = remember(settingsState) { Color(prefs.getInt(PreferenceManager.KEY_SIM1_COLOR, PreferenceManager.DEFAULT_SIM1_COLOR)) }
     val sim2Color = remember(settingsState) { Color(prefs.getInt(PreferenceManager.KEY_SIM2_COLOR, PreferenceManager.DEFAULT_SIM2_COLOR)) }
 
-    val clipText = remember {
-        try {
-            clipboard.getText()?.text?.filter { it.isDigit() || it == '+' || it == '*' || it == '#' } ?: ""
-        } catch (_: Throwable) {
-            ""
-        }
-    }
-    var showClipboardBanner by remember { mutableStateOf(clipText.length in 7..15) }
+    val clipText = ""
+    var showClipboardBanner by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     // "Call/Chat Via" app picker (WhatsApp/Telegram), shown from the call button's long-press
     // and the long-press overflow menu — see CallChatViaOverlay for what happens after a pick.
@@ -1456,14 +1461,24 @@ fun DialPadContent(
         )
     }
 
-    CompositionLocalProvider(LocalDensity provides dialpadDensity) {
+    val dialpadAvatarConfig = rememberAvatarDisplayConfig(
+        prefs,
+        settingsState,
+        PreferenceManager.KEY_DIALPAD_PFP_SHAPE,
+        PreferenceManager.KEY_DIALPAD_PFP_SHAPE_ANIMATE
+    )
+
+    CompositionLocalProvider(
+        LocalDensity provides dialpadDensity,
+        LocalAvatarDisplayConfig provides dialpadAvatarConfig
+    ) {
         if (isLandscape) {
             // Landscape: side-by-side layout — left=search+search results, right=dialpad keys+number+actions
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight()
-                    .background(if (!isDark) Color(0xFFFFFFFF) else Color.Transparent),
+                    .background(if (!hasCustomBg && !isDark) Color(0xFFFFFFFF) else Color.Transparent),
                 verticalAlignment = Alignment.CenterVertically
             ) {
             // Left panel: search bar + results only
@@ -1493,13 +1508,13 @@ fun DialPadContent(
                         placeholder = {
                             Text(
                                 text = "Search contacts...",
-                                color = if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
+                                color = if (hasCustomBg) (if (isBrightBg) Color.Black.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.70f)) else if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
-                        leadingIcon = { Icon(Icons.Default.Search, null, tint = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder) },
+                        leadingIcon = { Icon(Icons.Default.Search, null, tint = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(
@@ -1507,12 +1522,12 @@ fun DialPadContent(
                                     modifier = Modifier
                                         .size(32.dp)
                                         .clip(CircleShape)
-                                        .background(if (!isDark) Color(0xFFE2E3E6) else Color.Transparent, CircleShape)
+                                        .background(if (!hasCustomBg && !isDark) Color(0xFFE2E3E6) else Color.Transparent, CircleShape)
                                 ) {
                                     Icon(
                                         Icons.Default.Close,
                                         null,
-                                        tint = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                                        tint = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1521,19 +1536,19 @@ fun DialPadContent(
                         singleLine = true,
                         shape = RoundedCornerShape(28.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = if (!isDark) Color(0xFF1A1A1C) else dialpadSearchBarFg,
-                            unfocusedTextColor = if (!isDark) Color(0xFF1A1A1C) else dialpadSearchBarFg,
-                            focusedContainerColor = if (!isDark) Color(0xFFF2F3F5) else dialpadSearchBarBg,
-                            unfocusedContainerColor = if (!isDark) Color(0xFFF2F3F5) else dialpadSearchBarBg,
-                            focusedBorderColor = if (!isDark) Color.Transparent else (if (isSaturatedBackground) dialpadSearchBarBorder else MaterialTheme.colorScheme.primary),
-                            unfocusedBorderColor = if (!isDark) Color.Transparent else dialpadSearchBarBorder,
-                            focusedLeadingIconColor = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
-                            unfocusedLeadingIconColor = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
-                            focusedTrailingIconColor = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
-                            unfocusedTrailingIconColor = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
-                            focusedPlaceholderColor = if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
-                            unfocusedPlaceholderColor = if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
-                            cursorColor = if (!isDark) Color(0xFF1A1A1C) else (if (isSaturatedBackground) dialpadSearchBarFg else MaterialTheme.colorScheme.primary)
+                            focusedTextColor = if (hasCustomBg) (if (isDark) Color.White else MaterialTheme.colorScheme.onSurface) else if (!isDark) Color(0xFF1A1A1C) else dialpadSearchBarFg,
+                            unfocusedTextColor = if (hasCustomBg) (if (isDark) Color.White else MaterialTheme.colorScheme.onSurface) else if (!isDark) Color(0xFF1A1A1C) else dialpadSearchBarFg,
+                            focusedContainerColor = if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.65f)) else if (!isDark) Color(0xFFF2F3F5) else dialpadSearchBarBg,
+                            unfocusedContainerColor = if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.50f)) else if (!isDark) Color(0xFFF2F3F5) else dialpadSearchBarBg,
+                            focusedBorderColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.20f)) else if (!isDark) Color.Transparent else (if (isSaturatedBackground) dialpadSearchBarBorder else MaterialTheme.colorScheme.primary),
+                            unfocusedBorderColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.12f)) else if (!isDark) Color.Transparent else dialpadSearchBarBorder,
+                            focusedLeadingIconColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                            unfocusedLeadingIconColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.70f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                            focusedTrailingIconColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                            unfocusedTrailingIconColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.70f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                            focusedPlaceholderColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.65f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)) else if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
+                            unfocusedPlaceholderColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.65f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)) else if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
+                            cursorColor = if (hasCustomBg) (if (isDark) Color.White else MaterialTheme.colorScheme.primary) else if (!isDark) Color(0xFF1A1A1C) else (if (isSaturatedBackground) dialpadSearchBarFg else MaterialTheme.colorScheme.primary)
                         ),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Text,
@@ -1585,7 +1600,9 @@ fun DialPadContent(
                         number = number,
                         fontSize = 28,
                         cursorPosition = cursorPosition,
-                        onCursorPositionChange = { cursorPosition = it }
+                        onCursorPositionChange = { cursorPosition = it },
+                        hasCustomBg = hasCustomBg,
+                        isBrightBg = isBrightBg
                     )
                 }
 
@@ -1836,7 +1853,10 @@ fun DialPadContent(
                     .fillMaxHeight()
                     .padding(horizontal = 8.dp, vertical = 8.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .background(
+                        if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = if (isBrightBg) 0.50f else 0.35f) else Color.White.copy(alpha = if (isBrightBg) 0.60f else 0.45f))
+                        else MaterialTheme.colorScheme.surfaceContainerLow
+                    )
             ) {
                 BoxWithConstraints(
                     modifier = Modifier.fillMaxSize()
@@ -1850,23 +1870,69 @@ fun DialPadContent(
                     val availableH = (panelH - vertPadding * 2).value.coerceAtLeast(180f)
                     val availableW = (panelW - horizPadding * 2).value.coerceAtLeast(160f)
 
-                    // Vertical row spacing and row height
-                    val rowSpacing = 4.dp
-                    val calculatedKeyH = ((availableH - (4f * rowSpacing.value)) / 5f).coerceIn(40f, 66f)
-                    val keyHeight = calculatedKeyH.dp
-                    val scaleFactor = (calculatedKeyH / 46f).coerceIn(0.75f, 1.15f)
+                    val buttonStyle = remember(settingsState) {
+                        prefs.getDialpadButtonStyle()
+                    }
+                    val isCircleButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
+                    val isGridButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
+                    val isCustomButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM
+                    val customShapePref = remember(settingsState) { prefs.getDialpadCustomShape() }
+                    val customShapeIsCompact = isCustomButtons && IconShapeRegistry.parseShapeKeys(customShapePref).none {
+                        it == IconShapeRegistry.KEY_DEFAULT || it == IconShapeRegistry.KEY_SQUARE
+                    }
 
-                    val isCircleButtons = dialpadButtonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
-                    val isGridButtons = dialpadButtonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
+                    val heightScalePref = remember(settingsState) {
+                        prefs.getFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, 1.0f).coerceIn(0.80f, 1.30f)
+                    }
+                    val spacingHeightScale = remember(settingsState) { prefs.getDialpadIconSpacingHeightScale() }
+                    val spacingWidthScale = remember(settingsState) { prefs.getDialpadIconSpacingWidthScale() }
+                    val buttonHeightScale = remember(settingsState, isCustomButtons) {
+                        if (isCustomButtons) 1.0f else prefs.getDialpadButtonHeightScale()
+                    }
+                    val buttonWidthScale = remember(settingsState, isCustomButtons) {
+                        if (isCustomButtons) 1.0f else prefs.getDialpadButtonWidthScale()
+                    }
+                    val customBgShapeScale = remember(settingsState, isCustomButtons) {
+                        if (isCustomButtons) prefs.getDialpadCustomBgShapeScale() else 1.0f
+                    }
+
+                    // Vertical row spacing and row height (bounded safely to availableH so 5 rows never clip)
+                    val rowSpacing = if (isGridButtons) {
+                        0.dp
+                    } else {
+                        (4f * spacingHeightScale * heightScalePref).coerceIn(0f, ((availableH - 110f) / 4f).coerceAtLeast(0f)).dp
+                    }
+                    val maxSafeRowH = ((availableH - (4f * rowSpacing.value)) / 5f).coerceAtLeast(22f)
+                    val baseKeyH = (minOf(maxSafeRowH * 0.88f, 54f) * heightScalePref).coerceIn(22f, maxSafeRowH)
+                    val scaleFactor = (baseKeyH / 46f).coerceIn(0.75f, 1.15f)
+                    val keyHeight = (baseKeyH * buttonHeightScale).coerceIn(22f, maxSafeRowH).dp
+                    val maxSafeRowHDp = maxSafeRowH.dp
 
                     // 3 columns: 2 horizontal gaps
-                    val colSpacing: Dp = if (isCircleButtons) {
-                        ((availableW - calculatedKeyH * 3f) / 2.5f).coerceIn(12f, 32f).dp
+                    val baseColSpacing: Float = if (isGridButtons) {
+                        0f
+                    } else if (isCircleButtons || customShapeIsCompact) {
+                        ((availableW - keyHeight.value * 3f) / 2.5f).coerceIn(10f, 32f)
                     } else {
-                        (8.dp * scaleFactor).coerceIn(6.dp, 10.dp)
+                        (8f * scaleFactor * heightScalePref).coerceIn(6f, 10f)
                     }
-                    val maxKeyW = ((availableW - (2f * colSpacing.value)) / 3f).coerceAtLeast(48f)
-                    val keyWidth: Dp = if (isCircleButtons) keyHeight else (maxKeyW.dp * 0.91f).coerceIn(48.dp, 114.dp)
+                    val colSpacing: Dp = if (isGridButtons) {
+                        0.dp
+                    } else {
+                        (baseColSpacing * spacingWidthScale).coerceIn(0f, ((availableW - 72f) / 2f).coerceAtLeast(0f)).dp
+                    }
+                    val maxKeyW = ((availableW - (2f * colSpacing.value)) / 3f).coerceAtLeast(24f)
+                    val defaultLandscapeKeyW = ((availableW - baseColSpacing * 2f) / 3f).coerceAtLeast(32f) * 0.91f
+                    val keyWidth: Dp = when {
+                        isGridButtons -> (availableW / 3f).dp
+                        isCircleButtons || customShapeIsCompact -> keyHeight.coerceAtMost(maxKeyW.dp)
+                        else -> (defaultLandscapeKeyW * buttonWidthScale).coerceIn(24f, maxKeyW).dp
+                    }
+                    val effectiveActionRowH = if (isCustomButtons) {
+                        (keyHeight * customBgShapeScale).coerceIn(22.dp, maxSafeRowHDp)
+                    } else {
+                        keyHeight
+                    }
 
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Column(
@@ -1874,7 +1940,7 @@ fun DialPadContent(
                             .fillMaxSize()
                             .padding(horizontal = horizPadding, vertical = vertPadding),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceEvenly
+                        verticalArrangement = Arrangement.spacedBy(rowSpacing, Alignment.CenterVertically)
                     ) {
                         val keys = listOf(listOf("1","2","3"), listOf("4","5","6"), listOf("7","8","9"), listOf("*","0","#"))
                         val subKeys = mapOf("1" to "   ","2" to "ABC","3" to "DEF","4" to "GHI","5" to "JKL","6" to "MNO","7" to "PQRS","8" to "TUV","9" to "WXYZ","*" to "paste","0" to "+")
@@ -1913,7 +1979,11 @@ fun DialPadContent(
                                         compact = true,
                                         overrideWidth = keyWidth,
                                         overrideHeight = keyHeight,
-                                        scaleFactor = scaleFactor
+                                        scaleFactor = scaleFactor,
+                                        hasCustomBg = hasCustomBg,
+                                        isBrightBg = isBrightBg,
+                                        maxCustomWidth = keyWidth + maxOf(4.dp, colSpacing * 0.85f),
+                                        maxCustomHeight = maxSafeRowHDp
                                     )
                                 }
                             }
@@ -1921,13 +1991,15 @@ fun DialPadContent(
 
                         // Row 5: Action Row — strictly aligned with the 3 columns above!
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = effectiveActionRowH),
                             horizontalArrangement = Arrangement.spacedBy(colSpacing, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Column 1: Add Contact (perfectly centered under 1, 4, 7, *)
                             Box(
-                                modifier = Modifier.size(width = keyWidth, height = keyHeight),
+                                modifier = Modifier.width(keyWidth).height(effectiveActionRowH),
                                 contentAlignment = Alignment.Center
                             ) {
                                 DialerActionExpressive(
@@ -1936,20 +2008,21 @@ fun DialPadContent(
                                     },
                                     icon = Icons.Default.PersonAdd,
                                     contentDescription = "Add Contact",
-                                    containerColor = if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
+                                    containerColor = if (!hasCustomBg && !isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (!hasCustomBg && !isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(width = keyWidth, height = keyHeight),
-                                    isLarge = true
+                                    isLarge = true,
+                                    maxCustomHeight = maxSafeRowHDp
                                 )
                             }
 
                             // Column 2: Call Button / Dual SIM (perfectly centered under 2, 5, 8, 0)
                             Box(
-                                modifier = Modifier.size(width = keyWidth, height = keyHeight),
+                                modifier = Modifier.width(keyWidth).height(effectiveActionRowH),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (showSimButtons) {
-                                    val simBtnW = ((keyWidth.value - 6f) / 2f).coerceAtLeast(36f).dp
+                                    val simBtnW = ((keyWidth.value - 6f) / 2f).coerceIn(14f, maxKeyW / 2f).dp
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -1972,7 +2045,8 @@ fun DialPadContent(
                                             contentColor = Color.White,
                                             modifier = Modifier.size(width = simBtnW, height = keyHeight),
                                             isLarge = true,
-                                            isCallButton = true
+                                            isCallButton = true,
+                                            maxCustomHeight = maxSafeRowHDp
                                         )
                                         DialerActionExpressive(
                                             onClick = {
@@ -1992,7 +2066,8 @@ fun DialPadContent(
                                             contentColor = Color.White,
                                             modifier = Modifier.size(width = simBtnW, height = keyHeight),
                                             isLarge = true,
-                                            isCallButton = true
+                                            isCallButton = true,
+                                            maxCustomHeight = maxSafeRowHDp
                                         )
                                     }
                                 } else {
@@ -2014,21 +2089,24 @@ fun DialPadContent(
                                         contentColor = Color.White,
                                         modifier = Modifier.size(width = keyWidth, height = keyHeight),
                                         isLarge = true,
-                                        isCallButton = true
+                                        isCallButton = true,
+                                        maxCustomHeight = maxSafeRowHDp
                                     )
                                 }
                             }
 
                             // Column 3: Backspace (perfectly centered under 3, 6, 9, #)
                             Box(
-                                modifier = Modifier.size(width = keyWidth, height = keyHeight),
+                                modifier = Modifier.width(keyWidth).height(effectiveActionRowH),
                                 contentAlignment = Alignment.Center
                             ) {
                                 BackspaceActionButton(
                                     number = number,
                                     onBackspace = { backspaceAtCursor() },
                                     onClear = { replaceNumber("") },
-                                    size = minOf(keyWidth, keyHeight)
+                                    size = minOf(keyWidth, keyHeight),
+                                    isLarge = true,
+                                    maxCustomHeight = maxSafeRowHDp
                                 )
                             }
                         }
@@ -2048,7 +2126,7 @@ fun DialPadContent(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (!isDark) Color(0xFFFFFFFF) else Color.Transparent)
+                .background(if (!hasCustomBg && !isDark) Color(0xFFFFFFFF) else Color.Transparent)
         ) {
         val boundedMaxH = if (maxHeight.value.isFinite() && maxHeight > 0.dp) maxHeight else screenHeightDp
         val boundedMaxW = if (maxWidth.value.isFinite() && maxWidth > 0.dp) maxWidth else screenWidthDp
@@ -2075,8 +2153,8 @@ fun DialPadContent(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val searchBarBg = if (!isDark) Color(0xFFF2F3F5) else dialpadSearchBarBg
-                val searchBarBorder = if (!isDark) Color.Transparent else dialpadSearchBarBorder
+                val searchBarBg = if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.65f)) else if (!isDark) Color(0xFFF2F3F5) else dialpadSearchBarBg
+                val searchBarBorder = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.20f)) else if (!isDark) Color.Transparent else dialpadSearchBarBorder
                 AnimatedTypingOutlinedTextField(
                     value = searchQuery,
                     onValueChange = {
@@ -2096,13 +2174,13 @@ fun DialPadContent(
                     placeholder = {
                         Text(
                             text = "Search contacts...",
-                            color = if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
+                            color = if (hasCustomBg) (if (isBrightBg) Color.Black.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.70f)) else if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
-                    leadingIcon = { Icon(Icons.Default.Search, null, tint = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(
@@ -2113,12 +2191,12 @@ fun DialPadContent(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(if (!isDark) Color(0xFFE2E3E6) else Color.Transparent, CircleShape)
+                                    .background(if (!hasCustomBg && !isDark) Color(0xFFE2E3E6) else Color.Transparent, CircleShape)
                             ) {
                                 Icon(
                                     Icons.Default.Close,
                                     null,
-                                    tint = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                                    tint = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -2127,19 +2205,19 @@ fun DialPadContent(
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = if (!isDark) Color(0xFF1A1A1C) else dialpadSearchBarFg,
-                        unfocusedTextColor = if (!isDark) Color(0xFF1A1A1C) else dialpadSearchBarFg,
+                        focusedTextColor = if (hasCustomBg) (if (isDark) Color.White else MaterialTheme.colorScheme.onSurface) else if (!isDark) Color(0xFF1A1A1C) else dialpadSearchBarFg,
+                        unfocusedTextColor = if (hasCustomBg) (if (isDark) Color.White else MaterialTheme.colorScheme.onSurface) else if (!isDark) Color(0xFF1A1A1C) else dialpadSearchBarFg,
                         focusedContainerColor = searchBarBg,
-                        unfocusedContainerColor = searchBarBg,
+                        unfocusedContainerColor = if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.50f)) else searchBarBg,
                         focusedBorderColor = searchBarBorder,
-                        unfocusedBorderColor = searchBarBorder,
-                        focusedLeadingIconColor = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
-                        unfocusedLeadingIconColor = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
-                        focusedTrailingIconColor = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
-                        unfocusedTrailingIconColor = if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
-                        focusedPlaceholderColor = if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
-                        unfocusedPlaceholderColor = if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
-                        cursorColor = if (!isDark) Color(0xFF1A1A1C) else (if (isSaturatedBackground) dialpadSearchBarFg else MaterialTheme.colorScheme.primary)
+                        unfocusedBorderColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.12f)) else searchBarBorder,
+                        focusedLeadingIconColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                        unfocusedLeadingIconColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.70f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                        focusedTrailingIconColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                        unfocusedTrailingIconColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.70f) else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF44474E) else dialpadSearchBarPlaceholder,
+                        focusedPlaceholderColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.65f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)) else if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
+                        unfocusedPlaceholderColor = if (hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.65f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)) else if (!isDark) Color(0xFF74777F) else dialpadSearchBarPlaceholder,
+                        cursorColor = if (hasCustomBg) (if (isDark) Color.White else MaterialTheme.colorScheme.primary) else if (!isDark) Color(0xFF1A1A1C) else (if (isSaturatedBackground) dialpadSearchBarFg else MaterialTheme.colorScheme.primary)
                     ),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Text,
@@ -2161,12 +2239,13 @@ fun DialPadContent(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                            .background(if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.65f)) else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                            .then(if (hasCustomBg) Modifier.border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.12f), CircleShape) else Modifier)
                     ) {
                         Icon(
                             Icons.Default.Close,
                             contentDescription = "Close dialpad",
-                            tint = if (!isDark) Color(0xFF1F1F1F) else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (hasCustomBg) (if (isDark) Color.White else MaterialTheme.colorScheme.onSurfaceVariant) else if (!isDark) Color(0xFF1F1F1F) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -2208,7 +2287,7 @@ fun DialPadContent(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            val resultsCardBg = if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerLow
+            val resultsCardBg = if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.65f)) else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerLow
             // Layer 1 (Results List): stable, unchanging height viewport
             CompositionLocalProvider(LocalDisableAvatarRotation provides true) {
                 LazyColumn(
@@ -2518,8 +2597,10 @@ fun DialPadContent(
 
             // ── Layer 2 (Collapsible Keypad Overlay at Alignment.BottomCenter) ──
             if (showDialpad && isDialpadExpanded) {
-                val dialpadBorderColor = if (!isDark) Color(0xFFE0E3E8) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                val dialpadContainerShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                val dialpadButtonStyle = remember(settingsState) { prefs.getDialpadButtonStyle() }
+                val isGridButtonsCard = dialpadButtonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
+                val dialpadBorderColor = if (hasCustomBg) Color.Transparent else if (!isDark) Color(0xFFE0E3E8) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                val dialpadContainerShape = if (isGridButtonsCard) RectangleShape else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
                 Column(
                     modifier = Modifier
@@ -2527,43 +2608,34 @@ fun DialPadContent(
                         .align(Alignment.BottomCenter)
                 ) {
                 // Subtle soft top shadow / tonal step so results card and dialpad never blend together
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    if (!isDark) Color(0x0A000000) else Color(0x26000000)
+                if (!hasCustomBg) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        if (!isDark) Color(0x0A000000) else Color(0x26000000)
+                                    )
                                 )
                             )
-                        )
-                )
+                    )
+                }
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(dialpadContainerShape)
-                        .background(if (!isDark) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.surfaceContainerLow)
-                        .border(1.dp, dialpadBorderColor, dialpadContainerShape)
+                        .background(
+                            if (isGridButtonsCard && hasCustomBg) Color.Transparent
+                            else if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = if (isBrightBg) 0.50f else 0.35f) else Color.White.copy(alpha = if (isBrightBg) 0.60f else 0.45f))
+                            else if (!isDark) Color(0xFFFFFFFF)
+                            else MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                        .then(if (!hasCustomBg) Modifier.border(1.dp, dialpadBorderColor, dialpadContainerShape) else Modifier)
                 ) {
-                    if (dialpadBgType != "none" && !dialpadBgUri.isNullOrBlank()) {
-                        AsyncImage(
-                            model = Uri.parse(dialpadBgUri),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.matchParentSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(
-                                    if (isDark) Color.Black.copy(alpha = dialpadBgOpacity)
-                                    else Color.White.copy(alpha = dialpadBgOpacity)
-                                )
-                        )
-                    }
                     val currentDensity = LocalDensity.current
                     val displayScale = remember(settingsState) {
                         prefs.getFloat(PreferenceManager.KEY_DISPLAY_SCALE, 1.0f).coerceIn(0.5f, 2.0f)
@@ -2581,43 +2653,81 @@ fun DialPadContent(
                         ) {
                             val availableWidth = if (maxWidth.value.isFinite() && maxWidth > 0.dp) maxWidth.value else screenWidth.value
                             val availableRowWidth = (availableWidth - 12f).coerceAtLeast(160f)
-                            val isCircleButtons = dialpadButtonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
-                            val isGridButtons = dialpadButtonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
+                            val buttonStyle = remember(settingsState) {
+                                prefs.getDialpadButtonStyle()
+                            }
+                            val isCircleButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
+                            val isGridButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
+                            val isCustomButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM
+                            val customShapePref = remember(settingsState) { prefs.getDialpadCustomShape() }
+                            val customShapeIsCompact = isCustomButtons && IconShapeRegistry.parseShapeKeys(customShapePref).none {
+                                it == IconShapeRegistry.KEY_DEFAULT || it == IconShapeRegistry.KEY_SQUARE
+                            }
+                            val heightScalePref = remember(settingsState) {
+                                prefs.getFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, 1.0f).coerceIn(0.80f, 1.30f)
+                            }
+                            val spacingHeightScale = remember(settingsState) { prefs.getDialpadIconSpacingHeightScale() }
+                            val spacingWidthScale = remember(settingsState) { prefs.getDialpadIconSpacingWidthScale() }
+                            val buttonHeightScale = remember(settingsState, isCustomButtons) {
+                                if (isCustomButtons) 1.0f else prefs.getDialpadButtonHeightScale()
+                            }
+                            val buttonWidthScale = remember(settingsState, isCustomButtons) {
+                                if (isCustomButtons) 1.0f else prefs.getDialpadButtonWidthScale()
+                            }
+                            val customBgShapeScale = remember(settingsState, isCustomButtons) {
+                                if (isCustomButtons) prefs.getDialpadCustomBgShapeScale() else 1.0f
+                            }
 
-                            // Screen height in unscaled base dp:
+                            // Dynamic, responsive dialpad key sizing
                             val baseScreenHeight = configuration.screenHeightDp.toFloat()
-                            val maxCardH = if (isCircleButtons) 545f else 515f
-                            val cardHeightBudget = (baseScreenHeight - 118f).coerceIn(275f, maxCardH)
-                            val calculatedKeyH = (((cardHeightBudget - 44f - 16f - 24f) / 5f).coerceIn(58f, 74f)) * dialpadHeightScale
-                            val baseKeyHeight: Dp = calculatedKeyH.dp
-
-                            // Scale factor relative to standard 50dp height
-                            val scaleFactor = (calculatedKeyH / 50f).coerceIn(0.85f, 1.25f)
+                            val heightScale = if (baseScreenHeight < 580f) (baseScreenHeight / 580f).coerceIn(0.78f, 1.0f) else 1.0f
+                            val screenProgress = ((baseScreenHeight - 700f) / 260f).coerceIn(0f, 1f)
+                            val baseScreenKeyH = (if (isCircleButtons) {
+                                (62f + 6f * screenProgress) * heightScale
+                            } else {
+                                (59f + 7f * screenProgress) * heightScale
+                            }) * heightScalePref
+                            val calculatedKeyH = baseScreenKeyH * buttonHeightScale
+                            val baseKeyHeight: Dp = calculatedKeyH.coerceIn(24f, 102f).dp
+                            val scaleFactor = (baseScreenKeyH / 59f).coerceIn(0.85f, 1.35f)
                             val actionSize: Dp = baseKeyHeight
 
                             // Spacing between keys dynamically adapts to row width
-                            val standardKeySpacing: Dp = ((6.dp * scaleFactor).coerceIn(5.dp, 8.dp)) * dialpadHeightScale
+                            val standardKeySpacingBase: Dp = ((6.dp * scaleFactor).coerceIn(5.dp, 8.dp) * heightScalePref)
+                            val standardKeySpacingV: Dp = (standardKeySpacingBase.value * spacingHeightScale).coerceIn(0f, 36f).dp
+                            val maxSpacingH = ((availableRowWidth - 84f) / 2f).coerceAtLeast(0f)
+                            val standardKeySpacingH: Dp = (standardKeySpacingBase.value * spacingWidthScale).coerceIn(0f, maxSpacingH).dp
 
                             // Dynamic key width for 3 keys in a row
-                            val maxAllowedKeyW = ((availableRowWidth - standardKeySpacing.value * 2f) / 3f).coerceAtLeast(40f).dp
-                            val standardKeyWidth: Dp = if (isGridButtons) (availableRowWidth / 3f).dp else (maxAllowedKeyW * 0.91f).coerceIn(80.dp, 114.dp)
-
-                            // For circle buttons: make circles noticeably larger, with balanced spacing and paddings
-                            val circleSpacingV: Dp = ((12.dp * scaleFactor).coerceIn(10.dp, 15.dp)) * dialpadHeightScale
-                            val availableHeightForKeys = cardHeightBudget - 44f - 16f - 24f
-                            val maxCircleDiameterFromH = ((availableHeightForKeys - circleSpacingV.value * 4f) / 5f).coerceIn(72f, 85f)
-                            val maxCircleDiameterFromW = ((availableRowWidth - 48f) / 3f).coerceIn(72f, 85f)
-                            val circleDiameter: Dp = minOf(maxCircleDiameterFromH, maxCircleDiameterFromW).dp
-
-                            val circleSpacingH: Dp = run {
-                                val sideMarginTarget = (availableRowWidth * 0.07f).coerceIn(16f, 28f) * 2f
-                                val remainingForGaps = (availableRowWidth - (circleDiameter.value * 3f) - sideMarginTarget).coerceAtLeast(24f)
-                                (remainingForGaps / 2f).coerceIn(20f, 40f).dp
+                            val maxAllowedKeyW = ((availableRowWidth - standardKeySpacingH.value * 2f) / 3f).coerceAtLeast(24f)
+                            val defaultStandardKeyW = ((availableRowWidth - standardKeySpacingBase.value * 2f) / 3f).coerceAtLeast(40f) * 0.90f
+                            val standardKeyWidth: Dp = if (isGridButtons) {
+                                (availableRowWidth / 3f).dp
+                            } else {
+                                (defaultStandardKeyW.coerceIn(80f, 112f) * buttonWidthScale).coerceIn(24f, maxAllowedKeyW).dp
                             }
 
-                            val effectiveKeySpacingV: Dp = if (isGridButtons) 0.dp else if (isCircleButtons) circleSpacingV else standardKeySpacing
-                            val effectiveKeySpacingH: Dp = if (isGridButtons) 0.dp else if (isCircleButtons) circleSpacingH else standardKeySpacing
-                            val keyWidth: Dp = if (isCircleButtons) circleDiameter else standardKeyWidth
+                            // For circle / compact custom expressive buttons
+                            val circleSpacingV: Dp = (((8.dp * scaleFactor).coerceIn(6.dp, 10.dp) * heightScalePref).value * spacingHeightScale).coerceIn(0f, 36f).dp
+                            val maxCircleDiameterFromW = ((availableRowWidth - 48f) / 3f).coerceAtLeast(48f)
+                            val baseCircleDiameter = (minOf(62f + 6f * screenProgress, maxCircleDiameterFromW) * heightScale * heightScalePref).coerceIn(44f, 76f)
+                            val circleDiameter: Dp = (baseCircleDiameter * minOf(buttonWidthScale, buttonHeightScale)).coerceIn(24f, maxAllowedKeyW).dp
+
+                            val circleSpacingH: Dp = run {
+                                val baseDia = if (customShapeIsCompact) baseKeyHeight.value else baseCircleDiameter
+                                val targetDia = if (customShapeIsCompact) baseKeyHeight.value else circleDiameter.value
+                                val remainingForGaps = (availableRowWidth - (baseDia * 3f) - 48f).coerceAtLeast(24f)
+                                val baseGap = (remainingForGaps / 2f).coerceIn(16f, 32f)
+                                (baseGap * spacingWidthScale).coerceIn(0f, ((availableRowWidth - targetDia * 3f) / 2f).coerceAtLeast(0f)).dp
+                            }
+
+                            val effectiveKeySpacingV: Dp = if (isGridButtons) 0.dp else if (isCircleButtons) circleSpacingV else standardKeySpacingV
+                            val effectiveKeySpacingH: Dp = if (isGridButtons) 0.dp else if (isCircleButtons || customShapeIsCompact) circleSpacingH else standardKeySpacingH
+                            val keyWidth: Dp = when {
+                                isCircleButtons -> circleDiameter
+                                customShapeIsCompact -> baseKeyHeight.coerceAtMost(maxAllowedKeyW.dp)
+                                else -> standardKeyWidth
+                            }
                             val keyHeight: Dp = if (isCircleButtons) circleDiameter else baseKeyHeight
                             val callH: Dp = if (isCircleButtons || isGridButtons) minOf(keyWidth, keyHeight) else keyHeight
 
@@ -2626,20 +2736,28 @@ fun DialPadContent(
 
                             // SIM button width for 4 buttons in a row with 3 gaps
                             val simBtnW: Dp = if (isCircleButtons) {
-                                minOf(circleDiameter * 0.86f, ((digitRowWidth.value - 36f) / 4f).dp).coerceIn(56.dp, 70.dp)
+                                minOf(circleDiameter * 0.88f, ((digitRowWidth.value - 24f) / 4f).dp).coerceIn(36.dp, 64.dp)
                             } else {
                                 minOf(
                                     keyWidth,
-                                    ((availableRowWidth - effectiveKeySpacingH.value * 3f) / 4f).coerceAtLeast(36f).dp
+                                    ((availableRowWidth - effectiveKeySpacingH.value * 3f) / 4f).coerceAtLeast(32f).dp
                                 )
                             }
                             val effectiveSimCallH: Dp = if (isCircleButtons) simBtnW else callH
                             val simRowSpacingH: Dp = if (isCircleButtons) {
-                                ((digitRowWidth.value - simBtnW.value * 4f) / 3f).coerceIn(10f, 28f).dp
-                            } else effectiveKeySpacingH
+                                (((digitRowWidth.value - simBtnW.value * 4f) / 3f).coerceIn(6f, 20f) * spacingWidthScale)
+                                    .coerceIn(0f, ((availableRowWidth - simBtnW.value * 4f) / 3f).coerceAtLeast(0f)).dp
+                            } else {
+                                effectiveKeySpacingH.value.coerceAtMost(((availableRowWidth - simBtnW.value * 4f) / 3f).coerceAtLeast(0f)).dp
+                            }
 
                             Column(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = (9 * scaleFactor).coerceIn(8f, 13f).dp),
+                                modifier = Modifier.padding(
+                                    start = 6.dp,
+                                    end = 6.dp,
+                                    top = ((8 * scaleFactor).coerceIn(6f, 10f) * heightScalePref).dp,
+                                    bottom = ((16 * scaleFactor).coerceIn(12f, 20f) * heightScalePref).dp
+                                ),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(effectiveKeySpacingV)
                             ) {
@@ -2654,11 +2772,13 @@ fun DialPadContent(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .defaultMinSize(minHeight = (46 * scaleFactor).coerceIn(40f, 48f).dp)
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .defaultMinSize(minHeight = ((46 * scaleFactor).coerceIn(40f, 48f) * (0.85f + 0.15f * heightScalePref)).dp)
+                                                .clip(RoundedCornerShape(24.dp))
                                                 .background(
                                                     if (number.isNotEmpty())
-                                                        if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                                                        if (hasCustomBg) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+                                                        else if (!isDark) Color(0xFFF2F3F5)
+                                                        else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
                                                     else Color.Transparent
                                                 )
                                                 .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy))
@@ -2669,7 +2789,7 @@ fun DialPadContent(
                                                         showOverflowMenu = true
                                                     }
                                                 )
-                                                .padding(vertical = (5 * scaleFactor).coerceIn(4f, 6f).dp, horizontal = 12.dp),
+                                                .padding(vertical = (5 * scaleFactor).coerceIn(4f, 6f).dp, horizontal = 14.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             DialpadNumberDisplay(
@@ -2680,7 +2800,9 @@ fun DialPadContent(
                                                 onLongPress = {
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     showOverflowMenu = true
-                                                }
+                                                },
+                                                hasCustomBg = hasCustomBg,
+                                                isBrightBg = isBrightBg
                                             )
                                         }
                                         RivoDropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
@@ -2746,6 +2868,9 @@ fun DialPadContent(
                                 }
 
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    // Uniform empty space between typing box and number buttons
+                                    Spacer(modifier = Modifier.height(((6 * scaleFactor).coerceIn(4f, 10f) * heightScalePref).dp))
+
                                     // Dialpad keys
                                     val keys = listOf(listOf("1","2","3"), listOf("4","5","6"), listOf("7","8","9"), listOf("*","0","#"))
                                     val subKeys = mapOf("1" to "   ","2" to "ABC","3" to "DEF","4" to "GHI","5" to "JKL","6" to "MNO","7" to "PQRS","8" to "TUV","9" to "WXYZ","*" to "paste","0" to "+")
@@ -2754,19 +2879,21 @@ fun DialPadContent(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(effectiveKeySpacingV)
                                     ) {
-                                        val gridDividerColor = if (!isDark) Color(0xFFE2E5EA) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                        val gridDividerColor = if (hasCustomBg) {
+                                            if (isBrightBg) Color.Black.copy(alpha = 0.50f)
+                                            else Color.White.copy(alpha = 0.50f)
+                                        } else {
+                                            if (!isDark) Color(0xFFE2E5EA) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
+                                        }
 
                                         if (isGridButtons) {
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(18.dp))
-                                                    .border(1.dp, gridDividerColor, RoundedCornerShape(18.dp))
+                                                    .padding(horizontal = 4.dp)
                                             ) {
+                                                HorizontalDivider(color = gridDividerColor, thickness = 1.5.dp)
                                                 keys.forEachIndexed { rowIndex, row ->
-                                                    if (rowIndex > 0) {
-                                                        HorizontalDivider(color = gridDividerColor, thickness = 1.dp)
-                                                    }
                                                     Row(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
@@ -2777,7 +2904,7 @@ fun DialPadContent(
                                                             if (colIndex > 0) {
                                                                 Box(
                                                                     modifier = Modifier
-                                                                        .width(1.dp)
+                                                                        .width(1.5.dp)
                                                                         .fillMaxHeight()
                                                                         .background(gridDividerColor)
                                                                 )
@@ -2821,14 +2948,17 @@ fun DialPadContent(
                                                                     },
                                                                     overrideWidth = null,
                                                                     overrideHeight = baseKeyHeight,
-                                                                    scaleFactor = scaleFactor
+                                                                    scaleFactor = scaleFactor,
+                                                                    hasCustomBg = hasCustomBg,
+                                                                    isBrightBg = isBrightBg
                                                                 )
                                                             }
                                                         }
                                                     }
+                                                    HorizontalDivider(color = gridDividerColor, thickness = 1.5.dp)
                                                 }
                                             }
-                                            Spacer(Modifier.height((12 * scaleFactor).dp * dialpadHeightScale))
+                                            Spacer(Modifier.height((16.dp * scaleFactor).coerceIn(12.dp, 24.dp)))
                                         } else {
                                             keys.forEach { row ->
                                                 Row(
@@ -2870,16 +3000,28 @@ fun DialPadContent(
                                                             },
                                                             overrideWidth = keyWidth,
                                                             overrideHeight = keyHeight,
-                                                            scaleFactor = scaleFactor
+                                                            scaleFactor = scaleFactor,
+                                                            hasCustomBg = hasCustomBg,
+                                                            isBrightBg = isBrightBg,
+                                                            maxCustomWidth = keyWidth + maxOf(4.dp, effectiveKeySpacingH * 0.85f),
+                                                            maxCustomHeight = 98.dp
                                                         )
                                                     }
                                                 }
                                             }
                                         }
 
+                                        val actionBgScale = if (isCustomButtons) customBgShapeScale else 1.0f
                                         if (showSimButtons) {
+                                            val simMaxCustomW = simBtnW + maxOf(2.dp, simRowSpacingH * 0.85f)
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .then(
+                                                        if (isCustomButtons && actionBgScale > 1.0f) {
+                                                            Modifier.heightIn(min = (effectiveSimCallH * actionBgScale).coerceAtMost(98.dp))
+                                                        } else Modifier
+                                                    ),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = if (isGridButtons) Arrangement.SpaceEvenly else Arrangement.spacedBy(simRowSpacingH, Alignment.CenterHorizontally)
                                             ) {
@@ -2889,10 +3031,12 @@ fun DialPadContent(
                                                     },
                                                     icon = Icons.Default.PersonAdd,
                                                     contentDescription = "Add Contact",
-                                                    containerColor = if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    contentColor = if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
+                                                    containerColor = if (isGridButtons) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    contentColor = if (isGridButtons) (if (hasCustomBg) (if (isDark) Color.White else Color(0xFF1A1A1C)) else MaterialTheme.colorScheme.onSurface) else if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
                                                     modifier = if (isGridButtons) Modifier.size(effectiveSimCallH) else Modifier.width(simBtnW).height(effectiveSimCallH),
-                                                    isLarge = true
+                                                    isLarge = true,
+                                                    maxCustomWidth = simMaxCustomW,
+                                                    maxCustomHeight = 98.dp
                                                 )
 
                                                 DialerActionExpressive(
@@ -2915,7 +3059,9 @@ fun DialPadContent(
                                                     contentColor = Color.White,
                                                     modifier = if (isGridButtons) Modifier.size(effectiveSimCallH) else Modifier.width(simBtnW).height(effectiveSimCallH),
                                                     isLarge = true,
-                                                    isCallButton = true
+                                                    isCallButton = true,
+                                                    maxCustomWidth = simMaxCustomW,
+                                                    maxCustomHeight = 98.dp
                                                 )
 
                                                 DialerActionExpressive(
@@ -2938,7 +3084,9 @@ fun DialPadContent(
                                                     contentColor = Color.White,
                                                     modifier = if (isGridButtons) Modifier.size(effectiveSimCallH) else Modifier.width(simBtnW).height(effectiveSimCallH),
                                                     isLarge = true,
-                                                    isCallButton = true
+                                                    isCallButton = true,
+                                                    maxCustomWidth = simMaxCustomW,
+                                                    maxCustomHeight = 98.dp
                                                 )
 
                                                 DialerActionExpressive(
@@ -2952,15 +3100,24 @@ fun DialPadContent(
                                                     }) else null,
                                                     icon = Icons.AutoMirrored.Rounded.Backspace,
                                                     contentDescription = "Delete",
-                                                    containerColor = if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    containerColor = if (isGridButtons) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                     contentColor = if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
                                                     modifier = if (isGridButtons) Modifier.size(effectiveSimCallH) else Modifier.width(simBtnW).height(effectiveSimCallH),
-                                                    isLarge = true
+                                                    isLarge = true,
+                                                    maxCustomWidth = simMaxCustomW,
+                                                    maxCustomHeight = 98.dp
                                                 )
                                             }
                                         } else {
+                                            val actionMaxCustomW = keyWidth + maxOf(4.dp, effectiveKeySpacingH * 0.85f)
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .then(
+                                                        if (isCustomButtons && actionBgScale > 1.0f) {
+                                                            Modifier.heightIn(min = (callH * actionBgScale).coerceAtMost(98.dp))
+                                                        } else Modifier
+                                                    ),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = if (isGridButtons) Arrangement.SpaceEvenly else Arrangement.spacedBy(effectiveKeySpacingH, Alignment.CenterHorizontally)
                                             ) {
@@ -2970,10 +3127,12 @@ fun DialPadContent(
                                                     },
                                                     icon = Icons.Default.PersonAdd,
                                                     contentDescription = "Add Contact",
-                                                    containerColor = if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    contentColor = if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
+                                                    containerColor = if (isGridButtons) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    contentColor = if (isGridButtons) (if (hasCustomBg) (if (isDark) Color.White else Color(0xFF1A1A1C)) else MaterialTheme.colorScheme.onSurface) else if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
                                                     modifier = if (isGridButtons) Modifier.size(callH) else Modifier.width(keyWidth).height(callH),
-                                                    isLarge = true
+                                                    isLarge = true,
+                                                    maxCustomWidth = actionMaxCustomW,
+                                                    maxCustomHeight = 98.dp
                                                 )
 
                                                 DialerActionExpressive(
@@ -2990,11 +3149,13 @@ fun DialPadContent(
                                                     onLongClick = if (number.isNotEmpty()) ({ showAppPicker = true }) else null,
                                                     icon = Icons.Default.Call,
                                                     contentDescription = "Call",
-                                                    containerColor = Color(0xFF34A853),
+                                                    containerColor = if (isGridButtons && hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.35f)) else Color(0xFF34A853),
                                                     contentColor = Color.White,
                                                     modifier = if (isGridButtons) Modifier.size(callH) else Modifier.width(keyWidth).height(callH),
                                                     isLarge = true,
-                                                    isCallButton = true
+                                                    isCallButton = true,
+                                                    maxCustomWidth = actionMaxCustomW,
+                                                    maxCustomHeight = 98.dp
                                                 )
 
                                                 DialerActionExpressive(
@@ -3009,10 +3170,12 @@ fun DialPadContent(
                                                     }) else null,
                                                     icon = Icons.AutoMirrored.Rounded.Backspace,
                                                     contentDescription = "Delete",
-                                                    containerColor = if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    containerColor = if (isGridButtons) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                     contentColor = if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
                                                     modifier = if (isGridButtons) Modifier.size(callH) else Modifier.width(keyWidth).height(callH),
-                                                    isLarge = true
+                                                    isLarge = true,
+                                                    maxCustomWidth = actionMaxCustomW,
+                                                    maxCustomHeight = 98.dp
                                                 )
                                             }
                                         }
@@ -3138,7 +3301,9 @@ fun DialerActionExpressive(
     blurEnabled: Boolean = false,
     isCallButton: Boolean = false,
     customColor: Color? = null,
-    simSlotNumber: String? = null
+    simSlotNumber: String? = null,
+    maxCustomWidth: Dp? = null,
+    maxCustomHeight: Dp = 98.dp
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -3180,12 +3345,27 @@ fun DialerActionExpressive(
         targetValue = if (isVisuallyPressed) (if (isLarge) 14.dp else 10.dp) else (if (isLarge) 28.dp else 24.dp),
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy), label = "ButtonShape"
     )
+    val useLiquidGlass = liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && liquidGlassBackdrop != null
+    val lgCallButtonConfig = remember(settingsState) { prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON) }
+    val blurCallButtonConfig = remember(settingsState) { prefs.getBlurConfig(PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON) }
     val isExpressive = com.modiprincekr.thedialer.view.theme.isMaterialExpressive()
     val buttonStyle = remember(settingsState) {
         prefs.getDialpadButtonStyle()
     }
     val isCircleButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
     val isGridButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
+    val isCustomButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM
+    val customShapePref = remember(settingsState) { prefs.getDialpadCustomShape() }
+    val customAnimate = remember(settingsState) { prefs.getDialpadCustomShapeAnimate() }
+    val customLetterScale = remember(settingsState) { prefs.getDialpadCustomLetterSizeScale() }
+    val dialpadLetterScale = remember(settingsState) { prefs.getDialpadLetterSizeScale() }
+    val customBgShapeScale = remember(settingsState) { prefs.getDialpadCustomBgShapeScale() }
+    val resolvedCustomKey = remember(customShapePref, contentDescription, isCustomButtons) {
+        if (isCustomButtons) IconShapeRegistry.resolveShapeKey(customShapePref, contentDescription)
+        else IconShapeRegistry.KEY_DEFAULT
+    }
+    val shouldAnimateCustom = isCustomButtons && customAnimate && IconShapeRegistry.isExpressive(resolvedCustomKey)
+    val rotationAngleProvider = LocalPfpRotationAngle.current
 
     val scale by animateFloatAsState(
         targetValue = if (isVisuallyPressed) (if (isGridButtons && !isCallButton) 0.92f else 0.88f) else 1f,
@@ -3212,7 +3392,9 @@ fun DialerActionExpressive(
     val targetContentColor = if (isVisuallyPressed) pressedContentColor else restingContentColor
     val animatedContentColor by animateColorAsState(targetContentColor, spring(stiffness = Spring.StiffnessMedium), "ActionBtnContentColor")
 
-    val buttonShape = if (isCircleButtons || (isGridButtons && isCallButton)) {
+    val buttonShape = if (isCustomButtons) {
+        IconShapeRegistry.resolveShape(resolvedCustomKey, RoundedCornerShape(cornerRadius), 0.dp)
+    } else if (isCircleButtons || (isGridButtons && isCallButton)) {
         CircleShape
     } else if (isGridButtons) {
         CircleShape
@@ -3227,38 +3409,132 @@ fun DialerActionExpressive(
     } else {
         RoundedCornerShape(cornerRadius)
     }
+    val useBackdropBlur = blurEnabled && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val actionContent = @Composable {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.then(
+                if (shouldAnimateCustom) Modifier.graphicsLayer { rotationZ = -rotationAngleProvider() }
+                else Modifier
+            )
+        ) {
+            val contentScale = if (isCustomButtons) customLetterScale else dialpadLetterScale
             if (simSlotNumber != null) {
                 SimCardIconWithNumber(
                     simSlotNumber = simSlotNumber,
                     tint = animatedContentColor,
-                    isLarge = isLarge
+                    isLarge = isLarge,
+                    modifier = Modifier.scale(contentScale)
                 )
             } else {
-                Icon(icon, contentDescription, modifier = Modifier.size(if (isLarge) 28.dp else 24.dp))
+                Icon(icon, contentDescription, modifier = Modifier.size((if (isLarge) 28.dp else 24.dp) * contentScale))
             }
         }
     }
 
-    val btnModifier = modifier
-        .then(if (scale != 1f) Modifier.scale(scale) else Modifier)
-        .clip(buttonShape)
-        .background(animatedBgColor)
-        .combinedClickable(
-            onClick = wrappedOnClick,
-            onLongClick = wrappedOnLongClick,
-            interactionSource = interactionSource,
-            indication = null
-        )
-
-    Box(
-        modifier = btnModifier,
+    BoxWithConstraints(
+        modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
-        CompositionLocalProvider(LocalContentColor provides animatedContentColor) {
-            actionContent()
+        val targetSize = if (isCircleButtons) minOf(maxWidth, maxHeight) else null
+        val baseBtnModifier = if (isCustomButtons) {
+            val maxW = if (isLarge) (maxCustomWidth ?: (maxWidth + 4.dp)) else maxWidth
+            val maxH = if (isLarge) maxCustomHeight else minOf(54.dp, maxCustomHeight)
+            val effW = (maxWidth * customBgShapeScale).coerceIn(18.dp, maxW)
+            val effH = (maxHeight * customBgShapeScale).coerceIn(18.dp, maxH)
+            if (shouldAnimateCustom) {
+                val sq = minOf(effW, effH)
+                Modifier.requiredSize(sq)
+            } else {
+                Modifier.requiredSize(width = effW, height = effH)
+            }
+        } else if (targetSize != null) {
+            Modifier.size(targetSize)
+        } else {
+            Modifier.fillMaxSize()
+        }
+        val btnModifier = baseBtnModifier.then(
+            if (shouldAnimateCustom) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() }
+            else Modifier
+        )
+
+        if (useLiquidGlass && liquidGlassBackdrop != null) {
+            Box(
+                modifier = btnModifier
+                    .scale(scale)
+                    .drawBackdrop(
+                        backdrop = liquidGlassBackdrop,
+                        shape = { buttonShape },
+                        effects = {
+                            val d = density
+                            colorControls(brightness = lgCallButtonConfig.brightness, saturation = lgCallButtonConfig.saturation)
+                            if (lgCallButtonConfig.blurRadiusDp > 0f) blur(lgCallButtonConfig.blurRadiusDp * d)
+                            lens(
+                                refractionHeight = lgCallButtonConfig.refractionHeightDp * d,
+                                refractionAmount = lgCallButtonConfig.refractionAmountDp * d,
+                                chromaticAberration = lgCallButtonConfig.chromaticAberration,
+                                depthEffect = lgCallButtonConfig.depthEffect
+                            )
+                        },
+                        highlight = { Highlight.Default }
+                    )
+                    .combinedClickable(
+                        onClick = wrappedOnClick,
+                        onLongClick = wrappedOnLongClick,
+                        interactionSource = interactionSource,
+                        indication = null
+                    )
+            ) {
+                Surface(
+                    shape = buttonShape,
+                    color = animatedBgColor.copy(alpha = 0.5f),
+                    contentColor = animatedContentColor,
+                    modifier = Modifier.matchParentSize()
+                ) {
+                    actionContent()
+                }
+            }
+        } else if (useBackdropBlur && liquidGlassBackdrop != null) {
+            Box(
+                modifier = btnModifier
+                    .scale(scale)
+                    .drawBackdrop(
+                        backdrop = liquidGlassBackdrop,
+                        shape = { buttonShape },
+                        effects = {
+                            val d = density
+                            colorControls(saturation = blurCallButtonConfig.saturation)
+                            blur(blurCallButtonConfig.blurRadiusDp * d)
+                        },
+                        highlight = { Highlight.Default }
+                    )
+                    .combinedClickable(
+                        onClick = wrappedOnClick,
+                        onLongClick = wrappedOnLongClick,
+                        interactionSource = interactionSource,
+                        indication = null
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(animatedBgColor.copy(alpha = 0.45f), buttonShape)
+                )
+                actionContent()
+            }
+        } else {
+            Surface(
+                modifier = btnModifier
+                    .scale(scale)
+                    .combinedClickable(onClick = wrappedOnClick, onLongClick = wrappedOnLongClick, interactionSource = interactionSource, indication = null),
+                shape = buttonShape,
+                color = animatedBgColor,
+                contentColor = animatedContentColor
+            ) {
+                actionContent()
+            }
         }
     }
 }
@@ -3275,7 +3551,16 @@ fun DialPadKey(
     compact: Boolean = false,
     overrideWidth: Dp? = null,
     overrideHeight: Dp? = null,
-    scaleFactor: Float = 1f
+    scaleFactor: Float = 1f,
+    hasCustomBg: Boolean = false,
+    isBrightBg: Boolean = false,
+    liquidGlassBackdrop: com.modiprincekr.thedialer.liquidglass.Backdrop? = null,
+    liquidGlassEnabled: Boolean = false,
+    blurEnabled: Boolean = false,
+    lgConfig: com.modiprincekr.thedialer.controller.util.LiquidGlassElementConfig? = null,
+    blurConfig: com.modiprincekr.thedialer.controller.util.BlurElementConfig? = null,
+    maxCustomWidth: Dp? = null,
+    maxCustomHeight: Dp = 98.dp
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -3300,19 +3585,50 @@ fun DialPadKey(
     }
     val isCircleButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
     val isGridButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
-    val buttonWidth = if (isCircleButtons) minOf(keyWidth, keyHeight) else keyWidth
-    val buttonHeight = if (isCircleButtons) minOf(keyWidth, keyHeight) else keyHeight
+    val isCustomButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM
+    val customShapePref = remember(settingsState) { prefs.getDialpadCustomShape() }
+    val customAnimate = remember(settingsState) { prefs.getDialpadCustomShapeAnimate() }
+    val customLetterScale = remember(settingsState) { prefs.getDialpadCustomLetterSizeScale() }
+    val dialpadLetterScale = remember(settingsState) { prefs.getDialpadLetterSizeScale() }
+    val customBgShapeScale = remember(settingsState) { prefs.getDialpadCustomBgShapeScale() }
+    val resolvedCustomKey = remember(customShapePref, number, isCustomButtons) {
+        if (isCustomButtons) IconShapeRegistry.resolveShapeKey(customShapePref, number)
+        else IconShapeRegistry.KEY_DEFAULT
+    }
+    val shouldAnimateCustom = isCustomButtons && customAnimate && IconShapeRegistry.isExpressive(resolvedCustomKey)
+    val rotationAngleProvider = LocalPfpRotationAngle.current
+
+    val resolvedMaxCustomW = maxCustomWidth ?: (keyWidth + 4.dp)
+    val rawCustomW = (keyWidth * customBgShapeScale).coerceIn(18.dp, resolvedMaxCustomW)
+    val rawCustomH = (keyHeight * customBgShapeScale).coerceIn(18.dp, maxCustomHeight)
+    val customSq = (minOf(keyWidth, keyHeight) * customBgShapeScale).coerceIn(18.dp, minOf(resolvedMaxCustomW, maxCustomHeight))
+
+    val buttonWidth = when {
+        isCustomButtons -> if (shouldAnimateCustom) customSq else rawCustomW
+        isCircleButtons -> minOf(keyWidth, keyHeight)
+        else -> keyWidth
+    }
+    val buttonHeight = when {
+        isCustomButtons -> if (shouldAnimateCustom) customSq else rawCustomH
+        isCircleButtons -> minOf(keyWidth, keyHeight)
+        else -> keyHeight
+    }
+    val showAlphabets = remember(settingsState) { prefs.isDialpadShowAlphabets() }
     val isStarKey = number == "*"
     val isPlusSubKey = letters.trim() == "+"
     val isPasteSubKey = letters.trim().equals("paste", ignoreCase = true)
     val hasLetters = letters.isNotBlank()
+    val showLetters = hasLetters && (showAlphabets || isPlusSubKey || isPasteSubKey)
+    val showSubInKey = showLetters && (!isGridButtons || isPlusSubKey || isPasteSubKey || showAlphabets)
 
     val cornerRadius by animateDpAsState(
         targetValue = if (isVisuallyPressed) 10.dp else minOf(keyHeight / 2, if (compact) 22.dp else 26.dp),
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "ButtonShapeAnimation"
     )
-    val buttonShape = if (isGridButtons) {
+    val buttonShape = if (isCustomButtons) {
+        IconShapeRegistry.resolveShape(resolvedCustomKey, RoundedCornerShape(cornerRadius), 0.dp)
+    } else if (isGridButtons) {
         RectangleShape
     } else if (isCircleButtons) {
         CircleShape
@@ -3328,20 +3644,32 @@ fun DialPadKey(
         label = "DialKeyScale"
     )
 
-    val restingBgColor = if (isGridButtons) {
-        Color.Transparent
-    } else if (!isDark) {
-        Color(0xFFF2F3F5)
-    } else if (isSaturatedActive && isSaturatedContainer) {
+    val baseContainer = if (isSaturatedActive && isSaturatedContainer) {
         androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.primary, 0.35f)
     } else {
         MaterialTheme.colorScheme.primaryContainer
     }
 
+    val restingBgColor = if (isGridButtons) {
+        Color.Transparent
+    } else if (hasCustomBg) {
+        if (isDark) {
+            baseContainer
+        } else if (isBrightBg) {
+            androidx.compose.ui.graphics.lerp(baseContainer, Color.Black, 0.16f)
+        } else {
+            baseContainer
+        }
+    } else if (!isDark) {
+        Color(0xFFF2F3F5)
+    } else {
+        baseContainer
+    }
+
     val targetBgColor = if (isVisuallyPressed) {
         if (isGridButtons) {
-            if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-        } else if (!isDark) {
+            if (!isDark) Color(0xFFF2F3F5).copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        } else if (!isDark && !hasCustomBg) {
             Color(0xFFE2E3E6)
         } else {
             MaterialTheme.colorScheme.primary
@@ -3349,28 +3677,44 @@ fun DialPadKey(
     } else restingBgColor
     val bgColor by animateColorAsState(targetBgColor, spring(stiffness = Spring.StiffnessMedium), "DialKeyColor")
 
+    val buttonBgLuminance = remember(restingBgColor) {
+        androidx.core.graphics.ColorUtils.calculateLuminance(restingBgColor.toArgb())
+    }
+
     val isPrimaryBright = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.primary.toArgb()) > 0.45
     val pressedTextColor = if (isPrimaryBright) Color(0xFF1C1B1F) else Color.White
 
-    val restingMainTextColor = if (!isDark) {
-        Color(0xFF1A1A1C)
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer
+    val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val restingMainTextColor = remember(restingBgColor, onPrimaryContainer, onSurfaceColor, hasCustomBg, isGridButtons, isDark, isBrightBg) {
+        if (isGridButtons) {
+            if (hasCustomBg) {
+                if (isBrightBg) Color(0xFF1A1A1C) else Color.White
+            } else {
+                if (isDark) onSurfaceColor else Color(0xFF1A1A1C)
+            }
+        } else if (!isDark && !hasCustomBg) {
+            Color(0xFF1A1A1C)
+        } else if (buttonBgLuminance > 0.45) {
+            if (androidx.core.graphics.ColorUtils.calculateLuminance(onPrimaryContainer.toArgb()) < 0.45) onPrimaryContainer
+            else Color(0xFF1C1B1F)
+        } else {
+            if (androidx.core.graphics.ColorUtils.calculateLuminance(onPrimaryContainer.toArgb()) >= 0.45) onPrimaryContainer
+            else Color.White
+        }
     }
     val targetMainTextColor = if (isVisuallyPressed) {
-        if (!isDark) Color(0xFF1A1A1C) else pressedTextColor
+        if (isGridButtons) restingMainTextColor
+        else if (!isDark && !hasCustomBg) Color(0xFF1A1A1C)
+        else pressedTextColor
     } else restingMainTextColor
     val mainTextColor by animateColorAsState(targetMainTextColor, spring(stiffness = Spring.StiffnessMedium), "DialKeyTextColor")
 
-    val restingSubTextColor = if (!isDark) {
-        Color(0xFF1A1A1C).copy(alpha = 0.70f)
-    } else if (isSaturatedActive) {
-        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+    val restingSubTextColor = remember(restingMainTextColor, isDark, hasCustomBg) {
+        restingMainTextColor.copy(alpha = if (!isDark && !hasCustomBg) 0.70f else 0.75f)
     }
     val targetSubTextColor = if (isVisuallyPressed) {
-        if (!isDark) Color(0xFF1A1A1C).copy(alpha = 0.85f) else pressedTextColor.copy(alpha = 0.85f)
+        if (!isDark && !hasCustomBg) Color(0xFF1A1A1C).copy(alpha = 0.85f) else pressedTextColor.copy(alpha = 0.85f)
     } else restingSubTextColor
     val subTextColor by animateColorAsState(targetSubTextColor, spring(stiffness = Spring.StiffnessMedium), "DialKeySubTextColor")
 
@@ -3379,18 +3723,22 @@ fun DialPadKey(
     val appFontHeightScale = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_FONT_HEIGHT_SCALE, 1.0f) }
     val userFontFactor = appFontHeightScale.coerceIn(0.7f, 1.3f)
 
-    // Base font sizes in sp - numbers font size safely increased alone
+    // Base font sizes in sp - numbers font size safely increased alone when letters are hidden
     val baseMainSize = if (isStarKey) {
-        if (isCircleButtons) {
-            if (compact) 26f else 32f
+        if (isGridButtons) {
+            if (showSubInKey) (if (compact) 26f else 32f) else (if (compact) 30f else 38f)
+        } else if (isCircleButtons) {
+            if (showLetters) (if (compact) 26f else 32f) else (if (compact) 30f else 38f)
         } else {
-            if (compact) 23f else 28f
+            if (showLetters) (if (compact) 23f else 28f) else (if (compact) 28f else 35f)
         }
     } else {
-        if (isCircleButtons) {
-            if (compact) 23f else 28f
+        if (isGridButtons) {
+            if (showSubInKey) (if (compact) 26f else 32f) else (if (compact) 30f else 38f)
+        } else if (isCircleButtons) {
+            if (showLetters) (if (compact) 23f else 28f) else (if (compact) 29f else 36f)
         } else {
-            if (compact) 20f else 25f
+            if (showLetters) (if (compact) 20f else 25f) else (if (compact) 27f else 34f)
         }
     }
     val baseSubSize = if (isPlusSubKey) {
@@ -3401,17 +3749,18 @@ fun DialPadKey(
         if (compact) 9f else 9.5f
     }
 
-    // Safe height budget inside button: leave at least 14dp total margin (7dp top + 7dp bottom)
+    // Safe height budget inside button: leave at least 14dp total margin (or 4dp when scaling letters)
     val buttonHeightVal = buttonHeight.value
-    val maxContentHeight = (buttonHeightVal - 14f).coerceAtLeast(14f)
+    val letterScaleFactor = if (isCustomButtons) customLetterScale else dialpadLetterScale
+    val maxContentHeight = (buttonHeightVal - (if (letterScaleFactor > 1.0f || isCustomButtons) 4f else 14f)).coerceAtLeast(10f)
 
     // Gap between digit and letters (0 in compact to save space, 1dp in normal)
-    val gapHeight = if (hasLetters) (if (compact) 0f else 1f) else 0f
+    val gapHeight = if (showSubInKey) (if (compact) 0f else 1f) else 0f
 
-    // Total raw text height scaled by scaleFactor and user appearance font settings
-    val targetMainH = baseMainSize * scaleFactor * userFontFactor
-    val targetSubH = baseSubSize * scaleFactor * userFontFactor
-    val renderedTotalH = (targetMainH + (if (hasLetters) targetSubH else 0f)) * currentFontScale + gapHeight
+    // Total raw text height scaled by scaleFactor, user appearance font settings, and letter size
+    val targetMainH = baseMainSize * scaleFactor * userFontFactor * letterScaleFactor
+    val targetSubH = baseSubSize * scaleFactor * userFontFactor * letterScaleFactor
+    val renderedTotalH = (targetMainH + (if (showSubInKey) targetSubH else 0f)) * currentFontScale + gapHeight
 
     // If rendered text exceeds safe button height budget, scale down smoothly so it NEVER touches or crosses the button edge
     val fitRatio = if (renderedTotalH > maxContentHeight) {
@@ -3420,8 +3769,8 @@ fun DialPadKey(
         1.0f
     }
 
-    val finalMainFontSize = (targetMainH * fitRatio).coerceAtLeast(9f)
-    val finalSubFontSize = (targetSubH * fitRatio).coerceAtLeast(5.5f)
+    val finalMainFontSize = (targetMainH * fitRatio).coerceAtLeast(6f)
+    val finalSubFontSize = (targetSubH * fitRatio).coerceAtLeast(4f)
 
     val triggerTapPulse = {
         tapJob?.cancel()
@@ -3432,42 +3781,33 @@ fun DialPadKey(
         }
     }
 
-    val keyModifier = Modifier
-        .then(
-            if (isGridButtons && overrideWidth == null) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier.size(width = buttonWidth, height = buttonHeight)
-            }
-        )
-        .then(if (scale != 1f) Modifier.scale(scale) else Modifier)
-        .clip(buttonShape)
-        .background(bgColor)
-        .combinedClickable(
-            interactionSource = interactionSource,
-            indication = null,
-            onClick = {
-                triggerTapPulse()
-                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (prefs.getBoolean(PreferenceManager.KEY_DTMF_TONE, false)) playDtmf(context, number, soundPool, prefs)
-                onClick(number)
-            },
-            onLongClick = if (onLongClick != null) ({
-                triggerTapPulse()
-                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onLongClick()
-            }) else null
-        )
-        .padding(horizontal = 4.dp, vertical = 2.dp)
+    val useLiquidGlass = liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && liquidGlassBackdrop != null
+    val useBackdropBlur = blurEnabled && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && liquidGlassBackdrop != null
+    val btnBorder: androidx.compose.foundation.BorderStroke? = null
 
-    Box(
-        modifier = keyModifier,
-        contentAlignment = Alignment.Center
-    ) {
+    val wrappedOnClick = {
+        triggerTapPulse()
+        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (prefs.getBoolean(PreferenceManager.KEY_DTMF_TONE, false)) playDtmf(context, number, soundPool, prefs)
+        onClick(number)
+    }
+    val wrappedOnLongClick: (() -> Unit)? = if (onLongClick != null) ({
+        triggerTapPulse()
+        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        onLongClick()
+    }) else null
+
+    val keyContent = @Composable {
         Column(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .then(
+                    if (shouldAnimateCustom) Modifier.graphicsLayer { rotationZ = -rotationAngleProvider() }
+                    else Modifier
+                )
         ) {
             Text(
                 text = number,
@@ -3481,11 +3821,11 @@ fun DialPadKey(
                     platformStyle = PlatformTextStyle(includeFontPadding = false)
                 ),
                 color = mainTextColor,
-                fontWeight = if (isStarKey) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (isStarKey) FontWeight.SemiBold else (if (!showSubInKey) FontWeight.Normal else FontWeight.Medium),
                 maxLines = 1,
                 softWrap = false
             )
-            if (hasLetters) {
+            if (showSubInKey) {
                 if (gapHeight > 0f) {
                     Spacer(modifier = Modifier.height(gapHeight.dp))
                 }
@@ -3506,6 +3846,119 @@ fun DialPadKey(
                     maxLines = 1,
                     softWrap = false
                 )
+            }
+        }
+    }
+
+    val keyBoxModifier = if (isGridButtons && overrideWidth == null) {
+        Modifier.fillMaxSize()
+    } else if (isCustomButtons) {
+        Modifier.width(keyWidth).height(maxOf(keyHeight, buttonHeight))
+    } else {
+        Modifier.size(
+            width = if (isCircleButtons) buttonWidth else keyWidth,
+            height = if (isCircleButtons) buttonHeight else keyHeight
+        )
+    }
+    val baseBtnSizeModifier = if (isGridButtons && overrideWidth == null) {
+        Modifier.fillMaxSize()
+    } else if (isCustomButtons) {
+        Modifier.requiredSize(width = buttonWidth, height = buttonHeight)
+    } else {
+        Modifier.size(width = buttonWidth, height = buttonHeight)
+    }
+    val btnSizeModifier = baseBtnSizeModifier.then(
+        if (shouldAnimateCustom) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() }
+        else Modifier
+    )
+
+    Box(
+        modifier = keyBoxModifier,
+        contentAlignment = Alignment.Center
+    ) {
+        if (useLiquidGlass && liquidGlassBackdrop != null) {
+            Box(
+                modifier = btnSizeModifier
+                    .scale(scale)
+                    .drawBackdrop(
+                        backdrop = liquidGlassBackdrop,
+                        shape = { buttonShape },
+                        effects = {
+                            val d = density
+                            val cfg = lgConfig ?: prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON)
+                            colorControls(brightness = cfg.brightness, saturation = cfg.saturation)
+                            if (cfg.blurRadiusDp > 0f) blur(cfg.blurRadiusDp * d)
+                            lens(
+                                refractionHeight = cfg.refractionHeightDp * d,
+                                refractionAmount = cfg.refractionAmountDp * d,
+                                chromaticAberration = cfg.chromaticAberration,
+                                depthEffect = cfg.depthEffect
+                            )
+                        },
+                        highlight = { Highlight.Default }
+                    )
+                    .combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = wrappedOnClick,
+                        onLongClick = wrappedOnLongClick
+                    )
+            ) {
+                Surface(
+                    shape = buttonShape,
+                    color = bgColor.copy(alpha = 0.45f),
+                    border = btnBorder,
+                    modifier = Modifier.matchParentSize()
+                ) {
+                    keyContent()
+                }
+            }
+        } else if (useBackdropBlur && liquidGlassBackdrop != null) {
+            Box(
+                modifier = btnSizeModifier
+                    .scale(scale)
+                    .drawBackdrop(
+                        backdrop = liquidGlassBackdrop,
+                        shape = { buttonShape },
+                        effects = {
+                            val d = density
+                            val cfg = blurConfig ?: prefs.getBlurConfig(PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON)
+                            colorControls(saturation = cfg.saturation)
+                            if (cfg.blurRadiusDp > 0f) blur(cfg.blurRadiusDp * d)
+                        },
+                        highlight = { Highlight.Default }
+                    )
+                    .combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = wrappedOnClick,
+                        onLongClick = wrappedOnLongClick
+                    )
+            ) {
+                Surface(
+                    shape = buttonShape,
+                    color = bgColor.copy(alpha = 0.45f),
+                    border = btnBorder,
+                    modifier = Modifier.matchParentSize()
+                ) {
+                    keyContent()
+                }
+            }
+        } else {
+            Surface(
+                modifier = btnSizeModifier
+                    .scale(scale)
+                    .combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = wrappedOnClick,
+                        onLongClick = wrappedOnLongClick
+                    ),
+                shape = buttonShape,
+                color = bgColor,
+                border = btnBorder
+            ) {
+                keyContent()
             }
         }
     }
@@ -3572,7 +4025,9 @@ private fun DialpadNumberDisplay(
     fontSize: Int,
     cursorPosition: Int = number.length,
     onCursorPositionChange: (Int) -> Unit = {},
-    onLongPress: () -> Unit = {}
+    onLongPress: () -> Unit = {},
+    hasCustomBg: Boolean = false,
+    isBrightBg: Boolean = false
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         val prefs = koinInject<PreferenceManager>()
@@ -3580,7 +4035,10 @@ private fun DialpadNumberDisplay(
         val animConfig by prefs.textAnimationConfig.collectAsState()
         val fontScale = remember(settingsState) { prefs.getFloat(PreferenceManager.KEY_CUSTOM_FONT_SIZE, 1.0f) }
         val easeCurve = remember(animConfig.curve) { textAnimEasing(animConfig.curve) }
-        val textColor = MaterialTheme.colorScheme.onSurface
+        val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+        val textColor = if (hasCustomBg) {
+            if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+        } else MaterialTheme.colorScheme.onSurface
         val rainbowHueTransition = rememberInfiniteTransition(label = "dialpadRainbow")
         val rainbowHue by rainbowHueTransition.animateFloat(
             initialValue = 0f,
@@ -3887,50 +4345,27 @@ private fun BackspaceActionButton(
     number: String,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
-    size: Dp = 64.dp
+    size: Dp = 64.dp,
+    isLarge: Boolean = false,
+    maxCustomHeight: Dp = 92.dp
 ) {
-    val prefs = koinInject<PreferenceManager>()
-    val settingsState by prefs.settingsChanged.collectAsState()
-    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
-    val themeMode = remember(settingsState) {
-        prefs.getString(PreferenceManager.KEY_THEME_MODE, "auto") ?: "auto"
-    }
-    val isWhiteMode = themeMode == "white"
-    val buttonStyle = remember(settingsState) {
-        prefs.getDialpadButtonStyle()
-    }
-    val isCircleButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
-    val isGridButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
-    val buttonShape = if (isCircleButtons || isGridButtons) CircleShape else RoundedCornerShape(20.dp)
-
-    val restingBgColor = if (isGridButtons) {
-        Color.Transparent
-    } else if (!isDark) {
-        Color(0xFFF2F3F5)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-
     val hasContent = number.isNotEmpty()
     val alpha by animateFloatAsState(if (hasContent) 1f else 0f, animationSpec = tween(120), label = "BackspaceAlpha")
     val scale by animateFloatAsState(if (hasContent) 1f else 0.7f, animationSpec = tween(120), label = "BackspaceScale")
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     Box(
-        modifier = Modifier
-            .size(size)
-            .then(if (scale != 1f) Modifier.scale(scale) else Modifier)
-            .clip(buttonShape)
-            .background(restingBgColor)
-            .combinedClickable(
-                onClick = { if (hasContent) onBackspace() },
-                onLongClick = { if (hasContent) onClear() }
-            ),
-        contentAlignment = Alignment.Center
+        modifier = Modifier.alpha(alpha).scale(scale)
     ) {
-        Icon(
-            imageVector = Icons.Default.Backspace,
+        DialerActionExpressive(
+            onClick = { if (hasContent) onBackspace() },
+            onLongClick = if (hasContent) ({ onClear() }) else null,
+            icon = Icons.AutoMirrored.Rounded.Backspace,
             contentDescription = "Backspace",
-            tint = Color(0xFFE53935).copy(alpha = alpha),
-            modifier = Modifier.size(24.dp)
+            containerColor = if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = Color(0xFFE53935),
+            modifier = Modifier.size(size),
+            isLarge = isLarge,
+            maxCustomHeight = maxCustomHeight
         )
     }
 }

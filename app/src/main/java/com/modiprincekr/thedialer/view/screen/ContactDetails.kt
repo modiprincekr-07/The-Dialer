@@ -1,6 +1,7 @@
 package com.modiprincekr.thedialer.view.screen
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -71,6 +72,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettingsScreenDestination
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.view.components.ContactPfpPreviewDialog
+import com.modiprincekr.thedialer.view.components.DialpadBackgroundLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -84,7 +86,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -236,7 +240,7 @@ fun ContactDetailsScreen(
     // so the actions shown here always match what's configured for the contact's context menu.
     val settingsVer by prefs.settingsChanged.collectAsState()
     val pfpSizeFraction = remember(settingsVer) {
-        prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_PFP_SIZE, 0.60f).coerceIn(0.10f, 1.0f)
+        prefs.getContactInfoPfpSize()
     }
     val pfpShapeSetting = remember(settingsVer) {
         prefs.getPfpShapeForScreen("contacts")
@@ -244,16 +248,61 @@ fun ContactDetailsScreen(
     val animatePfpShape = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, true)
     }
-    val pfpShape = remember(pfpShapeSetting, pfpSizeFraction) {
-        if (pfpShapeSetting == "square") {
-            RoundedCornerShape((28 * (pfpSizeFraction / 0.60f).coerceIn(0.5f, 1.5f)).dp)
-        } else if (pfpShapeSetting == "circle") {
-            CircleShape
-        } else {
-            PfpShapeRegistry.getShape(pfpShapeSetting)
+    val contactAvatarConfig = com.modiprincekr.thedialer.view.components.rememberAvatarDisplayConfig(
+        prefs,
+        settingsVer,
+        PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE,
+        PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE
+    )
+    val isFullWidthSquare = pfpShapeSetting == "square" && pfpSizeFraction >= 0.99f
+    val pfpShape = remember(pfpShapeSetting, pfpSizeFraction, isFullWidthSquare) {
+        when {
+            isFullWidthSquare -> RoundedCornerShape(0.dp)
+            pfpShapeSetting == "square" -> RoundedCornerShape((28 * (pfpSizeFraction / 0.50f).coerceIn(0.5f, 1.5f)).dp)
+            pfpShapeSetting == "circle" -> CircleShape
+            else -> PfpShapeRegistry.getShape(pfpShapeSetting)
         }
     }
-    val pfpSizeDp = (400 * pfpSizeFraction).dp
+    val pfpSizeDp = prefs.calculateContactInfoPfpSizeDp(pfpSizeFraction)
+    val headerBgType = remember(settingsVer) { prefs.getString(PreferenceManager.KEY_CONTACT_HEADER_BG_TYPE, "none") ?: "none" }
+    val headerBgPath = remember(settingsVer) { prefs.getString(PreferenceManager.KEY_CONTACT_HEADER_BG_PATH, "") ?: "" }
+    val headerBgFile = remember(headerBgPath) { if (headerBgPath.isNotEmpty()) File(headerBgPath) else null }
+    val hasCustomHeader = (headerBgType == "wallpaper") || ((headerBgType == "picture" || headerBgType == "video") && headerBgFile != null && headerBgFile.exists())
+    val headerBgZoom = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_ZOOM, 1f) }
+    val headerBgPanX = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_PAN_X, 0f) }
+    val headerBgPanY = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_PAN_Y, 0f) }
+    val headerBgDim = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_DIM, 0f) }
+    val headerBgBlur = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_BLUR, 0f) }
+    val headerBgVideoSpeed = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_VIDEO_SPEED, 1.0f) }
+
+    val infoBgType = remember(settingsVer) { prefs.getString(PreferenceManager.KEY_CONTACT_INFO_BG_TYPE, "none") ?: "none" }
+    val infoBgPath = remember(settingsVer) { prefs.getString(PreferenceManager.KEY_CONTACT_INFO_BG_PATH, "") ?: "" }
+    val infoBgFile = remember(infoBgPath) { if (infoBgPath.isNotEmpty()) File(infoBgPath) else null }
+    val hasCustomPageBg = (infoBgType == "wallpaper") || ((infoBgType == "picture" || infoBgType == "video") && infoBgFile != null && infoBgFile.exists())
+    val infoBgZoom = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_ZOOM, 1f) }
+    val infoBgPanX = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_PAN_X, 0f) }
+    val infoBgPanY = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_PAN_Y, 0f) }
+    val infoBgDim = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_DIM, 0f) }
+    val infoBgBlur = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_BLUR, 0f) }
+    val infoBgVideoSpeed = remember(settingsVer) { prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_VIDEO_SPEED, 1.0f) }
+
+    val view = LocalView.current
+    val isPageWallpaper = (hasCustomPageBg && infoBgType == "wallpaper") || (hasCustomHeader && headerBgType == "wallpaper")
+    DisposableEffect(isPageWallpaper) {
+        val activity = view.context as? Activity
+        com.modiprincekr.thedialer.controller.util.WallpaperWindowManager.setWallpaperActive(
+            activity,
+            "ContactDetails",
+            isPageWallpaper
+        )
+        onDispose {
+            com.modiprincekr.thedialer.controller.util.WallpaperWindowManager.setWallpaperActive(
+                activity,
+                "ContactDetails",
+                false
+            )
+        }
+    }
     val showContactInfoSettings = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_SHOW_CONTACT_INFO_SETTINGS, true) }
     val sim1Color = remember(settingsVer) { Color(prefs.getInt(PreferenceManager.KEY_SIM1_COLOR, PreferenceManager.DEFAULT_SIM1_COLOR)) }
     val sim2Color = remember(settingsVer) { Color(prefs.getInt(PreferenceManager.KEY_SIM2_COLOR, PreferenceManager.DEFAULT_SIM2_COLOR)) }
@@ -332,6 +381,24 @@ fun ContactDetailsScreen(
 
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
+    val hasCustomBg = hasCustomPageBg || hasCustomHeader
+    val customBgLuminance = remember(settingsVer, hasCustomPageBg, hasCustomHeader, infoBgType, headerBgType, infoBgFile, headerBgFile, infoBgDim, headerBgDim, isDark) {
+        if (hasCustomBg) {
+            val effectiveDim = if (hasCustomPageBg) infoBgDim else headerBgDim
+            val effectiveType = if (hasCustomPageBg) infoBgType else headerBgType
+            val effectiveFile = if (hasCustomPageBg) infoBgFile else headerBgFile
+            if (effectiveType == "wallpaper") {
+                com.modiprincekr.thedialer.controller.util.BackgroundMediaManager.getWallpaperLuminance(context, effectiveDim)
+            } else if (effectiveFile != null && effectiveFile.exists()) {
+                com.modiprincekr.thedialer.controller.util.BackgroundMediaManager.getOrCalculateDialpadLuminance(prefs, effectiveFile, effectiveType == "video", effectiveDim)
+            } else {
+                if (isDark) 0.15f else 0.85f
+            }
+        } else {
+            if (isDark) 0.15f else 0.85f
+        }
+    }
+    val isCustomBgBright = hasCustomBg && customBgLuminance > 0.48f
     val contactInfoActionKeys = remember(settingsVer) {
         com.modiprincekr.thedialer.controller.util.ContextMenuPrefs.resolvedKeys(
             prefs,
@@ -1286,27 +1353,90 @@ fun ContactDetailsScreen(
     }
 
     com.modiprincekr.thedialer.view.theme.ExpandingScreenContainer(onClose = { navigator.navigateUp() }) { closeWithAnimation ->
-        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-            // Background image layer sits behind the whole column so it shows through
-            // the transparent header instead of a solid banner.
-            Box(modifier = Modifier.fillMaxWidth().height(340.dp)) {
-                if (!contactMediaPath.isNullOrBlank()) {
-                    ContactMediaBackground(
-                        mediaPath = contactMediaPath,
-                        contentDescription = "Contact media background",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    AsyncImage(
-                        model = contact?.photoUri,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize().blur(50.dp),
-                        contentScale = ContentScale.Crop
+        val isHeaderWallpaperOnly = hasCustomHeader && headerBgType == "wallpaper" && !hasCustomPageBg
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (hasCustomPageBg || isHeaderWallpaperOnly) Color.Transparent else MaterialTheme.colorScheme.surface)
+        ) {
+            if (isHeaderWallpaperOnly) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 340.dp)
+                        .background(MaterialTheme.colorScheme.surface)
+                )
+            }
+            if (hasCustomPageBg) {
+                if (infoBgType == "wallpaper") {
+                    if (infoBgDim > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = infoBgDim))
+                        )
+                    }
+                } else if (infoBgFile != null && infoBgFile.exists()) {
+                    DialpadBackgroundLayer(
+                        bgType = infoBgType,
+                        bgFile = infoBgFile,
+                        bgZoom = infoBgZoom,
+                        bgPanX = infoBgPanX,
+                        bgPanY = infoBgPanY,
+                        bgDim = infoBgDim,
+                        bgBlur = infoBgBlur,
+                        bgVideoSpeed = infoBgVideoSpeed,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
-                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, MaterialTheme.colorScheme.surface))))
             }
+
+            // Background image layer sits behind the whole column so it shows through
+            // the transparent header instead of a solid banner (when custom page bg is off).
+            if (!hasCustomPageBg) {
+                Box(modifier = Modifier.fillMaxWidth().height(340.dp)) {
+                    if (!contactMediaPath.isNullOrBlank()) {
+                        ContactMediaBackground(
+                            mediaPath = contactMediaPath,
+                            contentDescription = "Contact media background",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else if (hasCustomHeader) {
+                        if (headerBgType == "wallpaper") {
+                            if (headerBgDim > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = headerBgDim))
+                                )
+                            }
+                        } else if (headerBgFile != null && headerBgFile.exists()) {
+                            DialpadBackgroundLayer(
+                                bgType = headerBgType,
+                                bgFile = headerBgFile,
+                                bgZoom = headerBgZoom,
+                                bgPanX = headerBgPanX,
+                                bgPanY = headerBgPanY,
+                                bgDim = headerBgDim,
+                                bgBlur = headerBgBlur,
+                                bgVideoSpeed = headerBgVideoSpeed,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    } else {
+                        AsyncImage(
+                            model = contact?.photoUri,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize().blur(50.dp),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, MaterialTheme.colorScheme.surface))))
+                }
+            }
+
+            val cardBg = if (hasCustomPageBg) (if (isDark) Color.Black.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.70f)) else null
 
             LazyColumn(
                 state = listState,
@@ -1317,6 +1447,23 @@ fun ContactDetailsScreen(
             ) {
                 item {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        val topFloatingBg = if (hasCustomBg) {
+                            if (isCustomBgBright) Color.White.copy(alpha = 0.85f)
+                            else Color.Black.copy(alpha = 0.50f)
+                        } else if (isSaturatedActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        }
+
+                        val topFloatingContentColor = if (hasCustomBg) {
+                            if (isCustomBgBright) Color(0xFF1C1B1F) else Color.White
+                        } else if (isSaturatedActive) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1327,14 +1474,14 @@ fun ContactDetailsScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(if (isSaturatedActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    .background(topFloatingBg),
                                 contentAlignment = Alignment.Center
                             ) {
                                 IconButton(onClick = { closeWithAnimation() }) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.ArrowBack,
                                         contentDescription = "Back",
-                                        tint = if (isSaturatedActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                        tint = topFloatingContentColor
                                     )
                                 }
                             }
@@ -1417,52 +1564,84 @@ fun ContactDetailsScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(if (isSaturatedActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    .background(topFloatingBg),
                                 contentAlignment = Alignment.Center
                             ) {
                                 IconButton(onClick = { showTopActionMenu = !showTopActionMenu }) {
                                     Icon(
                                         Icons.Default.MoreVert,
                                         contentDescription = "More actions",
-                                        tint = if (isSaturatedActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                        tint = topFloatingContentColor
                                     )
                                 }
                             }
                         }
 
-                        val avatarGlowColor = remember(displayName) {
-                            com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
+                        val avatarGlowColor = remember(displayName, contactAvatarConfig) {
+                            when {
+                                contactAvatarConfig.colorfulAvatars -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
+                                contactAvatarConfig.solidIcons -> contactAvatarConfig.solidBgColor
+                                else -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
+                            }
                         }
                         Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(modifier = Modifier.size(400.dp), contentAlignment = Alignment.Center) {
-                                Box(modifier = Modifier.size((pfpSizeDp * 1.35f).coerceAtMost(420.dp)).background(brush = Brush.radialGradient(colors = listOf(avatarGlowColor.copy(alpha = 0.45f), Color.Transparent))).blur(60.dp))
-                                RotatingPfpShapeContainer(
-                                    shapeKey = pfpShapeSetting,
-                                    shape = pfpShape,
-                                    animateRotation = animatePfpShape,
-                                    modifier = Modifier
-                                        .size(pfpSizeDp)
-                                        .onGloballyPositioned { coordinates ->
-                                             val root = coordinates.findRootCoordinates()
-                                             val rootSize = root.size
-                                             if (rootSize.width > 0 && rootSize.height > 0) {
-                                                 val pos = coordinates.positionInRoot()
-                                                 val cx = (pos.x + coordinates.size.width / 2f) / rootSize.width.toFloat()
-                                                 val cy = (pos.y + coordinates.size.height / 2f) / rootSize.height.toFloat()
-                                                 pfpTransformOrigin = TransformOrigin(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f))
-                                             }
+                            Box(
+                                modifier = if (isFullWidthSquare) {
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .layout { measurable, constraints ->
+                                            val extraPx = 32.dp.roundToPx()
+                                            val targetWidth = constraints.maxWidth + extraPx
+                                            val placeable = measurable.measure(
+                                                constraints.copy(
+                                                    minWidth = targetWidth,
+                                                    maxWidth = targetWidth,
+                                                    minHeight = targetWidth,
+                                                    maxHeight = targetWidth
+                                                )
+                                            )
+                                            layout(constraints.maxWidth, targetWidth) {
+                                                placeable.place(-16.dp.roundToPx(), 0)
+                                            }
                                         }
-                                        .clickable {
-                                             showPfpPreview = true
-                                        }
+                                } else {
+                                    Modifier.size(400.dp)
+                                },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!isFullWidthSquare) {
+                                    Box(modifier = Modifier.size((pfpSizeDp * 1.35f).coerceAtMost(420.dp)).background(brush = Brush.radialGradient(colors = listOf(avatarGlowColor.copy(alpha = 0.45f), Color.Transparent))).blur(60.dp))
+                                }
+                                CompositionLocalProvider(
+                                    com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
                                 ) {
-                                    RivoAvatar(
-                                        name = displayName,
-                                        photoUri = contact?.photoUri,
-                                        forcePersonIcon = true,
-                                        modifier = Modifier.fillMaxSize(),
-                                        shape = androidx.compose.ui.graphics.RectangleShape
-                                    )
+                                    RotatingPfpShapeContainer(
+                                        shapeKey = pfpShapeSetting,
+                                        shape = pfpShape,
+                                        animateRotation = animatePfpShape,
+                                        modifier = (if (isFullWidthSquare) Modifier.fillMaxSize() else Modifier.size(pfpSizeDp))
+                                            .onGloballyPositioned { coordinates ->
+                                                val root = coordinates.findRootCoordinates()
+                                                val rootSize = root.size
+                                                if (rootSize.width > 0 && rootSize.height > 0) {
+                                                    val pos = coordinates.positionInRoot()
+                                                    val cx = (pos.x + coordinates.size.width / 2f) / rootSize.width.toFloat()
+                                                    val cy = (pos.y + coordinates.size.height / 2f) / rootSize.height.toFloat()
+                                                    pfpTransformOrigin = TransformOrigin(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f))
+                                                }
+                                            }
+                                            .clickable {
+                                                showPfpPreview = true
+                                            }
+                                    ) {
+                                        RivoAvatar(
+                                            name = displayName,
+                                            photoUri = contact?.photoUri,
+                                            forcePersonIcon = true,
+                                            modifier = Modifier.fillMaxSize(),
+                                            shape = androidx.compose.ui.graphics.RectangleShape
+                                        )
+                                    }
                                 }
                                 Surface(
                                     onClick = { showBackgroundPfpChoiceDialog = true },
@@ -1485,7 +1664,12 @@ fun ContactDetailsScreen(
                                     }
                                 }
                             }
-                            Text(text = displayName, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                            val contactNameColor = if (hasCustomBg) {
+                                if (isCustomBgBright) Color(0xFF1C1B1F) else Color.White
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                            Text(text = displayName, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = contactNameColor)
                         }
                     }
                 }
@@ -1712,7 +1896,7 @@ fun ContactDetailsScreen(
                     "contact_info" -> {
                         if (showContactInfo) {
                             item {
-                                RivoExpressiveCard(title = "Contact Info", icon = Icons.Default.Info) {
+                                RivoExpressiveCard(title = "Contact Info", icon = Icons.Default.Info, containerColor = cardBg) {
                                     if (contact != null) {
                                         contactPhoneNumbers.forEachIndexed { index, number ->
                                             val isPrimary = contactDefaultNumber == number
@@ -2348,7 +2532,7 @@ fun ContactDetailsScreen(
                     "social" -> {
                         if (showSocial && hasAnySocialApp) {
                             item {
-                                RivoExpressiveCard(title = "Social", icon = Icons.Default.Share) {
+                                RivoExpressiveCard(title = "Social", icon = Icons.Default.Share, containerColor = cardBg) {
                                     val socialScrollState = rememberScrollState()
                                     val isScrollable = socialScrollState.maxValue > 0
                                     Box(modifier = Modifier.fillMaxWidth()) {
@@ -2480,6 +2664,7 @@ fun ContactDetailsScreen(
                                 RivoExpressiveCard(
                                     title = "Description (Synced Notes)",
                                     icon = Icons.Default.Description,
+                                    containerColor = cardBg,
                                     trailingContent = {
                                         if (contact != null) {
                                             Box {
@@ -2725,7 +2910,7 @@ fun ContactDetailsScreen(
                                     mutableStateOf(currentNote.lines().size > 5)
                                 }
 
-                                RivoExpressiveCard(title = "Note (Phone Only)", icon = Icons.Default.Note) {
+                                RivoExpressiveCard(title = "Note (Phone Only)", icon = Icons.Default.Note, containerColor = cardBg) {
                                     if (currentNote.isNotBlank()) {
                                         // Inline preview with selectable text and clickable links
                                         val annotated = buildClickableAnnotatedString(currentNote)
@@ -2802,7 +2987,7 @@ fun ContactDetailsScreen(
                     "events" -> {
                         if (showEvents && contact != null && (contact.events.isNotEmpty() || contact.addresses.isNotEmpty())) {
                             item {
-                                RivoExpressiveCard(title = "Events & More", icon = Icons.Default.Event) {
+                                RivoExpressiveCard(title = "Events & More", icon = Icons.Default.Event, containerColor = cardBg) {
                                     contact.events.forEachIndexed { index, event ->
                                         val isBirthday = event.type == ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY
                                         RivoListItem(headline = event.date, supporting = event.label ?: if (isBirthday) "Birthday" else "Event", leadingIcon = if (isBirthday) Icons.Outlined.Cake else Icons.Outlined.Event, onClick = {})
@@ -2830,6 +3015,7 @@ fun ContactDetailsScreen(
                                 RivoExpressiveCard(
                                     title = "Recent Activity",
                                     icon = Icons.Default.History,
+                                    containerColor = cardBg,
                                     trailingContent = {
                                         val targetNum = contactLogs.firstOrNull()?.number ?: displayPhone
                                         if (targetNum.isNotBlank() && targetNum != "Unknown") {
@@ -2896,7 +3082,7 @@ fun ContactDetailsScreen(
                     "choose_sim" -> {
                         if (showChooseSim) {
                             item {
-                                RivoExpressiveCard(title = "Choose Sim", icon = Icons.Default.SimCard) {
+                                RivoExpressiveCard(title = "Choose Sim", icon = Icons.Default.SimCard, containerColor = cardBg) {
                                     RivoListItem(
                                         headline = simChoiceLabel(contactSimChoice),
                                         supporting = "Sim used to call this contact",
@@ -2932,7 +3118,7 @@ fun ContactDetailsScreen(
                                     (contactMediaPath != null)
                                 val customSupporting = if (contactMediaPath != null) "Custom media background configured" else if (isCustomized) "Custom background & PFP configured" else "According to Settings (Default)"
 
-                                RivoExpressiveCard(title = "Background And Contact PFP Customisation", icon = Icons.Default.Wallpaper) {
+                                RivoExpressiveCard(title = "Background And Contact PFP Customisation", icon = Icons.Default.Wallpaper, containerColor = cardBg) {
                                     RivoListItem(
                                         headline = "Background And Contact PFP Customisation",
                                         supporting = customSupporting,
@@ -2950,7 +3136,7 @@ fun ContactDetailsScreen(
                     "ringtone" -> {
                         if (showRingtone && contact != null) {
                             item {
-                                RivoExpressiveCard(title = "Ringtone", icon = Icons.Default.MusicNote) {
+                                RivoExpressiveCard(title = "Ringtone", icon = Icons.Default.MusicNote, containerColor = cardBg) {
                                     RivoListItem(
                                         headline = contactRingtoneLabel,
                                         supporting = "Ringtone for calls from this contact",
@@ -2968,7 +3154,7 @@ fun ContactDetailsScreen(
                     "choose_default_number" -> {
                         if (showChooseDefaultNumber && contact != null && contactPhoneNumbers.size > 1) {
                             item {
-                                RivoExpressiveCard(title = "Choose Default Number", icon = Icons.Default.Numbers) {
+                                RivoExpressiveCard(title = "Choose Default Number", icon = Icons.Default.Numbers, containerColor = cardBg) {
                                     RivoListItem(
                                         headline = contactDefaultNumber ?: "Ask Every Time",
                                         supporting = "Number used when calling this contact",
@@ -2987,7 +3173,7 @@ fun ContactDetailsScreen(
                     "saved_in" -> {
                         if (showSavedIn && contact != null && contact.sourceAccounts.isNotEmpty()) {
                             item {
-                                RivoExpressiveCard(title = "Saved In", icon = Icons.Default.Storage) {
+                                RivoExpressiveCard(title = "Saved In", icon = Icons.Default.Storage, containerColor = cardBg) {
                                     contact.sourceAccounts.forEachIndexed { index, source ->
                                         val icon = when {
                                             source.startsWith("SIM", ignoreCase = true) -> Icons.Default.SimCard
@@ -3008,7 +3194,7 @@ fun ContactDetailsScreen(
                     "contact_info_settings" -> {
                         if (showContactInfoSettings) {
                             item {
-                                RivoExpressiveCard {
+                                RivoExpressiveCard(containerColor = cardBg) {
                                     RivoListItem(
                                         headline = "Contact Info Settings",
                                         supporting = "Customize contact display, profile picture size, shape, and element order",

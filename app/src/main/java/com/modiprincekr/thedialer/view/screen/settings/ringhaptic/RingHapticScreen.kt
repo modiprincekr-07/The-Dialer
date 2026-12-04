@@ -60,7 +60,7 @@ fun RingHapticScreen(
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_RING_HAPTIC_FORCE_TOUCH_ROUTING, false))
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -71,7 +71,7 @@ fun RingHapticScreen(
             )
         },
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Column(
             modifier = Modifier
                 .fillMaxSize()

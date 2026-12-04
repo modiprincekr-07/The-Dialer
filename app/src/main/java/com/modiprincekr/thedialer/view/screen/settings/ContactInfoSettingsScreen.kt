@@ -3,6 +3,7 @@ package com.modiprincekr.thedialer.view.screen.settings
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -24,8 +25,11 @@ import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.FilterNone
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Panorama
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
@@ -41,8 +45,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.modiprincekr.thedialer.controller.util.BackgroundMediaManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.components.CustomBackgroundEditorDialog
+import com.modiprincekr.thedialer.view.components.CustomBackgroundOptionsPopup
+import com.modiprincekr.thedialer.view.components.CustomBackgroundTarget
 import com.modiprincekr.thedialer.view.screen.settings.CardDivider
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
@@ -92,7 +103,9 @@ fun ContactInfoSettingsScreen(
     highlightKey: String? = null
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs = koinInject<PreferenceManager>()
+    val settingsVer by prefs.settingsChanged.collectAsState()
     var highlightedKey by remember { mutableStateOf(highlightKey) }
 
     var contactsLauncherIconEnabled by remember {
@@ -111,8 +124,8 @@ fun ContactInfoSettingsScreen(
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_HIDE_DUPLICATE_NUMBERS_IN_CONTACT, true))
     }
 
-    var contactInfoPfpSize by remember {
-        mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_PFP_SIZE, 0.60f).coerceIn(0.10f, 1.0f))
+    var contactInfoPfpSize by remember(settingsVer) {
+        mutableFloatStateOf(prefs.getContactInfoPfpSize())
     }
     var contactInfoPfpShape by remember {
         mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE, "circle") ?: "circle")
@@ -121,6 +134,17 @@ fun ContactInfoSettingsScreen(
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, true))
     }
     var showPfpShapeDialog by remember { mutableStateOf(false) }
+
+    var headerBgType by remember(settingsVer) {
+        mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACT_HEADER_BG_TYPE, "none") ?: "none")
+    }
+    var infoBgType by remember(settingsVer) {
+        mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACT_INFO_BG_TYPE, "none") ?: "none")
+    }
+    var showHeaderOptionsPopup by remember { mutableStateOf(false) }
+    var headerEditorMediaState by remember { mutableStateOf<Triple<File, Boolean, String>?>(null) }
+    var showInfoBgOptionsPopup by remember { mutableStateOf(false) }
+    var infoEditorMediaState by remember { mutableStateOf<Triple<File, Boolean, String>?>(null) }
 
     var showContactInfoElementsDialog by remember { mutableStateOf(false) }
     var contactInfoShowQuickActions        by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_SHOW_QUICK_ACTIONS, true)) }
@@ -446,7 +470,7 @@ fun ContactInfoSettingsScreen(
         )
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -456,7 +480,7 @@ fun ContactInfoSettingsScreen(
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -558,7 +582,7 @@ fun ContactInfoSettingsScreen(
                                 value = contactInfoPfpSize,
                                 onValueChange = {
                                     contactInfoPfpSize = it
-                                    prefs.setFloat(PreferenceManager.KEY_CONTACT_INFO_PFP_SIZE, it)
+                                    prefs.setContactInfoPfpSize(it)
                                 },
                                 valueRange = 0.10f..1.0f,
                                 steps = 17,
@@ -588,6 +612,45 @@ fun ContactInfoSettingsScreen(
                                 animateShapeRotation = it
                                 prefs.setBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, it)
                             }
+                        )
+                        CardDivider()
+                        val isCustomBgOn = infoBgType != "none"
+                        val headerBgLabel = when {
+                            isCustomBgOn -> "Disabled while Custom Background is active"
+                            headerBgType == "wallpaper" -> "Device Wallpaper"
+                            headerBgType == "picture" -> "Custom Photo"
+                            headerBgType == "video" -> "Custom Video"
+                            else -> "None (Blurred Photo)"
+                        }
+                        RivoListItem(
+                            headline = "Custom Header",
+                            supporting = if (isCustomBgOn) "Disabled (entire page uses Custom Background)" else "Header banner behind PFP: $headerBgLabel",
+                            leadingIcon = Icons.Outlined.Panorama,
+                            iconContainerColor = if (isCustomBgOn) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f) else Color(0xFF009688),
+                            trailingIcon = if (isCustomBgOn) null else Icons.Default.ChevronRight,
+                            modifier = (if (isCustomBgOn) Modifier.alpha(0.38f) else Modifier)
+                                .settingsSearchHighlight("contact_header_bg", highlightedKey) { highlightedKey = null },
+                            onClick = {
+                                if (!isCustomBgOn) {
+                                    showHeaderOptionsPopup = true
+                                }
+                            }
+                        )
+                        CardDivider()
+                        val infoBgLabel = when (infoBgType) {
+                            "wallpaper" -> "Device Wallpaper"
+                            "picture" -> "Custom Photo"
+                            "video" -> "Custom Video"
+                            else -> "None (Default Theme)"
+                        }
+                        RivoListItem(
+                            headline = "Custom Background",
+                            supporting = "Entire Contact Info page: $infoBgLabel",
+                            leadingIcon = Icons.Outlined.Wallpaper,
+                            iconContainerColor = Color(0xFFE91E63),
+                            trailingIcon = Icons.Default.ChevronRight,
+                            modifier = Modifier.settingsSearchHighlight("contact_info_bg", highlightedKey) { highlightedKey = null },
+                            onClick = { showInfoBgOptionsPopup = true }
                         )
                     }
                 }
@@ -715,6 +778,128 @@ fun ContactInfoSettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showContactsAppIconDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    // ── Custom Header Options Popup ──
+    if (showHeaderOptionsPopup) {
+        CustomBackgroundOptionsPopup(
+            target = CustomBackgroundTarget.CONTACT_HEADER,
+            currentType = headerBgType,
+            dialogTitle = "Choose Custom Header",
+            dialogSubtitle = "Personalise the contact header banner behind the PFP",
+            noneSubtitle = "Default blurred contact photo",
+            onDismiss = { showHeaderOptionsPopup = false },
+            onSelectNone = {
+                headerBgType = "none"
+                prefs.setString(PreferenceManager.KEY_CONTACT_HEADER_BG_TYPE, "none")
+                prefs.setString(PreferenceManager.KEY_CONTACT_HEADER_BG_PATH, "")
+                BackgroundMediaManager.pruneOrphanedBackgrounds(context, prefs)
+                Toast.makeText(context, "Default header restored", Toast.LENGTH_SHORT).show()
+                showHeaderOptionsPopup = false
+            },
+            onSelectWallpaper = {
+                headerBgType = "wallpaper"
+                prefs.setString(PreferenceManager.KEY_CONTACT_HEADER_BG_TYPE, "wallpaper")
+                prefs.setString(PreferenceManager.KEY_CONTACT_HEADER_BG_PATH, "")
+                BackgroundMediaManager.pruneOrphanedBackgrounds(context, prefs)
+                Toast.makeText(context, "Current device wallpaper applied", Toast.LENGTH_SHORT).show()
+                showHeaderOptionsPopup = false
+            },
+            onOpenEditor = { file, isVideo, type ->
+                headerEditorMediaState = Triple(file, isVideo, type)
+                showHeaderOptionsPopup = false
+            }
+        )
+    }
+
+    // ── Custom Header Editor Dialog ──
+    headerEditorMediaState?.let { (file, isVideo, type) ->
+        CustomBackgroundEditorDialog(
+            target = CustomBackgroundTarget.CONTACT_HEADER,
+            mediaFile = file,
+            isVideo = isVideo,
+            bgType = type,
+            prefixOverride = "contact_header",
+            initialZoom = prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_ZOOM, 1f),
+            initialPanX = prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_PAN_X, 0f),
+            initialPanY = prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_PAN_Y, 0f),
+            initialDim = prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_DIM, 0f),
+            initialBlur = prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_BLUR, 0f),
+            initialVideoSpeed = prefs.getFloat(PreferenceManager.KEY_CONTACT_HEADER_BG_VIDEO_SPEED, 1.0f),
+            onDismiss = {
+                scope.launch(Dispatchers.IO) {
+                    BackgroundMediaManager.cleanupFileIfInCache(context, file)
+                }
+                headerEditorMediaState = null
+            },
+            onSaveSuccess = {
+                headerBgType = type
+                headerEditorMediaState = null
+                BackgroundMediaManager.autoCleanInBackground(context, prefs)
+                Toast.makeText(context, "Custom header saved", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    // ── Custom Page Background Options Popup ──
+    if (showInfoBgOptionsPopup) {
+        CustomBackgroundOptionsPopup(
+            target = CustomBackgroundTarget.CONTACT_INFO,
+            currentType = infoBgType,
+            dialogTitle = "Choose Contact Info Background",
+            dialogSubtitle = "Personalise the entire Contact Info screen",
+            noneSubtitle = "Default solid theme",
+            onDismiss = { showInfoBgOptionsPopup = false },
+            onSelectNone = {
+                infoBgType = "none"
+                prefs.setString(PreferenceManager.KEY_CONTACT_INFO_BG_TYPE, "none")
+                prefs.setString(PreferenceManager.KEY_CONTACT_INFO_BG_PATH, "")
+                BackgroundMediaManager.pruneOrphanedBackgrounds(context, prefs)
+                Toast.makeText(context, "Default background restored", Toast.LENGTH_SHORT).show()
+                showInfoBgOptionsPopup = false
+            },
+            onSelectWallpaper = {
+                infoBgType = "wallpaper"
+                prefs.setString(PreferenceManager.KEY_CONTACT_INFO_BG_TYPE, "wallpaper")
+                prefs.setString(PreferenceManager.KEY_CONTACT_INFO_BG_PATH, "")
+                BackgroundMediaManager.pruneOrphanedBackgrounds(context, prefs)
+                Toast.makeText(context, "Current device wallpaper applied", Toast.LENGTH_SHORT).show()
+                showInfoBgOptionsPopup = false
+            },
+            onOpenEditor = { file, isVideo, type ->
+                infoEditorMediaState = Triple(file, isVideo, type)
+                showInfoBgOptionsPopup = false
+            }
+        )
+    }
+
+    // ── Custom Page Background Editor Dialog ──
+    infoEditorMediaState?.let { (file, isVideo, type) ->
+        CustomBackgroundEditorDialog(
+            target = CustomBackgroundTarget.CONTACT_INFO,
+            mediaFile = file,
+            isVideo = isVideo,
+            bgType = type,
+            prefixOverride = "contact_info",
+            initialZoom = prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_ZOOM, 1f),
+            initialPanX = prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_PAN_X, 0f),
+            initialPanY = prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_PAN_Y, 0f),
+            initialDim = prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_DIM, 0f),
+            initialBlur = prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_BLUR, 0f),
+            initialVideoSpeed = prefs.getFloat(PreferenceManager.KEY_CONTACT_INFO_BG_VIDEO_SPEED, 1.0f),
+            onDismiss = {
+                scope.launch(Dispatchers.IO) {
+                    BackgroundMediaManager.cleanupFileIfInCache(context, file)
+                }
+                infoEditorMediaState = null
+            },
+            onSaveSuccess = {
+                infoBgType = type
+                infoEditorMediaState = null
+                BackgroundMediaManager.autoCleanInBackground(context, prefs)
+                Toast.makeText(context, "Contact Info background saved", Toast.LENGTH_SHORT).show()
             }
         )
     }

@@ -74,7 +74,7 @@ fun BlockedSmsScreen(navigator: DestinationsNavigator) {
 
     val canUseSystem = remember(context) { BlockedNumbersManager.canUseSystemBlockList(context) }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -98,7 +98,7 @@ fun BlockedSmsScreen(navigator: DestinationsNavigator) {
         },
         containerColor = MaterialTheme.colorScheme.surface
     ) { paddingValues ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), paddingValues.calculateBottomPadding())
 
         LazyColumn(
             modifier = Modifier

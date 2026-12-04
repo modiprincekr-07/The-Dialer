@@ -56,7 +56,7 @@ fun SoundVibrationScreen(navigator: DestinationsNavigator, highlightKey: String?
     }
     var showToneStyleDialog by remember { mutableStateOf(false) }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -66,7 +66,7 @@ fun SoundVibrationScreen(navigator: DestinationsNavigator, highlightKey: String?
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Column(
             modifier = Modifier
                 .fillMaxSize()

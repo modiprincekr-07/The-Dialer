@@ -308,6 +308,15 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
+        val avatarConfig = com.modiprincekr.thedialer.view.components.rememberAvatarDisplayConfig(
+            prefs,
+            settingsVer,
+            PreferenceManager.KEY_FAVORITES_PFP_SHAPE,
+            PreferenceManager.KEY_FAVORITES_PFP_SHAPE_ANIMATE
+        )
+        CompositionLocalProvider(
+            com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides avatarConfig
+        ) {
         Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (favorites.isEmpty()) {
@@ -528,7 +537,8 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
                     }
                 }
             }
-    }
+        }
+        }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -833,7 +843,6 @@ private fun FavoriteContactCard(
                         ExpressiveAvatar(
                             name = contact.name,
                             photoUri = contact.photoUri,
-                            pfpScreen = "contacts",
                             size = 48.dp,
                             modifier = Modifier.fillMaxSize()
                         )

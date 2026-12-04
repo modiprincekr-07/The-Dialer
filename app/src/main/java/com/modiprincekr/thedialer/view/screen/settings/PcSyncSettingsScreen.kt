@@ -93,7 +93,7 @@ fun PcSyncSettingsScreen(navigator: DestinationsNavigator, highlightKey: String?
     val connectedDevice by syncManager.connectedDeviceName.collectAsState()
     val lastSyncTime by syncManager.lastSyncTimestamp.collectAsState()
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -103,7 +103,7 @@ fun PcSyncSettingsScreen(navigator: DestinationsNavigator, highlightKey: String?
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Column(
             modifier = Modifier
                 .fillMaxSize()

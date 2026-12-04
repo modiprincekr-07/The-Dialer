@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.RoundedPolygon
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
 import com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes
 import com.modiprincekr.thedialer.view.theme.expressive.toPfpShape
 
@@ -52,7 +53,7 @@ object IconShapeHelper {
     }
 
     fun labelFor(key: String): String =
-        allShapes.firstOrNull { it.key == key }?.label ?: "Rounded Square"
+        allShapes.firstOrNull { it.key == key }?.label ?: IconShapeRegistry.getDisplayLabel(key)
 
     fun resolveShape(shapeKey: String, containerSize: Dp): Shape {
         return when (shapeKey) {
@@ -62,7 +63,13 @@ object IconShapeHelper {
             PreferenceManager.ICON_SHAPE_PEBBLE -> pebbleShape
             PreferenceManager.ICON_SHAPE_HEXAGON -> hexagonShape
             PreferenceManager.ICON_SHAPE_CLOVER -> cloverShape
-            else -> RoundedCornerShape((containerSize.value * 0.28f).dp)
+            PreferenceManager.ICON_SHAPE_ROUNDED_SQUARE, IconShapeRegistry.KEY_DEFAULT ->
+                RoundedCornerShape((containerSize.value * 0.28f).dp)
+            else -> IconShapeRegistry.resolveShape(
+                shapeKey,
+                RoundedCornerShape((containerSize.value * 0.28f).dp),
+                0.dp
+            )
         }
     }
 

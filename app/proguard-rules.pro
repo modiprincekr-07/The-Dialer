@@ -1,48 +1,79 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# ProGuard / R8 Rules for The Dialer
 
-# Preserve debugging stack traces
+# 1. Preserve Source file and Line numbers for readable stack traces in crash logs
 -keepattributes SourceFile,LineNumberTable
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Kotlinx Serialization
+# 2. Kotlinx Serialization & Gson
 -dontnote kotlinx.serialization.SerializationKt
 -keepclassmembers class * {
-    Companion();
+    @kotlinx.serialization.Serializable <fields>;
+}
+-keepclassmembers class * {
+    *** Companion;
+}
+-keepclasseswithmembers class * {
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class *
 -keepclassmembers @kotlinx.serialization.Serializable class * {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep class com.modiprincekr.thedialer.modal.** { *; }
+-keepclassmembers class com.modiprincekr.thedialer.modal.** { *; }
+-keep class com.modiprincekr.thedialer.controller.util.BackupManager** { *; }
+-keepclassmembers class com.modiprincekr.thedialer.controller.util.BackupManager** { *; }
+-keep class com.google.gson.** { *; }
 
-# The Dialer Data Models & Repositories
--keep class com.modiprincekr.thedialer.modal.data.** { *; }
--keep class com.modiprincekr.thedialer.modal.repository.** { *; }
--keep class com.modiprincekr.thedialer.modal.interface.** { *; }
-
-# Compose Destinations
--keep class com.ramcosta.composedestinations.** { *; }
--keep interface com.ramcosta.composedestinations.** { *; }
-
-# Koin Dependency Injection
+# 3. Koin Dependency Injection
+-keep class * extends androidx.lifecycle.ViewModel {
+    <init>(...);
+}
+-keep class com.modiprincekr.thedialer.controller.**ViewModel { *; }
+-keep class com.modiprincekr.thedialer.controller.util.PreferenceManager { *; }
+-keep class com.modiprincekr.thedialer.controller.util.PcBluetoothSyncManager { *; }
+-keep class io.insertkoin.** { *; }
 -keep class * extends org.koin.core.module.Module { *; }
 -keep class org.koin.** { *; }
 -dontwarn org.koin.**
 
-# Coil Image Loading
+# 4. Compose Destinations
+-keep class * implements com.ramcosta.composedestinations.** { *; }
+-keep interface com.ramcosta.composedestinations.** { *; }
+-keep @com.ramcosta.composedestinations.annotation.** class * { *; }
+-keep class com.ramcosta.composedestinations.** { *; }
+-keep class **.destinations.** { *; }
+-keep class **.NavGraphs { *; }
+-keep class com.modiprincekr.thedialer.view.theme.**TransitionStyle { *; }
+
+# 5. Telecom, Call Recording, Shizuku, Root & Network Switcher
+-keep class com.coolappstore.evercallrecorder.** { *; }
+-keep class com.coolappstore.everdialer.** { *; }
+-keep class com.supernova.networkswitch.** { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class com.topjohnwu.superuser.** { *; }
+-keep class * implements android.os.Parcelable { *; }
+-keep public class * extends android.telecom.InCallService { *; }
+-keep public class * extends android.telecom.ConnectionService { *; }
+-keep public class * extends android.app.Service { *; }
+-keep public class * extends android.content.BroadcastReceiver { *; }
+-keep public class * extends android.service.notification.NotificationListenerService { *; }
+-keep public class * extends android.service.quicksettings.TileService { *; }
+
+# 6. Third Party Libraries & Hidden APIs
 -keep class coil.** { *; }
 -dontwarn coil.**
-
-# Media3 / ExoPlayer
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
-
-# Coroutines
+-keep class com.google.zxing.** { *; }
+-keep class com.mikepenz.aboutlibraries.** { *; }
+-keep class com.google.i18n.phonenumbers.** { *; }
+-dontwarn androidx.biometric.**
 -dontwarn kotlinx.coroutines.**
-
-# R8 rules for hidden telephony APIs used by networkswitch
 -dontwarn android.os.ServiceManager
--dontwarn com.android.internal.telephony.**
--keep class com.supernova.networkswitch.** { *; }
+-dontwarn com.android.internal.**
+-dontwarn android.telephony.**
+-dontwarn rikka.shizuku.**
+-dontwarn com.topjohnwu.superuser.**
+-dontwarn com.mikepenz.aboutlibraries.**
+-dontwarn org.bouncycastle.**

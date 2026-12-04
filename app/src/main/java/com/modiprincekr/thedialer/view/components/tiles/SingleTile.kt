@@ -195,7 +195,7 @@ fun SingleTile(
                                 )
                             else Modifier
                         ),
-                    shape              = com.modiprincekr.thedialer.view.components.IconShapeHelper.resolveShape(iconShapeKey, 48.dp)
+                    shape              = if (icon == null) CircleShape else com.modiprincekr.thedialer.view.components.IconShapeHelper.resolveShape(iconShapeKey, 48.dp)
                 )
             }
 

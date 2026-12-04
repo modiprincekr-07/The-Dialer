@@ -97,7 +97,7 @@ fun HardwareButtonsScreen(navigator: DestinationsNavigator, highlightKey: String
     fun labelForPower(key: String): String =
         powerButtonOptions.firstOrNull { it.key == key }?.label ?: "System default"
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -107,7 +107,7 @@ fun HardwareButtonsScreen(navigator: DestinationsNavigator, highlightKey: String
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Column(
             modifier = Modifier
                 .fillMaxSize()

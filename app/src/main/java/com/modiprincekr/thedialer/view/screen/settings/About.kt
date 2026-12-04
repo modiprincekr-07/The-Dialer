@@ -146,7 +146,7 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
     )
     LaunchedEffect(Unit) { visible = true }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -156,7 +156,7 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Column(
             modifier = Modifier
                 .fillMaxSize()

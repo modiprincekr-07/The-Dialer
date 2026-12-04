@@ -81,27 +81,58 @@ fun ExpressiveAvatar(
     val prefs = koinInject<PreferenceManager>()
     val settingsState by prefs.settingsChanged.collectAsState()
 
+    val localConfig = LocalAvatarDisplayConfig.current
     val resolvedScreenKey = pfpScreen ?: LocalPfpScreen.current
-    val activeShapeKey = shapeKey ?: remember(settingsState, resolvedScreenKey) {
-        if (!resolvedScreenKey.isNullOrBlank()) prefs.getPfpShapeForScreen(resolvedScreenKey)
+    val rawShapeKey = shapeKey ?: remember(settingsState, resolvedScreenKey, localConfig) {
+        if (localConfig != null) localConfig.pfpShapeKey
+        else if (!resolvedScreenKey.isNullOrBlank()) prefs.getPfpShapeForScreen(resolvedScreenKey)
         else prefs.getSelectedPfpShape()
     }
+    val parsedShapeKeys = remember(rawShapeKey) {
+        PfpShapeRegistry.parseShapeKeys(rawShapeKey)
+    }
+    val activeShapeKey = remember(parsedShapeKeys, name, photoUri) {
+        if (parsedShapeKeys.size <= 1) {
+            parsedShapeKeys.firstOrNull() ?: "circle"
+        } else {
+            val hashKey = if (name.trim().isNotEmpty()) name else (photoUri ?: "unknown_caller")
+            val idx = abs(hashKey.hashCode()) % parsedShapeKeys.size
+            parsedShapeKeys[idx]
+        }
+    }
     val disableRotation = LocalDisableAvatarRotation.current
-    val allowAnimation = if (disableRotation) false else (animateRotation ?: remember(settingsState) { prefs.isAnimatePfpShapeRotation() })
+    val allowAnimation = if (disableRotation) false else (animateRotation ?: (localConfig?.animatePfpShape ?: remember(settingsState) { prefs.isAnimatePfpShapeRotation() }))
     val isExpressive = PfpShapeRegistry.isExpressive(activeShapeKey) && activeShapeKey != "circle" && activeShapeKey != "square"
 
-    val effectiveShape = remember(activeShapeKey, size) {
+    val shapePrefForScreen = remember(resolvedScreenKey) {
+        when (resolvedScreenKey) {
+            "calls" -> PreferenceManager.KEY_CALL_LOGS_PFP_SHAPE
+            "contacts" -> PreferenceManager.KEY_CONTACTS_PFP_SHAPE
+            "messages" -> PreferenceManager.KEY_SMS_PFP_SHAPE
+            "calling_ui" -> PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE
+            else -> null
+        }
+    }
+    val pfpInnerScale = remember(settingsState, shapePrefForScreen, shapeKey) {
+        if (shapeKey != null) 1.0f else prefs.getPfpSizeScale(shapePrefForScreen)
+    }
+    val pfpOuterScale = remember(settingsState, shapePrefForScreen, shapeKey) {
+        if (shapeKey != null) 1.0f else prefs.getPfpBgShapeScale(shapePrefForScreen)
+    }
+    val effectiveOuterSize = remember(size, pfpOuterScale) {
+        (size.value * pfpOuterScale).coerceIn(16f, 260f).dp
+    }
+
+    val effectiveShape = remember(activeShapeKey, effectiveOuterSize) {
         when (activeShapeKey) {
             "circle" -> CircleShape
-            "square" -> RoundedCornerShape((size.value * 0.35f).coerceIn(8f, 28f).dp)
+            "square" -> RoundedCornerShape((effectiveOuterSize.value * 0.35f).coerceIn(8f, 28f).dp)
             else -> PfpShapeRegistry.getShape(activeShapeKey)
         }
     }
 
     val rotationAngleProvider = LocalPfpRotationAngle.current
     val shouldAnimate = allowAnimation && isExpressive
-
-    val localConfig = LocalAvatarDisplayConfig.current
 
     val showPicture: Boolean
     val showFirstLetter: Boolean
@@ -191,8 +222,8 @@ fun ExpressiveAvatar(
         else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
     }
 
-    val letterFontSize = (size.value * 0.40f).coerceIn(14f, 72f).sp
-    val iconSize       = (size.value * 0.55f).coerceIn(16f, 130f).dp
+    val letterFontSize = (effectiveOuterSize.value * 0.40f * pfpInnerScale).coerceIn(10f, 84f).sp
+    val iconSize       = (effectiveOuterSize.value * 0.55f * pfpInnerScale).coerceIn(12f, 150f).dp
 
     @Composable
     fun AvatarInnerContent() {
@@ -240,7 +271,7 @@ fun ExpressiveAvatar(
     if (shouldAnimate) {
         Box(
             modifier = modifier
-                .size(size)
+                .size(effectiveOuterSize)
                 .graphicsLayer {
                     rotationZ = rotationAngleProvider()
                     this.shape = effectiveShape
@@ -266,7 +297,7 @@ fun ExpressiveAvatar(
     } else {
         Box(
             modifier = modifier
-                .size(size)
+                .size(effectiveOuterSize)
                 .clip(effectiveShape)
                 .background(backgroundColor)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),

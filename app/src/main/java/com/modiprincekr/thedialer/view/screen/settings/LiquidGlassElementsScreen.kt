@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
 import com.modiprincekr.thedialer.liquidglass.effects.*
 import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
@@ -33,6 +34,7 @@ import com.modiprincekr.thedialer.view.components.performAppHaptic
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
+import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
@@ -70,8 +72,8 @@ private val LG_ELEMENTS = listOf(
     ),
     EffectElement(
         key = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
-        headline = "Dialpad Call Button",
-        supporting = "Apply liquid glass to the call button on the dialpad",
+        headline = "Dialpad Number Button",
+        supporting = "Apply liquid glass to the number buttons on the dialpad",
         icon = Icons.Outlined.Dialpad,
         iconColor = Color(0xFF4CAF50)
     ),
@@ -108,8 +110,8 @@ private val BLUR_ELEMENTS = listOf(
     ),
     EffectElement(
         key = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON,
-        headline = "Dialpad Call Button",
-        supporting = "Apply blur to the call button on the dialpad",
+        headline = "Dialpad Number Button",
+        supporting = "Apply blur to the number buttons on the dialpad",
         icon = Icons.Outlined.Dialpad,
         iconColor = Color(0xFF4CAF50)
     ),
@@ -127,6 +129,38 @@ private val BLUR_ELEMENTS = listOf(
         icon = Icons.Outlined.History,
         iconColor = Color(0xFFFF9800)
     ),
+)
+
+private val LG_SETTINGS_ELEMENT = EffectElement(
+    key = PreferenceManager.KEY_LG_SETTINGS_TOP_BAR,
+    headline = "Top Heading Pill",
+    supporting = "Apply liquid glass to the top heading pill in Settings instead of solid",
+    icon = Icons.Outlined.Tune,
+    iconColor = Color(0xFF607D8B)
+)
+
+private val BLUR_SETTINGS_ELEMENT = EffectElement(
+    key = PreferenceManager.KEY_BLUR_SETTINGS_TOP_BAR,
+    headline = "Top Heading Pill",
+    supporting = "Apply blur to the top heading pill in Settings instead of solid",
+    icon = Icons.Outlined.Tune,
+    iconColor = Color(0xFF607D8B)
+)
+
+private val ALL_LG_PREVIEW_ELEMENT = EffectElement(
+    key = "all_lg_elements",
+    headline = "All Elements",
+    supporting = "",
+    icon = Icons.Outlined.Lens,
+    iconColor = Color(0xFF00BCD4)
+)
+
+private val ALL_BLUR_PREVIEW_ELEMENT = EffectElement(
+    key = "all_blur_elements",
+    headline = "All Elements",
+    supporting = "",
+    icon = Icons.Outlined.BlurOn,
+    iconColor = Color(0xFF5C6BC0)
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -151,18 +185,20 @@ fun LiquidGlassElementsScreen(
     val lgStates = remember {
         LG_ELEMENTS.associate { el ->
             el.key to mutableStateOf(prefs.getBoolean(el.key, true))
-        }
+        } + (LG_SETTINGS_ELEMENT.key to mutableStateOf(prefs.getBoolean(LG_SETTINGS_ELEMENT.key, false)))
     }
     val blurStates = remember {
         BLUR_ELEMENTS.associate { el ->
             el.key to mutableStateOf(prefs.getBoolean(el.key, true))
-        }
+        } + (BLUR_SETTINGS_ELEMENT.key to mutableStateOf(prefs.getBoolean(BLUR_SETTINGS_ELEMENT.key, false)))
     }
 
     var configuringLgElement by remember { mutableStateOf<EffectElement?>(null) }
     var configuringBlurElement by remember { mutableStateOf<EffectElement?>(null) }
+    var configuringAllLg by remember { mutableStateOf(false) }
+    var configuringAllBlur by remember { mutableStateOf(false) }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -172,14 +208,16 @@ fun LiquidGlassElementsScreen(
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            padding.calculateBottomPadding()
+        )
         androidx.compose.foundation.lazy.LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding())
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp + navBarBottom)
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 12.dp, bottom = 12.dp + navBarBottom)
         ) {
 
             // ── Pill tabs on top ──────────────────────────────────────────────
@@ -263,48 +301,64 @@ fun LiquidGlassElementsScreen(
                                 onCheckedChange = { newValue ->
                                     isLgMainEnabled = newValue
                                     prefs.setBoolean(PreferenceManager.KEY_LIQUID_GLASS, newValue)
+                                    if (newValue) {
+                                        (LG_ELEMENTS + LG_SETTINGS_ELEMENT).forEach { el ->
+                                            lgStates[el.key]!!.value = true
+                                            prefs.setBoolean(el.key, true)
+                                        }
+                                    }
+                                },
+                                onArrowClick = {
+                                    configuringAllLg = true
                                 }
                             )
                         }
                     }
                 }
 
-                item(key = "lg_header") {
-                    RivoAnimatedSection(delayMs = 30L) {
-                        Text(
-                            text = "Elements",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 2.dp)
-                        )
+                val lgCategories = listOf(
+                    "Navigation & Menus" to LG_ELEMENTS.take(2),
+                    "Dialpad & Screens" to LG_ELEMENTS.drop(2),
+                    "Settings" to listOf(LG_SETTINGS_ELEMENT)
+                )
+                lgCategories.forEachIndexed { catIndex, (heading, elements) ->
+                    item(key = "lg_header_$catIndex") {
+                        RivoAnimatedSection(delayMs = 30L + catIndex * 15L) {
+                            Text(
+                                text = heading,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = rivoHeadingColor(),
+                                modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 2.dp)
+                            )
+                        }
                     }
-                }
 
-                item(key = "lg_elements") {
-                    RivoAnimatedSection(delayMs = 40L) {
-                        RivoExpressiveCard {
-                            LG_ELEMENTS.forEachIndexed { index, element ->
-                                val checked by lgStates[element.key]!!
-                                RivoSwitchListItem(
-                                    headline = element.headline,
-                                    supporting = element.supporting,
-                                    leadingIcon = element.icon,
-                                    iconContainerColor = element.iconColor,
-                                    checked = checked,
-                                    enabled = isLgMainEnabled,
-                                    onCheckedChange = { newValue ->
-                                        lgStates[element.key]!!.value = newValue
-                                        prefs.setBoolean(element.key, newValue)
-                                    },
-                                    onArrowClick = {
-                                        configuringLgElement = element
-                                    }
-                                )
-                                if (index < LG_ELEMENTS.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLgMainEnabled) 0.5f else 0.2f)
+                    item(key = "lg_card_$catIndex") {
+                        RivoAnimatedSection(delayMs = 40L + catIndex * 15L) {
+                            RivoExpressiveCard {
+                                elements.forEachIndexed { index, element ->
+                                    val checked by lgStates[element.key]!!
+                                    RivoSwitchListItem(
+                                        headline = element.headline,
+                                        supporting = element.supporting,
+                                        leadingIcon = element.icon,
+                                        iconContainerColor = element.iconColor,
+                                        checked = checked,
+                                        enabled = isLgMainEnabled,
+                                        onCheckedChange = { newValue ->
+                                            lgStates[element.key]!!.value = newValue
+                                            prefs.setBoolean(element.key, newValue)
+                                        },
+                                        onArrowClick = {
+                                            configuringLgElement = element
+                                        }
                                     )
+                                    if (index < elements.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLgMainEnabled) 0.5f else 0.2f)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -324,48 +378,64 @@ fun LiquidGlassElementsScreen(
                                 onCheckedChange = { newValue ->
                                     isBlurMainEnabled = newValue
                                     prefs.setBoolean(PreferenceManager.KEY_BLUR_EFFECTS, newValue)
+                                    if (newValue) {
+                                        (BLUR_ELEMENTS + BLUR_SETTINGS_ELEMENT).forEach { el ->
+                                            blurStates[el.key]!!.value = true
+                                            prefs.setBoolean(el.key, true)
+                                        }
+                                    }
+                                },
+                                onArrowClick = {
+                                    configuringAllBlur = true
                                 }
                             )
                         }
                     }
                 }
 
-                item(key = "blur_header") {
-                    RivoAnimatedSection(delayMs = 30L) {
-                        Text(
-                            text = "Elements",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 2.dp)
-                        )
+                val blurCategories = listOf(
+                    "Navigation & Menus" to BLUR_ELEMENTS.take(2),
+                    "Dialpad & Screens" to BLUR_ELEMENTS.drop(2),
+                    "Settings" to listOf(BLUR_SETTINGS_ELEMENT)
+                )
+                blurCategories.forEachIndexed { catIndex, (heading, elements) ->
+                    item(key = "blur_header_$catIndex") {
+                        RivoAnimatedSection(delayMs = 30L + catIndex * 15L) {
+                            Text(
+                                text = heading,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = rivoHeadingColor(),
+                                modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 2.dp)
+                            )
+                        }
                     }
-                }
 
-                item(key = "blur_elements") {
-                    RivoAnimatedSection(delayMs = 40L) {
-                        RivoExpressiveCard {
-                            BLUR_ELEMENTS.forEachIndexed { index, element ->
-                                val checked by blurStates[element.key]!!
-                                RivoSwitchListItem(
-                                    headline = element.headline,
-                                    supporting = element.supporting,
-                                    leadingIcon = element.icon,
-                                    iconContainerColor = element.iconColor,
-                                    checked = checked,
-                                    enabled = isBlurMainEnabled,
-                                    onCheckedChange = { newValue ->
-                                        blurStates[element.key]!!.value = newValue
-                                        prefs.setBoolean(element.key, newValue)
-                                    },
-                                    onArrowClick = {
-                                        configuringBlurElement = element
-                                    }
-                                )
-                                if (index < BLUR_ELEMENTS.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isBlurMainEnabled) 0.5f else 0.2f)
+                    item(key = "blur_card_$catIndex") {
+                        RivoAnimatedSection(delayMs = 40L + catIndex * 15L) {
+                            RivoExpressiveCard {
+                                elements.forEachIndexed { index, element ->
+                                    val checked by blurStates[element.key]!!
+                                    RivoSwitchListItem(
+                                        headline = element.headline,
+                                        supporting = element.supporting,
+                                        leadingIcon = element.icon,
+                                        iconContainerColor = element.iconColor,
+                                        checked = checked,
+                                        enabled = isBlurMainEnabled,
+                                        onCheckedChange = { newValue ->
+                                            blurStates[element.key]!!.value = newValue
+                                            prefs.setBoolean(element.key, newValue)
+                                        },
+                                        onArrowClick = {
+                                            configuringBlurElement = element
+                                        }
                                     )
+                                    if (index < elements.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isBlurMainEnabled) 0.5f else 0.2f)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -383,11 +453,31 @@ fun LiquidGlassElementsScreen(
         )
     }
 
+    if (configuringAllLg) {
+        LiquidGlassConfigDialog(
+            element = ALL_LG_PREVIEW_ELEMENT,
+            targetKeys = (LG_ELEMENTS + LG_SETTINGS_ELEMENT).map { it.key },
+            dialogTitle = "All Liquid Glass Effects",
+            prefs = prefs,
+            onDismiss = { configuringAllLg = false }
+        )
+    }
+
     if (configuringBlurElement != null) {
         BlurConfigDialog(
             element = configuringBlurElement!!,
             prefs = prefs,
             onDismiss = { configuringBlurElement = null }
+        )
+    }
+
+    if (configuringAllBlur) {
+        BlurConfigDialog(
+            element = ALL_BLUR_PREVIEW_ELEMENT,
+            targetKeys = (BLUR_ELEMENTS + BLUR_SETTINGS_ELEMENT).map { it.key },
+            dialogTitle = "All Blur Effects",
+            prefs = prefs,
+            onDismiss = { configuringAllBlur = false }
         )
     }
 }
@@ -406,19 +496,27 @@ private fun EffectElementPreview(
     val previewBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current.density
     val isAndroidS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val prefs: PreferenceManager = koinInject()
+    val isCircleButtons = remember {
+        prefs.getBoolean(PreferenceManager.KEY_DIALPAD_CIRCLE_BUTTONS, false)
+    }
 
-    val previewShape = remember(element.key) {
+    val previewShape = remember(element.key, isCircleButtons) {
         when {
+            element.key.contains("call_button") -> if (isCircleButtons) CircleShape else RoundedCornerShape(20.dp)
             element.key.contains("fab") || element.key.contains("dialpad_button") -> CircleShape
-            element.key.contains("nav") || element.key.contains("action") || element.key.contains("call_button") -> RoundedCornerShape(22.dp)
+            element.key.contains("settings_top_bar") -> RoundedCornerShape(percent = 50)
+            element.key.contains("nav") || element.key.contains("action") -> RoundedCornerShape(22.dp)
             else -> RoundedCornerShape(16.dp)
         }
     }
 
-    val previewSizeModifier = remember(element.key) {
+    val previewSizeModifier = remember(element.key, isCircleButtons) {
         when {
+            element.key.contains("call_button") -> if (isCircleButtons) Modifier.size(60.dp) else Modifier.size(width = 72.dp, height = 56.dp)
             element.key.contains("fab") || element.key.contains("dialpad_button") -> Modifier.size(56.dp)
-            element.key.contains("nav") || element.key.contains("action") || element.key.contains("call_button") -> Modifier.height(44.dp).fillMaxWidth(0.72f)
+            element.key.contains("settings_top_bar") -> Modifier.height(48.dp).fillMaxWidth(0.76f)
+            element.key.contains("nav") || element.key.contains("action") -> Modifier.height(44.dp).fillMaxWidth(0.72f)
             else -> Modifier.height(48.dp).fillMaxWidth(0.82f)
         }
     }
@@ -519,27 +617,49 @@ private fun EffectElementPreview(
                     .then(previewSizeModifier)
                     .then(effectModifier)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        element.icon,
-                        contentDescription = null,
-                        tint = element.iconColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    if (!element.key.contains("fab") && !element.key.contains("dialpad_button")) {
-                        Spacer(Modifier.width(8.dp))
+                if (element.key.contains("call_button")) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                         Text(
-                            text = element.headline,
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "5",
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+                        Text(
+                            text = "JKL",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            fontSize = 9.sp
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            element.icon,
+                            contentDescription = null,
+                            tint = element.iconColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        if (!element.key.contains("fab") && !element.key.contains("dialpad_button")) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = element.headline,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -551,30 +671,24 @@ private fun EffectElementPreview(
 private fun LiquidGlassConfigDialog(
     element: EffectElement,
     prefs: PreferenceManager,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    targetKeys: List<String> = listOf(element.key),
+    dialogTitle: String = "${element.headline} Glass"
 ) {
-    val initialConfig = remember(element.key) { prefs.getLiquidGlassConfig(element.key) }
-    var blurRadius by remember(element.key) { mutableFloatStateOf(initialConfig.blurRadiusDp) }
-    var refractionHeight by remember(element.key) { mutableFloatStateOf(initialConfig.refractionHeightDp) }
-    var refractionAmount by remember(element.key) { mutableFloatStateOf(initialConfig.refractionAmountDp) }
-    var saturation by remember(element.key) { mutableFloatStateOf(initialConfig.saturation) }
-    var brightness by remember(element.key) { mutableFloatStateOf(initialConfig.brightness) }
-    var chromaticAberration by remember(element.key) { mutableStateOf(initialConfig.chromaticAberration) }
-    var depthEffect by remember(element.key) { mutableStateOf(initialConfig.depthEffect) }
+    val seedKey = targetKeys.first()
+    val initialConfig = remember(element.key, targetKeys) { prefs.getLiquidGlassConfig(seedKey) }
+    var blurRadius by remember(element.key, targetKeys) { mutableFloatStateOf(initialConfig.blurRadiusDp) }
+    var refractionHeight by remember(element.key, targetKeys) { mutableFloatStateOf(initialConfig.refractionHeightDp) }
+    var refractionAmount by remember(element.key, targetKeys) { mutableFloatStateOf(initialConfig.refractionAmountDp) }
+    var saturation by remember(element.key, targetKeys) { mutableFloatStateOf(initialConfig.saturation) }
+    var brightness by remember(element.key, targetKeys) { mutableFloatStateOf(initialConfig.brightness) }
+    var chromaticAberration by remember(element.key, targetKeys) { mutableStateOf(initialConfig.chromaticAberration) }
+    var depthEffect by remember(element.key, targetKeys) { mutableStateOf(initialConfig.depthEffect) }
 
-    fun syncPrefs() {
-        prefs.setLiquidGlassConfig(
-            element.key,
-            LiquidGlassElementConfig(
-                blurRadiusDp = blurRadius,
-                refractionHeightDp = refractionHeight,
-                refractionAmountDp = refractionAmount,
-                chromaticAberration = chromaticAberration,
-                depthEffect = depthEffect,
-                saturation = saturation,
-                brightness = brightness
-            )
-        )
+    fun updateConfigs(transform: (LiquidGlassElementConfig) -> LiquidGlassElementConfig) {
+        targetKeys.forEach { key ->
+            prefs.setLiquidGlassConfig(key, transform(prefs.getLiquidGlassConfig(key)))
+        }
     }
 
     AlertDialog(
@@ -591,7 +705,7 @@ private fun LiquidGlassConfigDialog(
                     modifier = Modifier.size(24.dp)
                 )
                 Text(
-                    text = "${element.headline} Glass",
+                    text = dialogTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -635,9 +749,9 @@ private fun LiquidGlassConfigDialog(
                         value = blurRadius,
                         onValueChange = {
                             blurRadius = it
-                            syncPrefs()
+                            updateConfigs { cfg -> cfg.copy(blurRadiusDp = it) }
                         },
-                        onValueChangeFinished = { syncPrefs() },
+                        onValueChangeFinished = { updateConfigs { cfg -> cfg.copy(blurRadiusDp = blurRadius) } },
                         valueRange = 0f..32f,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -662,9 +776,9 @@ private fun LiquidGlassConfigDialog(
                         value = refractionHeight,
                         onValueChange = {
                             refractionHeight = it
-                            syncPrefs()
+                            updateConfigs { cfg -> cfg.copy(refractionHeightDp = it) }
                         },
-                        onValueChangeFinished = { syncPrefs() },
+                        onValueChangeFinished = { updateConfigs { cfg -> cfg.copy(refractionHeightDp = refractionHeight) } },
                         valueRange = 0f..60f,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -689,9 +803,9 @@ private fun LiquidGlassConfigDialog(
                         value = refractionAmount,
                         onValueChange = {
                             refractionAmount = it
-                            syncPrefs()
+                            updateConfigs { cfg -> cfg.copy(refractionAmountDp = it) }
                         },
-                        onValueChangeFinished = { syncPrefs() },
+                        onValueChangeFinished = { updateConfigs { cfg -> cfg.copy(refractionAmountDp = refractionAmount) } },
                         valueRange = 0f..300f,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -716,9 +830,9 @@ private fun LiquidGlassConfigDialog(
                         value = saturation,
                         onValueChange = {
                             saturation = it
-                            syncPrefs()
+                            updateConfigs { cfg -> cfg.copy(saturation = it) }
                         },
-                        onValueChangeFinished = { syncPrefs() },
+                        onValueChangeFinished = { updateConfigs { cfg -> cfg.copy(saturation = saturation) } },
                         valueRange = 0.5f..2.5f,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -743,9 +857,9 @@ private fun LiquidGlassConfigDialog(
                         value = brightness,
                         onValueChange = {
                             brightness = it
-                            syncPrefs()
+                            updateConfigs { cfg -> cfg.copy(brightness = it) }
                         },
-                        onValueChangeFinished = { syncPrefs() },
+                        onValueChangeFinished = { updateConfigs { cfg -> cfg.copy(brightness = brightness) } },
                         valueRange = -0.5f..0.5f,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -767,7 +881,7 @@ private fun LiquidGlassConfigDialog(
                         checked = chromaticAberration,
                         onCheckedChange = {
                             chromaticAberration = it
-                            syncPrefs()
+                            updateConfigs { cfg -> cfg.copy(chromaticAberration = it) }
                         }
                     )
                 }
@@ -786,7 +900,7 @@ private fun LiquidGlassConfigDialog(
                         checked = depthEffect,
                         onCheckedChange = {
                             depthEffect = it
-                            syncPrefs()
+                            updateConfigs { cfg -> cfg.copy(depthEffect = it) }
                         }
                     )
                 }
@@ -800,8 +914,8 @@ private fun LiquidGlassConfigDialog(
         dismissButton = {
             TextButton(
                 onClick = {
-                    prefs.resetLiquidGlassConfig(element.key)
-                    val def = prefs.getLiquidGlassDefaultConfig(element.key)
+                    targetKeys.forEach { prefs.resetLiquidGlassConfig(it) }
+                    val def = prefs.getLiquidGlassDefaultConfig(seedKey)
                     blurRadius = def.blurRadiusDp
                     refractionHeight = def.refractionHeightDp
                     refractionAmount = def.refractionAmountDp
@@ -821,20 +935,19 @@ private fun LiquidGlassConfigDialog(
 private fun BlurConfigDialog(
     element: EffectElement,
     prefs: PreferenceManager,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    targetKeys: List<String> = listOf(element.key),
+    dialogTitle: String = "${element.headline} Blur"
 ) {
-    val initialConfig = remember(element.key) { prefs.getBlurConfig(element.key) }
-    var blurRadius by remember(element.key) { mutableFloatStateOf(initialConfig.blurRadiusDp) }
-    var saturation by remember(element.key) { mutableFloatStateOf(initialConfig.saturation) }
+    val seedKey = targetKeys.first()
+    val initialConfig = remember(element.key, targetKeys) { prefs.getBlurConfig(seedKey) }
+    var blurRadius by remember(element.key, targetKeys) { mutableFloatStateOf(initialConfig.blurRadiusDp) }
+    var saturation by remember(element.key, targetKeys) { mutableFloatStateOf(initialConfig.saturation) }
 
-    fun syncPrefs() {
-        prefs.setBlurConfig(
-            element.key,
-            BlurElementConfig(
-                blurRadiusDp = blurRadius,
-                saturation = saturation
-            )
-        )
+    fun updateConfigs(transform: (BlurElementConfig) -> BlurElementConfig) {
+        targetKeys.forEach { key ->
+            prefs.setBlurConfig(key, transform(prefs.getBlurConfig(key)))
+        }
     }
 
     AlertDialog(
@@ -851,7 +964,7 @@ private fun BlurConfigDialog(
                     modifier = Modifier.size(24.dp)
                 )
                 Text(
-                    text = "${element.headline} Blur",
+                    text = dialogTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -890,9 +1003,9 @@ private fun BlurConfigDialog(
                         value = blurRadius,
                         onValueChange = {
                             blurRadius = it
-                            syncPrefs()
+                            updateConfigs { cfg -> cfg.copy(blurRadiusDp = it) }
                         },
-                        onValueChangeFinished = { syncPrefs() },
+                        onValueChangeFinished = { updateConfigs { cfg -> cfg.copy(blurRadiusDp = blurRadius) } },
                         valueRange = 0f..60f,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -917,9 +1030,9 @@ private fun BlurConfigDialog(
                         value = saturation,
                         onValueChange = {
                             saturation = it
-                            syncPrefs()
+                            updateConfigs { cfg -> cfg.copy(saturation = it) }
                         },
-                        onValueChangeFinished = { syncPrefs() },
+                        onValueChangeFinished = { updateConfigs { cfg -> cfg.copy(saturation = saturation) } },
                         valueRange = 0.5f..2.5f,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -934,8 +1047,8 @@ private fun BlurConfigDialog(
         dismissButton = {
             TextButton(
                 onClick = {
-                    prefs.resetBlurConfig(element.key)
-                    val def = prefs.getBlurDefaultConfig(element.key)
+                    targetKeys.forEach { prefs.resetBlurConfig(it) }
+                    val def = prefs.getBlurDefaultConfig(seedKey)
                     blurRadius = def.blurRadiusDp
                     saturation = def.saturation
                 }

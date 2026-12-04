@@ -38,7 +38,7 @@ fun ContributorsScreen(
     navigator: DestinationsNavigator
 ) {
     val context = LocalContext.current
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -48,7 +48,7 @@ fun ContributorsScreen(
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()

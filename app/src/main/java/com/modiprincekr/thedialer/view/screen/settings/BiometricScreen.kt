@@ -75,7 +75,7 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var biometricsType by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_BIOMETRICS_TYPE, "") ?: "") }
     var patternVisible by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_PATTERN_VISIBLE, true)) }
     var pinPadScramble by remember { mutableStateOf(prefs.isPinPadScramble()) }
-    var authAutoEnter by remember { mutableStateOf(prefs.isAuthAutoEnterEnabled()) }
+    var authAutoEnter by remember { mutableStateOf(prefs.isAutoVerify()) }
     var appLockEnabled by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_BIOMETRICS_APP_LOCK, false)) }
 
     var incomingCallLockEnabled by remember {
@@ -114,6 +114,7 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     }
 
     var backupType by remember { mutableStateOf(prefs.getBiometricsBackupType()) }
+    var showBackupChoiceDialog by remember { mutableStateOf(false) }
 
     var contactPickerTarget by remember { mutableStateOf<String?>(null) } // "incoming" or "outgoing"
     var showContactPicker by remember { mutableStateOf(false) }
@@ -162,7 +163,7 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                 BiometricManager.BIOMETRIC_SUCCESS
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -170,16 +171,22 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                 title = "Passwords & Security",
                 onBackClick = { navigator.navigateUp() }
             )
-        },
-        containerColor = MaterialTheme.colorScheme.surface
+        }
     ) { innerPadding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            innerPadding.calculateBottomPadding()
+        )
         Column(
             modifier = Modifier
-                .padding(top = innerPadding.calculateTopPadding())
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
+                .padding(
+                    start = 16.dp,
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    end = 16.dp,
+                    bottom = 16.dp + navBarBottom
+                ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             com.modiprincekr.thedialer.view.components.SettingsSearchEntryPoint(navigator = navigator)
@@ -193,35 +200,58 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
             )
             RivoExpressiveCard {
                 // 1. System Biometrics Option
-                RivoListItem(
-                    headline = "System Biometrics",
-                    supporting = if (systemBiometricsAvailable) {
-                        "Fingerprint or device credentials"
-                    } else {
-                        "Not available on this device"
-                    },
-                    leadingIcon = Icons.Default.Fingerprint,
-                    iconContainerColor = Color(0xFF6750A4),
-                    trailingIcon = if (biometricsType == "system") Icons.Default.CheckCircle else null,
-                    modifier = Modifier.settingsSearchHighlight("auth_method_system", highlightedKey) { highlightedKey = null },
-                    onClick = {
-                        if (systemBiometricsAvailable) {
-                            val hasPin = (prefs.getString(PreferenceManager.KEY_BIOMETRICS_PIN, "") ?: "").isNotEmpty()
-                            val hasPattern = (prefs.getString(PreferenceManager.KEY_BIOMETRICS_PATTERN, "") ?: "").isNotEmpty()
-                            val hasPassword = (prefs.getString(PreferenceManager.KEY_BIOMETRICS_PASSWORD, "") ?: "").isNotEmpty()
-                            if (!hasPin && !hasPattern && !hasPassword) {
-                                Toast.makeText(context, "Please set a PIN, Password, or Pattern first.", Toast.LENGTH_SHORT).show()
-                            } else {
-                                biometricsType = "system"
-                                prefs.setString(PreferenceManager.KEY_BIOMETRICS_TYPE, "system")
-                                if (!appLockEnabled) {
-                                    appLockEnabled = true
-                                    prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_APP_LOCK, true)
+                Column(modifier = Modifier.animateContentSize()) {
+                    RivoListItem(
+                        headline = "System Biometrics",
+                        supporting = if (systemBiometricsAvailable) {
+                            "Fingerprint or device credentials"
+                        } else {
+                            "Not available on this device"
+                        },
+                        leadingIcon = Icons.Default.Fingerprint,
+                        iconContainerColor = Color(0xFF6750A4),
+                        trailingIcon = if (biometricsType == "system") Icons.Default.CheckCircle else null,
+                        modifier = Modifier.settingsSearchHighlight("auth_method_system", highlightedKey) { highlightedKey = null },
+                        onClick = {
+                            if (systemBiometricsAvailable) {
+                                val hasPin = (prefs.getString(PreferenceManager.KEY_BIOMETRICS_PIN, "") ?: "").isNotEmpty()
+                                val hasPattern = (prefs.getString(PreferenceManager.KEY_BIOMETRICS_PATTERN, "") ?: "").isNotEmpty()
+                                val hasPassword = (prefs.getString(PreferenceManager.KEY_BIOMETRICS_PASSWORD, "") ?: "").isNotEmpty()
+                                if (!hasPin && !hasPattern && !hasPassword) {
+                                    Toast.makeText(context, "Please set a PIN, Password, or Pattern first.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    biometricsType = "system"
+                                    prefs.setString(PreferenceManager.KEY_BIOMETRICS_TYPE, "system")
+                                    if (!appLockEnabled) {
+                                        appLockEnabled = true
+                                        prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_APP_LOCK, true)
+                                    }
                                 }
                             }
                         }
+                    )
+                    AnimatedVisibility(
+                        visible = biometricsType == "system",
+                        enter = fadeIn(tween(250)) + expandVertically(tween(250)),
+                        exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+                    ) {
+                        Column {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                            val activeFallback = backupType.ifEmpty { "pin" }
+                            RivoListItem(
+                                headline = "Backup Credential",
+                                supporting = "Active fallback: ${activeFallback.replaceFirstChar { it.uppercase() }}",
+                                leadingIcon = Icons.Default.Shield,
+                                iconContainerColor = Color(0xFF673AB7),
+                                trailingIcon = Icons.Default.ChevronRight,
+                                onClick = { showBackupChoiceDialog = true }
+                            )
+                        }
                     }
-                )
+                }
 
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -287,7 +317,7 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 modifier = Modifier.settingsSearchHighlight("auth_auto_enter", highlightedKey) { highlightedKey = null },
                                 onCheckedChange = { isChecked ->
                                     authAutoEnter = isChecked
-                                    prefs.setAuthAutoEnterEnabled(isChecked)
+                                    prefs.setAutoVerify(isChecked)
                                 }
                             )
                             HorizontalDivider(
@@ -356,7 +386,7 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 checked = authAutoEnter,
                                 onCheckedChange = { isChecked ->
                                     authAutoEnter = isChecked
-                                    prefs.setAuthAutoEnterEnabled(isChecked)
+                                    prefs.setAutoVerify(isChecked)
                                 }
                             )
                             HorizontalDivider(
@@ -469,9 +499,11 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                             prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_CALL_LOCK, false)
                             prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_INCOMING_CALL_LOCK, false)
                             prefs.setBoolean(PreferenceManager.KEY_BIOMETRICS_OUTGOING_CALL_LOCK, false)
+                            prefs.setAutoVerify(false)
                             appLockEnabled = false
                             incomingCallLockEnabled = false
                             outgoingCallLockEnabled = false
+                            authAutoEnter = false
                         }
                     )
                 }
@@ -844,6 +876,71 @@ fun BiometricScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
             },
             onDismiss = {
                 activeSetupType = null
+            }
+        )
+    }
+
+    // ── Backup Credential Choice Dialog ─────────────────────────────────────
+    if (showBackupChoiceDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackupChoiceDialog = false },
+            title = { Text("Choose Backup Credential", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        Triple("pin", "PIN", Icons.Default.Pin),
+                        Triple("pattern", "Pattern", Icons.Default.Pattern),
+                        Triple("password", "Password", Icons.Default.Key)
+                    ).forEach { (typeKey, typeLabel, typeIcon) ->
+                        val isSelected = backupType == typeKey
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                val hasCred = when (typeKey) {
+                                    "pin" -> (prefs.getString(PreferenceManager.KEY_BIOMETRICS_PIN, "") ?: "").isNotEmpty()
+                                    "pattern" -> (prefs.getString(PreferenceManager.KEY_BIOMETRICS_PATTERN, "") ?: "").isNotEmpty()
+                                    "password" -> (prefs.getString(PreferenceManager.KEY_BIOMETRICS_PASSWORD, "") ?: "").isNotEmpty()
+                                    else -> false
+                                }
+                                if (hasCred) {
+                                    backupType = typeKey
+                                    prefs.setString(PreferenceManager.KEY_BIOMETRICS_BACKUP_TYPE, typeKey)
+                                    showBackupChoiceDialog = false
+                                } else {
+                                    showBackupChoiceDialog = false
+                                    activeSetupType = typeKey
+                                }
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(typeIcon, contentDescription = null, tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        typeLabel,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showBackupChoiceDialog = false }) { Text("Cancel") }
             }
         )
     }

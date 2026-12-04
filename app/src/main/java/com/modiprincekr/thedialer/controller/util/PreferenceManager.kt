@@ -170,6 +170,7 @@ class PreferenceManager(context: Context) {
     }
 
     init {
+        currentAnimationScale = getAnimationScale()
         prefs.registerOnSharedPreferenceChangeListener(listener)
         syncRippleFlows()
         syncTextAnimationFlows()
@@ -283,22 +284,121 @@ class PreferenceManager(context: Context) {
     fun isPinPadScramble(): Boolean = getBoolean(KEY_PIN_PAD_SCRAMBLE, false)
     fun setPinPadScramble(enabled: Boolean) = setBoolean(KEY_PIN_PAD_SCRAMBLE, enabled)
 
+    fun isAutoVerify(): Boolean =
+        getBoolean(KEY_BIOMETRICS_AUTO_VERIFY, getBoolean(KEY_AUTH_AUTO_ENTER, false))
+
+    fun setAutoVerify(enabled: Boolean) {
+        setBoolean(KEY_BIOMETRICS_AUTO_VERIFY, enabled)
+        setBoolean(KEY_AUTH_AUTO_ENTER, enabled)
+    }
+
+    fun isLockOutgoingCalls(): Boolean = getBoolean(KEY_BIOMETRICS_OUTGOING_CALL_LOCK, false)
+    fun setLockOutgoingCalls(enable: Boolean) = setBoolean(KEY_BIOMETRICS_OUTGOING_CALL_LOCK, enable)
+
+    fun isDialpadShowAlphabets(): Boolean = getBoolean(KEY_DIALPAD_SHOW_ALPHABETS, true)
+    fun setDialpadShowAlphabets(show: Boolean) = setBoolean(KEY_DIALPAD_SHOW_ALPHABETS, show)
+
     fun getDialpadHeightScale(): Float = getFloat(KEY_DIALPAD_HEIGHT_SCALE, 1.0f)
     fun setDialpadHeightScale(scale: Float) = setFloat(KEY_DIALPAD_HEIGHT_SCALE, scale)
 
     fun getDialpadButtonStyle(): String {
         val stored = getString(KEY_DIALPAD_BUTTON_STYLE, null)
-        if (!stored.isNullOrBlank()) return stored
+        if (!stored.isNullOrBlank()) {
+            return if (stored == "default" || stored == "squircle") DIALPAD_BUTTON_STYLE_SQUIRCLE else stored
+        }
         val legacyCircle = getBoolean(KEY_DIALPAD_CIRCLE_BUTTONS, false)
         return if (legacyCircle) DIALPAD_BUTTON_STYLE_CIRCLE else DIALPAD_BUTTON_STYLE_SQUIRCLE
     }
     fun setDialpadButtonStyle(style: String) {
-        setString(KEY_DIALPAD_BUTTON_STYLE, style)
-        setBoolean(KEY_DIALPAD_CIRCLE_BUTTONS, style == DIALPAD_BUTTON_STYLE_CIRCLE)
+        val normalized = if (style == "default" || style == "squircle") DIALPAD_BUTTON_STYLE_SQUIRCLE else style
+        setString(KEY_DIALPAD_BUTTON_STYLE, normalized)
+        setBoolean(KEY_DIALPAD_CIRCLE_BUTTONS, normalized == DIALPAD_BUTTON_STYLE_CIRCLE)
     }
+
+    fun getDialpadIconSpacingHeight(): Float =
+        getFloat(KEY_DIALPAD_ICON_SPACING_HEIGHT, DEFAULT_DIALPAD_SLIDER_PERCENT).coerceIn(0.0f, 1.0f)
+
+    fun setDialpadIconSpacingHeight(value: Float) =
+        setFloat(KEY_DIALPAD_ICON_SPACING_HEIGHT, value.coerceIn(0.0f, 1.0f))
+
+    fun getDialpadIconSpacingHeightScale(): Float =
+        calcDialpadIconSpacingHeightScale(getDialpadIconSpacingHeight())
+
+    fun getDialpadIconSpacingWidth(): Float =
+        getFloat(KEY_DIALPAD_ICON_SPACING_WIDTH, DEFAULT_DIALPAD_SLIDER_PERCENT).coerceIn(0.0f, 1.0f)
+
+    fun setDialpadIconSpacingWidth(value: Float) =
+        setFloat(KEY_DIALPAD_ICON_SPACING_WIDTH, value.coerceIn(0.0f, 1.0f))
+
+    fun getDialpadIconSpacingWidthScale(): Float =
+        calcDialpadIconSpacingWidthScale(getDialpadIconSpacingWidth())
+
+    fun getDialpadButtonHeight(): Float =
+        getFloat(KEY_DIALPAD_BUTTON_HEIGHT, DEFAULT_DIALPAD_SLIDER_PERCENT).coerceIn(0.10f, 1.0f)
+
+    fun setDialpadButtonHeight(value: Float) =
+        setFloat(KEY_DIALPAD_BUTTON_HEIGHT, value.coerceIn(0.10f, 1.0f))
+
+    fun getDialpadButtonHeightScale(): Float =
+        calcDialpadButtonHeightScale(getDialpadButtonHeight())
+
+    fun getDialpadButtonWidth(): Float =
+        getFloat(KEY_DIALPAD_BUTTON_WIDTH, DEFAULT_DIALPAD_SLIDER_PERCENT).coerceIn(0.10f, 1.0f)
+
+    fun setDialpadButtonWidth(value: Float) =
+        setFloat(KEY_DIALPAD_BUTTON_WIDTH, value.coerceIn(0.10f, 1.0f))
+
+    fun getDialpadButtonWidthScale(): Float =
+        calcDialpadButtonWidthScale(getDialpadButtonWidth())
+
+    fun getDialpadLetterSize(): Float =
+        getFloat(KEY_DIALPAD_LETTER_SIZE, DEFAULT_DIALPAD_SLIDER_PERCENT).coerceIn(0.10f, 1.0f)
+
+    fun setDialpadLetterSize(size: Float) =
+        setFloat(KEY_DIALPAD_LETTER_SIZE, size.coerceIn(0.10f, 1.0f))
+
+    fun getDialpadLetterSizeScale(): Float =
+        calcDialpadLetterSizeScale(getDialpadLetterSize())
+
+    fun getDialpadCustomShape(): String =
+        getString(KEY_DIALPAD_CUSTOM_SHAPE, "default") ?: "default"
+
+    fun setDialpadCustomShape(shapeKey: String) =
+        setString(KEY_DIALPAD_CUSTOM_SHAPE, shapeKey)
+
+    fun getDialpadCustomShapeAnimate(): Boolean =
+        getBoolean(KEY_DIALPAD_CUSTOM_SHAPE_ANIMATE, false)
+
+    fun setDialpadCustomShapeAnimate(animate: Boolean) =
+        setBoolean(KEY_DIALPAD_CUSTOM_SHAPE_ANIMATE, animate)
+
+    fun getDialpadCustomLetterSize(): Float =
+        getFloat(KEY_DIALPAD_CUSTOM_LETTER_SIZE, DEFAULT_DIALPAD_SLIDER_PERCENT).coerceIn(0.10f, 1.0f)
+
+    fun setDialpadCustomLetterSize(size: Float) =
+        setFloat(KEY_DIALPAD_CUSTOM_LETTER_SIZE, size.coerceIn(0.10f, 1.0f))
+
+    fun getDialpadCustomLetterSizeScale(): Float =
+        calcDialpadLetterSizeScale(getDialpadCustomLetterSize())
+
+    fun getDialpadCustomBgShapeSize(): Float =
+        getFloat(KEY_DIALPAD_CUSTOM_BG_SHAPE_SIZE, DEFAULT_DIALPAD_SLIDER_PERCENT).coerceIn(0.10f, 1.0f)
+
+    fun setDialpadCustomBgShapeSize(size: Float) =
+        setFloat(KEY_DIALPAD_CUSTOM_BG_SHAPE_SIZE, size.coerceIn(0.10f, 1.0f))
+
+    fun getDialpadCustomBgShapeScale(): Float =
+        calcDialpadCustomBgShapeScale(getDialpadCustomBgShapeSize())
 
     fun getAnimationSpeed(): Float = getFloat(KEY_ANIMATION_SPEED, 1.0f)
     fun setAnimationSpeed(speed: Float) = setFloat(KEY_ANIMATION_SPEED, speed)
+
+    fun getAnimationScale(): Float = getFloat(KEY_ANIMATION_SCALE, DEFAULT_ANIMATION_SCALE).coerceIn(0.2f, 4.0f)
+    fun setAnimationScale(scale: Float) {
+        val rounded = kotlin.math.round(scale.coerceIn(0.2f, 4.0f) * 10f) / 10f
+        currentAnimationScale = rounded
+        setFloat(KEY_ANIMATION_SCALE, rounded)
+    }
 
     fun isWhatsAppCallBubbleEnabled(): Boolean {
         val rivoVal = getBoolean(KEY_WHATSAPP_CALL_BUBBLE, false)
@@ -1227,15 +1327,42 @@ class PreferenceManager(context: Context) {
     fun setSelectedPfpShape(shape: String) = setString(KEY_CONTACT_INFO_PFP_SHAPE, shape)
 
     fun getPfpShapeForScreen(screen: String): String {
-        val key = when (screen) {
+        val v15Key = when (screen) {
+            "calls" -> KEY_CALL_LOGS_PFP_SHAPE
+            "contacts" -> KEY_CONTACTS_PFP_SHAPE
+            "messages" -> KEY_SMS_PFP_SHAPE
+            "calling_ui" -> KEY_INCOMING_CUSTOM_PFP_SHAPE
+            else -> null
+        }
+        val legacyKey = when (screen) {
             "calls" -> KEY_PFP_SHAPE_CALLS
             "contacts" -> KEY_PFP_SHAPE_CONTACTS
             "messages" -> KEY_PFP_SHAPE_MESSAGES
             "calling_ui" -> KEY_PFP_SHAPE_CALLING_UI
             else -> return getSelectedPfpShape()
         }
-        val specific = getString(key, null)
+        val v15Specific = if (v15Key != null) getString(v15Key, null) else null
+        if (!v15Specific.isNullOrBlank()) return v15Specific
+        val specific = getString(legacyKey, null)
         return if (!specific.isNullOrBlank()) specific else getSelectedPfpShape()
+    }
+
+    fun getPfpSizeScale(prefKey: String? = null): Float {
+        val f = getPfpSize(prefKey)
+        return if (f <= 0.50f) {
+            0.65f + (f - 0.10f) / 0.40f * 0.35f
+        } else {
+            1.0f + (f - 0.50f) / 0.50f * 0.45f
+        }
+    }
+
+    fun getPfpBgShapeScale(prefKey: String? = null): Float {
+        val f = getPfpBgShapeSize(prefKey)
+        return if (f <= 0.50f) {
+            0.65f + (f - 0.10f) / 0.40f * 0.35f
+        } else {
+            1.0f + (f - 0.50f) / 0.50f * 0.45f
+        }
     }
 
     fun setPfpShapeForScreen(screen: String, shape: String) {
@@ -1282,6 +1409,180 @@ class PreferenceManager(context: Context) {
 
     fun setContactsLauncherSelectedAppIcon(iconKey: String) =
         setString(KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, iconKey)
+
+    fun getIconShapeAnimate(): Boolean = getBoolean(KEY_ICON_SHAPE_ANIMATE, false)
+    fun setIconShapeAnimate(animate: Boolean) = setBoolean(KEY_ICON_SHAPE_ANIMATE, animate)
+
+    fun getIconSize(): Float = getFloat(KEY_ICON_SIZE, DEFAULT_ICON_SIZE).coerceIn(0.10f, 1.0f)
+    fun setIconSize(size: Float) {
+        val v = size.coerceIn(0.10f, 1.0f)
+        setFloat(KEY_ICON_SIZE, v)
+        val scale = if (v <= 0.50f) 0.75f + (v - 0.10f) / 0.40f * 0.25f else 1.0f + (v - 0.50f) / 0.50f * 0.35f
+        setFloat(KEY_ICON_SIZE_SCALE, scale.coerceIn(0.75f, 1.35f))
+    }
+
+    fun getIconBgShapeSize(): Float = getFloat(KEY_ICON_BG_SHAPE_SIZE, DEFAULT_ICON_BG_SHAPE_SIZE).coerceIn(0.10f, 1.0f)
+    fun setIconBgShapeSize(size: Float) = setFloat(KEY_ICON_BG_SHAPE_SIZE, size.coerceIn(0.10f, 1.0f))
+
+    fun getIconBgShapeScale(): Float {
+        val f = getIconBgShapeSize()
+        return if (f <= 0.50f) {
+            0.65f + (f - 0.10f) / 0.40f * 0.35f
+        } else {
+            1.0f + (f - 0.50f) / 0.50f * 0.45f
+        }
+    }
+
+    fun getPfpSize(prefKey: String? = null): Float {
+        val key = if (prefKey != null) "${prefKey}_size" else KEY_PFP_SIZE
+        return getFloat(key, getFloat(KEY_PFP_SIZE, DEFAULT_ICON_SIZE)).coerceIn(0.10f, 1.0f)
+    }
+
+    fun setPfpSize(size: Float, prefKey: String? = null, applyToAll: Boolean = false) {
+        val v = size.coerceIn(0.10f, 1.0f)
+        setFloat(KEY_PFP_SIZE, v)
+        if (prefKey != null) {
+            setFloat("${prefKey}_size", v)
+        }
+        if (applyToAll) {
+            val allKeys = listOf(
+                KEY_CONTACTS_PFP_SHAPE,
+                KEY_CALL_LOGS_PFP_SHAPE,
+                KEY_FAVORITES_PFP_SHAPE,
+                KEY_DIALPAD_PFP_SHAPE,
+                KEY_CONTACT_INFO_PFP_SHAPE,
+                KEY_SMS_PFP_SHAPE,
+                KEY_INCOMING_CUSTOM_PFP_SHAPE,
+                KEY_ONGOING_CUSTOM_PFP_SHAPE
+            )
+            allKeys.forEach { k -> setFloat("${k}_size", v) }
+        }
+    }
+
+    fun getPfpBgShapeSize(prefKey: String? = null): Float {
+        val key = if (prefKey != null) "${prefKey}_bg_size" else KEY_PFP_BG_SHAPE_SIZE
+        return getFloat(key, getFloat(KEY_PFP_BG_SHAPE_SIZE, DEFAULT_ICON_BG_SHAPE_SIZE)).coerceIn(0.10f, 1.0f)
+    }
+
+    fun setPfpBgShapeSize(size: Float, prefKey: String? = null, applyToAll: Boolean = false) {
+        val v = size.coerceIn(0.10f, 1.0f)
+        setFloat(KEY_PFP_BG_SHAPE_SIZE, v)
+        if (prefKey != null) {
+            setFloat("${prefKey}_bg_size", v)
+        }
+        if (applyToAll) {
+            val allKeys = listOf(
+                KEY_CONTACTS_PFP_SHAPE,
+                KEY_CALL_LOGS_PFP_SHAPE,
+                KEY_FAVORITES_PFP_SHAPE,
+                KEY_DIALPAD_PFP_SHAPE,
+                KEY_CONTACT_INFO_PFP_SHAPE,
+                KEY_SMS_PFP_SHAPE,
+                KEY_INCOMING_CUSTOM_PFP_SHAPE,
+                KEY_ONGOING_CUSTOM_PFP_SHAPE
+            )
+            allKeys.forEach { k -> setFloat("${k}_bg_size", v) }
+        }
+    }
+
+    fun getContactInfoPfpSize(): Float {
+        if (!contains(KEY_CONTACT_INFO_PFP_SIZE)) return DEFAULT_CONTACT_INFO_PFP_SIZE
+        val v = getFloat(KEY_CONTACT_INFO_PFP_SIZE, DEFAULT_CONTACT_INFO_PFP_SIZE)
+        if (v == 0.60f && !getBoolean("contact_info_pfp_size_customized", false)) {
+            return DEFAULT_CONTACT_INFO_PFP_SIZE
+        }
+        return v.coerceIn(0.10f, 1.0f)
+    }
+
+    fun setContactInfoPfpSize(size: Float) {
+        setBoolean("contact_info_pfp_size_customized", true)
+        setFloat(KEY_CONTACT_INFO_PFP_SIZE, size.coerceIn(0.10f, 1.0f))
+    }
+
+    fun calculateContactInfoPfpSizeDp(fraction: Float): androidx.compose.ui.unit.Dp {
+        val f = fraction.coerceIn(0.10f, 1.0f)
+        val dpVal = if (f <= 0.50f) {
+            160f + (f - 0.10f).coerceAtLeast(0f) * (240f - 160f) / 0.40f
+        } else {
+            240f + (f - 0.50f) * (400f - 240f) / 0.50f
+        }
+        return androidx.compose.ui.unit.Dp(dpVal)
+    }
+
+    fun getSmsDraft(threadId: Long, address: String): String {
+        if (threadId > 0) {
+            val d = getString("sms_draft_t_$threadId", "") ?: ""
+            if (d.isNotBlank()) return d
+        }
+        val cleanAddr = address.filter { it.isLetterOrDigit() }
+        if (cleanAddr.isNotBlank()) {
+            return getString("sms_draft_a_$cleanAddr", "") ?: ""
+        }
+        return ""
+    }
+
+    fun saveSmsDraft(threadId: Long, address: String, text: String) {
+        val t = text.trim()
+        val editor = prefs.edit()
+        val cleanAddr = address.filter { it.isLetterOrDigit() }
+        if (t.isEmpty()) {
+            if (threadId > 0) editor.remove("sms_draft_t_$threadId")
+            if (cleanAddr.isNotBlank()) editor.remove("sms_draft_a_$cleanAddr")
+        } else {
+            if (threadId > 0) editor.putString("sms_draft_t_$threadId", t)
+            if (cleanAddr.isNotBlank()) editor.putString("sms_draft_a_$cleanAddr", t)
+        }
+        editor.apply()
+        _settingsChanged.value += 1
+    }
+
+    fun clearSmsDraft(threadId: Long, address: String) {
+        saveSmsDraft(threadId, address, "")
+    }
+
+    fun isShowSimInChat(context: Context): Boolean {
+        if (contains(KEY_SHOW_SIM_IN_CHAT)) {
+            return getBoolean(KEY_SHOW_SIM_IN_CHAT, true)
+        }
+        if (contains(KEY_SMS_SHOW_SIMS_IN_CHAT)) {
+            return getBoolean(KEY_SMS_SHOW_SIMS_IN_CHAT, true)
+        }
+        val defaultVal = getActiveSimCount() >= 2
+        return defaultVal
+    }
+
+    fun setShowSimInChat(value: Boolean) {
+        setBoolean(KEY_SHOW_SIM_IN_CHAT, value)
+        setBoolean(KEY_SMS_SHOW_SIMS_IN_CHAT, value)
+    }
+
+    fun getSmsArchivedThreadIds(): Set<Long> =
+        getString(KEY_SMS_ARCHIVED_THREAD_IDS, "")?.split(",")?.mapNotNull { it.trim().toLongOrNull() }?.toSet() ?: emptySet()
+
+    fun isSmsThreadArchived(threadId: Long): Boolean =
+        getSmsArchivedThreadIds().contains(threadId)
+
+    fun setSmsThreadArchived(threadId: Long, archived: Boolean) {
+        val current = getSmsArchivedThreadIds().toMutableSet()
+        if (archived) current.add(threadId) else current.remove(threadId)
+        setString(KEY_SMS_ARCHIVED_THREAD_IDS, current.joinToString(","))
+    }
+
+    fun getSmsTrashThreadIds(): Set<Long> =
+        getString(KEY_SMS_TRASH_THREAD_IDS, "")?.split(",")?.mapNotNull { it.trim().toLongOrNull() }?.toSet() ?: emptySet()
+
+    fun isSmsThreadInTrash(threadId: Long): Boolean =
+        getSmsTrashThreadIds().contains(threadId)
+
+    fun setSmsThreadInTrash(threadId: Long, inTrash: Boolean) {
+        val current = getSmsTrashThreadIds().toMutableSet()
+        if (inTrash) current.add(threadId) else current.remove(threadId)
+        setString(KEY_SMS_TRASH_THREAD_IDS, current.joinToString(","))
+    }
+
+    fun clearSmsTrash() {
+        setString(KEY_SMS_TRASH_THREAD_IDS, "")
+    }
 
     companion object {
         const val KEY_APP_LANGUAGE = "app_language"
@@ -1439,6 +1740,61 @@ class PreferenceManager(context: Context) {
         const val DIALPAD_BUTTON_STYLE_CIRCLE   = "circle"
         const val DIALPAD_BUTTON_STYLE_SQUIRCLE = "squircle"
         const val DIALPAD_BUTTON_STYLE_GRID     = "grid"
+        const val DIALPAD_BUTTON_STYLE_CUSTOM   = "custom"
+        const val DEFAULT_DIALPAD_SLIDER_PERCENT = 0.50f
+        const val KEY_DIALPAD_ICON_SPACING_HEIGHT  = "dialpad_icon_spacing_height"
+        const val KEY_DIALPAD_ICON_SPACING_WIDTH   = "dialpad_icon_spacing_width"
+        const val KEY_DIALPAD_BUTTON_HEIGHT        = "dialpad_button_height"
+        const val KEY_DIALPAD_BUTTON_WIDTH         = "dialpad_button_width"
+        const val KEY_DIALPAD_LETTER_SIZE          = "dialpad_letter_size"
+        const val KEY_DIALPAD_CUSTOM_SHAPE         = "dialpad_custom_shape"
+        const val KEY_DIALPAD_CUSTOM_SHAPE_ANIMATE = "dialpad_custom_shape_animate"
+        const val KEY_DIALPAD_CUSTOM_LETTER_SIZE   = "dialpad_custom_letter_size"
+        const val KEY_DIALPAD_CUSTOM_BG_SHAPE_SIZE = "dialpad_custom_bg_shape_size"
+        const val KEY_DIALPAD_SHOW_ALPHABETS       = "dialpad_show_alphabets"
+        const val KEY_DIALPAD_BG_PATH              = "dialpad_bg_path"
+        const val KEY_DIALPAD_BG_ZOOM              = "dialpad_bg_zoom"
+        const val KEY_DIALPAD_BG_PAN_X             = "dialpad_bg_pan_x"
+        const val KEY_DIALPAD_BG_PAN_Y             = "dialpad_bg_pan_y"
+        const val KEY_DIALPAD_BG_DIM               = "dialpad_bg_dim"
+        const val KEY_DIALPAD_BG_BLUR              = "dialpad_bg_blur"
+        const val KEY_DIALPAD_BG_VIDEO_SPEED       = "dialpad_bg_video_speed"
+        const val KEY_DIALPAD_BG_LUMINANCE         = "dialpad_bg_luminance"
+
+        private fun scaleAroundHalf(f: Float, minScale: Float, maxScale: Float): Float {
+            return if (f <= 0.50f) {
+                minScale + (f - 0.10f) / 0.40f * (1.0f - minScale)
+            } else {
+                1.0f + (f - 0.50f) / 0.50f * (maxScale - 1.0f)
+            }
+        }
+
+        fun calcDialpadIconSpacingHeightScale(f: Float): Float {
+            val v = f.coerceIn(0.0f, 1.0f)
+            return if (v <= 0.50f) v / 0.50f else 1.0f + (v - 0.50f) / 0.50f * 3.0f
+        }
+
+        fun calcDialpadIconSpacingWidthScale(f: Float): Float {
+            val v = f.coerceIn(0.0f, 1.0f)
+            return if (v <= 0.50f) {
+                val t = v / 0.50f
+                t * t
+            } else {
+                1.0f + (v - 0.50f) / 0.50f * 6.0f
+            }
+        }
+
+        fun calcDialpadButtonHeightScale(f: Float): Float =
+            scaleAroundHalf(f.coerceIn(0.10f, 1.0f), 0.45f, 1.65f)
+
+        fun calcDialpadButtonWidthScale(f: Float): Float =
+            scaleAroundHalf(f.coerceIn(0.10f, 1.0f), 0.35f, 1.80f)
+
+        fun calcDialpadLetterSizeScale(f: Float): Float =
+            scaleAroundHalf(f.coerceIn(0.10f, 1.0f), 0.40f, 1.90f)
+
+        fun calcDialpadCustomBgShapeScale(f: Float): Float =
+            scaleAroundHalf(f.coerceIn(0.10f, 1.0f), 0.30f, 1.95f)
         const val KEY_ANIMATION_SPEED       = "animation_speed"
         const val KEY_WHATSAPP_CALL_BUBBLE  = "whatsapp_call_bubble_enabled"
         const val KEY_DIALPAD_BG_TYPE       = "dialpad_bg_type"
@@ -1533,6 +1889,7 @@ class PreferenceManager(context: Context) {
         const val KEY_PILL_NAV              = "pill_style_nav"
         const val KEY_SLIDE_TO_OPEN         = "slide_to_open"
         const val KEY_GROUP_CALLS_BY_LATEST = "group_calls_by_latest"
+        const val KEY_COMBINE_GROUP_CALLS   = "combine_group_calls"
         const val KEY_SHOW_SIMS_IN_CALL_LOGS = "show_sims_in_call_logs"
         const val KEY_SHOW_TOTAL_CALLS_MADE = "show_total_calls_made"
         // Dialpad Memory — on by default. When on, whatever digits are typed into the Dialpad
@@ -1597,6 +1954,13 @@ class PreferenceManager(context: Context) {
         // Dialer role popup shown after welcome
         const val KEY_DIALER_POPUP_SHOWN    = "dialer_popup_shown"
         const val KEY_TELEGRAM_SHOWN        = "telegram_shown"
+        const val KEY_TELEGRAM_CHANNEL_SHOWN = "telegram_channel_shown"
+        const val KEY_PC_CONNECT_PROMO_DISMISSED = "pc_connect_promo_dismissed"
+        const val KEY_ANIMATION_SCALE       = "animation_scale"
+        const val DEFAULT_ANIMATION_SCALE   = 1.0f
+        @Volatile
+        var currentAnimationScale: Float = DEFAULT_ANIMATION_SCALE
+            internal set
         const val KEY_MATERIAL_THEME        = "material_theme"
         const val MATERIAL_THEME_YOU        = "material_you"
         const val MATERIAL_THEME_EXPRESSIVE = "material_expressive"
@@ -1617,6 +1981,8 @@ class PreferenceManager(context: Context) {
         const val KEY_LG_DIALPAD_CALL_BUTTON   = "lg_dialpad_call_button"
         const val KEY_LG_CONTACTS_FAB          = "lg_contacts_fab"
         const val KEY_LG_RECENTS_FAB           = "lg_recents_fab"
+        const val KEY_LG_SETTINGS_TOP_BAR      = "lg_settings_top_bar"
+        const val KEY_SETTINGS_HEADER_AT_BOTTOM = "settings_header_at_bottom"
         const val KEY_BLUR_EFFECTS            = "blur_effects_ui"
         // Material Blur effect elements
         const val KEY_BLUR_BOTTOM_NAV          = "blur_bottom_nav"
@@ -1624,6 +1990,7 @@ class PreferenceManager(context: Context) {
         const val KEY_BLUR_DIALPAD_CALL_BUTTON = "blur_dialpad_call_button"
         const val KEY_BLUR_CONTACTS_FAB        = "blur_contacts_fab"
         const val KEY_BLUR_RECENTS_FAB         = "blur_recents_fab"
+        const val KEY_BLUR_SETTINGS_TOP_BAR    = "blur_settings_top_bar"
 
         // ── Auto Backup Configuration ───────────────────────────────────────
         const val KEY_AUTO_BACKUP_ENABLED              = "auto_backup_enabled"
@@ -1713,6 +2080,13 @@ class PreferenceManager(context: Context) {
 
         // Icon Shape & Size
         const val KEY_ICON_SHAPE                       = "icon_shape"
+        const val KEY_ICON_SHAPE_ANIMATE               = "icon_shape_animate"
+        const val KEY_ICON_SIZE                        = "icon_size"
+        const val DEFAULT_ICON_SIZE                    = 0.50f
+        const val KEY_ICON_BG_SHAPE_SIZE               = "icon_bg_shape_size"
+        const val DEFAULT_ICON_BG_SHAPE_SIZE           = 0.50f
+        const val KEY_PFP_SIZE                         = "pfp_avatar_size"
+        const val KEY_PFP_BG_SHAPE_SIZE                = "pfp_bg_shape_size"
         const val KEY_ICON_SIZE_SCALE                  = "icon_size_scale"
         const val KEY_ICON_INNER_PADDING               = "icon_inner_padding"
         const val ICON_SHAPE_CIRCLE                    = "circle"
@@ -1723,11 +2097,58 @@ class PreferenceManager(context: Context) {
         const val ICON_SHAPE_HEXAGON                   = "hexagon"
         const val ICON_SHAPE_CLOVER                    = "clover"
 
-        // Per-screen PFP Shapes
+        // Independent Per-Screen PFP Shapes & Animations
         const val KEY_PFP_SHAPE_CALLS                  = "pfp_shape_calls"
         const val KEY_PFP_SHAPE_CONTACTS               = "pfp_shape_contacts"
         const val KEY_PFP_SHAPE_MESSAGES               = "pfp_shape_messages"
         const val KEY_PFP_SHAPE_CALLING_UI             = "pfp_shape_calling_ui"
+        const val KEY_CONTACTS_PFP_SHAPE               = "contacts_pfp_shape"
+        const val KEY_CONTACTS_PFP_SHAPE_ANIMATE       = "contacts_pfp_shape_animate"
+        const val KEY_CALL_LOGS_PFP_SHAPE              = "call_logs_pfp_shape"
+        const val KEY_CALL_LOGS_PFP_SHAPE_ANIMATE      = "call_logs_pfp_shape_animate"
+        const val KEY_FAVORITES_PFP_SHAPE              = "favorites_pfp_shape"
+        const val KEY_FAVORITES_PFP_SHAPE_ANIMATE      = "favorites_pfp_shape_animate"
+        const val KEY_DIALPAD_PFP_SHAPE                = "dialpad_pfp_shape"
+        const val KEY_DIALPAD_PFP_SHAPE_ANIMATE        = "dialpad_pfp_shape_animate"
+        const val KEY_SMS_PFP_SHAPE                    = "sms_pfp_shape"
+        const val KEY_SMS_PFP_SHAPE_ANIMATE            = "sms_pfp_shape_animate"
+        const val KEY_BIOMETRICS_AUTO_VERIFY           = "biometrics_auto_verify"
+        const val KEY_SHOW_SIM_IN_CHAT                 = "show_sim_in_sms_chat"
+        const val KEY_SMS_SHOW_ALL_UNREAD_ON_TOP       = "sms_show_all_unread_on_top"
+        const val KEY_SMS_FLOATING_SHOW_UNKNOWN        = "sms_floating_show_unknown"
+        const val KEY_SMS_FLOATING_SHOW_CONTACTS       = "sms_floating_show_contacts"
+        const val KEY_SMS_FLOATING_SHOW_FAVOURITES     = "sms_floating_show_favourites"
+        const val KEY_SMS_FLOATING_USE_SPECIFIC        = "sms_floating_use_specific"
+        const val KEY_SMS_FLOATING_SPECIFIC_NUMBERS    = "sms_floating_specific_numbers"
+        const val KEY_SMS_KEEP_CHATS_ARCHIVED          = "sms_keep_chats_archived"
+        const val KEY_SMS_ARCHIVE_NOTIF_DOT            = "sms_archive_notif_dot"
+        const val KEY_SMS_MOVE_TO_TRASH                = "sms_move_to_trash"
+        const val KEY_SMS_ARCHIVED_THREAD_IDS          = "sms_archived_thread_ids"
+        const val KEY_SMS_TRASH_THREAD_IDS             = "sms_trash_thread_ids"
+        const val DEFAULT_CONTACT_INFO_PFP_SIZE        = 0.50f
+        const val KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE = "incoming_custom_pfp_shape_animate"
+        const val KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE  = "ongoing_custom_pfp_shape_animate"
+        const val KEY_TEXT_ANIM_ENABLED                = "text_anim_enabled"
+
+        // Contact Header Background
+        const val KEY_CONTACT_HEADER_BG_TYPE        = "contact_header_bg_type"
+        const val KEY_CONTACT_HEADER_BG_PATH        = "contact_header_bg_path"
+        const val KEY_CONTACT_HEADER_BG_ZOOM        = "contact_header_bg_zoom"
+        const val KEY_CONTACT_HEADER_BG_PAN_X       = "contact_header_bg_pan_x"
+        const val KEY_CONTACT_HEADER_BG_PAN_Y       = "contact_header_bg_pan_y"
+        const val KEY_CONTACT_HEADER_BG_DIM         = "contact_header_bg_dim"
+        const val KEY_CONTACT_HEADER_BG_BLUR        = "contact_header_bg_blur"
+        const val KEY_CONTACT_HEADER_BG_VIDEO_SPEED = "contact_header_bg_video_speed"
+
+        // Contact Info Page Background
+        const val KEY_CONTACT_INFO_BG_TYPE          = "contact_info_bg_type"
+        const val KEY_CONTACT_INFO_BG_PATH          = "contact_info_bg_path"
+        const val KEY_CONTACT_INFO_BG_ZOOM          = "contact_info_bg_zoom"
+        const val KEY_CONTACT_INFO_BG_PAN_X         = "contact_info_bg_pan_x"
+        const val KEY_CONTACT_INFO_BG_PAN_Y         = "contact_info_bg_pan_y"
+        const val KEY_CONTACT_INFO_BG_DIM           = "contact_info_bg_dim"
+        const val KEY_CONTACT_INFO_BG_BLUR          = "contact_info_bg_blur"
+        const val KEY_CONTACT_INFO_BG_VIDEO_SPEED   = "contact_info_bg_video_speed"
 
         // Contacts App Drawer Icon
         const val KEY_CONTACTS_LAUNCHER_ICON_ENABLED   = "contacts_launcher_icon_enabled"

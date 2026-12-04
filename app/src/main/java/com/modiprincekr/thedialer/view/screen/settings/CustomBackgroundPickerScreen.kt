@@ -118,6 +118,7 @@ fun CustomBackgroundPickerScreen(
     val defaultPfpShowForNoPfp = if (isIncoming) prefs.getBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHOW_FOR_NO_PFP, true) else prefs.getBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHOW_FOR_NO_PFP, true)
     val defaultPfpSize = (if (isIncoming) prefs.getFloat(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SIZE, 0.5f) else prefs.getFloat(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SIZE, 0.5f)).coerceIn(0.1f, 1.0f)
     val defaultPfpShape = (if (isIncoming) prefs.getString(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE, "circle") else prefs.getString(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE, "circle")) ?: "circle"
+    val defaultPfpShapeAnimate = if (isIncoming) prefs.getBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE, false) else prefs.getBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE, false)
 
     val defaultFontColorMode = if (isIncoming) prefs.getString(PreferenceManager.KEY_INCOMING_FONT_COLOR_MODE, "default") ?: "default" else prefs.getString(PreferenceManager.KEY_ONGOING_FONT_COLOR_MODE, "default") ?: "default"
     val defaultFontColorInt = if (isIncoming) prefs.getInt(PreferenceManager.KEY_INCOMING_FONT_COLOR, android.graphics.Color.WHITE) else prefs.getInt(PreferenceManager.KEY_ONGOING_FONT_COLOR, android.graphics.Color.WHITE)
@@ -289,14 +290,28 @@ fun CustomBackgroundPickerScreen(
             else prefs.getString("${prefix}_custom_pfp_shape", defaultPfpShape) ?: defaultPfpShape
         )
     }
+    var pfpShapeAnimate by remember(settingsVersion) {
+        mutableStateOf(
+            if (isContactSpecific && prefs.contains("${prefix}_custom_pfp_shape_animate")) prefs.getBoolean("${prefix}_custom_pfp_shape_animate", defaultPfpShapeAnimate)
+            else if (isContactSpecific) defaultPfpShapeAnimate
+            else prefs.getBoolean("${prefix}_custom_pfp_shape_animate", defaultPfpShapeAnimate)
+        )
+    }
     val previewAvatarSize = if (pfpSize <= 0.50f) {
         (80.dp * (pfpSize / 0.50f)).coerceAtLeast(14.dp)
     } else {
         80.dp + (185.dp - 80.dp) * ((pfpSize - 0.50f) / 0.50f)
     }
     val previewIconSize = (previewAvatarSize * 0.50f).coerceAtLeast(12.dp)
-    val isPfpCircle = pfpShape != "square"
-    val pfpAvatarShape = if (isPfpCircle) CircleShape else RoundedCornerShape(if (pfpSize >= 0.95f) 0.dp else 10.dp)
+    val previewShapeKey = remember(pfpShape) {
+        com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.parseShapeKeys(pfpShape).firstOrNull() ?: "circle"
+    }
+    val isPfpCircle = previewShapeKey != "square" && previewShapeKey != "diamond"
+    val pfpAvatarShape = when {
+        previewShapeKey == "square" -> RoundedCornerShape(if (pfpSize >= 0.95f) 0.dp else 10.dp)
+        previewShapeKey != "circle" -> com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.getShape(previewShapeKey)
+        else -> CircleShape
+    }
     val pfpFile = remember(pfpPath) { if (pfpPath.isNotEmpty()) File(pfpPath) else null }
     val customPfpFile = pfpFile
     val hasCustomPfp = (pfpType == "wallpaper" || pfpType == "picture" || pfpType == "video") && pfpFile != null && pfpFile.exists()
@@ -309,7 +324,6 @@ fun CustomBackgroundPickerScreen(
     }
 
     var showPfpOptionsPopup by remember { mutableStateOf(false) }
-    var showShapeDialog by remember { mutableStateOf(false) }
 
     var elementsThemeMode by remember(settingsVersion) {
         mutableStateOf(
@@ -504,7 +518,7 @@ fun CustomBackgroundPickerScreen(
     }
 
     val bgFile = remember(bgPath) { if (bgPath.isNotEmpty()) File(bgPath) else null }
-    val hasCustomBg = (bgType == "wallpaper" || bgType == "picture" || bgType == "video") && bgFile != null && bgFile.exists()
+    val hasCustomBg = (bgType == "wallpaper") || ((bgType == "picture" || bgType == "video") && bgFile != null && bgFile.exists())
 
     val systemDarkTheme = androidx.compose.foundation.isSystemInDarkTheme()
     val appThemePref = prefs.getString(PreferenceManager.KEY_THEME_MODE, "auto") ?: "auto"
@@ -551,7 +565,7 @@ fun CustomBackgroundPickerScreen(
         offset = Offset(0f, 2f)
     ) else null
 
-    Scaffold(
+    RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -599,6 +613,7 @@ fun CustomBackgroundPickerScreen(
                                     "${prefix}_custom_pfp_show_for_no_pfp",
                                     "${prefix}_custom_pfp_size",
                                     "${prefix}_custom_pfp_shape",
+                                    "${prefix}_custom_pfp_shape_animate",
                                     "${prefix}_font_color_mode",
                                     "${prefix}_font_color",
                                     "${prefix}_font_shadow",
@@ -629,6 +644,7 @@ fun CustomBackgroundPickerScreen(
                                 showForNoPfp = defaultPfpShowForNoPfp
                                 pfpSize = defaultPfpSize
                                 pfpShape = defaultPfpShape
+                                pfpShapeAnimate = defaultPfpShapeAnimate
 
                                 fontColorMode = defaultFontColorMode
                                 customFontColorInt = defaultFontColorInt
@@ -683,13 +699,12 @@ fun CustomBackgroundPickerScreen(
         },
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
 
         LazyColumn(
             modifier = Modifier
-                .padding(top = padding.calculateTopPadding())
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
+            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding() + 12.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -711,7 +726,7 @@ fun CustomBackgroundPickerScreen(
                                 .clip(RoundedCornerShape(32.dp))
                                 .clickable {
                                     if (selectedTab == 0) {
-                                        if (hasCustomBg && bgFile != null) {
+                                        if (hasCustomBg && bgType != "wallpaper" && bgFile != null) {
                                             isEditingPfp = false
                                             editorMediaState = Triple(bgFile, bgType == "video", bgType)
                                         } else {
@@ -729,45 +744,103 @@ fun CustomBackgroundPickerScreen(
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
                                 // Background Layer
-                                if (hasCustomBg && bgFile != null) {
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        if (bgType == "video") {
-                                            LoopingVideoPlayer(
-                                                videoFile = bgFile,
-                                                videoSpeed = bgVideoSpeed,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .graphicsLayer {
-                                                        scaleX = bgZoom
-                                                        scaleY = bgZoom
-                                                        translationX = bgPanX * 0.45f
-                                                        translationY = bgPanY * 0.45f
-                                                    }
-                                                    .then(if (bgBlur > 0f) Modifier.blur((bgBlur * 0.6f).dp) else Modifier)
-                                            )
-                                        } else {
+                                if (hasCustomBg) {
+                                    if (bgType == "wallpaper") {
+                                        val wallpaperDrawable = remember {
+                                            try {
+                                                android.app.WallpaperManager.getInstance(context).drawable
+                                            } catch (_: Throwable) { null }
+                                        }
+                                        if (wallpaperDrawable != null) {
                                             AsyncImage(
-                                                model = bgFile,
+                                                model = wallpaperDrawable,
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .graphicsLayer {
-                                                        scaleX = bgZoom
-                                                        scaleY = bgZoom
-                                                        translationX = bgPanX * 0.45f
-                                                        translationY = bgPanY * 0.45f
-                                                    }
-                                                    .then(if (bgBlur > 0f) Modifier.blur((bgBlur * 0.6f).dp) else Modifier)
+                                                modifier = Modifier.fillMaxSize()
                                             )
-                                        }
-
-                                        if (bgDim > 0f) {
+                                        } else {
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .background(Color.Black.copy(alpha = bgDim))
-                                            )
+                                                    .background(
+                                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                            colors = listOf(
+                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.38f),
+                                                                MaterialTheme.colorScheme.surface
+                                                            )
+                                                        )
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center,
+                                                    modifier = Modifier.padding(16.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.PhoneAndroid,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(36.dp),
+                                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                                                    )
+                                                    Spacer(modifier = Modifier.height(8.dp))
+                                                    Text(
+                                                        text = "Current Device Wallpaper",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                    Text(
+                                                        text = "(Rendered live by Android behind call screen)",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else if (bgFile != null) {
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            if (bgType == "video") {
+                                                LoopingVideoPlayer(
+                                                    videoFile = bgFile,
+                                                    videoSpeed = bgVideoSpeed,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .graphicsLayer {
+                                                            scaleX = bgZoom
+                                                            scaleY = bgZoom
+                                                            translationX = bgPanX * 0.45f
+                                                            translationY = bgPanY * 0.45f
+                                                        }
+                                                        .then(if (bgBlur > 0f) Modifier.blur((bgBlur * 0.6f).dp) else Modifier)
+                                                )
+                                            } else {
+                                                AsyncImage(
+                                                    model = bgFile,
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .graphicsLayer {
+                                                            scaleX = bgZoom
+                                                            scaleY = bgZoom
+                                                            translationX = bgPanX * 0.45f
+                                                            translationY = bgPanY * 0.45f
+                                                        }
+                                                        .then(if (bgBlur > 0f) Modifier.blur((bgBlur * 0.6f).dp) else Modifier)
+                                                )
+                                            }
+
+                                            if (bgDim > 0f) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(Color.Black.copy(alpha = bgDim))
+                                                )
+                                            }
                                         }
                                     }
                                 } else {
@@ -1388,7 +1461,7 @@ fun CustomBackgroundPickerScreen(
                         }
 
                         // Customize / Adjust button if custom media active for selected tab
-                        val canAdjust = (selectedTab == 0 && hasCustomBg && bgFile != null) || (selectedTab == 1 && hasCustomPfp && pfpFile != null)
+                        val canAdjust = (selectedTab == 0 && hasCustomBg && bgType != "wallpaper" && bgFile != null) || (selectedTab == 1 && hasCustomPfp && pfpFile != null)
                         if (canAdjust) {
                             Spacer(Modifier.height(10.dp))
                             FilledTonalButton(
@@ -1676,18 +1749,11 @@ fun CustomBackgroundPickerScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable {
-                                                    val next = !autoRefreshWallpaper
-                                                    autoRefreshWallpaper = next
-                                                    prefs.setBoolean(autoRefreshKey, next)
-                                                }
                                                 .padding(vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Row(
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
@@ -1698,34 +1764,26 @@ fun CustomBackgroundPickerScreen(
                                                 ) {
                                                     Box(contentAlignment = Alignment.Center) {
                                                         Icon(
-                                                            Icons.Outlined.Sync,
+                                                            Icons.Outlined.PhoneAndroid,
                                                             contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.size(20.dp)
                                                         )
                                                     }
                                                 }
-                                                Column {
+                                                Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        "Auto refresh wallpaper every app start",
+                                                        "Live System Wallpaper Active",
                                                         style = MaterialTheme.typography.bodyMedium,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                     Text(
-                                                        "Automatically refreshes the system wallpaper whenever you open the app",
+                                                        "The Dialer uses native Android window wallpaper rendering so your active device wallpaper (including live/dynamic wallpapers) is displayed in real-time.",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
                                             }
-                                            Spacer(Modifier.width(8.dp))
-                                            Switch(
-                                                checked = autoRefreshWallpaper,
-                                                onCheckedChange = {
-                                                    autoRefreshWallpaper = it
-                                                    prefs.setBoolean(autoRefreshKey, it)
-                                                }
-                                            )
                                         }
                                     }
                                 }
@@ -2111,11 +2169,19 @@ fun CustomBackgroundPickerScreen(
                                 // Feature 4: PFP Shape Chooser
                                 RivoListItem(
                                     headline = "PFP Shape",
-                                    supporting = if (pfpShape == "square") "Square" else "Circle (Default)",
-                                    leadingIcon = if (pfpShape == "square") Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
+                                    supporting = com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.getDisplayLabel(pfpShape),
+                                    leadingIcon = if (pfpShape.contains("square")) Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
                                     iconContainerColor = Color(0xFF673AB7),
                                     trailingIcon = Icons.Default.ChevronRight,
-                                    onClick = { showShapeDialog = true }
+                                    onClick = {
+                                        navigator.navigate(
+                                            com.ramcosta.composedestinations.generated.destinations.PfpShapeChooserScreenDestination(
+                                                title = "PFP Shape",
+                                                shapePrefKey = "${prefix}_custom_pfp_shape",
+                                                animatePrefKey = "${prefix}_custom_pfp_shape_animate"
+                                            )
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -2166,6 +2232,13 @@ fun CustomBackgroundPickerScreen(
                 BackgroundMediaManager.pruneOrphanedBackgrounds(context, prefs)
                 Toast.makeText(context, "Default background applied", Toast.LENGTH_SHORT).show()
             },
+            onSelectWallpaper = {
+                bgType = "wallpaper"
+                prefs.setString("${prefix}_bg_type", "wallpaper")
+                prefs.setString("${prefix}_bg_path", "")
+                BackgroundMediaManager.pruneOrphanedBackgrounds(context, prefs)
+                Toast.makeText(context, "Current device wallpaper applied", Toast.LENGTH_SHORT).show()
+            },
             onOpenEditor = { file, isVideo, type ->
                 isEditingPfp = false
                 editorMediaState = Triple(file, isVideo, type)
@@ -2194,65 +2267,6 @@ fun CustomBackgroundPickerScreen(
                 isEditingPfp = true
                 editorMediaState = Triple(file, isVideo, type)
                 showPfpOptionsPopup = false
-            }
-        )
-    }
-
-    if (showShapeDialog) {
-        AlertDialog(
-            onDismissRequest = { showShapeDialog = false },
-            title = { Text("Choose PFP Shape", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        Pair("circle", "Circle (Default)"),
-                        Pair("square", "Square")
-                    ).forEach { (shapeKey, shapeLabel) ->
-                        val isSelected = pfpShape == shapeKey
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    pfpShape = shapeKey
-                                    prefs.setString("${prefix}_custom_pfp_shape", shapeKey)
-                                    showShapeDialog = false
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Icon(
-                                        if (shapeKey == "square") Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
-                                        null,
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        shapeLabel,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                }
-                                if (isSelected) {
-                                    Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showShapeDialog = false }) {
-                    Text("Cancel")
-                }
             }
         )
     }

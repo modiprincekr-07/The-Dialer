@@ -82,7 +82,7 @@ fun SpeedDialScreenContent(
     var showVoicemailDialog by remember { mutableStateOf(false) }
     var assignedActionKey by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -122,7 +122,7 @@ fun SpeedDialScreenContent(
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
         Column(
             modifier = Modifier
                 .fillMaxSize()

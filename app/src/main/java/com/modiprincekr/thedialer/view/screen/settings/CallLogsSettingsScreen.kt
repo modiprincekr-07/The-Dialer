@@ -56,8 +56,10 @@ import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
+import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.generated.destinations.PfpShapeChooserScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -78,10 +80,16 @@ fun CallLogsSettingsScreen(
 ) {
     val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
+    val settingsVer by prefs.settingsChanged.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
     var highlightedKey by remember { mutableStateOf(highlightKey) }
 
+    var callLogsPfpShape by remember(settingsVer) {
+        mutableStateOf(prefs.getString(PreferenceManager.KEY_CALL_LOGS_PFP_SHAPE, "circle") ?: "circle")
+    }
+
     var groupCallsByLatest by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, false)) }
+    var combineGroupCalls by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_COMBINE_GROUP_CALLS, true)) }
     var showSimsInCallLogs by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_SIMS_IN_CALL_LOGS, prefs.getShowSimsInCallLogsDefault())) }
     var showTotalCallsMade by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, false)) }
     var nameNonContactsAsUnknown by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_NAME_NON_CONTACTS_AS_UNKNOWN, true)) }
@@ -459,7 +467,7 @@ fun CallLogsSettingsScreen(
         )
     }
 
-    Scaffold(
+    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -469,13 +477,15 @@ fun CallLogsSettingsScreen(
             )
         }
     ) { padding ->
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = maxOf(
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            padding.calculateBottomPadding()
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
+                .padding(start = 16.dp, top = padding.calculateTopPadding() + 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             RivoAnimatedSection(delayMs = 0L) {
@@ -542,6 +552,27 @@ fun CallLogsSettingsScreen(
                             onCheckedChange = {
                                 showCallOverviewCard = it
                                 prefs.setBoolean(PreferenceManager.KEY_SHOW_CALL_OVERVIEW_CARD, it)
+                            }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                        )
+                        RivoListItem(
+                            headline = "PFP Shape",
+                            supporting = PfpShapeRegistry.getDisplayLabel(callLogsPfpShape),
+                            leadingIcon = if (callLogsPfpShape.contains("square")) Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
+                            iconContainerColor = ColorPurple,
+                            trailingIcon = Icons.Default.ChevronRight,
+                            modifier = Modifier.settingsSearchHighlight("call_logs_pfp_shape", highlightedKey) { highlightedKey = null },
+                            onClick = {
+                                navigator.navigate(
+                                    PfpShapeChooserScreenDestination(
+                                        title = "Call Logs PFP Shape",
+                                        shapePrefKey = PreferenceManager.KEY_CALL_LOGS_PFP_SHAPE,
+                                        animatePrefKey = PreferenceManager.KEY_CALL_LOGS_PFP_SHAPE_ANIMATE
+                                    )
+                                )
                             }
                         )
                     }
@@ -635,6 +666,22 @@ fun CallLogsSettingsScreen(
                             onCheckedChange = {
                                 showTotalCallsMade = it
                                 prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, it)
+                            }
+                        )
+                        HorizontalDivider(
+                            Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        RivoSwitchListItem(
+                            headline = "Combine and show group calls",
+                            supporting = "Merge simultaneous or conference calls into one entry instead of showing them separately",
+                            leadingIcon = Icons.Outlined.Group,
+                            iconContainerColor = ColorTeal,
+                            checked = combineGroupCalls,
+                            modifier = Modifier.settingsSearchHighlight("combine_group_calls", highlightedKey) { highlightedKey = null },
+                            onCheckedChange = {
+                                combineGroupCalls = it
+                                prefs.setBoolean(PreferenceManager.KEY_COMBINE_GROUP_CALLS, it)
                             }
                         )
                         HorizontalDivider(
