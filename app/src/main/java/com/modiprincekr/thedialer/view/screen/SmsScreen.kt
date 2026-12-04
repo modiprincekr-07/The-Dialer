@@ -86,12 +86,22 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ContactDetailsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NewMessageScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ScheduledMessagesScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SmsArchiveListScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsBinScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsChatScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SmsDraftsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SmsTrashListScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.EditNote
+import com.modiprincekr.thedialer.controller.util.ScheduledSmsManager
 import com.modiprincekr.thedialer.controller.util.SmsBinRepository
 import com.modiprincekr.thedialer.controller.util.SmsChatCustomizationManager
 import com.modiprincekr.thedialer.controller.util.formatDate
@@ -138,6 +148,8 @@ fun SmsScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         isDefaultSms = DefaultSmsManager.isDefaultSms(context)
+        hasSmsPermissions = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
         smsVM.refreshConversations()
     }
 
@@ -159,12 +171,12 @@ fun SmsScreen(
         prefs.getBoolean(PreferenceManager.KEY_SCROLL_ANIMATION, true)
     }
 
-    // Quik preference: unread at top
-    val unreadAtTop = remember(settingsVer) {
-        prefs.getBoolean(PreferenceManager.KEY_SMS_UNREAD_AT_TOP, true)
+    // Show all unread messages in a dedicated section at the top (default: off -> pure time order)
+    val showAllUnreadOnTop = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_ALL_UNREAD_ON_TOP, false)
     }
     val autoColor = remember(settingsVer) {
-        prefs.getBoolean(PreferenceManager.KEY_SMS_AUTO_COLOR_AVATARS, true)
+        prefs.getBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, true)
     }
     val showAvatar = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_AVATAR, true)
@@ -218,11 +230,26 @@ fun SmsScreen(
     }
 
     val pinnedThreads = remember(settingsVer) { prefs.getPinnedSmsThreads() }
+    val archivedThreads = remember(settingsVer) { prefs.getSmsArchivedThreadIds() }
+    val trashThreads = remember(settingsVer) { prefs.getSmsTrashThreadIds() }
+    val locallyHiddenThreads = remember { mutableStateListOf<Long>() }
+    val showArchiveDotPref = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SMS_ARCHIVE_NOTIF_DOT, true) }
+    val hasArchivedUnread = remember(rawConversations, archivedThreads, showArchiveDotPref) {
+        showArchiveDotPref && rawConversations.any { archivedThreads.contains(it.threadId) && (!it.isRead || it.unreadCount > 0) }
+    }
+    val activeRawConversations = remember(rawConversations, archivedThreads, trashThreads, locallyHiddenThreads.toList(), settingsVer) {
+        rawConversations.filterNot {
+            SmsBinRepository.isBinned(context, it.threadId) ||
+                archivedThreads.contains(it.threadId) ||
+                trashThreads.contains(it.threadId) ||
+                locallyHiddenThreads.contains(it.threadId)
+        }
+    }
     val starredMessages by smsVM.starredMessages.collectAsState()
 
-    val filterConversations: (String) -> List<SmsConversation> = remember(rawConversations, favoriteNumbers, favoriteNames, customCategories) {
+    val filterConversations: (String) -> List<SmsConversation> = remember(activeRawConversations, favoriteNumbers, favoriteNames, customCategories) {
         { filter ->
-            val unbinned = rawConversations.filter { !SmsBinRepository.isBinned(context, it.threadId) }
+            val unbinned = activeRawConversations
             val custom = customCategories.firstOrNull { it.id == filter }
             val byFilter = when {
                 custom != null -> {
@@ -250,23 +277,15 @@ fun SmsScreen(
         }
     }
 
-    val groupConversations: (List<SmsConversation>) -> Map<String, List<SmsConversation>> = remember(unreadAtTop) {
+    val groupConversations: (List<SmsConversation>) -> Map<String, List<SmsConversation>> = remember {
         { convList ->
             convList.groupBy { conv ->
                 if (conv.date <= 0) "Older" else formatDateHeader(conv.date)
-            }.mapValues { (_, list) ->
-                if (unreadAtTop) {
-                    val unread = list.filter { !it.isRead }
-                    val read = list.filter { it.isRead }
-                    unread + read
-                } else {
-                    list
-                }
             }
         }
     }
 
-    val conversations = remember(rawConversations, selectedFilter, favoriteNumbers, favoriteNames, pinnedThreads) {
+    val conversations = remember(activeRawConversations, selectedFilter, favoriteNumbers, favoriteNames, pinnedThreads) {
         filterConversations(selectedFilter)
     }
 
@@ -320,6 +339,7 @@ fun SmsScreen(
     var threadToDelete by remember { mutableStateOf<SmsConversation?>(null) }
     var showDeleteMultipleDialog by remember { mutableStateOf(false) }
     var showBlockMultipleDialog by remember { mutableStateOf(false) }
+    var showDefaultSmsRequiredDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(cleanSharedText) {
         if (!cleanSharedText.isNullOrBlank()) {
@@ -488,16 +508,6 @@ fun SmsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                // Bin (30-day SMS trash)
-                                IconButton(onClick = {
-                                    navigator.navigate(SmsBinScreenDestination())
-                                }) {
-                                    Icon(
-                                        Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Bin",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
                                 // Mark all as read
                                 IconButton(onClick = {
                                     conversations.filter { !it.isRead }.forEach { conv ->
@@ -510,16 +520,90 @@ fun SmsScreen(
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                // Quik Settings
-                                IconButton(onClick = {
-                                    com.modiprincekr.thedialer.view.theme.SettingsClickTracker.recordNormalized(0.92f, 0.06f)
-                                    navigator.navigate(SmsSettingsScreenDestination())
-                                }) {
-                                    Icon(
-                                        Icons.Outlined.Settings,
-                                        contentDescription = "Quik SMS Settings",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                // 3-dot Menu (Drafts, Scheduled, Archive, Trash, Bin, SMS Settings)
+                                var showTopMenu by remember { mutableStateOf(false) }
+                                Box {
+                                    IconButton(onClick = { showTopMenu = true }) {
+                                        Box {
+                                            Icon(
+                                                Icons.Default.MoreVert,
+                                                contentDescription = "More options",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (hasArchivedUnread) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(8.dp)
+                                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    RivoDropdownMenu(
+                                        expanded = showTopMenu,
+                                        onDismissRequest = { showTopMenu = false }
+                                    ) {
+                                        RivoDropdownMenuItem(
+                                            text = "Drafts",
+                                            icon = Icons.Outlined.EditNote,
+                                            iconTint = Color(0xFFFF9800),
+                                            onClick = {
+                                                showTopMenu = false
+                                                navigator.navigate(SmsDraftsScreenDestination)
+                                            }
+                                        )
+                                        RivoDropdownMenuItem(
+                                            text = "Scheduled",
+                                            icon = Icons.Default.Schedule,
+                                            iconTint = Color(0xFF00ACC1),
+                                            onClick = {
+                                                showTopMenu = false
+                                                navigator.navigate(ScheduledMessagesScreenDestination())
+                                            }
+                                        )
+                                        RivoDropdownMenuItem(
+                                            text = "Archive",
+                                            icon = Icons.Outlined.Archive,
+                                            iconTint = Color(0xFF673AB7),
+                                            onClick = {
+                                                showTopMenu = false
+                                                navigator.navigate(SmsArchiveListScreenDestination)
+                                            }
+                                        )
+                                        RivoDropdownMenuItem(
+                                            text = "Trash",
+                                            icon = Icons.Outlined.Delete,
+                                            iconTint = MaterialTheme.colorScheme.error,
+                                            onClick = {
+                                                showTopMenu = false
+                                                navigator.navigate(SmsTrashListScreenDestination)
+                                            }
+                                        )
+                                        RivoDropdownMenuItem(
+                                            text = "Bin (30 days)",
+                                            icon = Icons.Outlined.DeleteOutline,
+                                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            onClick = {
+                                                showTopMenu = false
+                                                navigator.navigate(SmsBinScreenDestination())
+                                            }
+                                        )
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                        )
+                                        RivoDropdownMenuItem(
+                                            text = "SMS Settings",
+                                            icon = Icons.Outlined.Settings,
+                                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            onClick = {
+                                                showTopMenu = false
+                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.recordNormalized(0.92f, 0.06f)
+                                                navigator.navigate(SmsSettingsScreenDestination())
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -720,14 +804,26 @@ fun SmsScreen(
             val currentListState = listStates.getOrPut(currentFilter) { LazyListState() }
             ScrollHapticsEffect(currentListState)
             val isScrollingDown = com.modiprincekr.thedialer.view.components.rememberIsScrollingDown(currentListState)
-            val currentConversations = remember(rawConversations, currentFilter, favoriteNumbers, favoriteNames, customCategories) {
+            val currentConversations = remember(activeRawConversations, currentFilter, favoriteNumbers, favoriteNames, customCategories) {
                 filterConversations(currentFilter)
             }
             val (pinnedConvs, unpinnedConvs) = remember(currentConversations, pinnedThreads) {
                 currentConversations.partition { pinnedThreads.contains(it.threadId) }
             }
-            val currentGrouped = remember(unpinnedConvs, unreadAtTop) {
-                groupConversations(unpinnedConvs)
+            val (unreadSectionConvs, remainingUnpinnedConvs) = remember(unpinnedConvs, showAllUnreadOnTop) {
+                if (showAllUnreadOnTop) {
+                    unpinnedConvs.partition { !it.isRead }
+                } else {
+                    emptyList<SmsConversation>() to unpinnedConvs
+                }
+            }
+            val currentGrouped = remember(remainingUnpinnedConvs) {
+                groupConversations(remainingUnpinnedConvs)
+            }
+            val allScheduled = remember(settingsVer, currentFilter) {
+                if (currentFilter == "scheduled") {
+                    ScheduledSmsManager.loadEntries(prefs).sortedBy { it.scheduledTime }
+                } else emptyList()
             }
 
             CompositionLocalProvider(
@@ -1115,6 +1211,215 @@ fun SmsScreen(
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
                         }
                     }
+                } else if (currentFilter == "scheduled") {
+                    if (allScheduled.isEmpty()) {
+                        item(key = "empty_state_scheduled") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 60.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.size(72.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Default.AccessTime,
+                                                contentDescription = null,
+                                                tint = Color(0xFF00ACC1),
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        "No scheduled messages",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "Scheduled messages from all chats will appear here",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = allScheduled,
+                            key = { _, entry -> "all_sched_${entry.id}" }
+                        ) { index, entry ->
+                            val isFirst = index == 0
+                            val isLast = index == allScheduled.size - 1
+                            val cornerRadius = 28.dp
+                            val itemShape = RoundedCornerShape(
+                                topStart = if (isFirst) cornerRadius else 0.dp,
+                                topEnd = if (isFirst) cornerRadius else 0.dp,
+                                bottomStart = if (isLast) cornerRadius else 0.dp,
+                                bottomEnd = if (isLast) cornerRadius else 0.dp
+                            )
+                            val resolvedContact = remember(entry.address, allContacts) {
+                                allContacts.firstOrNull { c ->
+                                    c.phoneNumbers.any { p ->
+                                        android.telephony.PhoneNumberUtils.compare(context, p, entry.address)
+                                    }
+                                }
+                            }
+                            val targetName = resolvedContact?.name?.ifBlank { null } ?: entry.address
+                            val targetPhoto = resolvedContact?.photoUri
+                            val schedTimeStr = remember(entry.scheduledTime) {
+                                val cal = Calendar.getInstance().apply { timeInMillis = entry.scheduledTime }
+                                val today = Calendar.getInstance()
+                                val isToday = cal.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
+                                    cal.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
+                                val tomorrow = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
+                                val isTomorrow = cal.get(Calendar.YEAR) == tomorrow.get(Calendar.YEAR) &&
+                                    cal.get(Calendar.DAY_OF_YEAR) == tomorrow.get(Calendar.DAY_OF_YEAR)
+                                val timeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(entry.scheduledTime))
+                                when {
+                                    isToday -> "Today at $timeStr"
+                                    isTomorrow -> "Tomorrow at $timeStr"
+                                    else -> SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.getDefault()).format(Date(entry.scheduledTime))
+                                }
+                            }
+                            RivoScrollAnimatedItem(enabled = isScrollAnimEnabled) {
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    Surface(
+                                        shape = itemShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                navigator.navigate(
+                                                    SmsChatScreenDestination(
+                                                        threadId = entry.threadId,
+                                                        address = entry.address,
+                                                        contactName = targetName,
+                                                        photoUri = targetPhoto
+                                                    )
+                                                )
+                                            }
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (showAvatar) {
+                                                    RivoAvatar(
+                                                        name = targetName,
+                                                        photoUri = targetPhoto,
+                                                        autoColorAvatars = autoColor,
+                                                        obeySolidIcons = false,
+                                                        size = 46.dp
+                                                    )
+                                                    Spacer(Modifier.width(12.dp))
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = targetName,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
+                                                        )
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Default.AccessTime,
+                                                                contentDescription = null,
+                                                                tint = Color(0xFF00ACC1),
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                            Text(
+                                                                text = schedTimeStr,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = Color(0xFF00ACC1),
+                                                                fontWeight = FontWeight.Medium
+                                                            )
+                                                        }
+                                                    }
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text(
+                                                        text = entry.body,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                TextButton(
+                                                    onClick = {
+                                                        ScheduledSmsManager.removeEntry(context, prefs, entry.id)
+                                                        Toast.makeText(context, "Cancelled scheduled message", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                                ) {
+                                                    Text("Cancel", style = MaterialTheme.typography.labelMedium)
+                                                }
+                                                Spacer(Modifier.width(8.dp))
+                                                Button(
+                                                    onClick = {
+                                                        ScheduledSmsManager.removeEntry(context, prefs, entry.id)
+                                                        smsVM.sendMessage(entry.address, entry.body, entry.subId) { success ->
+                                                            if (success) {
+                                                                Toast.makeText(context, "Message sent", Toast.LENGTH_SHORT).show()
+                                                            } else {
+                                                                Toast.makeText(context, "Failed to send message", Toast.LENGTH_SHORT).show()
+                                                            }
+                                                        }
+                                                    },
+                                                    shape = RoundedCornerShape(50),
+                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text("Send now", style = MaterialTheme.typography.labelMedium)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (!isLast) {
+                                        HorizontalDivider(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(horizontal = 16.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                            thickness = 0.5.dp
+                                        )
+                                    }
+                                }
+                            }
+                            if (isLast) Spacer(modifier = Modifier.height(12.dp))
+                        }
+                    }
                 } else {
                     if (currentFilter == "finance") {
                         item(key = "finance_live_equation_card") {
@@ -1445,9 +1750,191 @@ fun SmsScreen(
                                                 Toast.makeText(context, "Blocked ${conv.contactName ?: conv.address}", Toast.LENGTH_SHORT).show()
                                             }
                                         )
+                                        RivoDropdownMenuItem(
+                                            text = if (prefs.isSmsThreadArchived(conv.threadId)) "Unarchive" else "Archive",
+                                            icon = Icons.Outlined.Archive,
+                                            iconTint = Color(0xFF673AB7),
+                                            onClick = {
+                                                showConversationMenu = false
+                                                val currentlyArchived = prefs.isSmsThreadArchived(conv.threadId)
+                                                prefs.setSmsThreadArchived(conv.threadId, !currentlyArchived)
+                                                Toast.makeText(
+                                                    context,
+                                                    if (currentlyArchived) "Unarchived chat" else "Chat archived",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        )
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                        )
+                                        RivoDropdownMenuItem(
+                                            text = "Delete",
+                                            icon = Icons.Outlined.Delete,
+                                            iconTint = MaterialTheme.colorScheme.error,
+                                            isDestructive = true,
+                                            onClick = {
+                                                showConversationMenu = false
+                                                threadToDelete = conv
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            if (isLast) Spacer(modifier = Modifier.height(12.dp))
+                        }
+                    }
+
+                    // Dedicated Unread section when "Show all unread messages on top" is enabled
+                    if (unreadSectionConvs.isNotEmpty()) {
+                        item(key = "header_${currentFilter}_unread", contentType = "sectionHeader") {
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    .animateItem(
+                                        fadeInSpec = null,
+                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioLowBouncy),
+                                        fadeOutSpec = tween(450, easing = FastOutLinearInEasing)
+                                    )
+                            ) {
+                                RivoSectionHeader(title = "Unread")
+                            }
+                        }
+
+                        itemsIndexed(
+                            items = unreadSectionConvs,
+                            key = { _, it -> "unread_${it.threadId}" },
+                            contentType = { _, _ -> "conversationItem" }
+                        ) { index, conv ->
+                            val isFirst = index == 0
+                            val isLast = index == unreadSectionConvs.size - 1
+                            val cornerRadius = 28.dp
+                            val itemShape = RoundedCornerShape(
+                                topStart = if (isFirst) cornerRadius else 0.dp,
+                                topEnd = if (isFirst) cornerRadius else 0.dp,
+                                bottomStart = if (isLast) cornerRadius else 0.dp,
+                                bottomEnd = if (isLast) cornerRadius else 0.dp
+                            )
+                            val isSelected = selectedThreadIds.contains(conv.threadId)
+                            val isMuted = prefs.isSmsMuted(conv.address)
+                            var showConversationMenu by remember { mutableStateOf(false) }
+
+                            val handleSwipeAction: (String) -> Unit = { actionKey ->
+                                when (actionKey) {
+                                    "call" -> makeCall(context, conv.address, null)
+                                    "read" -> smsVM.markThreadAsRead(conv.threadId)
+                                    "delete" -> threadToDelete = conv
+                                }
+                            }
+
+                            RivoScrollAnimatedItem(enabled = isScrollAnimEnabled) {
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    Surface(
+                                        shape = itemShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column {
+                                            if (!isFirst) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                    thickness = 0.5.dp
+                                                )
+                                            }
+                                            SwipeableItemContainer(
+                                                modifier = Modifier.animateItem(
+                                                    fadeInSpec = tween(400, easing = FastOutSlowInEasing),
+                                                    placementSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioLowBouncy),
+                                                    fadeOutSpec = tween(450, easing = FastOutLinearInEasing)
+                                                ),
+                                                leftAction = leftSwipeActionItem,
+                                                rightAction = rightSwipeActionItem,
+                                                onSwipeLeft = { handleSwipeAction(swipeLeftAction) },
+                                                onSwipeRight = { handleSwipeAction(swipeRightAction) },
+                                                enabled = !isSelectionMode,
+                                                shape = itemShape
+                                            ) {
+                                                ConversationItemRow(
+                                                    conversation = conv,
+                                                    timeStr = if (conv.date <= 0) "" else formatDate(conv.date, use24HourTime),
+                                                    isSelected = isSelected,
+                                                    isSelectionMode = isSelectionMode,
+                                                    autoColor = autoColor,
+                                                    showAvatar = showAvatar,
+                                                    isPinned = false,
+                                                    isMuted = isMuted,
+                                                    shape = itemShape,
+                                                    onClick = {
+                                                        if (isSelectionMode) {
+                                                            if (isSelected) selectedThreadIds.remove(conv.threadId)
+                                                            else selectedThreadIds.add(conv.threadId)
+                                                        } else {
+                                                            if (conv.threadId > 0) {
+                                                                smsVM.loadThreadMessages(conv.threadId)
+                                                            }
+                                                            navigator.navigate(
+                                                                SmsChatScreenDestination(
+                                                                    threadId = conv.threadId,
+                                                                    address = conv.address,
+                                                                    contactName = conv.contactName,
+                                                                    photoUri = conv.photoUri
+                                                                )
+                                                            )
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        if (isSelectionMode) {
+                                                            if (isSelected) selectedThreadIds.remove(conv.threadId)
+                                                            else selectedThreadIds.add(conv.threadId)
+                                                        } else {
+                                                            showConversationMenu = true
+                                                        }
+                                                    },
+                                                    onAvatarClick = {
+                                                        navigator.navigate(
+                                                            ContactDetailsScreenDestination(
+                                                                phoneNumber = conv.address
+                                                            )
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    RivoDropdownMenu(
+                                        expanded = showConversationMenu,
+                                        onDismissRequest = { showConversationMenu = false }
+                                    ) {
+                                        RivoDropdownMenuItem(
+                                            text = "Pin chat",
+                                            icon = Icons.Default.PushPin,
+                                            iconTint = Color(0xFFFF9800),
+                                            onClick = {
+                                                showConversationMenu = false
+                                                prefs.setSmsThreadPinned(conv.threadId, true)
+                                            }
+                                        )
+                                        RivoDropdownMenuItem(
+                                            text = "Mark as read",
+                                            icon = Icons.Outlined.MarkChatRead,
+                                            iconTint = Color(0xFF3F51B5),
+                                            onClick = {
+                                                showConversationMenu = false
+                                                smsVM.markThreadAsRead(conv.threadId)
+                                            }
+                                        )
+                                        RivoDropdownMenuItem(
+                                            text = "Archive",
+                                            icon = Icons.Outlined.Archive,
+                                            iconTint = Color(0xFF673AB7),
+                                            onClick = {
+                                                showConversationMenu = false
+                                                prefs.setSmsThreadArchived(conv.threadId, true)
+                                                Toast.makeText(context, "Chat archived", Toast.LENGTH_SHORT).show()
+                                            }
                                         )
                                         RivoDropdownMenuItem(
                                             text = "Delete",
@@ -1724,6 +2211,21 @@ fun SmsScreen(
                                                 Toast.makeText(context, "Blocked ${conv.contactName ?: conv.address}", Toast.LENGTH_SHORT).show()
                                             }
                                         )
+                                        RivoDropdownMenuItem(
+                                            text = if (prefs.isSmsThreadArchived(conv.threadId)) "Unarchive" else "Archive",
+                                            icon = Icons.Outlined.Archive,
+                                            iconTint = Color(0xFF673AB7),
+                                            onClick = {
+                                                showConversationMenu = false
+                                                val currentlyArchived = prefs.isSmsThreadArchived(conv.threadId)
+                                                prefs.setSmsThreadArchived(conv.threadId, !currentlyArchived)
+                                                Toast.makeText(
+                                                    context,
+                                                    if (currentlyArchived) "Unarchived chat" else "Chat archived",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        )
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -1750,29 +2252,53 @@ fun SmsScreen(
         }
     }
 
-    // Move single thread to bin confirmation
+    // Delete single thread confirmation (Trash vs permanent delete with Default SMS check)
     threadToDelete?.let { conv ->
+        val moveToTrash = prefs.getBoolean(PreferenceManager.KEY_SMS_MOVE_TO_TRASH, true)
         AlertDialog(
             onDismissRequest = { threadToDelete = null },
             icon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Move conversation to Bin?") },
-            text = { Text("Move conversation with ${conv.contactName ?: conv.address} to Bin? It will be permanently deleted after 30 days.") },
+            title = { Text(if (moveToTrash) "Move to trash?" else "Delete conversation?") },
+            text = {
+                Text(
+                    if (moveToTrash) "Move conversation with ${conv.contactName ?: conv.address} to trash?"
+                    else "Delete conversation with ${conv.contactName ?: conv.address}? All messages in this conversation will be permanently deleted."
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
-                            context,
-                            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS,
-                            prefs
-                        )
-                        SmsBinRepository.moveToBin(context, conv)
-                        smsVM.reloadConversations()
-                        Toast.makeText(context, "Moved to Bin (retained for 30 days)", Toast.LENGTH_SHORT).show()
+                        val tid = conv.threadId
                         threadToDelete = null
+                        if (moveToTrash) {
+                            com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                                context,
+                                com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS,
+                                prefs
+                            )
+                            locallyHiddenThreads.add(tid)
+                            prefs.setSmsThreadInTrash(tid, true)
+                            Toast.makeText(context, "Moved to trash", Toast.LENGTH_SHORT).show()
+                        } else if (!DefaultSmsManager.isDefaultSms(context)) {
+                            showDefaultSmsRequiredDialog = true
+                        } else {
+                            com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                                context,
+                                com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS,
+                                prefs
+                            )
+                            locallyHiddenThreads.add(tid)
+                            smsVM.deleteThread(tid) { success ->
+                                if (!success) {
+                                    locallyHiddenThreads.remove(tid)
+                                    Toast.makeText(context, "Could not delete conversation", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Move to Bin")
+                    Text(if (moveToTrash) "Move to trash" else "Delete")
                 }
             },
             dismissButton = {
@@ -1783,32 +2309,73 @@ fun SmsScreen(
         )
     }
 
-    // Move multiple selected threads to bin confirmation
+    // Delete multiple selected threads confirmation
     if (showDeleteMultipleDialog) {
+        val moveToTrash = prefs.getBoolean(PreferenceManager.KEY_SMS_MOVE_TO_TRASH, true)
         AlertDialog(
             onDismissRequest = { showDeleteMultipleDialog = false },
             icon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Move ${selectedThreadIds.size} conversations to Bin?") },
-            text = { Text("Selected conversations will be moved to Bin and kept for 30 days before permanent deletion.") },
+            title = { Text(if (moveToTrash) "Move ${selectedThreadIds.size} conversations to trash?" else "Delete ${selectedThreadIds.size} conversations?") },
+            text = {
+                Text(
+                    if (moveToTrash) "Selected conversations will be moved to trash."
+                    else "All messages in the selected conversations will be permanently deleted."
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val toBin = rawConversations.filter { it.threadId in selectedThreadIds }
-                        toBin.forEach { conv ->
-                            SmsBinRepository.moveToBin(context, conv)
-                        }
-                        smsVM.reloadConversations()
-                        Toast.makeText(context, "${toBin.size} conversation(s) moved to Bin", Toast.LENGTH_SHORT).show()
+                        val toDelete = selectedThreadIds.toList()
                         selectedThreadIds.clear()
                         showDeleteMultipleDialog = false
+                        if (moveToTrash) {
+                            locallyHiddenThreads.addAll(toDelete)
+                            toDelete.forEach { prefs.setSmsThreadInTrash(it, true) }
+                            Toast.makeText(context, "${toDelete.size} conversation(s) moved to trash", Toast.LENGTH_SHORT).show()
+                        } else if (!DefaultSmsManager.isDefaultSms(context)) {
+                            showDefaultSmsRequiredDialog = true
+                        } else {
+                            locallyHiddenThreads.addAll(toDelete)
+                            smsVM.deleteMultipleThreads(toDelete) { success ->
+                                if (!success) {
+                                    locallyHiddenThreads.removeAll(toDelete.toSet())
+                                    Toast.makeText(context, "Could not delete selected conversations", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Move to Bin")
+                    Text(if (moveToTrash) "Move to trash" else "Delete All")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteMultipleDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Default SMS App Required Dialog
+    if (showDefaultSmsRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showDefaultSmsRequiredDialog = false },
+            icon = { Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Default SMS app required") },
+            text = { Text("Android requires The Dialer to be set as the default SMS app to permanently delete messages or conversations from your device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDefaultSmsRequiredDialog = false
+                        DefaultSmsManager.requestDefaultSms(defaultSmsLauncher, context)
+                    }
+                ) {
+                    Text("Set as default")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDefaultSmsRequiredDialog = false }) {
                     Text("Cancel")
                 }
             }
@@ -1885,7 +2452,7 @@ private fun SelectionActionButton(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ConversationItemRow(
+internal fun ConversationItemRow(
     conversation: SmsConversation,
     timeStr: String,
     isSelected: Boolean,
@@ -1899,6 +2466,11 @@ private fun ConversationItemRow(
     onLongClick: () -> Unit,
     onAvatarClick: () -> Unit
 ) {
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVer by prefs.settingsChanged.collectAsState()
+    val draft = remember(conversation.threadId, conversation.address, settingsVer) {
+        prefs.getSmsDraft(conversation.threadId, conversation.address)
+    }
     val targetBgColor = when {
         isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
         !conversation.isRead -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -2047,15 +2619,35 @@ private fun ConversationItemRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = conversation.snippet.ifBlank { "No message text" },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (!conversation.isRead) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (!conversation.isRead) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (draft.isNotBlank()) {
+                        val primaryColor = MaterialTheme.colorScheme.primary
+                        val draftAnnotated = remember(draft, primaryColor) {
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = primaryColor, fontWeight = FontWeight.SemiBold)) {
+                                    append("Draft: ")
+                                }
+                                append(draft)
+                            }
+                        }
+                        Text(
+                            text = draftAnnotated,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Text(
+                            text = conversation.snippet.ifBlank { "No message text" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (!conversation.isRead) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (!conversation.isRead) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
                     if (!conversation.isRead) {
                         Spacer(Modifier.width(8.dp))

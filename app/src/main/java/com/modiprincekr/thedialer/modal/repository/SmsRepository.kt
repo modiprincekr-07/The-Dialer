@@ -106,10 +106,12 @@ class SmsRepository(
     }
 
     private fun hasReadSmsPermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+        com.modiprincekr.thedialer.controller.util.DefaultSmsManager.isSmsAccessAllowed(context) &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
     private fun hasSendSmsPermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+        com.modiprincekr.thedialer.controller.util.DefaultSmsManager.isSmsAccessAllowed(context) &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
 
     /**
      * Map all canonical recipient IDs to their raw phone numbers/addresses.
@@ -575,6 +577,7 @@ class SmsRepository(
 
     override suspend fun sendSms(address: String, body: String, subId: Int?): Boolean = withContext(Dispatchers.IO) {
         if (address.isBlank() || body.isBlank()) return@withContext false
+        if (!hasSendSmsPermission()) return@withContext false
 
         return@withContext try {
             val smsManager: SmsManager = if (subId != null && subId >= 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -663,15 +666,28 @@ class SmsRepository(
     }
 
     override suspend fun deleteThread(threadId: Long): Boolean = withContext(Dispatchers.IO) {
+        if (!com.modiprincekr.thedialer.controller.util.DefaultSmsManager.isSmsAccessAllowed(context)) return@withContext false
         return@withContext try {
             var count = 0
-            // 1. Delete conversation via native conversation URI
+            // 1. Delete conversation via standard Android MmsSms Threads URI
+            try {
+                val threadUri = ContentUris.withAppendedId(Telephony.Threads.CONTENT_URI, threadId)
+                count += contentResolver.delete(threadUri, null, null)
+            } catch (_: Throwable) {}
+
+            // 2. Also try content://mms-sms/conversations/$threadId
+            try {
+                val mmsSmsConvUri = ContentUris.withAppendedId(Uri.parse("content://mms-sms/conversations"), threadId)
+                count += contentResolver.delete(mmsSmsConvUri, null, null)
+            } catch (_: Throwable) {}
+
+            // 3. Delete via content://sms/conversations/$threadId
             try {
                 val convUri = ContentUris.withAppendedId(Uri.parse("content://sms/conversations"), threadId)
                 count += contentResolver.delete(convUri, null, null)
             } catch (_: Throwable) {}
 
-            // 2. Clean up any remaining SMS rows for thread
+            // 4. Clean up any remaining SMS rows for thread
             try {
                 count += contentResolver.delete(
                     Telephony.Sms.CONTENT_URI,
@@ -680,7 +696,7 @@ class SmsRepository(
                 )
             } catch (_: Throwable) {}
 
-            // 3. Clean up any MMS rows for thread
+            // 5. Clean up any MMS rows for thread
             try {
                 count += contentResolver.delete(
                     Telephony.Mms.CONTENT_URI,
@@ -695,21 +711,57 @@ class SmsRepository(
         }
     }
 
-    override suspend fun deleteMessage(messageId: Long, isMms: Boolean): Boolean = withContext(Dispatchers.IO) {
-        return@withContext try {
-            val uri = if (isMms) {
-                ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, messageId)
-            } else {
-                ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, messageId)
+    override suspend fun deleteMultipleThreads(threadIds: List<Long>): Boolean = withContext(Dispatchers.IO) {
+        var anySuccess = false
+        for (id in threadIds) {
+            if (deleteThread(id)) {
+                anySuccess = true
             }
-            val count = contentResolver.delete(uri, null, null)
+        }
+        anySuccess
+    }
+
+    override suspend fun deleteMessage(messageId: Long, isMms: Boolean): Boolean = withContext(Dispatchers.IO) {
+        if (!com.modiprincekr.thedialer.controller.util.DefaultSmsManager.isSmsAccessAllowed(context)) return@withContext false
+        return@withContext try {
+            var count = 0
+            if (isMms) {
+                try {
+                    val uri = ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, messageId)
+                    count += contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {}
+                try {
+                    val uri = ContentUris.withAppendedId(Uri.parse("content://mms"), messageId)
+                    count += contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {}
+            } else {
+                try {
+                    val uri = ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, messageId)
+                    count += contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {}
+                try {
+                    val uri = ContentUris.withAppendedId(Uri.parse("content://sms"), messageId)
+                    count += contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {}
+            }
             count > 0
         } catch (_: Throwable) {
             false
         }
     }
 
+    override suspend fun deleteMultipleMessages(messagesToDelete: List<Pair<Long, Boolean>>): Boolean = withContext(Dispatchers.IO) {
+        var anySuccess = false
+        for ((id, isMms) in messagesToDelete) {
+            if (deleteMessage(id, isMms)) {
+                anySuccess = true
+            }
+        }
+        anySuccess
+    }
+
     override suspend fun markThreadAsRead(threadId: Long): Unit = withContext(Dispatchers.IO) {
+        if (!com.modiprincekr.thedialer.controller.util.DefaultSmsManager.isSmsAccessAllowed(context)) return@withContext
         try {
             val values = ContentValues().apply {
                 put(Telephony.Sms.READ, 1)
@@ -782,7 +834,8 @@ class SmsRepository(
                 Telephony.Sms.DATE,
                 Telephony.Sms.TYPE,
                 Telephony.Sms.READ,
-                Telephony.Sms.STATUS
+                Telephony.Sms.STATUS,
+                Telephony.Sms.SUBSCRIPTION_ID
             )
             val inClause = messageIds.joinToString(",")
             contentResolver.query(
@@ -800,8 +853,10 @@ class SmsRepository(
                 val typeCol = cursor.getColumnIndex(Telephony.Sms.TYPE)
                 val readCol = cursor.getColumnIndex(Telephony.Sms.READ)
                 val statusCol = cursor.getColumnIndex(Telephony.Sms.STATUS)
+                val subIdCol = cursor.getColumnIndex(Telephony.Sms.SUBSCRIPTION_ID)
 
                 while (cursor.moveToNext()) {
+                    val subId = if (subIdCol >= 0 && !cursor.isNull(subIdCol)) cursor.getInt(subIdCol) else null
                     messages.add(
                         SmsMessage(
                             id = cursor.getLong(idCol),
@@ -812,7 +867,8 @@ class SmsRepository(
                             type = cursor.getInt(typeCol),
                             isRead = cursor.getInt(readCol) == 1,
                             isMms = false,
-                            deliveryStatus = if (statusCol >= 0) cursor.getInt(statusCol) else -1
+                            deliveryStatus = if (statusCol >= 0) cursor.getInt(statusCol) else -1,
+                            subId = subId
                         )
                     )
                 }

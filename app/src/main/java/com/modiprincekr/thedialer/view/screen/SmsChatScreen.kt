@@ -43,6 +43,7 @@ import coil.ImageLoader
 import coil.request.ImageRequest
 import com.modiprincekr.thedialer.controller.util.rememberGifImageLoader
 import com.modiprincekr.thedialer.controller.FloatingSmsService
+import com.modiprincekr.thedialer.controller.util.DefaultSmsManager
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -110,6 +111,7 @@ import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ContactDetailsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ScheduledMessagesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsChatCustomizationScreenDestination
 import com.modiprincekr.thedialer.controller.util.BlurElementConfig
@@ -161,7 +163,7 @@ fun SmsChatScreen(
     DisposableEffect(threadId, address) {
         smsVM.prepareThread(threadId, address)
         onDispose {
-            smsVM.clearActiveThread()
+            smsVM.clearActiveThread(threadId)
         }
     }
 
@@ -281,7 +283,7 @@ fun SmsChatScreen(
         prefs.getBoolean(PreferenceManager.KEY_SMS_AUTO_COLOR_AVATARS, true)
     }
     val showSimsInChat = remember(settingsVer) {
-        prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_SIMS_IN_CHAT, false)
+        prefs.isShowSimInChat(context)
     }
 
     val sendButtonScale = remember { Animatable(1f) }
@@ -289,7 +291,10 @@ fun SmsChatScreen(
     val sendIconRotation = remember { Animatable(0f) }
     val sendBurstController = rememberSendButtonBurstController()
 
-    var messageText by remember(initialText) { mutableStateOf(initialText ?: "") }
+    var messageText by remember(initialText, effectiveThreadId, address) {
+        val initial = if (!initialText.isNullOrBlank()) initialText else prefs.getSmsDraft(effectiveThreadId, address)
+        mutableStateOf(initial)
+    }
     var showMenu by remember { mutableStateOf(false) }
     var isPinned by remember(settingsVer, effectiveThreadId) {
         mutableStateOf(prefs.isSmsThreadPinned(effectiveThreadId))
@@ -304,6 +309,15 @@ fun SmsChatScreen(
     var messageToSelect by remember { mutableStateOf<SmsMessage?>(null) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteMultipleMessagesDialog by remember { mutableStateOf(false) }
+    var showDefaultSmsRequiredDialog by remember { mutableStateOf(false) }
+    val defaultSmsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        smsVM.refreshConversations()
+        if (effectiveThreadId > 0) {
+            smsVM.loadThreadMessages(effectiveThreadId, address)
+        }
+    }
 
     // Multi-select state
     val selectedMessageIds = remember { mutableStateListOf<Long>() }
@@ -320,7 +334,9 @@ fun SmsChatScreen(
 
     // Speech to text launcher
     val sttLauncher = rememberVoiceSearchLauncher { spokenText ->
-        messageText = if (messageText.isBlank()) spokenText else "$messageText $spokenText"
+        val updated = if (messageText.isBlank()) spokenText else "$messageText $spokenText"
+        messageText = updated
+        prefs.saveSmsDraft(effectiveThreadId, address, updated)
     }
 
     var attachedUri by remember { mutableStateOf<Uri?>(null) }
@@ -625,6 +641,7 @@ fun SmsChatScreen(
         if (messageText.isBlank()) return
         val textToSchedule = messageText.trim()
         messageText = ""
+        prefs.clearSmsDraft(effectiveThreadId, address)
         val entry = ScheduledSmsEntry(
             id = UUID.randomUUID().toString(),
             threadId = effectiveThreadId,
@@ -650,6 +667,7 @@ fun SmsChatScreen(
         val mimeToSend = attachedMimeType ?: "image/jpeg"
         sendBurstController.triggerSendBurst(textToProcess)
         messageText = ""
+        prefs.clearSmsDraft(effectiveThreadId, address)
         attachedUri = null
         attachedMimeType = null
 
@@ -1412,6 +1430,21 @@ fun SmsChatScreen(
                                     }
                                 )
                                 RivoDropdownMenuItem(
+                                    text = "Scheduled messages",
+                                    icon = Icons.Default.CalendarMonth,
+                                    iconTint = Color(0xFF009688),
+                                    onClick = {
+                                        showMenu = false
+                                        navigator.navigate(
+                                            ScheduledMessagesScreenDestination(
+                                                threadId = effectiveThreadId,
+                                                address = address,
+                                                contactName = contactName ?: matchedContact?.name
+                                            )
+                                        )
+                                    }
+                                )
+                                RivoDropdownMenuItem(
                                     text = "SMS chat customization",
                                     icon = Icons.Outlined.Palette,
                                     iconTint = MaterialTheme.colorScheme.primary,
@@ -1699,7 +1732,10 @@ fun SmsChatScreen(
                 ) {
                     AnimatedTypingBasicTextField(
                         value = messageText,
-                        onValueChange = { messageText = it },
+                        onValueChange = {
+                            messageText = it
+                            prefs.saveSmsDraft(effectiveThreadId, address, it)
+                        },
                         modifier = Modifier.weight(1f),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface
@@ -1779,6 +1815,90 @@ fun SmsChatScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+
+                    // Calendar schedule icon beside Send button
+                    var showCalendarQuickMenu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(
+                            onClick = {
+                                performAppHaptic(context, "tick")
+                                if (messageText.isNotBlank() && scheduledMessages.isNotEmpty()) {
+                                    showCalendarQuickMenu = true
+                                } else if (messageText.isNotBlank()) {
+                                    showScheduleDialog = true
+                                } else {
+                                    navigator.navigate(
+                                        ScheduledMessagesScreenDestination(
+                                            threadId = effectiveThreadId,
+                                            address = address,
+                                            contactName = contactName ?: matchedContact?.name
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            if (scheduledMessages.isNotEmpty()) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ) {
+                                            Text(
+                                                text = scheduledMessages.size.toString(),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Default.CalendarMonth,
+                                        contentDescription = "Scheduled messages (${scheduledMessages.size})",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    Icons.Default.CalendarMonth,
+                                    contentDescription = "Schedule message",
+                                    tint = if (messageText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        RivoDropdownMenu(
+                            expanded = showCalendarQuickMenu,
+                            onDismissRequest = { showCalendarQuickMenu = false }
+                        ) {
+                            RivoDropdownMenuItem(
+                                text = "Schedule message",
+                                icon = Icons.Default.Schedule,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                onClick = {
+                                    showCalendarQuickMenu = false
+                                    showScheduleDialog = true
+                                }
+                            )
+                            RivoDropdownMenuItem(
+                                text = "View scheduled (${scheduledMessages.size})",
+                                icon = Icons.Default.CalendarMonth,
+                                iconTint = Color(0xFF009688),
+                                onClick = {
+                                    showCalendarQuickMenu = false
+                                    navigator.navigate(
+                                        ScheduledMessagesScreenDestination(
+                                            threadId = effectiveThreadId,
+                                            address = address,
+                                            contactName = contactName ?: matchedContact?.name
+                                        )
+                                    )
+                                }
+                            )
                         }
                     }
 
@@ -1932,29 +2052,40 @@ fun SmsChatScreen(
 
     // Move conversation to Bin confirmation dialog
     if (showDeleteConfirmDialog) {
+        val moveToTrash = prefs.getBoolean(PreferenceManager.KEY_SMS_MOVE_TO_TRASH, true)
         AlertDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
             icon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Move conversation to Bin?") },
-            text = { Text("This conversation will be moved to Bin and kept for 30 days before permanent deletion.") },
+            title = { Text(if (moveToTrash) "Move conversation to trash?" else "Delete conversation?") },
+            text = {
+                Text(
+                    if (moveToTrash) "This conversation will be moved to trash."
+                    else "All messages in this conversation will be permanently deleted."
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showDeleteConfirmDialog = false
-                        SmsBinRepository.moveToBin(
-                            context = context,
-                            threadId = effectiveThreadId,
-                            address = address,
-                            contactName = contactName ?: matchedContact?.name,
-                            photoUri = resolvedPhotoUri
-                        )
-                        smsVM.reloadConversations()
-                        Toast.makeText(context, "Moved to Bin (retained for 30 days)", Toast.LENGTH_SHORT).show()
-                        navigator.navigateUp()
+                        if (moveToTrash) {
+                            prefs.setSmsThreadInTrash(effectiveThreadId, true)
+                            Toast.makeText(context, "Moved to trash", Toast.LENGTH_SHORT).show()
+                            navigator.navigateUp()
+                        } else if (!DefaultSmsManager.isDefaultSms(context)) {
+                            showDefaultSmsRequiredDialog = true
+                        } else {
+                            smsVM.deleteThread(effectiveThreadId) { success ->
+                                if (success) {
+                                    navigator.navigateUp()
+                                } else {
+                                    Toast.makeText(context, "Could not delete conversation", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Move to Bin")
+                    Text(if (moveToTrash) "Move to trash" else "Delete")
                 }
             },
             dismissButton = {
@@ -2009,12 +2140,21 @@ fun SmsChatScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showDeleteMultipleMessagesDialog = false
-                        selectedMessageIds.forEach { msgId ->
+                        val toDelete = selectedMessageIds.map { msgId ->
                             val msg = messages.firstOrNull { it.id == msgId }
-                            smsVM.deleteMessage(msgId, effectiveThreadId, msg?.isMms ?: false)
+                            msgId to (msg?.isMms ?: false)
                         }
                         selectedMessageIds.clear()
+                        showDeleteMultipleMessagesDialog = false
+                        if (!DefaultSmsManager.isDefaultSms(context)) {
+                            showDefaultSmsRequiredDialog = true
+                        } else {
+                            smsVM.deleteMultipleMessages(toDelete, effectiveThreadId) { success ->
+                                if (!success) {
+                                    Toast.makeText(context, "Could not delete selected messages", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -2038,8 +2178,18 @@ fun SmsChatScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        smsVM.deleteMessage(msg.id, effectiveThreadId, msg.isMms)
+                        val mId = msg.id
+                        val isMms = msg.isMms
                         messageToDelete = null
+                        if (!DefaultSmsManager.isDefaultSms(context)) {
+                            showDefaultSmsRequiredDialog = true
+                        } else {
+                            smsVM.deleteMessage(mId, effectiveThreadId, isMms) { success ->
+                                if (!success) {
+                                    Toast.makeText(context, "Could not delete message", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -2048,6 +2198,31 @@ fun SmsChatScreen(
             },
             dismissButton = {
                 TextButton(onClick = { messageToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Default SMS App Required Dialog
+    if (showDefaultSmsRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showDefaultSmsRequiredDialog = false },
+            icon = { Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Default SMS app required") },
+            text = { Text("Android requires The Dialer to be set as the default SMS app to delete messages or conversations from your device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDefaultSmsRequiredDialog = false
+                        DefaultSmsManager.requestDefaultSms(defaultSmsLauncher, context)
+                    }
+                ) {
+                    Text("Set as default")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDefaultSmsRequiredDialog = false }) {
                     Text("Cancel")
                 }
             }

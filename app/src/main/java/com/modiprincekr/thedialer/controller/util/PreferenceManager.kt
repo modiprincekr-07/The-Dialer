@@ -663,6 +663,7 @@ class PreferenceManager(context: Context) {
         val raw = getString(KEY_SMS_CATEGORY_ORDER, null)
         if (raw.isNullOrBlank()) return DEFAULT_SMS_CATEGORY_ORDER
         val list = raw.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+        var changed = false
         if (!list.contains("finance")) {
             val otpIdx = list.indexOf("otp")
             if (otpIdx >= 0) {
@@ -670,8 +671,15 @@ class PreferenceManager(context: Context) {
             } else {
                 list.add("finance")
             }
-            setSmsCategoryOrder(list)
+            changed = true
         }
+        if (!list.contains("scheduled")) {
+            val starredIdx = list.indexOf("starred")
+            if (starredIdx >= 0) list.add(starredIdx + 1, "scheduled")
+            else list.add("scheduled")
+            changed = true
+        }
+        if (changed) setSmsCategoryOrder(list)
         return list
     }
 
@@ -782,6 +790,7 @@ class PreferenceManager(context: Context) {
             "finance" to "Finance",
             "unknown" to "Unknown",
             "starred" to "Starred",
+            "scheduled" to "Scheduled",
             "contacts" to "Contacts",
             "favourites" to "Favourites"
         )
@@ -1509,6 +1518,13 @@ class PreferenceManager(context: Context) {
         return androidx.compose.ui.unit.Dp(dpVal)
     }
 
+    data class SmsDraftItem(
+        val threadId: Long,
+        val address: String,
+        val text: String,
+        val updatedAt: Long
+    )
+
     fun getSmsDraft(threadId: Long, address: String): String {
         if (threadId > 0) {
             val d = getString("sms_draft_t_$threadId", "") ?: ""
@@ -1525,12 +1541,25 @@ class PreferenceManager(context: Context) {
         val t = text.trim()
         val editor = prefs.edit()
         val cleanAddr = address.filter { it.isLetterOrDigit() }
+        val now = System.currentTimeMillis()
         if (t.isEmpty()) {
-            if (threadId > 0) editor.remove("sms_draft_t_$threadId")
-            if (cleanAddr.isNotBlank()) editor.remove("sms_draft_a_$cleanAddr")
+            if (threadId > 0) {
+                editor.remove("sms_draft_t_$threadId")
+                editor.remove("sms_draft_meta_t_$threadId")
+            }
+            if (cleanAddr.isNotBlank()) {
+                editor.remove("sms_draft_a_$cleanAddr")
+                editor.remove("sms_draft_meta_a_$cleanAddr")
+            }
         } else {
-            if (threadId > 0) editor.putString("sms_draft_t_$threadId", t)
-            if (cleanAddr.isNotBlank()) editor.putString("sms_draft_a_$cleanAddr", t)
+            if (threadId > 0) {
+                editor.putString("sms_draft_t_$threadId", t)
+                editor.putString("sms_draft_meta_t_$threadId", "${address.trim()}|$now")
+            }
+            if (cleanAddr.isNotBlank()) {
+                editor.putString("sms_draft_a_$cleanAddr", t)
+                editor.putString("sms_draft_meta_a_$cleanAddr", "${address.trim()}|$now|$threadId")
+            }
         }
         editor.apply()
         _settingsChanged.value += 1
@@ -1538,6 +1567,41 @@ class PreferenceManager(context: Context) {
 
     fun clearSmsDraft(threadId: Long, address: String) {
         saveSmsDraft(threadId, address, "")
+    }
+
+    fun getAllSmsDrafts(): List<SmsDraftItem> {
+        val all = prefs.all
+        val byKey = LinkedHashMap<String, SmsDraftItem>()
+        all.forEach { (k, v) ->
+            if (k.startsWith("sms_draft_t_") && v is String && v.isNotBlank()) {
+                val tid = k.removePrefix("sms_draft_t_").toLongOrNull() ?: return@forEach
+                val meta = (all["sms_draft_meta_t_$tid"] as? String).orEmpty().split("|")
+                val addr = meta.getOrNull(0).orEmpty()
+                val ts = meta.getOrNull(1)?.toLongOrNull() ?: 0L
+                val dedupKey = addr.filter { it.isLetterOrDigit() }.ifBlank { "t_$tid" }
+                byKey[dedupKey] = SmsDraftItem(threadId = tid, address = addr, text = v, updatedAt = ts)
+            }
+        }
+        all.forEach { (k, v) ->
+            if (k.startsWith("sms_draft_a_") && v is String && v.isNotBlank()) {
+                val cleanAddr = k.removePrefix("sms_draft_a_")
+                val meta = (all["sms_draft_meta_a_$cleanAddr"] as? String).orEmpty().split("|")
+                val addr = meta.getOrNull(0)?.takeIf { it.isNotBlank() } ?: cleanAddr
+                val ts = meta.getOrNull(1)?.toLongOrNull() ?: 0L
+                val tid = meta.getOrNull(2)?.toLongOrNull() ?: -1L
+                val dedupKey = cleanAddr.ifBlank { "a_$addr" }
+                val existing = byKey[dedupKey]
+                if (existing == null || (existing.address.isBlank() && addr.isNotBlank())) {
+                    byKey[dedupKey] = SmsDraftItem(
+                        threadId = existing?.threadId?.takeIf { it > 0 } ?: tid,
+                        address = addr,
+                        text = v,
+                        updatedAt = maxOf(existing?.updatedAt ?: 0L, ts)
+                    )
+                }
+            }
+        }
+        return byKey.values.sortedByDescending { it.updatedAt }
     }
 
     fun isShowSimInChat(context: Context): Boolean {
@@ -2405,7 +2469,7 @@ class PreferenceManager(context: Context) {
         const val KEY_SMS_CATEGORY_HIDDEN          = "sms_category_hidden"
         const val KEY_SMS_CUSTOM_CATEGORIES        = "sms_custom_categories"
         const val KEY_DEFAULT_SMS_CATEGORY         = "default_sms_category"
-        val DEFAULT_SMS_CATEGORY_ORDER             = listOf("all", "otp", "finance", "unknown", "starred", "contacts", "favourites")
+        val DEFAULT_SMS_CATEGORY_ORDER             = listOf("all", "otp", "finance", "unknown", "starred", "scheduled", "contacts", "favourites")
 
         // Call Categories
         const val KEY_CALL_CATEGORY_ORDER          = "call_category_order"

@@ -1,6 +1,8 @@
 package com.modiprincekr.thedialer.view.screen
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -15,7 +17,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Restore
+import com.modiprincekr.thedialer.controller.util.DefaultSmsManager
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -54,6 +58,13 @@ fun SmsBinScreen(navigator: DestinationsNavigator) {
     val smsVM: SmsViewModel = koinActivityViewModel()
     var binnedItems by remember { mutableStateOf(SmsBinRepository.getBinnedConversations(context)) }
     var showEmptyBinDialog by remember { mutableStateOf(false) }
+    var showDefaultSmsRequiredDialog by remember { mutableStateOf(false) }
+
+    val defaultSmsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        smsVM.reloadConversations()
+    }
 
     fun refreshList() {
         binnedItems = SmsBinRepository.getBinnedConversations(context)
@@ -177,10 +188,19 @@ fun SmsBinScreen(navigator: DestinationsNavigator) {
                                 Toast.makeText(context, "Restored to Messages", Toast.LENGTH_SHORT).show()
                             },
                             onDeletePermanently = {
-                                smsVM.deleteThread(item.threadId)
-                                SmsBinRepository.deletePermanently(context, item.threadId)
-                                refreshList()
-                                Toast.makeText(context, "Deleted permanently", Toast.LENGTH_SHORT).show()
+                                if (!DefaultSmsManager.isDefaultSms(context)) {
+                                    showDefaultSmsRequiredDialog = true
+                                } else {
+                                    smsVM.deleteThread(item.threadId) { success ->
+                                        if (success) {
+                                            SmsBinRepository.deletePermanently(context, item.threadId)
+                                            refreshList()
+                                            Toast.makeText(context, "Deleted permanently", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Could not delete conversation", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
                             }
                         )
                     }
@@ -199,11 +219,21 @@ fun SmsBinScreen(navigator: DestinationsNavigator) {
                 Button(
                     onClick = {
                         showEmptyBinDialog = false
-                        binnedItems.forEach { smsVM.deleteThread(it.threadId) }
-                        SmsBinRepository.emptyBin(context)
-                        smsVM.reloadConversations()
-                        refreshList()
-                        Toast.makeText(context, "Bin emptied", Toast.LENGTH_SHORT).show()
+                        if (!DefaultSmsManager.isDefaultSms(context)) {
+                            showDefaultSmsRequiredDialog = true
+                        } else {
+                            val ids = binnedItems.map { it.threadId }
+                            smsVM.deleteMultipleThreads(ids) { success ->
+                                if (success) {
+                                    SmsBinRepository.emptyBin(context)
+                                    smsVM.reloadConversations()
+                                    refreshList()
+                                    Toast.makeText(context, "Bin emptied", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Could not empty bin", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -212,6 +242,30 @@ fun SmsBinScreen(navigator: DestinationsNavigator) {
             },
             dismissButton = {
                 TextButton(onClick = { showEmptyBinDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showDefaultSmsRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showDefaultSmsRequiredDialog = false },
+            icon = { Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Default SMS app required") },
+            text = { Text("Android requires The Dialer to be set as the default SMS app to permanently delete messages or conversations from your device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDefaultSmsRequiredDialog = false
+                        DefaultSmsManager.requestDefaultSms(defaultSmsLauncher, context)
+                    }
+                ) {
+                    Text("Set as default")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDefaultSmsRequiredDialog = false }) {
                     Text("Cancel")
                 }
             }

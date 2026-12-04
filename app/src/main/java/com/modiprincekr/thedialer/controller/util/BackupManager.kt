@@ -51,6 +51,9 @@ object BackupManager {
     const val PREFS_DIRECT_CALL_WIDGET = "direct_call_widget_prefs"
     const val PREFS_CONTACT_INFO_WIDGET = "contact_info_widget_prefs"
     const val PREFS_ALTERNATE_NUMBERS = "alternate_numbers_prefs"
+    const val PREFS_MULTI_CALL_RECORDS = "multi_call_records_store"
+    const val PREFS_UPDATE = "app_update_prefs"
+    const val PREFS_SMS_BIN = "sms_bin_prefs"
 
     val KNOWN_PREFS = listOf(
         PREFS_RIVO,
@@ -65,7 +68,10 @@ object BackupManager {
         PREFS_WIDGET,
         PREFS_DIRECT_CALL_WIDGET,
         PREFS_CONTACT_INFO_WIDGET,
-        PREFS_ALTERNATE_NUMBERS
+        PREFS_ALTERNATE_NUMBERS,
+        PREFS_MULTI_CALL_RECORDS,
+        PREFS_UPDATE,
+        PREFS_SMS_BIN
     )
 
     fun getBackupDir(context: Context): File {
@@ -104,6 +110,15 @@ object BackupManager {
                 key.startsWith("show_incoming_") ||
                 key.startsWith("show_ongoing_") ||
                 key.startsWith("show_fullscreen_") ||
+                key.startsWith("dialpad_bg_") ||
+                key.startsWith("dialpad_button_") ||
+                key.startsWith("sms_custom_") ||
+                key.startsWith("sms_chat_") ||
+                key.startsWith("pfp_") ||
+                key.endsWith("_pfp_shape") ||
+                key.endsWith("_pfp_shape_animate") ||
+                key.endsWith("_pfp_shape_size") ||
+                key.endsWith("_pfp_shape_bg_size") ||
                 key == PreferenceManager.KEY_SHOW_INCOMING_CALL_UI ||
                 key == PreferenceManager.KEY_SHOW_CALLER_UI ||
                 key == PreferenceManager.KEY_SHOW_FULL_SCREEN_INCOMING_ON_ANY_APPS ||
@@ -520,7 +535,7 @@ object BackupManager {
                     }
                 }
 
-                if (backupCallLogs) {
+                if (backupCallLogs && DefaultDialerManager.isCallLogAccessAllowed(context)) {
                     try {
                         val cursor = context.contentResolver.query(
                             android.provider.CallLog.Calls.CONTENT_URI,
@@ -572,7 +587,7 @@ object BackupManager {
                     }
                 }
 
-                if (backupSms) {
+                if (backupSms && DefaultSmsManager.isSmsAccessAllowed(context)) {
                     try {
                         val cursor = context.contentResolver.query(
                             android.provider.Telephony.Sms.CONTENT_URI,
@@ -703,7 +718,7 @@ object BackupManager {
                                 if (isLiquidGlassKey(k)) hasLiquidGlass = true
                             }
                         }
-                        name.startsWith("datastore/") || name == "custom_font.ttf" -> {
+                        name.startsWith("datastore/") || name == "custom_font.ttf" || name.startsWith("sms_wallpapers/") -> {
                             hasSettings = true
                         }
                         name.startsWith("backgrounds/") ||
@@ -775,6 +790,7 @@ object BackupManager {
             var restoredRivoFromPrefsDir = false
             var recordingsRestoredCount = 0
             var restoredMetaJson: String? = null
+            var restoredSmsWallpaperManifestJson: String? = null
 
             val privateRecDir = AppFeatures.getPrivateStorageDir(context)
 
@@ -840,7 +856,10 @@ object BackupManager {
                                 val fontFile = File(context.filesDir, "custom_font.ttf")
                                 FileOutputStream(fontFile).use { zip.copyTo(it) }
                                 val rivoPrefs = context.getSharedPreferences(PREFS_RIVO, Context.MODE_PRIVATE)
-                                rivoPrefs.edit().putString(PreferenceManager.KEY_CUSTOM_FONT_PATH, fontFile.absolutePath).apply()
+                                val currentFontPref = rivoPrefs.getString(PreferenceManager.KEY_CUSTOM_FONT_PATH, null)
+                                if (currentFontPref == null || currentFontPref.endsWith("custom_font.ttf")) {
+                                    rivoPrefs.edit().putString(PreferenceManager.KEY_CUSTOM_FONT_PATH, fontFile.absolutePath).commit()
+                                }
                                 restoredAny = true
                             }
                         }
@@ -857,26 +876,15 @@ object BackupManager {
                             }
                         }
                         name == "sms_wallpapers/manifest.json" -> {
-                            if (restoreSettings) {
+                            if (restoreSettings || restoreCallingCards) {
                                 try {
-                                    val manifestJson = JSONObject(zip.readBytes().toString(Charsets.UTF_8))
-                                    val wallDir = File(context.filesDir, "sms_wallpapers").apply { if (!exists()) mkdirs() }
-                                    val rivoPrefs = context.getSharedPreferences(PREFS_RIVO, Context.MODE_PRIVATE)
-                                    val editor = rivoPrefs.edit()
-                                    manifestJson.keys().forEach { prefKey ->
-                                        val entryFile = manifestJson.optString(prefKey, "")
-                                        if (entryFile.isNotBlank()) {
-                                            val targetUri = android.net.Uri.fromFile(File(wallDir, entryFile)).toString()
-                                            editor.putString(prefKey, targetUri)
-                                        }
-                                    }
-                                    editor.apply()
+                                    restoredSmsWallpaperManifestJson = zip.readBytes().toString(Charsets.UTF_8)
                                     restoredAny = true
                                 } catch (_: Exception) {}
                             }
                         }
                         name.startsWith("sms_wallpapers/") -> {
-                            if (restoreSettings) {
+                            if (restoreSettings || restoreCallingCards) {
                                 val fileName = name.removePrefix("sms_wallpapers/")
                                 if (fileName.isNotEmpty() && !fileName.contains("..")) {
                                     val wallDir = File(context.filesDir, "sms_wallpapers").apply { if (!exists()) mkdirs() }
@@ -1143,7 +1151,7 @@ object BackupManager {
                             }
                         }
                         name == "call_logs/call_logs.json" -> {
-                            if (restoreCallLogs) {
+                            if (restoreCallLogs && DefaultDialerManager.isCallLogAccessAllowed(context)) {
                                 try {
                                     val jsonStr = zip.readBytes().toString(Charsets.UTF_8)
                                     val jsonArray = JSONArray(jsonStr)
@@ -1214,7 +1222,7 @@ object BackupManager {
                             }
                         }
                         name == "sms/sms_messages.json" -> {
-                            if (restoreSms) {
+                            if (restoreSms && DefaultSmsManager.isSmsAccessAllowed(context)) {
                                 try {
                                     val jsonStr = zip.readBytes().toString(Charsets.UTF_8)
                                     val jsonArray = JSONArray(jsonStr)
@@ -1340,6 +1348,24 @@ object BackupManager {
                 fixBackgroundPathsAfterRestore(context)
             }
 
+            // Re-apply SMS chat custom wallpaper URIs after all prefs JSON entries have been restored
+            if (!restoredSmsWallpaperManifestJson.isNullOrBlank() && (restoreSettings || restoreCallingCards)) {
+                try {
+                    val manifestJson = JSONObject(restoredSmsWallpaperManifestJson!!)
+                    val wallDir = File(context.filesDir, "sms_wallpapers").apply { if (!exists()) mkdirs() }
+                    val rivoPrefs = context.getSharedPreferences(PREFS_RIVO, Context.MODE_PRIVATE)
+                    val editor = rivoPrefs.edit()
+                    manifestJson.keys().forEach { prefKey ->
+                        val entryFile = manifestJson.optString(prefKey, "")
+                        if (entryFile.isNotBlank()) {
+                            val targetUri = android.net.Uri.fromFile(File(wallDir, entryFile)).toString()
+                            editor.putString(prefKey, targetUri)
+                        }
+                    }
+                    editor.commit()
+                } catch (_: Exception) {}
+            }
+
             // Sync services and stores after restore
             try {
                 com.coolappstore.everdialer.by.svhp.feature.AppFeatures.reloadNetworkSwitchStores(context)
@@ -1376,6 +1402,11 @@ object BackupManager {
                     val contactsAppName = prefMgr?.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts"
                     val contactsIcon = prefMgr?.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, "default") ?: "default"
                     com.modiprincekr.thedialer.view.screen.settings.updateContactsLauncherAlias(context, contactsIconEnabled, contactsAppName, contactsIcon)
+
+                    // Re-schedule Auto Backup if configured
+                    try {
+                        AutoBackupManager.scheduleAutoBackup(context)
+                    } catch (_: Throwable) {}
                 }
             } catch (_: Throwable) {}
 
@@ -1560,11 +1591,31 @@ object BackupManager {
                     val fileName = File(strValue).name
                     val localFile = File(bgDir, fileName)
                     if (localFile.exists()) localFile.absolutePath else strValue
-                } else if (key == PreferenceManager.KEY_CUSTOM_FONT_PATH && strValue.isNotBlank()) {
-                    val fontFile = File(context.filesDir, "custom_font.ttf")
-                    if (fontFile.exists()) fontFile.absolutePath else strValue
+                } else if (key == PreferenceManager.KEY_CUSTOM_FONT_PATH && strValue.isNotBlank() && strValue.endsWith("custom_font.ttf")) {
+                    File(context.filesDir, "custom_font.ttf").absolutePath
                 } else {
                     strValue
+                }
+            }
+
+            if (prefName == PREFS_RIVO && !onlyCallingCardKeys && !onlyLiquidGlassKeys) {
+                val protectedLifecycleKeys = setOf(
+                    PreferenceManager.KEY_FIRST_LAUNCH_DONE,
+                    PreferenceManager.KEY_DIALER_POPUP_SHOWN,
+                    PreferenceManager.KEY_TELEGRAM_SHOWN,
+                    PreferenceManager.KEY_APP_OPEN_COUNT,
+                    PreferenceManager.KEY_LAST_APP_VERSION,
+                    PreferenceManager.KEY_DONATE_POPUP_SHOWN_INSTALL,
+                    PreferenceManager.KEY_DOWNLOADED_UPDATE_VERSION
+                )
+                prefs.all.keys.forEach { existingKey ->
+                    if (!jsonObj.has(existingKey) &&
+                        existingKey !in protectedLifecycleKeys &&
+                        !isContactGroupKey(existingKey) &&
+                        (restoreLiquidGlass || !isLiquidGlassKey(existingKey))
+                    ) {
+                        editor.remove(existingKey)
+                    }
                 }
             }
 
@@ -1721,22 +1772,18 @@ object BackupManager {
                         val currentPath = prefs.getString(pathKey, "") ?: ""
                         val file = if (currentPath.isNotBlank()) File(currentPath) else null
                         if (file == null || !file.exists()) {
-                            val candidatePng = File(bgDir, "custom_bg_${prefix}.png")
-                            val candidateJpg = File(bgDir, "custom_bg_${prefix}.jpg")
-                            val candidateMp4 = File(bgDir, "custom_bg_${prefix}.mp4")
-                            when {
-                                candidatePng.exists() -> {
-                                    editor.putString(pathKey, candidatePng.absolutePath)
-                                    modified = true
-                                }
-                                candidateJpg.exists() -> {
-                                    editor.putString(pathKey, candidateJpg.absolutePath)
-                                    modified = true
-                                }
-                                candidateMp4.exists() -> {
-                                    editor.putString(pathKey, candidateMp4.absolutePath)
-                                    modified = true
-                                }
+                            val candidates = listOf(
+                                File(bgDir, "custom_bg_${prefix}.png"),
+                                File(bgDir, "custom_bg_${prefix}.jpg"),
+                                File(bgDir, "custom_bg_${prefix}.mp4"),
+                                File(bgDir, "${prefix}_bg.png"),
+                                File(bgDir, "${prefix}_bg.jpg"),
+                                File(bgDir, "${prefix}_bg.mp4")
+                            )
+                            val matched = candidates.firstOrNull { it.exists() }
+                            if (matched != null) {
+                                editor.putString(pathKey, matched.absolutePath)
+                                modified = true
                             }
                         }
                     }
@@ -1748,22 +1795,20 @@ object BackupManager {
                         val currentPath = prefs.getString(pathKey, "") ?: ""
                         val file = if (currentPath.isNotBlank()) File(currentPath) else null
                         if (file == null || !file.exists()) {
-                            val candidatePng = File(bgDir, "custom_pfp_${prefix}.png")
-                            val candidateJpg = File(bgDir, "custom_pfp_${prefix}.jpg")
-                            val candidateMp4 = File(bgDir, "custom_pfp_${prefix}.mp4")
-                            when {
-                                candidatePng.exists() -> {
-                                    editor.putString(pathKey, candidatePng.absolutePath)
-                                    modified = true
-                                }
-                                candidateJpg.exists() -> {
-                                    editor.putString(pathKey, candidateJpg.absolutePath)
-                                    modified = true
-                                }
-                                candidateMp4.exists() -> {
-                                    editor.putString(pathKey, candidateMp4.absolutePath)
-                                    modified = true
-                                }
+                            val candidates = listOf(
+                                File(bgDir, "custom_pfp_${prefix}.png"),
+                                File(bgDir, "custom_pfp_${prefix}.jpg"),
+                                File(bgDir, "custom_pfp_${prefix}.mp4"),
+                                File(bgDir, "${prefix}_pfp.png"),
+                                File(bgDir, "${prefix}_pfp.jpg"),
+                                File(bgDir, "${prefix}_pfp.mp4"),
+                                File(bgDir, "${prefix}_custom_pfp.png"),
+                                File(bgDir, "${prefix}_custom_pfp.jpg")
+                            )
+                            val matched = candidates.firstOrNull { it.exists() }
+                            if (matched != null) {
+                                editor.putString(pathKey, matched.absolutePath)
+                                modified = true
                             }
                         }
                     }

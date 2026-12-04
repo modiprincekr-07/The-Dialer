@@ -234,6 +234,8 @@ class SmsViewModel(
         }
     }
 
+    private var loadThreadJob: Job? = null
+
     fun prepareThread(threadId: Long, address: String? = null) {
         activeThreadId = if (threadId > 0) threadId else null
         val cached = (if (threadId > 0) SmsCache.getThreadMessages(threadId) else null)
@@ -260,28 +262,38 @@ class SmsViewModel(
             _isThreadLoading.value = true
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        loadThreadJob?.cancel()
+        loadThreadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val msgs = smsRepository.getMessagesForThread(threadId)
                 withContext(Dispatchers.Main) {
-                    if (_currentThreadMessages.value != msgs) {
-                        _currentThreadMessages.value = msgs
+                    if (activeThreadId == threadId) {
+                        if (_currentThreadMessages.value != msgs) {
+                            _currentThreadMessages.value = msgs
+                        }
+                        SmsCache.setThreadMessages(threadId, msgs, address)
+                        _isThreadLoading.value = false
                     }
-                    SmsCache.setThreadMessages(threadId, msgs, address)
-                    _isThreadLoading.value = false
                 }
                 smsRepository.markThreadAsRead(threadId)
             } catch (_: Exception) {
                 withContext(Dispatchers.Main) {
-                    _isThreadLoading.value = false
+                    if (activeThreadId == threadId) {
+                        _isThreadLoading.value = false
+                    }
                 }
             }
         }
     }
 
-    fun clearActiveThread() {
-        activeThreadId = null
-        _isThreadLoading.value = false
+    fun clearActiveThread(forThreadId: Long? = null) {
+        if (forThreadId == null || activeThreadId == forThreadId) {
+            loadThreadJob?.cancel()
+            loadThreadJob = null
+            activeThreadId = null
+            _currentThreadMessages.value = emptyList()
+            _isThreadLoading.value = false
+        }
     }
 
     suspend fun getOrCreateThreadId(address: String): Long {
@@ -340,7 +352,11 @@ class SmsViewModel(
         _conversations.value = updated
         SmsCache.write(getApplication(), updated)
         viewModelScope.launch(Dispatchers.IO) {
-            val success = smsRepository.deleteThread(threadId)
+            val success = try {
+                smsRepository.deleteThread(threadId)
+            } catch (_: Exception) {
+                false
+            }
             if (success) {
                 if (activeThreadId == threadId) {
                     clearActiveThread()
@@ -351,11 +367,43 @@ class SmsViewModel(
                 // If deletion failed, re-fetch to restore state
                 fetchConversations()
             }
-            onResult?.invoke(success)
+            withContext(Dispatchers.Main) {
+                onResult?.invoke(success)
+            }
         }
     }
 
-    fun deleteMessage(messageId: Long, threadId: Long, isMms: Boolean = false) {
+    fun deleteMultipleThreads(threadIds: List<Long>, onResult: ((Boolean) -> Unit)? = null) {
+        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+            getApplication(),
+            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS
+        )
+        val threadIdSet = threadIds.toSet()
+        threadIds.forEach { tid ->
+            SmsCache.removeThreadMessages(tid)
+            if (activeThreadId == tid) {
+                _currentThreadMessages.value = emptyList()
+                activeThreadId = null
+            }
+        }
+        val updated = _conversations.value.filter { it.threadId !in threadIdSet }
+        _conversations.value = updated
+        SmsCache.write(getApplication(), updated)
+        viewModelScope.launch(Dispatchers.IO) {
+            val success = try {
+                smsRepository.deleteMultipleThreads(threadIds)
+            } catch (_: Exception) {
+                false
+            }
+            debounceJob?.cancel()
+            fetchConversations()
+            withContext(Dispatchers.Main) {
+                onResult?.invoke(success)
+            }
+        }
+    }
+
+    fun deleteMessage(messageId: Long, threadId: Long, isMms: Boolean = false, onResult: ((Boolean) -> Unit)? = null) {
         com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
             getApplication(),
             com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS
@@ -364,10 +412,38 @@ class SmsViewModel(
         _currentThreadMessages.value = current
         SmsCache.setThreadMessages(threadId, current)
         viewModelScope.launch(Dispatchers.IO) {
-            val success = smsRepository.deleteMessage(messageId, isMms)
-            if (success) {
-                loadThreadMessages(threadId)
-                fetchConversations()
+            val success = try {
+                smsRepository.deleteMessage(messageId, isMms)
+            } catch (_: Exception) {
+                false
+            }
+            loadThreadMessages(threadId)
+            fetchConversations()
+            withContext(Dispatchers.Main) {
+                onResult?.invoke(success)
+            }
+        }
+    }
+
+    fun deleteMultipleMessages(messagesToDelete: List<Pair<Long, Boolean>>, threadId: Long, onResult: ((Boolean) -> Unit)? = null) {
+        com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+            getApplication(),
+            com.modiprincekr.thedialer.view.components.RippleTrigger.DELETE_ITEMS
+        )
+        val idSet = messagesToDelete.map { it.first }.toSet()
+        val current = _currentThreadMessages.value.filter { it.id !in idSet }
+        _currentThreadMessages.value = current
+        SmsCache.setThreadMessages(threadId, current)
+        viewModelScope.launch(Dispatchers.IO) {
+            val success = try {
+                smsRepository.deleteMultipleMessages(messagesToDelete)
+            } catch (_: Exception) {
+                false
+            }
+            loadThreadMessages(threadId)
+            fetchConversations()
+            withContext(Dispatchers.Main) {
+                onResult?.invoke(success)
             }
         }
     }

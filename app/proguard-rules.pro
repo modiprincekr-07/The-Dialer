@@ -23,6 +23,10 @@
 -keepclassmembers class com.modiprincekr.thedialer.modal.** { *; }
 -keep class com.modiprincekr.thedialer.controller.util.BackupManager** { *; }
 -keepclassmembers class com.modiprincekr.thedialer.controller.util.BackupManager** { *; }
+-keep class com.modiprincekr.thedialer.controller.util.BinnedConversation** { *; }
+-keep class com.modiprincekr.thedialer.controller.util.SmsBinRepository** { *; }
+-keep class com.modiprincekr.thedialer.controller.util.ScheduledSmsManager** { *; }
+-keep class com.modiprincekr.thedialer.controller.util.SmsCache** { *; }
 -keep class com.google.gson.** { *; }
 
 # 3. Koin Dependency Injection
