@@ -3467,12 +3467,11 @@ fun DialerActionExpressive(
                         backdrop = liquidGlassBackdrop,
                         shape = { buttonShape },
                         effects = {
-                            val d = density
                             colorControls(brightness = lgCallButtonConfig.brightness, saturation = lgCallButtonConfig.saturation)
-                            if (lgCallButtonConfig.blurRadiusDp > 0f) blur(lgCallButtonConfig.blurRadiusDp * d)
+                            if (lgCallButtonConfig.blurRadiusDp > 0f) blur(lgCallButtonConfig.blurRadiusDp.dp.toPx())
                             lens(
-                                refractionHeight = lgCallButtonConfig.refractionHeightDp * d,
-                                refractionAmount = lgCallButtonConfig.refractionAmountDp * d,
+                                refractionHeight = lgCallButtonConfig.refractionHeightDp.dp.toPx(),
+                                refractionAmount = lgCallButtonConfig.refractionAmountDp.dp.toPx(),
                                 chromaticAberration = lgCallButtonConfig.chromaticAberration,
                                 depthEffect = lgCallButtonConfig.depthEffect
                             )
@@ -3503,9 +3502,8 @@ fun DialerActionExpressive(
                         backdrop = liquidGlassBackdrop,
                         shape = { buttonShape },
                         effects = {
-                            val d = density
                             colorControls(saturation = blurCallButtonConfig.saturation)
-                            blur(blurCallButtonConfig.blurRadiusDp * d)
+                            blur(blurCallButtonConfig.blurRadiusDp.dp.toPx())
                         },
                         highlight = { Highlight.Default }
                     )
@@ -3884,13 +3882,12 @@ fun DialPadKey(
                         backdrop = liquidGlassBackdrop,
                         shape = { buttonShape },
                         effects = {
-                            val d = density
                             val cfg = lgConfig ?: prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON)
                             colorControls(brightness = cfg.brightness, saturation = cfg.saturation)
-                            if (cfg.blurRadiusDp > 0f) blur(cfg.blurRadiusDp * d)
+                            if (cfg.blurRadiusDp > 0f) blur(with(density) { cfg.blurRadiusDp.dp.toPx() })
                             lens(
-                                refractionHeight = cfg.refractionHeightDp * d,
-                                refractionAmount = cfg.refractionAmountDp * d,
+                                refractionHeight = with(density) { cfg.refractionHeightDp.dp.toPx() },
+                                refractionAmount = with(density) { cfg.refractionAmountDp.dp.toPx() },
                                 chromaticAberration = cfg.chromaticAberration,
                                 depthEffect = cfg.depthEffect
                             )
@@ -3921,10 +3918,9 @@ fun DialPadKey(
                         backdrop = liquidGlassBackdrop,
                         shape = { buttonShape },
                         effects = {
-                            val d = density
                             val cfg = blurConfig ?: prefs.getBlurConfig(PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON)
                             colorControls(saturation = cfg.saturation)
-                            if (cfg.blurRadiusDp > 0f) blur(cfg.blurRadiusDp * d)
+                            if (cfg.blurRadiusDp > 0f) blur(with(density) { cfg.blurRadiusDp.dp.toPx() })
                         },
                         highlight = { Highlight.Default }
                     )

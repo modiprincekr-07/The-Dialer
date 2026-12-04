@@ -108,6 +108,7 @@ private val ColorGreen  = Color(0xFF4CAF50)
 private val ColorOrange = Color(0xFFFF9800)
 private val ColorIndigo = Color(0xFF3F51B5)
 private val ColorRed    = Color(0xFFE53935)
+private val ColorPink   = Color(0xFFE91E63)
 
 private data class MaterialYouSwatchTones(
     val topPrimary: Color,
@@ -205,6 +206,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var saturationLevelDark  by remember { mutableFloatStateOf(prefs.getSaturationLevel(true)) }
     var cornerRadius        by remember { mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_CORNER_RADIUS, 28f)) }
     var isRoundnessExpanded by remember { mutableStateOf(false) }
+    val rateReviewToggleSettingsVersion by prefs.settingsChanged.collectAsState()
     var settingsHeaderAtBottom by remember(rateReviewToggleSettingsVersion) {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SETTINGS_HEADER_AT_BOTTOM, false))
     }
@@ -247,7 +249,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var openDialpadDefault  by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_OPEN_DIALPAD_DEFAULT, false)) }
     var favoritesInList     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_FAVORITES_IN_LIST, false)) }
     var hideRateAndReview   by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_HIDE_RATE_AND_REVIEW, false)) }
-    val rateReviewToggleSettingsVersion by prefs.settingsChanged.collectAsState()
     val rateReviewSecretActive = remember(rateReviewToggleSettingsVersion) {
         prefs.getBoolean(PreferenceManager.KEY_RATE_REVIEW_HIDDEN_SECRET, false)
     }
@@ -2571,7 +2572,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     iconContainerColor = ColorOrange,
                                     trailingIcon = Icons.Default.ChevronRight,
                                     modifier = Modifier.settingsSearchHighlight("pfp_shapes_gallery", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(PfpShapesScreenDestination) }
+                                    onClick = { navigator.navigate(PfpShapesScreenDestination()) }
                                 )
                             }
                         }
