@@ -1,17 +1,24 @@
 package com.modiprincekr.thedialer.controller
 
 import android.app.Notification
+import android.app.Person
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.WHATSAPP_PACKAGES
 import com.modiprincekr.thedialer.controller.util.WhatsAppCallRepository
 import com.modiprincekr.thedialer.modal.data.WhatsAppCallRecord
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 class WhatsAppCallListenerService : NotificationListenerService() {
@@ -37,15 +44,36 @@ class WhatsAppCallListenerService : NotificationListenerService() {
     private data class NotificationSignature(
         val callerName: String,
         val isOngoing: Boolean,
+        val callType: Int,
         val isVideo: Boolean,
         val isMissed: Boolean,
-        val normalizedStateText: String
+        val normalizedStateText: String,
+        val actionSignature: String
     )
 
     companion object {
+        private const val TAG = "WhatsAppCallListener"
+        private const val EXTRA_CALL_TYPE_KEY = "android.callType"
+        private const val EXTRA_CALL_PERSON_KEY = "android.callPerson"
+        private const val EXTRA_CALL_IS_VIDEO_KEY = "android.callIsVideo"
+        private const val CALL_TYPE_INCOMING = 1
+        private const val CALL_TYPE_ONGOING = 2
+
         private val activeSessions = ConcurrentHashMap<String, CallSession>()
+        private val activeBubbleCalls = ConcurrentHashMap<String, Pair<String, Boolean>>()
         private val lastNotificationSignatures = ConcurrentHashMap<String, NotificationSignature>()
         private val TIMER_TOKEN_REGEX = Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""")
+
+        fun requestRebindIfNeeded(context: Context) {
+            try {
+                val appContext = context.applicationContext
+                val enabledPackages = NotificationManagerCompat.getEnabledListenerPackages(appContext)
+                if (!enabledPackages.contains(appContext.packageName)) return
+                requestRebind(ComponentName(appContext, WhatsAppCallListenerService::class.java))
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to request rebind for WhatsAppCallListenerService", e)
+            }
+        }
     }
 
     private fun stripTimerTokens(vararg parts: String): String {
@@ -53,7 +81,26 @@ class WhatsAppCallListenerService : NotificationListenerService() {
             .replace(TIMER_TOKEN_REGEX, "")
             .replace(Regex("""\s+"""), " ")
             .trim()
-            .lowercase()
+            .lowercase(Locale.ROOT)
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        try {
+            activeNotifications?.forEach { onNotificationPosted(it) }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to scan active notifications on listener connect", e)
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        lastNotificationSignatures.clear()
+        if (activeBubbleCalls.isNotEmpty()) {
+            activeBubbleCalls.clear()
+            sendHideBubbleIntent()
+        }
+        requestRebindIfNeeded(applicationContext)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -63,10 +110,10 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         val pkg = sbn.packageName ?: return
         if (pkg !in WHATSAPP_PACKAGES) return
 
-        lastNotificationSignatures.remove(sbn.key)
-
         val prefs = PreferenceManager(applicationContext)
-        if (!prefs.getBoolean(PreferenceManager.KEY_SHOW_WHATSAPP_CALLS, false)) return
+        val showWhatsAppCalls = prefs.getBoolean(PreferenceManager.KEY_SHOW_WHATSAPP_CALLS, false)
+        val bubbleEnabled = prefs.isWhatsAppCallBubbleEnabled()
+        if (!showWhatsAppCalls && !bubbleEnabled) return
 
         val notification = sbn.notification ?: return
         if (!isCallNotification(notification)) return
@@ -75,26 +122,32 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
         val rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
         val rawSubText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim() ?: ""
-
-        val callerName = extractCallerName(rawTitle, rawText)
-        if (callerName.isBlank()) return
-
-        val isVideo = detectIsVideo(notification, rawTitle, rawText, rawSubText, sbn.notification.tickerText?.toString())
+        val personName = extractPersonName(extras)
 
         val actions = notification.actions ?: emptyArray()
-        val actionTitles = actions.mapNotNull { it.title?.toString()?.lowercase() }
+        val actionTitles = actions.mapNotNull { it.title?.toString()?.trim()?.lowercase(Locale.ROOT) }
+        val actionSignature = actionTitles.sorted().joinToString("|")
 
         val isMissed = isMissedCall(notification, rawTitle, rawText, actionTitles)
+        val rawCallerName = extractCallerName(rawTitle, rawText, personName, rawSubText)
+        val callerName = if (!isMissed) rawCallerName.ifBlank { "WhatsApp Call" } else rawCallerName
+        if (callerName.isBlank()) return
 
+        val isVideo = detectIsVideo(notification, rawTitle, rawText, rawSubText, notification.tickerText?.toString())
+        val callType = getCallType(extras)
         val hasAnswerAction = actionTitles.any { it.contains("answer") }
-        val isOngoing = !isMissed && (sbn.isOngoing || (notification.flags and Notification.FLAG_ONGOING_EVENT != 0)) && !hasAnswerAction
+        val isOngoing = !isMissed &&
+            (sbn.isOngoing || (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) || callType == CALL_TYPE_ONGOING) &&
+            !hasAnswerAction
 
         val signature = NotificationSignature(
             callerName = callerName,
             isOngoing = isOngoing,
+            callType = callType,
             isVideo = isVideo,
             isMissed = isMissed,
-            normalizedStateText = stripTimerTokens(rawText, rawSubText)
+            normalizedStateText = stripTimerTokens(rawText, rawSubText),
+            actionSignature = actionSignature
         )
         // Ignore ongoing call timer ticks ("00:01", "00:02", ...) and identical re-posts.
         if (lastNotificationSignatures[sbn.key] == signature) {
@@ -103,25 +156,40 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         lastNotificationSignatures[sbn.key] = signature
 
         if (isMissed) {
-            // Missed call detected
-            val contact = resolveContact(this, callerName)
-            val record = WhatsAppCallRecord(
-                callerName = contact.displayName.ifBlank { callerName },
-                phoneNumber = contact.phoneNumber,
-                timestamp = if (sbn.postTime > 0L) sbn.postTime else System.currentTimeMillis(),
-                durationSeconds = 0L,
-                callType = CallLog.Calls.MISSED_TYPE,
-                isVideo = isVideo,
-                sourcePackage = pkg,
-                photoUri = contact.photoUri,
-                contactId = contact.contactId
-            )
-            WhatsAppCallRepository.addCallRecord(this, record)
+            if (activeBubbleCalls.remove(sbn.key) != null && activeBubbleCalls.isEmpty()) {
+                sendHideBubbleIntent()
+            }
+            if (showWhatsAppCalls) {
+                // Missed call detected
+                val contact = resolveContact(this, callerName)
+                val record = WhatsAppCallRecord(
+                    callerName = contact.displayName.ifBlank { callerName },
+                    phoneNumber = contact.phoneNumber,
+                    timestamp = if (sbn.postTime > 0L) sbn.postTime else System.currentTimeMillis(),
+                    durationSeconds = 0L,
+                    callType = CallLog.Calls.MISSED_TYPE,
+                    isVideo = isVideo,
+                    sourcePackage = pkg,
+                    photoUri = contact.photoUri,
+                    contactId = contact.contactId
+                )
+                WhatsAppCallRepository.addCallRecord(this, record)
+            }
             activeSessions.remove(sbn.key)
             activeSessions.remove(callerName)
             lastNotificationSignatures.remove(sbn.key)
             return
         }
+
+        if (bubbleEnabled) {
+            val newBubblePair = callerName to isVideo
+            val previousPair = activeBubbleCalls.put(sbn.key, newBubblePair)
+            if (previousPair != newBubblePair) {
+                sendShowBubbleIntent(callerName, isVideo)
+            }
+        }
+
+        if (!showWhatsAppCalls) return
 
         // Check if ongoing / active call
         val existing = activeSessions[sbn.key] ?: activeSessions[callerName]
@@ -172,6 +240,9 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         if (pkg !in WHATSAPP_PACKAGES) return
 
         lastNotificationSignatures.remove(sbn.key)
+        if (activeBubbleCalls.remove(sbn.key) != null && activeBubbleCalls.isEmpty()) {
+            sendHideBubbleIntent()
+        }
 
         val prefs = PreferenceManager(applicationContext)
         if (!prefs.getBoolean(PreferenceManager.KEY_SHOW_WHATSAPP_CALLS, false)) return
@@ -217,22 +288,84 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         }
     }
 
+    private fun sendShowBubbleIntent(callerName: String, isVideo: Boolean) {
+        try {
+            val intent = Intent(WhatsAppCallBubbleService.ACTION_SHOW_WHATSAPP_BUBBLE).apply {
+                setClass(this@WhatsAppCallListenerService, WhatsAppCallBubbleService::class.java)
+                putExtra(WhatsAppCallBubbleService.EXTRA_CALLER_NAME, callerName)
+                putExtra(WhatsAppCallBubbleService.EXTRA_IS_VIDEO, isVideo)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start WhatsAppCallBubbleService", e)
+        }
+    }
+
+    private fun sendHideBubbleIntent() {
+        try {
+            val intent = Intent(WhatsAppCallBubbleService.ACTION_HIDE_WHATSAPP_BUBBLE).apply {
+                setClass(this@WhatsAppCallListenerService, WhatsAppCallBubbleService::class.java)
+            }
+            startService(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to stop WhatsAppCallBubbleService", e)
+        }
+    }
+
+    private fun getCallType(extras: Bundle?): Int {
+        if (extras == null) return -1
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            extras.getInt(Notification.EXTRA_CALL_TYPE, -1)
+        } else {
+            extras.getInt(EXTRA_CALL_TYPE_KEY, -1)
+        }
+    }
+
+    private fun extractPersonName(extras: Bundle?): String? {
+        if (extras == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        val key = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Notification.EXTRA_CALL_PERSON
+        } else {
+            EXTRA_CALL_PERSON_KEY
+        }
+        val person = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(key, Person::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelable<Person>(key)
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return person?.name?.toString()?.trim()?.takeIf { it.isNotBlank() }
+    }
+
     private fun isCallNotification(notification: Notification): Boolean {
         val category = notification.category
         if (category == Notification.CATEGORY_CALL || category == "missed_call") {
             return true
         }
 
-        // Check CallStyle template (Android 12+)
-        val template = notification.extras.getString(Notification.EXTRA_TEMPLATE) ?: ""
-        if (template.contains("CallStyle", ignoreCase = true)) {
+        // Check CallStyle template / extras (Android 12+)
+        val extras = notification.extras
+        val template = extras?.getString(Notification.EXTRA_TEMPLATE) ?: ""
+        val callType = getCallType(extras)
+        if (template.contains("CallStyle", ignoreCase = true) ||
+            callType == CALL_TYPE_INCOMING ||
+            callType == CALL_TYPE_ONGOING
+        ) {
             return true
         }
 
         // Strictly ignore chat / messaging style notifications
         if (category == Notification.CATEGORY_MESSAGE ||
-            notification.extras.containsKey("android.messagingStyleUser") ||
-            notification.extras.containsKey(Notification.EXTRA_CONVERSATION_TITLE)
+            extras?.containsKey("android.messagingStyleUser") == true ||
+            extras?.containsKey(Notification.EXTRA_CONVERSATION_TITLE) == true
         ) {
             return false
         }
@@ -240,17 +373,18 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         // Check actions for call-specific action words
         val actions = notification.actions
         if (actions != null && actions.isNotEmpty()) {
-            val titles = actions.mapNotNull { it.title?.toString()?.lowercase() }
+            val titles = actions.mapNotNull { it.title?.toString()?.lowercase(Locale.ROOT) }
             val hasCallAction = titles.any {
                 it.contains("answer") || it.contains("decline") ||
-                it.contains("call back") || it.contains("end call") ||
-                it.contains("reject") || it.contains("hang up")
+                    it.contains("call back") || it.contains("end call") ||
+                    it.contains("reject") || it.contains("hang up") ||
+                    it.contains("mute") || it.contains("speaker")
             }
             if (hasCallAction) return true
         }
 
         // Check text for missed call indicators
-        val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.lowercase() ?: ""
+        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.lowercase(Locale.ROOT) ?: ""
         if (text.contains("missed voice call") || text.contains("missed video call") || text.contains("missed call")) {
             return true
         }
@@ -258,10 +392,20 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         return false
     }
 
-    private fun extractCallerName(title: String, text: String): String {
+    private fun extractCallerName(
+        title: String,
+        text: String,
+        personName: String?,
+        subText: String
+    ): String {
+        val isGenericTitle = title.equals("WhatsApp", ignoreCase = true) ||
+            title.equals("WhatsApp Business", ignoreCase = true)
         return when {
-            title.isNotBlank() && !title.equals("WhatsApp", ignoreCase = true) && !title.equals("WhatsApp Business", ignoreCase = true) -> title
+            !personName.isNullOrBlank() && (title.isBlank() || isGenericTitle) -> personName
+            title.isNotBlank() && !isGenericTitle -> title
+            !personName.isNullOrBlank() -> personName
             text.isNotBlank() && !text.contains("call", ignoreCase = true) -> text
+            subText.isNotBlank() && !subText.contains("call", ignoreCase = true) -> subText
             else -> title.ifBlank { text.ifBlank { "" } }
         }
     }
@@ -273,12 +417,16 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         subText: String,
         ticker: String?
     ): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (notification.extras.getBoolean(Notification.EXTRA_CALL_IS_VIDEO, false)) {
-                return true
+        val extras = notification.extras
+        if (extras != null) {
+            val videoExtra = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                extras.getBoolean(Notification.EXTRA_CALL_IS_VIDEO, false)
+            } else {
+                extras.getBoolean(EXTRA_CALL_IS_VIDEO_KEY, false)
             }
+            if (videoExtra) return true
         }
-        val combined = "$title $text $subText ${ticker ?: ""}".lowercase()
+        val combined = "$title $text $subText ${ticker ?: ""}".lowercase(Locale.ROOT)
         return combined.contains("video call") || combined.contains("video")
     }
 

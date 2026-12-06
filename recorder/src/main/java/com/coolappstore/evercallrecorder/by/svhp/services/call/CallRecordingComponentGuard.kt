@@ -49,6 +49,9 @@ object CallRecordingComponentGuard {
         setComponentEnabled(appContext, PhoneStateReceiver::class.java, recordingEnabled && !usingInCallService)
         setComponentEnabled(appContext, AppInCallService::class.java, usingInCallService)
         setComponentEnabled(appContext, AppCallNotificationListenerService::class.java, notificationListenerNeeded)
+        if (notificationListenerNeeded) {
+            AppCallNotificationListenerService.requestRebindIfNeeded(appContext)
+        }
 
         if (!recordingEnabled) {
             try {

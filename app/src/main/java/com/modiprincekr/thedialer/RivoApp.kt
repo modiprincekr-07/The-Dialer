@@ -29,6 +29,7 @@ class RivoApp : Application() {
             com.modiprincekr.thedialer.controller.util.AppLanguageManager.applyLocale(this, appLang, recreateActivity = false)
         } catch (_: Throwable) {}
         com.modiprincekr.thedialer.controller.FakeCallConnectionService.ensureRegistered(this)
+        com.modiprincekr.thedialer.controller.WhatsAppCallListenerService.requestRebindIfNeeded(this)
         try {
             val syncManager = org.koin.core.context.GlobalContext.get().get<com.modiprincekr.thedialer.controller.util.PcBluetoothSyncManager>()
             val prefs = PreferenceManager(this)

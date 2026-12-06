@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -78,14 +79,16 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
             } else {
                 startService(intent)
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.e("WhatsAppCallA11y", "Failed to show WhatsApp bubble overlay", e)
+        }
     }
 
     private fun hideBubbleIfCallEnded() {
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
             val mode = am?.mode ?: android.media.AudioManager.MODE_NORMAL
-            if (mode == android.media.AudioManager.MODE_IN_COMMUNICATION || mode == android.media.AudioManager.MODE_IN_CALL) {
+            if (mode == android.media.AudioManager.MODE_IN_COMMUNICATION || mode == android.media.AudioManager.MODE_IN_CALL || mode == android.media.AudioManager.MODE_RINGTONE) {
                 return
             }
             isCallOverlayShown = false
@@ -95,7 +98,9 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
                 setClass(this@WhatsAppCallAccessibilityService, WhatsAppCallBubbleService::class.java)
             }
             startService(intent)
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.e("WhatsAppCallA11y", "Failed to hide WhatsApp bubble overlay", e)
+        }
     }
 
     private data class CallNodeScanResult(

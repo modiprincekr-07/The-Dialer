@@ -9,10 +9,15 @@
 package com.coolappstore.evercallrecorder.by.svhp.services.call
 
 import android.app.Notification
+import android.app.Person
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import com.coolappstore.evercallrecorder.by.svhp.data.AppPreferences
 import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingDirection
 import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingMetadata
@@ -50,14 +55,43 @@ class AppCallNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "SCR:AppCallNotifListener"
+        private const val WHATSAPP_BUBBLE_SERVICE_CLASS =
+            "com.modiprincekr.thedialer.controller.WhatsAppCallBubbleService"
+        private const val ACTION_SHOW_WHATSAPP_BUBBLE =
+            "com.modiprincekr.thedialer.ACTION_SHOW_WHATSAPP_BUBBLE"
+        private const val ACTION_HIDE_WHATSAPP_BUBBLE =
+            "com.modiprincekr.thedialer.ACTION_HIDE_WHATSAPP_BUBBLE"
+        private const val EXTRA_CALL_TYPE_KEY = "android.callType"
+        private const val EXTRA_CALL_PERSON_KEY = "android.callPerson"
+        private const val EXTRA_CALL_IS_VIDEO_KEY = "android.callIsVideo"
+        private const val EXTRA_TEMPLATE_KEY = "android.template"
+        private const val CALL_TYPE_INCOMING = 1
+        private const val CALL_TYPE_ONGOING = 2
         private val TIMER_TOKEN_REGEX = Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""")
+
+        fun requestRebindIfNeeded(context: Context) {
+            try {
+                val appContext = context.applicationContext
+                val enabledPackages = NotificationManagerCompat.getEnabledListenerPackages(appContext)
+                if (!enabledPackages.contains(appContext.packageName)) return
+                NotificationListenerService.requestRebind(
+                    ComponentName(appContext, AppCallNotificationListenerService::class.java)
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to request NotificationListenerService rebind", e)
+                AppLogger.e(TAG, "Failed to request NotificationListenerService rebind: ${e.message}", e)
+            }
+        }
     }
 
     private data class ActiveCallState(
         val target: AppCallTarget,
         val callerName: String,
         val isVideo: Boolean,
+        val isOngoing: Boolean,
+        val callType: Int,
         val normalizedStateText: String,
+        val actionSignature: String,
         val recordingStarted: Boolean,
         val bubbleShown: Boolean
     )
@@ -87,11 +121,12 @@ class AppCallNotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         AppLogger.w(TAG, "Notification listener disconnected.")
+        val hadBubble = activeCalls.values.any { it.target == AppCallTarget.WHATSAPP && it.bubbleShown }
         activeCalls.clear()
-        try {
-            val hideIntent = Intent("com.modiprincekr.thedialer.ACTION_HIDE_WHATSAPP_BUBBLE").setPackage(packageName)
-            startService(hideIntent)
-        } catch (_: Exception) {}
+        if (hadBubble) {
+            sendHideBubbleIntent()
+        }
+        requestRebindIfNeeded(applicationContext)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = handlePosted(sbn)
@@ -100,15 +135,13 @@ class AppCallNotificationListenerService : NotificationListenerService() {
         val state = activeCalls.remove(sbn.key) ?: return
         val target = state.target
         AppLogger.i(TAG, "${target.key} call notification ended (key=${sbn.key}). Stopping recording session.")
-        if (state.recordingStarted) {
+        if (state.recordingStarted && !activeCalls.values.any { it.target == target && it.recordingStarted }) {
             sendServiceCommand(RecordingForegroundService.ACTION_STOP_RECORDING)
         }
         if (target == AppCallTarget.WHATSAPP && state.bubbleShown) {
-            try {
-                val hideIntent = Intent("com.modiprincekr.thedialer.ACTION_HIDE_WHATSAPP_BUBBLE").setPackage(packageName)
-                startService(hideIntent)
-            } catch (e: Exception) {
-                AppLogger.w(TAG, "Failed to send hide WhatsApp bubble intent: ${e.message}")
+            val anotherBubbleActive = activeCalls.values.any { it.target == AppCallTarget.WHATSAPP && it.bubbleShown }
+            if (!anotherBubbleActive) {
+                sendHideBubbleIntent()
             }
         }
     }
@@ -130,29 +163,48 @@ class AppCallNotificationListenerService : NotificationListenerService() {
         val rawTitle = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val rawText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val rawSubText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        val personName = extractPersonName(extras)
+        val extractedCaller = resolveCallerLabel(rawTitle, personName, rawSubText)
+
         val normalizedStateText = "$rawText $rawSubText"
             .replace(TIMER_TOKEN_REGEX, "")
             .replace(Regex("""\s+"""), " ")
             .trim()
             .lowercase(Locale.ROOT)
         val isVideo = detectIsVideo(notification, rawTitle, rawText, rawSubText)
+        val isOngoing = (notification.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR)) != 0
+        val callType = getCallType(extras)
+        val actionSignature = notification.actions
+            ?.mapNotNull { it.title?.toString()?.trim()?.lowercase(Locale.ROOT) }
+            ?.sorted()
+            ?.joinToString("|")
+            .orEmpty()
 
         val existing = activeCalls[sbn.key]
-        val resolvedCaller = rawTitle.ifBlank { existing?.callerName ?: "WhatsApp Call" }
+        val resolvedCaller = extractedCaller ?: existing?.callerName ?: "WhatsApp Call"
 
         if (existing != null) {
-            val sameCaller = resolvedCaller == existing.callerName || resolvedCaller.equals("WhatsApp", ignoreCase = true)
-            val sameState = sameCaller && existing.isVideo == isVideo && existing.normalizedStateText == normalizedStateText
+            val sameCaller = resolvedCaller == existing.callerName || isGenericAppLabel(resolvedCaller)
+            val sameState = sameCaller &&
+                existing.isVideo == isVideo &&
+                existing.isOngoing == isOngoing &&
+                existing.callType == callType &&
+                existing.normalizedStateText == normalizedStateText &&
+                existing.actionSignature == actionSignature
             if (sameState) {
                 // Pure timer tick ("00:01" -> "00:02") or redundant update: ignore completely.
                 return
             }
 
-            // Meaningful state update (e.g. voice upgraded to video, or generic title updated to caller name).
+            // Meaningful state update (e.g. incoming -> ongoing, voice -> video, or generic title -> caller name).
+            val improvedCaller = if (!isGenericAppLabel(resolvedCaller)) resolvedCaller else existing.callerName
             val updated = existing.copy(
-                callerName = if (!resolvedCaller.equals("WhatsApp", ignoreCase = true)) resolvedCaller else existing.callerName,
+                callerName = improvedCaller,
                 isVideo = isVideo,
-                normalizedStateText = normalizedStateText
+                isOngoing = isOngoing,
+                callType = callType,
+                normalizedStateText = normalizedStateText,
+                actionSignature = actionSignature
             )
             activeCalls[sbn.key] = updated
 
@@ -163,19 +215,22 @@ class AppCallNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        val metadata = buildMetadata(target, notification)
+        val metadata = buildMetadata(target, notification, extractedCaller)
         val newState = ActiveCallState(
             target = target,
-            callerName = metadata.rawPhoneNumber ?: "WhatsApp Call",
+            callerName = resolvedCaller,
             isVideo = isVideo,
+            isOngoing = isOngoing,
+            callType = callType,
             normalizedStateText = normalizedStateText,
+            actionSignature = actionSignature,
             recordingStarted = recordingEnabled,
             bubbleShown = bubbleEnabled
         )
         if (activeCalls.putIfAbsent(sbn.key, newState) != null) return
 
         if (recordingEnabled) {
-            AppLogger.i(TAG, "Detected ongoing ${target.key} call (notification key=${sbn.key}, direction=${metadata.direction}). Starting recording session.")
+            AppLogger.i(TAG, "Detected active ${target.key} call (notification key=${sbn.key}, direction=${metadata.direction}, callType=$callType). Starting recording session.")
             sendServiceCommand(RecordingForegroundService.ACTION_START_RECORDING, metadata)
         }
 
@@ -184,10 +239,53 @@ class AppCallNotificationListenerService : NotificationListenerService() {
         }
     }
 
+    private fun extractPersonName(extras: android.os.Bundle?): String? {
+        if (extras == null) return null
+        val key = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Notification.EXTRA_CALL_PERSON
+        } else {
+            EXTRA_CALL_PERSON_KEY
+        }
+        val person = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(key, Person::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelable<Person>(key)
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return person?.name?.toString()?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun resolveCallerLabel(rawTitle: String, personName: String?, rawSubText: String): String? {
+        if (!personName.isNullOrBlank() && (rawTitle.isBlank() || isGenericAppLabel(rawTitle))) {
+            return personName
+        }
+        if (rawTitle.isNotBlank()) return rawTitle
+        if (!personName.isNullOrBlank()) return personName
+        return rawSubText.takeIf { it.isNotBlank() }
+    }
+
+    private fun isGenericAppLabel(label: String): Boolean =
+        label.equals("WhatsApp", ignoreCase = true) ||
+            label.equals("WhatsApp Business", ignoreCase = true) ||
+            label.equals("Telegram", ignoreCase = true)
+
+    private fun getCallType(extras: android.os.Bundle?): Int {
+        if (extras == null) return -1
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            extras.getInt(Notification.EXTRA_CALL_TYPE, -1)
+        } else {
+            extras.getInt(EXTRA_CALL_TYPE_KEY, -1)
+        }
+    }
+
     private fun sendShowBubbleIntent(callerName: String, isVideo: Boolean) {
         try {
-            val showIntent = Intent("com.modiprincekr.thedialer.ACTION_SHOW_WHATSAPP_BUBBLE")
-                .setPackage(packageName)
+            val showIntent = Intent(ACTION_SHOW_WHATSAPP_BUBBLE)
+                .setClassName(packageName, WHATSAPP_BUBBLE_SERVICE_CLASS)
                 .putExtra("caller_name", callerName)
                 .putExtra("is_video", isVideo)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -196,7 +294,19 @@ class AppCallNotificationListenerService : NotificationListenerService() {
                 startService(showIntent)
             }
         } catch (e: Exception) {
-            AppLogger.w(TAG, "Failed to send show WhatsApp bubble intent: ${e.message}")
+            Log.e(TAG, "Failed to start WhatsAppCallBubbleService", e)
+            AppLogger.e(TAG, "Failed to send show WhatsApp bubble intent: ${e.message}", e)
+        }
+    }
+
+    private fun sendHideBubbleIntent() {
+        try {
+            val hideIntent = Intent(ACTION_HIDE_WHATSAPP_BUBBLE)
+                .setClassName(packageName, WHATSAPP_BUBBLE_SERVICE_CLASS)
+            startService(hideIntent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to hide WhatsAppCallBubbleService", e)
+            AppLogger.e(TAG, "Failed to send hide WhatsApp bubble intent: ${e.message}", e)
         }
     }
 
@@ -206,12 +316,17 @@ class AppCallNotificationListenerService : NotificationListenerService() {
         text: String,
         subText: String
     ): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (notification.extras?.getBoolean(Notification.EXTRA_CALL_IS_VIDEO, false) == true) {
-                return true
+        val extras = notification.extras
+        if (extras != null) {
+            val videoExtra = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                extras.getBoolean(Notification.EXTRA_CALL_IS_VIDEO, false)
+            } else {
+                extras.getBoolean(EXTRA_CALL_IS_VIDEO_KEY, false)
             }
+            if (videoExtra) return true
         }
-        val combined = "$title $text $subText".lowercase(Locale.ROOT)
+        val ticker = notification.tickerText?.toString().orEmpty()
+        val combined = "$title $text $subText $ticker".lowercase(Locale.ROOT)
         return combined.contains("video call") || combined.contains("video")
     }
 
@@ -237,30 +352,43 @@ class AppCallNotificationListenerService : NotificationListenerService() {
      */
     private fun looksLikeOngoingCallNotification(notification: Notification): Boolean {
         val isOngoing = (notification.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR)) != 0
+        val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         val isCallCategory = notification.category == Notification.CATEGORY_CALL
 
         val extras = notification.extras
-        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.lowercase(Locale.ROOT) ?: ""
-        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.lowercase(Locale.ROOT) ?: ""
-        val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.lowercase(Locale.ROOT) ?: ""
+        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.lowercase(Locale.ROOT).orEmpty()
+        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.lowercase(Locale.ROOT).orEmpty()
+        val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.lowercase(Locale.ROOT).orEmpty()
+        val template = extras?.getString(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) Notification.EXTRA_TEMPLATE else EXTRA_TEMPLATE_KEY
+        ).orEmpty()
+        val callType = getCallType(extras)
+        val hasActiveCallStyle = template.contains("CallStyle", ignoreCase = true) ||
+            callType == CALL_TYPE_INCOMING ||
+            callType == CALL_TYPE_ONGOING
 
-        val combinedText = "$title $text $subText"
-
-        // Exclude missed calls and chat messages
-        if (combinedText.contains("missed")) return false
-
-        // Strictly require ongoing call actions (Hang up, Decline, Answer, End call, Mute) with FLAG_ONGOING_EVENT,
-        // OR explicit Notification.CATEGORY_CALL. Never fire on generic chat notifications.
         val hasStrictCallAction = notification.actions?.any { action ->
-            val actionTitle = action.title?.toString()?.lowercase(Locale.ROOT) ?: ""
+            val actionTitle = action.title?.toString()?.lowercase(Locale.ROOT).orEmpty()
             actionTitle.contains("hang up") ||
                 actionTitle.contains("decline") ||
                 actionTitle.contains("answer") ||
                 actionTitle.contains("end call") ||
-                actionTitle.contains("mute")
+                actionTitle.contains("mute") ||
+                actionTitle.contains("speaker")
         } == true
 
-        return isCallCategory || (isOngoing && hasStrictCallAction)
+        val combinedText = "$title $text $subText"
+
+        // Exclude dismissible missed-call notices that lack ongoing/CallStyle/active-action signals.
+        if (combinedText.contains("missed") && !isOngoing && !hasStrictCallAction && !hasActiveCallStyle) {
+            return false
+        }
+
+        if (isGroupSummary && !hasActiveCallStyle && !hasStrictCallAction) {
+            return false
+        }
+
+        return isCallCategory || hasActiveCallStyle || hasStrictCallAction
     }
 
     /**
@@ -271,11 +399,15 @@ class AppCallNotificationListenerService : NotificationListenerService() {
      * flows through to filenames/fallbacks. [RecordingMetadata.sourceApp] is what actually drives the special
      * PLAYBACK-capture + filename-prefix handling.
      */
-    private fun buildMetadata(target: AppCallTarget, notification: Notification): RecordingMetadata {
+    private fun buildMetadata(
+        target: AppCallTarget,
+        notification: Notification,
+        resolvedCaller: String?
+    ): RecordingMetadata {
         val extras = notification.extras
         val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
         val body = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
-        val callerLabel = title?.takeIf { it.isNotBlank() }
+        val callerLabel = resolvedCaller?.takeIf { it.isNotBlank() } ?: title?.takeIf { it.isNotBlank() }
 
         return RecordingMetadata(
             rawPhoneNumber = callerLabel,
@@ -306,16 +438,21 @@ class AppCallNotificationListenerService : NotificationListenerService() {
 
     /** Mirrors [CallSessionManager]'s service-command helper so both pipelines drive [RecordingForegroundService] identically. */
     private fun sendServiceCommand(action: String, metadata: RecordingMetadata? = null) {
-        val intent = Intent(applicationContext, RecordingForegroundService::class.java).apply {
-            this.action = action
-            if (metadata != null) {
-                putExtra(RecordingMetadata.EXTRA_METADATA, metadata)
+        try {
+            val intent = Intent(applicationContext, RecordingForegroundService::class.java).apply {
+                this.action = action
+                if (metadata != null) {
+                    putExtra(RecordingMetadata.EXTRA_METADATA, metadata)
+                }
             }
-        }
-        if (action == RecordingForegroundService.ACTION_STOP_RECORDING) {
-            applicationContext.startService(intent)
-        } else {
-            applicationContext.startForegroundService(intent)
+            if (action == RecordingForegroundService.ACTION_STOP_RECORDING) {
+                applicationContext.startService(intent)
+            } else {
+                applicationContext.startForegroundService(intent)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to dispatch RecordingForegroundService action=$action", e)
+            AppLogger.e(TAG, "Failed to dispatch RecordingForegroundService action=$action: ${e.message}", e)
         }
     }
 }

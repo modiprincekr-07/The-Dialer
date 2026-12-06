@@ -18,6 +18,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -51,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +104,7 @@ class WhatsAppCallBubbleService : Service() {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
+        private const val TAG = "WhatsAppCallBubble"
         private const val CHANNEL_ID = "wa_call_bubble_channel"
         private const val NOTIF_ID = 9182
         private const val DEFAULT_CALLER_LABEL = "WhatsApp Call"
@@ -142,7 +145,7 @@ class WhatsAppCallBubbleService : Service() {
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.LEFT
@@ -195,22 +198,27 @@ class WhatsAppCallBubbleService : Service() {
                     }
                     try {
                         startForeground(NOTIF_ID, notif, withMic)
-                    } catch (_: SecurityException) {
+                    } catch (e: SecurityException) {
+                        Log.e(TAG, "Mic foreground start failed, retrying mediaProjection only", e)
                         startForeground(NOTIF_ID, notif, projectionOnly)
                     }
-                } else {
-                    val idleType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && hasSpecialUsePerm) {
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    if (hasSpecialUsePerm) {
+                        startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
                     } else {
-                        0
+                        Log.w(TAG, "FOREGROUND_SERVICE_SPECIAL_USE not granted; calling startForeground without explicit type")
+                        startForeground(NOTIF_ID, notif)
                     }
-                    startForeground(NOTIF_ID, notif, idleType)
+                } else {
+                    startForeground(NOTIF_ID, notif, 0)
                 }
             } else {
                 startForeground(NOTIF_ID, notif)
             }
             lastForegroundProjectionMode = includeMediaProjection
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start foreground state (includeMediaProjection=$includeMediaProjection)", e)
+        }
     }
 
     private fun createNotificationChannel() {
@@ -343,6 +351,8 @@ class WhatsAppCallBubbleService : Service() {
 
                 ensureForegroundService(includeMediaProjection = isVideoRecordingState.value)
                 if (!Settings.canDrawOverlays(this)) {
+                    Log.w(TAG, "SYSTEM_ALERT_WINDOW not granted; cannot display WhatsApp bubble")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -363,14 +373,40 @@ class WhatsAppCallBubbleService : Service() {
         val sessionOwner = ServiceLifecycleOwner().also { it.onCreate() }
         overlayLifecycleOwner = sessionOwner
 
-        val container = DraggableBubbleContainer(this)
+        val container = DraggableBubbleContainer(this).apply {
+            setViewTreeLifecycleOwner(sessionOwner)
+            setViewTreeSavedStateRegistryOwner(sessionOwner)
+            setViewTreeViewModelStoreOwner(sessionOwner)
+        }
         val cv = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setViewTreeLifecycleOwner(sessionOwner)
             setViewTreeSavedStateRegistryOwner(sessionOwner)
-            this.setViewTreeViewModelStoreOwner(sessionOwner)
-            setContent {
-                Rivo4Theme {
+            setViewTreeViewModelStoreOwner(sessionOwner)
+        }
+
+        container.addView(
+            cv,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        composeView = cv
+        bubbleContainer = container
+
+        try {
+            wm.addView(container, bubbleParams)
+        } catch (e: Exception) {
+            Log.e(TAG, "WindowManager.addView failed for WhatsApp call bubble overlay", e)
+            removeBubbleView()
+            stopSelf()
+            return
+        }
+
+        try {
+            cv.setContent {
+                Rivo4Theme(prefs = remember { PreferenceManager(this@WhatsAppCallBubbleService) }) {
                     WhatsAppBubbleContent(
                         isExpanded = isExpandedState.value,
                         isVoiceRecording = isVoiceRecordingState.value,
@@ -396,24 +432,11 @@ class WhatsAppCallBubbleService : Service() {
                     )
                 }
             }
-        }
-
-        container.addView(
-            cv,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-        composeView = cv
-        bubbleContainer = container
-
-        try {
-            wm.addView(container, bubbleParams)
             if (!isTestMode) {
                 startAudioManagerObservation()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "ComposeView initialization failed for WhatsApp call bubble overlay", e)
             removeBubbleView()
             stopSelf()
         }
@@ -424,18 +447,30 @@ class WhatsAppCallBubbleService : Service() {
         val cv = composeView
         if (container != null) {
             runCatching { wm.removeViewImmediate(container) }
-                .onFailure { runCatching { wm.removeView(container) } }
+                .onFailure { immediateErr ->
+                    Log.w(TAG, "removeViewImmediate failed, attempting removeView", immediateErr)
+                    runCatching { wm.removeView(container) }
+                        .onFailure { removeErr ->
+                            Log.e(TAG, "Failed to remove WhatsApp bubble overlay view", removeErr)
+                        }
+                }
         }
         overlayLifecycleOwner?.onDestroy()
         overlayLifecycleOwner = null
 
         if (cv != null) {
             runCatching { cv.disposeComposition() }
+                .onFailure { Log.e(TAG, "Failed to dispose WhatsApp bubble ComposeView", it) }
             runCatching { cv.setViewTreeLifecycleOwner(null) }
             runCatching { cv.setViewTreeSavedStateRegistryOwner(null) }
             runCatching { cv.setViewTreeViewModelStoreOwner(null) }
         }
-        runCatching { container?.removeAllViews() }
+        if (container != null) {
+            runCatching { container.removeAllViews() }
+            runCatching { container.setViewTreeLifecycleOwner(null) }
+            runCatching { container.setViewTreeSavedStateRegistryOwner(null) }
+            runCatching { container.setViewTreeViewModelStoreOwner(null) }
+        }
         composeView = null
         bubbleContainer = null
         dragHandleBounds.setEmpty()
@@ -492,7 +527,8 @@ class WhatsAppCallBubbleService : Service() {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         val projection = try {
             mpm?.getMediaProjection(resultCode, data)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to obtain MediaProjection from activity result", e)
             null
         }
         if (projection == null) {
@@ -661,20 +697,26 @@ class WhatsAppCallBubbleService : Service() {
         audioPollerJob?.cancel()
         audioPollerJob = serviceScope.launch(Dispatchers.Default) {
             val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@launch
+            var seenInCommunication = false
             var normalModeCount = 0
             while (isActive) {
                 delay(2000L)
                 val mode = audioManager.mode
-                if (mode != AudioManager.MODE_IN_COMMUNICATION && mode != AudioManager.MODE_IN_CALL) {
+                if (mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL) {
+                    seenInCommunication = true
+                    normalModeCount = 0
+                } else if (mode == AudioManager.MODE_RINGTONE) {
+                    // Incoming/outgoing ringtone — never treat ringing as call ended.
+                    normalModeCount = 0
+                } else {
                     normalModeCount++
-                    if (normalModeCount >= 2 && !isVideoRecordingState.value && !isVoiceRecordingState.value) {
+                    val threshold = if (seenInCommunication) 2 else 15
+                    if (normalModeCount >= threshold && !isVideoRecordingState.value && !isVoiceRecordingState.value) {
                         withContext(Dispatchers.Main) {
                             cleanupAndStop()
                         }
                         break
                     }
-                } else {
-                    normalModeCount = 0
                 }
             }
         }
@@ -759,7 +801,9 @@ class WhatsAppCallBubbleService : Service() {
                         bubbleParams.y = newY
                         try {
                             wm.updateViewLayout(this, bubbleParams)
-                        } catch (_: Exception) {}
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to update WhatsApp bubble WindowManager layout", e)
+                        }
                     }
                     return true
                 }

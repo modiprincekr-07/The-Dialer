@@ -98,7 +98,7 @@ class AppPreferences(private val context: Context) {
         // Record calls from apps defaults — WhatsApp auto-record enabled by default.
         const val RECORD_WHATSAPP_CALLS = true
         const val RECORD_TELEGRAM_CALLS = false
-        const val WHATSAPP_CALL_BUBBLE = false
+        const val WHATSAPP_CALL_BUBBLE = true
         // Call detection defaults to the original, proven phone-state broadcast method.
         val CALL_DETECTION_MODE = CallDetectionMode.PHONE_STATE
         // Post-call file-actions notification (Open/Share/Delete) — on by default, purely additive.

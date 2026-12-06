@@ -401,7 +401,7 @@ class PreferenceManager(context: Context) {
     }
 
     fun isWhatsAppCallBubbleEnabled(): Boolean {
-        val rivoVal = getBoolean(KEY_WHATSAPP_CALL_BUBBLE, false)
+        val rivoVal = getBoolean(KEY_WHATSAPP_CALL_BUBBLE, true)
         try {
             val recorderPrefs = context.getSharedPreferences("evercallrecorder_prefs", Context.MODE_PRIVATE)
             if (recorderPrefs.contains("whatsapp_call_bubble_enabled")) {
