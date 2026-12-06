@@ -4,7 +4,6 @@ import com.ramcosta.composedestinations.generated.destinations.CustomFontScreenD
 import com.ramcosta.composedestinations.generated.destinations.IconShapesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.PfpShapesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.PfpShapesSettingsScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.AvatarsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BackgroundsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SwipeActionsScreenDestination
@@ -216,10 +215,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var solidIconsDarkStyle  by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_SOLID_ICONS_DARK, PreferenceManager.SOLID_ICONS_STYLE_DIM) ?: PreferenceManager.SOLID_ICONS_STYLE_DIM) }
     var showSolidIconsLightDialog by remember { mutableStateOf(false) }
     var showSolidIconsDarkDialog  by remember { mutableStateOf(false) }
-    var iconShape           by remember { mutableStateOf(prefs.getIconShape()) }
-    var isIconShapeExpanded by remember { mutableStateOf(false) }
-    var iconSizeScale       by remember { mutableFloatStateOf(prefs.getIconSizeScale()) }
-    var iconInnerPadding    by remember { mutableFloatStateOf(prefs.getIconInnerPaddingScale()) }
     var showFirstLetter     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_FIRST_LETTER, true)) }
     var colorfulAvatars     by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, true)) }
     var showAvatarsInCalls    by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_AVATARS_CALLS, true)) }
@@ -1544,149 +1539,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         }
                                     }
                                 }
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsSearchHighlight("icon_shape", highlightedKey) { highlightedKey = null }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .then(if (isInteractive) Modifier.clickable { isIconShapeExpanded = !isIconShapeExpanded } else Modifier)
-                                    ) {
-                                        com.modiprincekr.thedialer.view.components.RivoIconBox(
-                                            icon = Icons.Outlined.Category,
-                                            iconContainerColor = Color(0xFF00BCD4)
-                                        )
-                                        Spacer(Modifier.width(16.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("Icon Shape", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                            Text(
-                                                "${com.modiprincekr.thedialer.view.components.IconShapeHelper.labelFor(iconShape)} • Size ${(iconSizeScale * 100f).roundToInt()}%",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        FilledTonalIconButton(
-                                            onClick = {
-                                                iconShape = PreferenceManager.ICON_SHAPE_ROUNDED_SQUARE
-                                                iconSizeScale = 1.0f
-                                                iconInnerPadding = 1.0f
-                                                prefs.setIconShape(PreferenceManager.ICON_SHAPE_ROUNDED_SQUARE)
-                                                prefs.setIconSizeScale(1.0f)
-                                                prefs.setIconInnerPaddingScale(1.0f)
-                                            },
-                                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                            ),
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset Icon Shape", modifier = Modifier.size(16.dp))
-                                        }
-                                        Spacer(Modifier.width(6.dp))
-                                        Icon(
-                                            if (isIconShapeExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "Expand",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    AnimatedVisibility(
-                                        visible = isIconShapeExpanded,
-                                        enter = expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
-                                        exit = shrinkVertically(tween(200)) + fadeOut(tween(150))
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(top = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            FlowRow(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                com.modiprincekr.thedialer.view.components.IconShapeHelper.allShapes.forEach { option ->
-                                                    val isSel = iconShape == option.key
-                                                    val previewShape = com.modiprincekr.thedialer.view.components.IconShapeHelper.resolveShape(option.key, 20.dp)
-                                                    val previewAccent = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                                                    Surface(
-                                                        onClick = {
-                                                            iconShape = option.key
-                                                            prefs.setIconShape(option.key)
-                                                        },
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                        border = if (isSel) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                                        ) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(20.dp)
-                                                                    .clip(previewShape)
-                                                                    .background(previewAccent)
-                                                            )
-                                                            Text(
-                                                                option.label,
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                                                color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            Column {
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text("Icon Size", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    Text("${(iconSizeScale * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                                }
-                                                Slider(
-                                                    value = iconSizeScale,
-                                                    onValueChange = { iconSizeScale = it },
-                                                    onValueChangeFinished = { prefs.setIconSizeScale(iconSizeScale) },
-                                                    valueRange = 0.75f..1.35f,
-                                                    steps = 11
-                                                )
-                                            }
-                                            Column {
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text("Icon Inner Padding", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    Text("${(iconInnerPadding * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                                }
-                                                Slider(
-                                                    value = iconInnerPadding,
-                                                    onValueChange = { iconInnerPadding = it },
-                                                    onValueChangeFinished = { prefs.setIconInnerPaddingScale(iconInnerPadding) },
-                                                    valueRange = 0.6f..1.4f,
-                                                    steps = 7
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-                                RivoSwitchListItem(
-                                    headline = "Use Colorful Avatars",
-                                    supporting = "Random colors based on contact name",
-                                    leadingIcon = Icons.Outlined.AccountCircle,
-                                    iconContainerColor = ColorBlue,
-                                    checked = colorfulAvatars,
-                                    modifier = Modifier.settingsSearchHighlight("colorful_avatars", highlightedKey) { highlightedKey = null },
-                                    onCheckedChange = { colorfulAvatars = it; prefs.setBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, it) }
-                                )
                             }
                         }
                     }
@@ -2553,14 +2405,14 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 )
                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                RivoListItem(
-                                    headline = "Avatars",
-                                    supporting = "Visibility in calls, contacts and SMS, contact picture, initials, and colors",
+                                RivoSwitchListItem(
+                                    headline = "Use Colorful Avatars",
+                                    supporting = "Random colors based on contact name",
                                     leadingIcon = Icons.Outlined.AccountCircle,
-                                    iconContainerColor = ColorPurple,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("avatars_settings_link", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(AvatarsSettingsScreenDestination()) }
+                                    iconContainerColor = ColorBlue,
+                                    checked = colorfulAvatars,
+                                    modifier = Modifier.settingsSearchHighlight("colorful_avatars", highlightedKey) { highlightedKey = null },
+                                    onCheckedChange = { colorfulAvatars = it; prefs.setBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, it) }
                                 )
                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

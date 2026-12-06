@@ -126,7 +126,6 @@ import com.ramcosta.composedestinations.generated.destinations.BackupSettingsScr
 import com.ramcosta.composedestinations.generated.destinations.LanguageSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.AnswerStyleScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.AppSettingsScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.AvatarsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BackgroundsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BiometricScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallLogsSettingsScreenDestination
@@ -300,10 +299,6 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("4G/5G Switcher", "Quickly switch network mode per app", "network_switcher", Icons.Outlined.NetworkCell, GsColorBlue) { it.navigate(AppSettingsScreenDestination(highlightKey = "network_switcher")) },
         GlobalSettingsSearchEntry("Integrate Notes Section", "Show notes alongside call recordings", "integrate_notes", Icons.Outlined.Notes, GsColorGreen) { it.navigate(AppSettingsScreenDestination(highlightKey = "integrate_notes")) },
         GlobalSettingsSearchEntry("Delete Notes With Recording", "Remove the note when its recording is deleted", "delete_notes_with_recording", Icons.Outlined.NoteAlt, GsColorRed) { it.navigate(AppSettingsScreenDestination(highlightKey = "delete_notes_with_recording")) },
-        GlobalSettingsSearchEntry("Text Animation", "Character typing, deletion particles & liquid cursor effects", "text_animation_link", Icons.Outlined.TextFields, GsColorPink) { it.navigate(TextAnimationScreenDestination()) },
-        GlobalSettingsSearchEntry("Text Animation — Appearance & Speed", "Blur, slide from above, grow from a point, rotate in & curves", "text_anim_speed", Icons.Outlined.TextFields, GsColorBlue) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_speed")) },
-        GlobalSettingsSearchEntry("Text Animation — Deletion Scatter", "Dust, snowflakes, sakura petals, letters & burst into send button", "text_anim_scatter", Icons.Outlined.TextFields, GsColorAmber) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_scatter")) },
-        GlobalSettingsSearchEntry("Text Animation — Liquid Cursor & Selection", "Cursor shape, rainbow color, soft blinking & trail", "text_anim_liquid_cursor", Icons.Outlined.TextFields, GsColorPurple) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_liquid_cursor")) },
 
         // ── Sim And Call Placement screen ──────────────────────────────────────
         GlobalSettingsSearchEntry("Sim And Call Placement", "Default SIM, SIM colors, confirm calls, contacts", "sim_and_call_placement", Icons.Outlined.SimCard, GsColorGreen) { it.navigate(SimAndCallPlacementScreenDestination(highlightKey = "sim_and_call_placement")) },
@@ -454,11 +449,9 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Show favourites in list", "UI Elements: Display favourites in a vertical list instead of grid", "favorites_in_list", Icons.Outlined.Palette, GsColorPink) { it.navigate(FavouritesSettingsScreenDestination(highlightKey = "favorites_in_list")) },
         GlobalSettingsSearchEntry("Hide Rate and Review", "Hide Rate and Review tile in settings", "hide_rate_and_review", Icons.Outlined.Palette, GsColorTeal) { it.navigate(InterfaceScreenDestination(highlightKey = "hide_rate_and_review")) },
         GlobalSettingsSearchEntry("Show First Letter in Avatar", "Fallback avatar shows a contact's initial", "avatar_first_letter", Icons.Outlined.Palette, GsColorAmber) { it.navigate(InterfaceScreenDestination(highlightKey = "avatar_first_letter")) },
-        GlobalSettingsSearchEntry("Avatars", "Visibility in calls, contacts & SMS, picture, initials, and colors", "avatars_settings_link", Icons.Outlined.AccountCircle, GsColorPurple) { it.navigate(AvatarsSettingsScreenDestination()) },
         GlobalSettingsSearchEntry("Icon Shapes and Size", "Appearance: Customize icon shapes and size across the app", "icon_shapes", Icons.Outlined.Category, GsColorCyan) { it.navigate(IconShapesScreenDestination()) },
         GlobalSettingsSearchEntry("Icon Size", "Appearance: Adjust icon size across the app", "icon_size", Icons.Default.PhotoSizeSelectLarge, GsColorCyan) { it.navigate(IconShapesScreenDestination()) },
         GlobalSettingsSearchEntry("Solid Icons", "Use solid background behind icons without colors", "solid_icons", Icons.Outlined.Palette, GsColorBluGrey) { it.navigate(InterfaceScreenDestination(highlightKey = "solid_icons")) },
-        GlobalSettingsSearchEntry("Icon Shape & Size", "Choose Circle, Squircle, Teardrop, Pebble, Hexagon, Clover & icon sizing", "icon_shape", Icons.Outlined.Palette, GsColorCyan) { it.navigate(InterfaceScreenDestination(highlightKey = "icon_shape")) },
         GlobalSettingsSearchEntry("PFP Shapes", "32 expressive animated avatar shapes for All Screens, Calls, Contacts, Messages, and Calling UI", "pfp_shapes_gallery", Icons.Outlined.Face, GsColorOrange) { it.navigate(PfpShapesScreenDestination()) },
         GlobalSettingsSearchEntry("Use Colorful Avatars", "Give fallback avatars varied colors", "colorful_avatars", Icons.Outlined.Palette, GsColorPurple) { it.navigate(InterfaceScreenDestination(highlightKey = "colorful_avatars")) },
         GlobalSettingsSearchEntry("Show Avatars in Calls", "Display avatars in call history and logs", "avatar_calls", Icons.Outlined.Call, GsColorIndigo) { it.navigate(InterfaceScreenDestination(highlightKey = "avatar_calls")) },
@@ -471,6 +464,10 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Show numbers in call logs", "UI Elements: Show phone numbers below contact names in call logs", "show_numbers_in_call_logs", Icons.Outlined.Numbers, GsColorBlue) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "show_numbers_in_call_logs")) },
         GlobalSettingsSearchEntry("Show WhatsApp calls", "UI Elements: Display incoming, missed, and outgoing WhatsApp calls in call logs", "show_whatsapp_calls", Icons.Outlined.Call, GsColorGreen) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "show_whatsapp_calls")) },
         GlobalSettingsSearchEntry("Fonts", "Typography styles, Playwrite USA Modern, Comfortaa, Patrick Hand, Gochi Hand, and font scaling", "fonts", Icons.Outlined.TextFormat, GsColorPurple) { it.navigate(CustomFontScreenDestination()) },
+        GlobalSettingsSearchEntry("Text Animation", "Appearance -> Fonts: Character typing, deletion particles & liquid cursor effects", "text_animation_link", Icons.Outlined.TextFields, GsColorPink) { it.navigate(TextAnimationScreenDestination()) },
+        GlobalSettingsSearchEntry("Text Animation — Appearance & Speed", "Appearance -> Fonts: Blur, slide from above, grow from a point, rotate in & curves", "text_anim_speed", Icons.Outlined.TextFields, GsColorBlue) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_speed")) },
+        GlobalSettingsSearchEntry("Text Animation — Deletion Scatter", "Appearance -> Fonts: Dust, snowflakes, sakura petals, letters & burst into send button", "text_anim_scatter", Icons.Outlined.TextFields, GsColorAmber) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_scatter")) },
+        GlobalSettingsSearchEntry("Text Animation — Liquid Cursor & Selection", "Appearance -> Fonts: Cursor shape, rainbow color, soft blinking & trail", "text_anim_liquid_cursor", Icons.Outlined.TextFields, GsColorPurple) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_liquid_cursor")) },
 
         // ── Incoming Call UI screen ──────────────────────────────────────────────
         GlobalSettingsSearchEntry("Show Full screen call UI on any apps", "Open full screen incoming call UI over any app", "show_fullscreen_call_ui_on_any_apps", Icons.Outlined.Call, GsColorGreen) { it.navigate(IncomingCallUIScreenDestination(highlightKey = "show_fullscreen_call_ui_on_any_apps")) },

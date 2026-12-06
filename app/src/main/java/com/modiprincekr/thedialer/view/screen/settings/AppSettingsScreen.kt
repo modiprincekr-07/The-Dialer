@@ -54,7 +54,6 @@ import com.ramcosta.composedestinations.generated.destinations.RainModeScreenDes
 import com.ramcosta.composedestinations.generated.destinations.RaiseToAnswerScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.VolumeDndScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SwipeActionsScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.TextAnimationScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -598,24 +597,6 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                             trailingIcon = Icons.Default.ChevronRight,
                             modifier = Modifier.settingsSearchHighlight("swipe_actions", highlightedKey) { highlightedKey = null },
                             onClick = { navigator.navigate(SwipeActionsScreenDestination()) }
-                        )
-                    }
-                }
-            }
-
-            // ── Text Animation ────────────────────────────────────────────────
-            RivoAnimatedSection(delayMs = 25L) {
-                Column {
-                    AppSettingsSectionLabel("Typing Effects")
-                    RivoExpressiveCard {
-                        RivoListItem(
-                            headline = "Text Animation",
-                            supporting = "Character typing, deletion particles & liquid cursor effects",
-                            leadingIcon = Icons.Outlined.TextFields,
-                            iconContainerColor = Color(0xFFE91E63),
-                            trailingIcon = Icons.Default.ChevronRight,
-                            modifier = Modifier.settingsSearchHighlight("text_animation_link", highlightedKey) { highlightedKey = null },
-                            onClick = { navigator.navigate(TextAnimationScreenDestination()) }
                         )
                     }
                 }
