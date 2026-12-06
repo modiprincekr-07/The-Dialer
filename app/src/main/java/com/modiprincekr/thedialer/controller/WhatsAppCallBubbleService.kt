@@ -65,7 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.ViewTreeViewModelStoreOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
@@ -368,7 +368,7 @@ class WhatsAppCallBubbleService : Service() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setViewTreeLifecycleOwner(sessionOwner)
             setViewTreeSavedStateRegistryOwner(sessionOwner)
-            ViewTreeViewModelStoreOwner.set(this, sessionOwner)
+            this.setViewTreeViewModelStoreOwner(sessionOwner)
             setContent {
                 Rivo4Theme {
                     WhatsAppBubbleContent(
@@ -433,7 +433,7 @@ class WhatsAppCallBubbleService : Service() {
             runCatching { cv.disposeComposition() }
             runCatching { cv.setViewTreeLifecycleOwner(null) }
             runCatching { cv.setViewTreeSavedStateRegistryOwner(null) }
-            runCatching { ViewTreeViewModelStoreOwner.set(cv, null) }
+            runCatching { cv.setViewTreeViewModelStoreOwner(null) }
         }
         runCatching { container?.removeAllViews() }
         composeView = null
