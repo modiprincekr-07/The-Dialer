@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import com.modiprincekr.thedialer.R
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
@@ -60,6 +61,44 @@ data class SmsAppIconEntry(
     @DrawableRes val previewRes: Int
 )
 
+private val SMS_ICON_ALIAS_SUFFIXES = linkedMapOf(
+    "default" to "",
+    "google" to "_Google",
+    "nothing" to "_Nothing",
+    "lineageos" to "_LineageOS",
+    "windows_phone" to "_WindowsPhone",
+    "bubble_blue" to "_BubbleBlue",
+    "purple" to "_Purple",
+    "amoled" to "_Amoled",
+    "coral" to "_Coral",
+    "neon_green" to "_NeonGreen",
+    "yellow" to "_Yellow",
+    "custom_5" to "_Custom5",
+    "custom_4" to "_Custom4",
+    "custom_3" to "_Custom3",
+    "custom_2" to "_Custom2",
+    "custom_1" to "_Custom1"
+)
+
+internal fun getSmsAppIconDisplayName(iconKey: String, isFdroidOrPlay: Boolean = false): String = when (iconKey) {
+    "google" -> if (isFdroidOrPlay) "Ggl" else "Google"
+    "nothing" -> "NOTHING"
+    "lineageos" -> if (isFdroidOrPlay) "Line" else "LineageOS"
+    "windows_phone" -> "Windows Phone"
+    "bubble_blue" -> "Bubble Blue"
+    "purple" -> "Purple Velvet"
+    "amoled" -> if (isFdroidOrPlay) "Black" else "GrapheneOS"
+    "coral" -> "Coral Sunset"
+    "neon_green" -> "Neon Mint"
+    "yellow" -> "Yellow"
+    "custom_5" -> "Plush Blue"
+    "custom_4" -> "Jellyfish Glass"
+    "custom_3" -> "Liquid Frost"
+    "custom_2" -> "Obsidian 3D"
+    "custom_1" -> "Emerald 3D"
+    else -> "Default"
+}
+
 internal fun buildSmsIcons(context: android.content.Context) = listOf(
     SmsAppIconEntry("default", "Default", context.resources.getIdentifier("ic_launcher_sms", "mipmap", context.packageName)),
     SmsAppIconEntry("google", "Google", context.resources.getIdentifier("ic_launcher_sms_google", "mipmap", context.packageName)),
@@ -71,7 +110,12 @@ internal fun buildSmsIcons(context: android.content.Context) = listOf(
     SmsAppIconEntry("amoled", "GrapheneOS", context.resources.getIdentifier("ic_launcher_sms_amoled", "mipmap", context.packageName)),
     SmsAppIconEntry("coral", "Coral Sunset", context.resources.getIdentifier("ic_launcher_sms_coral", "mipmap", context.packageName)),
     SmsAppIconEntry("neon_green", "Neon Mint", context.resources.getIdentifier("ic_launcher_sms_neon_green", "mipmap", context.packageName)),
-    SmsAppIconEntry("yellow", "Yellow", context.resources.getIdentifier("ic_launcher_sms_yellow", "mipmap", context.packageName))
+    SmsAppIconEntry("yellow", "Yellow", context.resources.getIdentifier("ic_launcher_sms_yellow", "mipmap", context.packageName)),
+    SmsAppIconEntry("custom_5", "Plush Blue", R.drawable.ic_sms_custom_5),
+    SmsAppIconEntry("custom_4", "Jellyfish Glass", R.drawable.ic_sms_custom_4),
+    SmsAppIconEntry("custom_3", "Liquid Frost", R.drawable.ic_sms_custom_3),
+    SmsAppIconEntry("custom_2", "Obsidian 3D", R.drawable.ic_sms_custom_2),
+    SmsAppIconEntry("custom_1", "Emerald 3D", R.drawable.ic_sms_custom_1)
 )
 
 internal fun updateSmsLauncherAliasFull(
@@ -89,22 +133,9 @@ internal fun updateSmsLauncherAliasFull(
         "Chats" to "Chats"
     )
     val appNames = listOf("Ever SMS", "Ever Messages", "SMS", "Messages", "Chats")
-    val icons = listOf("default", "google", "nothing", "lineageos", "windows_phone", "bubble_blue", "purple", "amoled", "coral", "neon_green", "yellow")
 
     val nameSuffix = nameKeyMap[appName] ?: "EverSms"
-    val iconSuffix = when (iconKey) {
-        "google" -> "_Google"
-        "nothing" -> "_Nothing"
-        "lineageos" -> "_LineageOS"
-        "windows_phone" -> "_WindowsPhone"
-        "bubble_blue" -> "_BubbleBlue"
-        "purple" -> "_Purple"
-        "amoled" -> "_Amoled"
-        "coral" -> "_Coral"
-        "neon_green" -> "_NeonGreen"
-        "yellow" -> "_Yellow"
-        else -> ""
-    }
+    val iconSuffix = SMS_ICON_ALIAS_SUFFIXES[iconKey] ?: ""
     val targetAlias = "${context.packageName}.SmsLauncherAlias${nameSuffix}${iconSuffix}"
 
     // Disable legacy alias
@@ -120,20 +151,7 @@ internal fun updateSmsLauncherAliasFull(
     // Update all combinations
     for (name in appNames) {
         val curNameSuffix = nameKeyMap[name] ?: "EverSms"
-        for (icon in icons) {
-            val curIconSuffix = when (icon) {
-                "google" -> "_Google"
-                "nothing" -> "_Nothing"
-                "lineageos" -> "_LineageOS"
-                "windows_phone" -> "_WindowsPhone"
-                "bubble_blue" -> "_BubbleBlue"
-                "purple" -> "_Purple"
-                "amoled" -> "_Amoled"
-                "coral" -> "_Coral"
-                "neon_green" -> "_NeonGreen"
-                "yellow" -> "_Yellow"
-                else -> ""
-            }
+        for ((_, curIconSuffix) in SMS_ICON_ALIAS_SUFFIXES) {
             val aliasComponentStr = "${context.packageName}.SmsLauncherAlias${curNameSuffix}${curIconSuffix}"
             try {
                 val shouldEnable = enabled && (aliasComponentStr == targetAlias)

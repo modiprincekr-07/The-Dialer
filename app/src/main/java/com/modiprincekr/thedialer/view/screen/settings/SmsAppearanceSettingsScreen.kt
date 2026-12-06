@@ -83,7 +83,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -402,147 +401,153 @@ fun SmsAppearanceSettingsScreen(
                                         }
                                     )
 
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                    )
-
-                                    // Floating SMS audience pills
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .alpha(if (floatingBubble) 1f else 0.45f)
-                                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    AnimatedVisibility(
+                                        visible = floatingBubble,
+                                        enter = expandVertically() + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut()
                                     ) {
-                                        Text(
-                                            text = "Show popup from",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(bottom = 8.dp)
-                                        )
-                                        val normalPillColors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                            disabledLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                            disabledSelectedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                                        )
-                                        FlowRow(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            val unknownSelected = floatingShowUnknown && !floatingUseSpecific
-                                            FilterChip(
-                                                selected = unknownSelected,
-                                                enabled = floatingBubble && !floatingUseSpecific,
-                                                onClick = {
-                                                    prefs.setBoolean(PreferenceManager.KEY_SMS_FLOATING_SHOW_UNKNOWN, !floatingShowUnknown)
-                                                },
-                                                label = { Text("Unknown") },
-                                                leadingIcon = if (unknownSelected) {
-                                                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                                } else null,
-                                                shape = CircleShape,
-                                                colors = normalPillColors,
-                                                border = null
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                                             )
 
-                                            val contactsSelected = floatingShowContacts && !floatingUseSpecific
-                                            FilterChip(
-                                                selected = contactsSelected,
-                                                enabled = floatingBubble && !floatingUseSpecific,
-                                                onClick = {
-                                                    prefs.setBoolean(PreferenceManager.KEY_SMS_FLOATING_SHOW_CONTACTS, !floatingShowContacts)
-                                                },
-                                                label = { Text("Contacts") },
-                                                leadingIcon = if (contactsSelected) {
-                                                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                                } else null,
-                                                shape = CircleShape,
-                                                colors = normalPillColors,
-                                                border = null
-                                            )
-
-                                            val favouritesSelected = floatingShowFavourites && !floatingUseSpecific
-                                            FilterChip(
-                                                selected = favouritesSelected,
-                                                enabled = floatingBubble && !floatingUseSpecific,
-                                                onClick = {
-                                                    prefs.setBoolean(PreferenceManager.KEY_SMS_FLOATING_SHOW_FAVOURITES, !floatingShowFavourites)
-                                                },
-                                                label = { Text("Favourites") },
-                                                leadingIcon = if (favouritesSelected) {
-                                                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                                } else null,
-                                                shape = CircleShape,
-                                                colors = normalPillColors,
-                                                border = null
-                                            )
-
-                                            FilterChip(
-                                                selected = floatingUseSpecific,
-                                                enabled = floatingBubble,
-                                                onClick = {
-                                                    val next = !floatingUseSpecific
-                                                    prefs.setBoolean(PreferenceManager.KEY_SMS_FLOATING_USE_SPECIFIC, next)
-                                                    if (next && selectedSpecificNumbers.isEmpty()) {
-                                                        showSpecificContactPicker = true
-                                                    }
-                                                },
-                                                label = { Text("Choose specific contacts") },
-                                                leadingIcon = if (floatingUseSpecific) {
-                                                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                                } else null,
-                                                shape = CircleShape,
-                                                colors = normalPillColors,
-                                                border = null
-                                            )
-                                        }
-
-                                        AnimatedVisibility(
-                                            visible = floatingUseSpecific,
-                                            enter = expandVertically() + fadeIn(),
-                                            exit = shrinkVertically() + fadeOut()
-                                        ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(50.dp),
-                                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            // Floating SMS audience pills
+                                            Column(
                                                 modifier = Modifier
-                                                    .padding(top = 10.dp)
-                                                    .clickable(enabled = floatingBubble) {
-                                                        showSpecificContactPicker = true
-                                                    }
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp)
                                             ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                Text(
+                                                    text = "Show popup from",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(bottom = 8.dp)
+                                                )
+                                                val normalPillColors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                                    disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                                    disabledLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                                    disabledSelectedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                                )
+                                                FlowRow(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Icon(
-                                                        Icons.Outlined.Person,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    Text(
-                                                        text = if (selectedSpecificContactCount > 0) {
-                                                            "$selectedSpecificContactCount contact${if (selectedSpecificContactCount == 1) "" else "s"} selected · Tap to edit"
-                                                        } else {
-                                                            "No contacts selected · Tap to choose"
+                                                    val unknownSelected = floatingShowUnknown && !floatingUseSpecific
+                                                    FilterChip(
+                                                        selected = unknownSelected,
+                                                        enabled = !floatingUseSpecific,
+                                                        onClick = {
+                                                            prefs.setBoolean(PreferenceManager.KEY_SMS_FLOATING_SHOW_UNKNOWN, !floatingShowUnknown)
                                                         },
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = MaterialTheme.colorScheme.onSurface
+                                                        label = { Text("Unknown") },
+                                                        leadingIcon = if (unknownSelected) {
+                                                            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                                        } else null,
+                                                        shape = CircleShape,
+                                                        colors = normalPillColors,
+                                                        border = null
                                                     )
-                                                    Icon(
-                                                        Icons.Default.ChevronRight,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(16.dp)
+
+                                                    val contactsSelected = floatingShowContacts && !floatingUseSpecific
+                                                    FilterChip(
+                                                        selected = contactsSelected,
+                                                        enabled = !floatingUseSpecific,
+                                                        onClick = {
+                                                            prefs.setBoolean(PreferenceManager.KEY_SMS_FLOATING_SHOW_CONTACTS, !floatingShowContacts)
+                                                        },
+                                                        label = { Text("Contacts") },
+                                                        leadingIcon = if (contactsSelected) {
+                                                            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                                        } else null,
+                                                        shape = CircleShape,
+                                                        colors = normalPillColors,
+                                                        border = null
                                                     )
+
+                                                    val favouritesSelected = floatingShowFavourites && !floatingUseSpecific
+                                                    FilterChip(
+                                                        selected = favouritesSelected,
+                                                        enabled = !floatingUseSpecific,
+                                                        onClick = {
+                                                            prefs.setBoolean(PreferenceManager.KEY_SMS_FLOATING_SHOW_FAVOURITES, !floatingShowFavourites)
+                                                        },
+                                                        label = { Text("Favourites") },
+                                                        leadingIcon = if (favouritesSelected) {
+                                                            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                                        } else null,
+                                                        shape = CircleShape,
+                                                        colors = normalPillColors,
+                                                        border = null
+                                                    )
+
+                                                    FilterChip(
+                                                        selected = floatingUseSpecific,
+                                                        onClick = {
+                                                            val next = !floatingUseSpecific
+                                                            prefs.setBoolean(PreferenceManager.KEY_SMS_FLOATING_USE_SPECIFIC, next)
+                                                            if (next && selectedSpecificNumbers.isEmpty()) {
+                                                                showSpecificContactPicker = true
+                                                            }
+                                                        },
+                                                        label = { Text("Choose specific contacts") },
+                                                        leadingIcon = if (floatingUseSpecific) {
+                                                            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                                        } else null,
+                                                        shape = CircleShape,
+                                                        colors = normalPillColors,
+                                                        border = null
+                                                    )
+                                                }
+
+                                                AnimatedVisibility(
+                                                    visible = floatingUseSpecific,
+                                                    enter = expandVertically() + fadeIn(),
+                                                    exit = shrinkVertically() + fadeOut()
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50.dp),
+                                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                        modifier = Modifier
+                                                            .padding(top = 10.dp)
+                                                            .clickable {
+                                                                showSpecificContactPicker = true
+                                                            }
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Outlined.Person,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                            Text(
+                                                                text = if (selectedSpecificContactCount > 0) {
+                                                                    "$selectedSpecificContactCount contact${if (selectedSpecificContactCount == 1) "" else "s"} selected · Tap to edit"
+                                                                } else {
+                                                                    "No contacts selected · Tap to choose"
+                                                                },
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                            Icon(
+                                                                Icons.Default.ChevronRight,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -572,50 +577,36 @@ fun SmsAppearanceSettingsScreen(
                                             updateSmsLauncherAliasFull(context, enabled, smsAppName, smsAppIcon)
                                         }
                                     )
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                    AnimatedVisibility(
+                                        visible = smsLauncherIconEnabled,
+                                        enter = expandVertically() + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut()
+                                    ) {
+                                        Column {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                                    RivoListItem(
-                                        headline = "App name",
-                                        supporting = smsAppName,
-                                        leadingIcon = Icons.Outlined.Badge,
-                                        iconContainerColor = if (smsLauncherIconEnabled) ColorTeal else MaterialTheme.colorScheme.surfaceVariant,
-                                        trailingIcon = Icons.Default.ChevronRight,
-                                        modifier = (if (!smsLauncherIconEnabled) Modifier.alpha(0.4f) else Modifier)
-                                            .settingsSearchHighlight("sms_app_name", highlightedKey) { highlightedKey = null },
-                                        onClick = {
-                                            if (smsLauncherIconEnabled) {
-                                                showAppNameDialog = true
-                                            }
+                                            RivoListItem(
+                                                headline = "App name",
+                                                supporting = smsAppName,
+                                                leadingIcon = Icons.Outlined.Badge,
+                                                iconContainerColor = ColorTeal,
+                                                trailingIcon = Icons.Default.ChevronRight,
+                                                modifier = Modifier.settingsSearchHighlight("sms_app_name", highlightedKey) { highlightedKey = null },
+                                                onClick = { showAppNameDialog = true }
+                                            )
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                            val smsAppIconLabel = getSmsAppIconDisplayName(smsAppIcon, AppFeatures.isFdroidOrPlay)
+                                            RivoListItem(
+                                                headline = "App icon",
+                                                supporting = smsAppIconLabel,
+                                                leadingIcon = Icons.Outlined.Palette,
+                                                iconContainerColor = ColorPurple,
+                                                trailingIcon = Icons.Default.ChevronRight,
+                                                onClick = { navigator.navigate(SmsAppIconScreenDestination) }
+                                            )
                                         }
-                                    )
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                                    val smsAppIconLabel = when (smsAppIcon) {
-                                        "google" -> if (AppFeatures.isFdroidOrPlay) "Ggl" else "Google"
-                                        "nothing" -> "NOTHING"
-                                        "lineageos" -> if (AppFeatures.isFdroidOrPlay) "Line" else "LineageOS"
-                                        "windows_phone" -> "Windows Phone"
-                                        "bubble_blue" -> "Bubble Blue"
-                                        "purple" -> "Purple Velvet"
-                                        "amoled" -> if (AppFeatures.isFdroidOrPlay) "Black" else "GrapheneOS"
-                                        "coral" -> "Coral Sunset"
-                                        "neon_green" -> "Neon Mint"
-                                        "yellow" -> "Yellow"
-                                        else -> "Default"
                                     }
-                                    RivoListItem(
-                                        headline = "App icon",
-                                        supporting = smsAppIconLabel,
-                                        leadingIcon = Icons.Outlined.Palette,
-                                        iconContainerColor = if (smsLauncherIconEnabled) ColorPurple else MaterialTheme.colorScheme.surfaceVariant,
-                                        trailingIcon = Icons.Default.ChevronRight,
-                                        modifier = if (!smsLauncherIconEnabled) Modifier.alpha(0.4f) else Modifier,
-                                        onClick = {
-                                            if (smsLauncherIconEnabled) {
-                                                navigator.navigate(SmsAppIconScreenDestination)
-                                            }
-                                        }
-                                    )
                                 }
                             }
                         }
