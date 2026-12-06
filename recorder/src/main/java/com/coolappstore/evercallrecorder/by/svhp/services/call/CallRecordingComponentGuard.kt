@@ -42,7 +42,8 @@ object CallRecordingComponentGuard {
         val appContext = context.applicationContext
         val prefs = AppPreferences(appContext)
         val recordingEnabled = prefs.isCallRecordingEnabled()
-        val notificationListenerNeeded = recordingEnabled && prefs.isAnyAppCallRecordingEnabled()
+        val notificationListenerNeeded = (recordingEnabled && prefs.isAnyAppCallRecordingEnabled()) ||
+            prefs.isWhatsAppCallBubbleEnabled()
         val usingInCallService = recordingEnabled && prefs.getCallDetectionMode() == AppPreferences.CallDetectionMode.IN_CALL_SERVICE
 
         setComponentEnabled(appContext, PhoneStateReceiver::class.java, recordingEnabled && !usingInCallService)

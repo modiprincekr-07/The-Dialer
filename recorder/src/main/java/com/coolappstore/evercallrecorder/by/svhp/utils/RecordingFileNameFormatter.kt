@@ -72,6 +72,22 @@ object RecordingFileNameFormatter {
         customFormat: String? = null,
         startTimeMillis: Long = System.currentTimeMillis(),
         fallbackContactName: String? = null
+    ): String = formatFileNameWithExtension(
+        context = context,
+        metadata = metadata,
+        extension = codec.containerExtension,
+        customFormat = customFormat,
+        startTimeMillis = startTimeMillis,
+        fallbackContactName = fallbackContactName
+    )
+
+    fun formatFileNameWithExtension(
+        context: Context,
+        metadata: RecordingMetadata,
+        extension: String,
+        customFormat: String? = null,
+        startTimeMillis: Long = System.currentTimeMillis(),
+        fallbackContactName: String? = null
     ): String {
         val template = customFormat ?: AppPreferences(context).getFileNameTemplate()
 
@@ -116,7 +132,7 @@ object RecordingFileNameFormatter {
         finalName = sanitizeBaseName(finalName)
 
         AppLogger.v(TAG, "Formatted base filename: '$finalName' with template '$template'")
-        return "$finalName${codec.containerExtension}"
+        return "$finalName$extension"
     }
 
     /**

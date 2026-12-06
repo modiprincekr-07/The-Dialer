@@ -477,6 +477,7 @@ class AppPreferences(private val context: Context) {
             val rivoPrefs = context.getSharedPreferences("rivo_prefs", Context.MODE_PRIVATE)
             rivoPrefs.edit().putBoolean("whatsapp_call_bubble_enabled", enabled).apply()
         } catch (_: Throwable) {}
+        com.coolappstore.evercallrecorder.by.svhp.services.call.CallRecordingComponentGuard.sync(context)
     }
 
     // ── Call detection method ───────────────────────────────────────────────

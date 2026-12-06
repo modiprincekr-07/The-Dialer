@@ -34,6 +34,22 @@ interface IShellService {
      */
     boolean grantRole(String packageName, String roleName, int userProfileId) = 5;
 
+    /**
+     * Starts direct AudioRecord PCM capture inside the privileged Shizuku shell process
+     * (with CAPTURE_AUDIO_OUTPUT) and streams a 16-byte "SPCM" header followed by raw
+     * 16-bit little-endian mono PCM over the returned pipe read-end ParcelFileDescriptor.
+     */
+    ParcelFileDescriptor startPcmCapture(
+        int preferredSampleRate,
+        boolean isVoipCall,
+        boolean isDebuggingModeEnabled,
+        ILogCallback appLoggerCallback
+    ) = 6;
+
+    void stopPcmCapture() = 7;
+
+    boolean isPcmCapturing() = 8;
+
     // The special Shizuku transaction code for "destroy" process
     void destroy() = 16777114;
 }

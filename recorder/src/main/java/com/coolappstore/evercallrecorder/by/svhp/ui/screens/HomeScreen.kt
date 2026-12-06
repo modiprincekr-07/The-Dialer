@@ -319,8 +319,9 @@ fun HomeScreen(
                         onSelectAll = { vm.selectAll(recordings.map { it.uri }) },
                         onShare     = {
                             val uris = ArrayList(selectedUris.toList())
+                            val hasVideo = recordings.any { it.uri in selectedUris && it.extension.equals("mp4", ignoreCase = true) }
                             val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                                type = "audio/*"
+                                type = if (hasVideo) "*/*" else "audio/*"
                                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
@@ -720,7 +721,7 @@ private fun RecordingRow(
         when (actionKey) {
             "share" -> {
                 val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "audio/*"
+                    type = if (item.extension.equals("mp4", ignoreCase = true)) "video/mp4" else "audio/*"
                     putExtra(Intent.EXTRA_STREAM, item.uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
@@ -1022,7 +1023,7 @@ private fun RecordingRow(
                 onClick = {
                     showMenu = false
                     val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "audio/*"
+                        type = if (item.extension.equals("mp4", ignoreCase = true)) "video/mp4" else "audio/*"
                         putExtra(Intent.EXTRA_STREAM, item.uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }

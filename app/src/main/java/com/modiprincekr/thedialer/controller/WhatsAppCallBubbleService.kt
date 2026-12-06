@@ -1,6 +1,7 @@
 package com.modiprincekr.thedialer.controller
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,33 +10,31 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
+import android.graphics.RectF
 import android.media.AudioManager
-import android.media.MediaRecorder
-import android.media.MediaScannerConnection
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
-import android.os.Environment
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.core.content.ContextCompat
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,34 +43,49 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewTreeViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.theme.Rivo4Theme
-import kotlinx.coroutines.*
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 class WhatsAppCallBubbleService : Service() {
 
@@ -81,47 +95,57 @@ class WhatsAppCallBubbleService : Service() {
         const val ACTION_HIDE_WHATSAPP_BUBBLE = "com.modiprincekr.thedialer.ACTION_HIDE_WHATSAPP_BUBBLE"
         const val ACTION_START_VIDEO_RECORDING = "com.modiprincekr.thedialer.ACTION_START_VIDEO_RECORDING"
         const val ACTION_STOP_VIDEO_RECORDING = "com.modiprincekr.thedialer.ACTION_STOP_VIDEO_RECORDING"
+        const val ACTION_VIDEO_PERMISSION_DENIED = "com.modiprincekr.thedialer.ACTION_VIDEO_PERMISSION_DENIED"
 
         const val EXTRA_CALLER_NAME = "caller_name"
+        const val EXTRA_IS_VIDEO = "is_video"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
         private const val CHANNEL_ID = "wa_call_bubble_channel"
         private const val NOTIF_ID = 9182
+        private const val DEFAULT_CALLER_LABEL = "WhatsApp Call"
     }
 
     private lateinit var wm: WindowManager
-    private var bubbleView: ComposeView? = null
-    private val lifecycleOwner = ServiceLifecycleOwner()
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var bubbleContainer: DraggableBubbleContainer? = null
+    private var composeView: ComposeView? = null
+    private var overlayLifecycleOwner: ServiceLifecycleOwner? = null
+    private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
-    private val callerNameState = mutableStateOf("WhatsApp Call")
+    private val callerNameState = mutableStateOf(DEFAULT_CALLER_LABEL)
+    private val isVideoCallState = mutableStateOf(false)
     private val isExpandedState = mutableStateOf(false)
     private val isVoiceRecordingState = mutableStateOf(false)
     private val isVideoRecordingState = mutableStateOf(false)
-    private val elapsedSecondsState = mutableStateOf(0)
+    private val elapsedSecondsState = mutableIntStateOf(0)
     private var isTestMode = false
 
     private var timerJob: Job? = null
+    private var audioPollerJob: Job? = null
+    private var videoSessionJob: Job? = null
+    private var lastForegroundProjectionMode: Boolean? = null
 
     // Video recording components
-    private var mediaProjection: MediaProjection? = null
-    private var virtualDisplay: VirtualDisplay? = null
-    private var mediaRecorder: MediaRecorder? = null
-    private var mixedRecorder: WhatsAppVideoAudioRecorder? = null
-    private var currentVideoFile: File? = null
+    private var activeMediaProjection: MediaProjection? = null
+    private var videoRecorder: WhatsAppVideoAudioRecorder? = null
+    private var currentVideoOutput: VideoRecordingOutput? = null
 
+    // Plain non-Compose bounds updated only on layout changes for zero-recomposition drag hit-testing.
+    private val dragHandleBounds = RectF()
+
+    @SuppressLint("RtlHardcoded")
     private val bubbleParams = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.TRANSLUCENT
     ).apply {
-        gravity = Gravity.TOP or Gravity.START
+        gravity = Gravity.TOP or Gravity.LEFT
         x = 24
         y = 360
     }
@@ -131,20 +155,21 @@ class WhatsAppCallBubbleService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        lifecycleOwner.onCreate()
         createNotificationChannel()
-        ensureForegroundService()
+        ensureForegroundService(includeMediaProjection = false)
 
-        // Observe voice recording state from AppFeatures
-        scope.launch {
+        serviceScope.launch {
             AppFeatures.isCurrentlyRecordingFlow().collect { active ->
-                isVoiceRecordingState.value = active
-                updateTimerState()
+                if (isVoiceRecordingState.value != active) {
+                    isVoiceRecordingState.value = active
+                    updateTimerState()
+                }
             }
         }
     }
 
     private fun ensureForegroundService(includeMediaProjection: Boolean = isVideoRecordingState.value) {
+        if (lastForegroundProjectionMode == includeMediaProjection) return
         try {
             val notif = buildForegroundNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -152,31 +177,39 @@ class WhatsAppCallBubbleService : Service() {
                     this,
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
-                val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    if (includeMediaProjection) {
-                        var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                        if (hasMicPerm) {
-                            t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                        }
-                        t
+                val hasSpecialUsePerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ContextCompat.checkSelfPermission(
+                        this,
+                        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+                    ) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    false
+                }
+
+                if (includeMediaProjection) {
+                    val projectionOnly = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    val withMic = if (hasMicPerm) {
+                        projectionOnly or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                     } else {
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                        projectionOnly
+                    }
+                    try {
+                        startForeground(NOTIF_ID, notif, withMic)
+                    } catch (_: SecurityException) {
+                        startForeground(NOTIF_ID, notif, projectionOnly)
                     }
                 } else {
-                    if (includeMediaProjection) {
-                        var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                        if (hasMicPerm) {
-                            t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                        }
-                        t
+                    val idleType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && hasSpecialUsePerm) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                     } else {
                         0
                     }
+                    startForeground(NOTIF_ID, notif, idleType)
                 }
-                startForeground(NOTIF_ID, notif, type)
             } else {
                 startForeground(NOTIF_ID, notif)
             }
+            lastForegroundProjectionMode = includeMediaProjection
         } catch (_: Exception) {}
     }
 
@@ -204,24 +237,28 @@ class WhatsAppCallBubbleService : Service() {
         }
         return builder
             .setContentTitle("WhatsApp Call Assistant")
-            .setContentText("Call recording bubble active")
+            .setContentText(if (isVideoRecordingState.value) "Recording WhatsApp video call" else "Call recording bubble active")
             .setSmallIcon(android.R.drawable.ic_menu_call)
             .setOngoing(true)
             .build()
     }
 
+    private fun currentScreenSize(): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.currentWindowMetrics.bounds
+            if (bounds.width() > 0 && bounds.height() > 0) {
+                return Pair(bounds.width(), bounds.height())
+            }
+        }
+        val dm = resources.displayMetrics
+        return Pair(dm.widthPixels, dm.heightPixels)
+    }
+
     private fun getSavedPosition(): Pair<Int, Int> {
         val prefs = PreferenceManager(this)
-        val displayMetrics = resources.displayMetrics
-        val screenW = displayMetrics.widthPixels
-        val screenH = displayMetrics.heightPixels
-
-        val defaultX = 24
-        val defaultY = 360
-
-        val rawX = prefs.getInt(PreferenceManager.KEY_WA_CALL_BUBBLE_POS_X, defaultX)
-        val rawY = prefs.getInt(PreferenceManager.KEY_WA_CALL_BUBBLE_POS_Y, defaultY)
-
+        val (screenW, screenH) = currentScreenSize()
+        val rawX = prefs.getInt(PreferenceManager.KEY_WA_CALL_BUBBLE_POS_X, 24)
+        val rawY = prefs.getInt(PreferenceManager.KEY_WA_CALL_BUBBLE_POS_Y, 360)
         val clampedX = rawX.coerceIn(0, (screenW - 120).coerceAtLeast(0))
         val clampedY = rawY.coerceIn(0, (screenH - 120).coerceAtLeast(0))
         return Pair(clampedX, clampedY)
@@ -240,6 +277,15 @@ class WhatsAppCallBubbleService : Service() {
                 cleanupAndStop()
                 return START_NOT_STICKY
             }
+
+            ACTION_VIDEO_PERMISSION_DENIED -> {
+                Toast.makeText(
+                    this,
+                    "Screen capture permission denied — tap Voice to record audio only",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+
             ACTION_START_VIDEO_RECORDING -> {
                 val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
                 val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -249,64 +295,98 @@ class WhatsAppCallBubbleService : Service() {
                     intent?.getParcelableExtra(EXTRA_RESULT_DATA)
                 }
                 if (resultCode != 0 && data != null) {
-                    // Android 14–17 requirement: promote foreground service with MEDIA_PROJECTION type
-                    // BEFORE calling MediaProjectionManager.getMediaProjection(resultCode, data).
                     ensureForegroundService(includeMediaProjection = true)
                     startVideoRecordingInternal(resultCode, data)
+                } else {
+                    Toast.makeText(this, "Unable to start screen recording", Toast.LENGTH_SHORT).show()
                 }
             }
+
             ACTION_STOP_VIDEO_RECORDING -> {
-                stopVideoRecordingInternal()
+                stopVideoRecordingAsync()
             }
+
             ACTION_SHOW_WHATSAPP_BUBBLE, ACTION_TEST_SHOW_WHATSAPP_BUBBLE -> {
-                isTestMode = (action == ACTION_TEST_SHOW_WHATSAPP_BUBBLE)
-                ensureForegroundService()
-                val caller = intent?.getStringExtra(EXTRA_CALLER_NAME)
+                val newTestMode = (action == ACTION_TEST_SHOW_WHATSAPP_BUBBLE)
+                isTestMode = newTestMode
+
+                val caller = intent?.getStringExtra(EXTRA_CALLER_NAME)?.trim()
                 if (!caller.isNullOrBlank()) {
-                    callerNameState.value = caller
+                    val isGeneric = caller.equals(DEFAULT_CALLER_LABEL, ignoreCase = true) ||
+                        caller.equals("WhatsApp", ignoreCase = true)
+                    val curIsGeneric = callerNameState.value.equals(DEFAULT_CALLER_LABEL, ignoreCase = true) ||
+                        callerNameState.value.equals("WhatsApp", ignoreCase = true)
+                    if ((!isGeneric || curIsGeneric) && caller != callerNameState.value) {
+                        callerNameState.value = caller
+                    }
                 }
+                if (intent?.hasExtra(EXTRA_IS_VIDEO) == true) {
+                    val videoFlag = intent.getBooleanExtra(EXTRA_IS_VIDEO, false)
+                    if (isVideoCallState.value != videoFlag) {
+                        isVideoCallState.value = videoFlag
+                    }
+                }
+
                 if (isTestMode) {
                     audioPollerJob?.cancel()
                     audioPollerJob = null
                 }
-                if (bubbleView == null) {
-                    if (Settings.canDrawOverlays(this)) {
-                        createBubble()
-                    } else {
-                        stopSelf()
-                        return START_NOT_STICKY
+
+                val existingContainer = bubbleContainer
+                if (existingContainer != null) {
+                    // Bubble already active — deduplicate without recreating view or thrashing layout.
+                    if (!isTestMode && audioPollerJob?.isActive != true) {
+                        startAudioManagerObservation()
                     }
-                } else if (!isTestMode) {
-                    startAudioManagerObservation()
+                    return START_STICKY
                 }
+
+                ensureForegroundService(includeMediaProjection = isVideoRecordingState.value)
+                if (!Settings.canDrawOverlays(this)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                createBubble()
             }
         }
         return START_STICKY
     }
 
     private fun createBubble() {
+        if (bubbleContainer != null) return
+
         val (savedX, savedY) = getSavedPosition()
         bubbleParams.x = savedX
         bubbleParams.y = savedY
+        dragHandleBounds.setEmpty()
 
+        val sessionOwner = ServiceLifecycleOwner().also { it.onCreate() }
+        overlayLifecycleOwner = sessionOwner
+
+        val container = DraggableBubbleContainer(this)
         val cv = ComposeView(this).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            setViewTreeLifecycleOwner(lifecycleOwner)
-            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setViewTreeLifecycleOwner(sessionOwner)
+            setViewTreeSavedStateRegistryOwner(sessionOwner)
+            ViewTreeViewModelStoreOwner.set(this, sessionOwner)
             setContent {
                 Rivo4Theme {
                     WhatsAppBubbleContent(
-                        callerName = callerNameState.value,
                         isExpanded = isExpandedState.value,
                         isVoiceRecording = isVoiceRecordingState.value,
                         isVideoRecording = isVideoRecordingState.value,
-                        elapsedSeconds = elapsedSecondsState.value,
-                        onToggleExpand = { isExpandedState.value = !isExpandedState.value },
+                        elapsedSecondsState = elapsedSecondsState,
+                        onDragHandleBoundsChanged = { rect ->
+                            dragHandleBounds.set(rect)
+                        },
+                        onToggleExpand = {
+                            isExpandedState.value = !isExpandedState.value
+                        },
                         onStartVoiceRecord = { startVoiceRecording() },
-                        onStartVideoRecord = { startVideoRecordPrompt() },
+                        onStartVideoRecord = { startVideoRecordPromptOrReuse() },
                         onStopRecording = {
                             if (isVideoRecordingState.value) {
-                                stopVideoRecordingInternal()
+                                stopVideoRecordingAsync()
                             }
                             if (isVoiceRecordingState.value) {
                                 stopVoiceRecording()
@@ -317,181 +397,273 @@ class WhatsAppCallBubbleService : Service() {
                 }
             }
         }
-        bubbleView = cv
+
+        container.addView(
+            cv,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        composeView = cv
+        bubbleContainer = container
+
         try {
-            wm.addView(cv, bubbleParams)
+            wm.addView(container, bubbleParams)
             if (!isTestMode) {
                 startAudioManagerObservation()
             }
         } catch (_: Exception) {
+            removeBubbleView()
             stopSelf()
         }
+    }
+
+    private fun removeBubbleView() {
+        val container = bubbleContainer
+        val cv = composeView
+        if (container != null) {
+            runCatching { wm.removeViewImmediate(container) }
+                .onFailure { runCatching { wm.removeView(container) } }
+        }
+        overlayLifecycleOwner?.onDestroy()
+        overlayLifecycleOwner = null
+
+        if (cv != null) {
+            runCatching { cv.disposeComposition() }
+            runCatching { cv.setViewTreeLifecycleOwner(null) }
+            runCatching { cv.setViewTreeSavedStateRegistryOwner(null) }
+            runCatching { ViewTreeViewModelStoreOwner.set(cv, null) }
+        }
+        runCatching { container?.removeAllViews() }
+        composeView = null
+        bubbleContainer = null
+        dragHandleBounds.setEmpty()
     }
 
     private fun updateTimerState() {
         val isRecording = isVoiceRecordingState.value || isVideoRecordingState.value
         if (isRecording && timerJob == null) {
-            elapsedSecondsState.value = 0
-            timerJob = scope.launch {
+            elapsedSecondsState.intValue = 0
+            timerJob = serviceScope.launch {
                 while (isActive) {
-                    delay(1000)
-                    elapsedSecondsState.value += 1
+                    delay(1000L)
+                    elapsedSecondsState.intValue += 1
                 }
             }
         } else if (!isRecording) {
             timerJob?.cancel()
             timerJob = null
-            elapsedSecondsState.value = 0
+            elapsedSecondsState.intValue = 0
         }
     }
 
     private fun startVoiceRecording() {
         val label = callerNameState.value.takeIf { it.isNotBlank() && it != "Test WhatsApp Call" } ?: "WhatsApp_Call"
         AppFeatures.startVoiceRecording(this, label)
-        Toast.makeText(this, "Recording WhatsApp voice call -> Music/TheDialer/CallRecordings", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Recording WhatsApp voice call...", Toast.LENGTH_SHORT).show()
     }
 
     private fun stopVoiceRecording() {
         AppFeatures.stopVoiceRecording(this)
-        Toast.makeText(this, "Saved voice recording to Call Recordings", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Saved recording to Call Recordings", Toast.LENGTH_LONG).show()
     }
 
-    private fun startVideoRecordPrompt() {
+    private fun startVideoRecordPromptOrReuse() {
+        if (isVideoRecordingState.value || videoSessionJob?.isActive == true) return
+        val cachedProjection = activeMediaProjection
+        if (cachedProjection != null) {
+            ensureForegroundService(includeMediaProjection = true)
+            startVideoRecordingWithProjection(cachedProjection)
+            return
+        }
         val promptIntent = Intent(this, WhatsAppVideoRecordPromptActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        startActivity(promptIntent)
+        try {
+            startActivity(promptIntent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Cannot request screen recording: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun startVideoRecordingInternal(resultCode: Int, data: Intent) {
-        if (isVideoRecordingState.value) return
-        try {
-            // Ensure foreground service has FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION before getMediaProjection
-            ensureForegroundService(includeMediaProjection = true)
-            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager ?: return
-            val projection = mpm.getMediaProjection(resultCode, data) ?: return
-            mediaProjection = projection
-            isVideoRecordingState.value = true
+        if (isVideoRecordingState.value || videoSessionJob?.isActive == true) return
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        val projection = try {
+            mpm?.getMediaProjection(resultCode, data)
+        } catch (_: Exception) {
+            null
+        }
+        if (projection == null) {
+            Toast.makeText(this, "Failed to obtain screen capture session", Toast.LENGTH_LONG).show()
+            ensureForegroundService(includeMediaProjection = false)
+            return
+        }
+        activeMediaProjection = projection
+        startVideoRecordingWithProjection(projection)
+    }
 
-            val outputDir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
-                "TheDialer/WhatsAppCalls"
-            ).apply {
-                if (!exists()) mkdirs()
-            }
-            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val videoFile = File(outputDir, "WA_Video_$timeStamp.mp4")
-            currentVideoFile = videoFile
+    private fun startVideoRecordingWithProjection(projection: MediaProjection) {
+        if (isVideoRecordingState.value || videoSessionJob?.isActive == true) return
 
-            // Primary: Mixed MediaProjection internal call playback audio + MIC via MediaCodec/MediaMuxer
-            val mixed = WhatsAppVideoAudioRecorder(this, projection, videoFile)
-            if (mixed.start()) {
-                mixedRecorder = mixed
+        videoSessionJob = serviceScope.launch {
+            try {
+                // Stop any active voice-only recording first so Shizuku's PCM capture pipe is free.
+                if (isVoiceRecordingState.value || AppFeatures.isCurrentlyRecordingFlow().value) {
+                    AppFeatures.stopVoiceRecording(this@WhatsAppCallBubbleService)
+                    withTimeoutOrNull(800L) {
+                        AppFeatures.isCurrentlyRecordingFlow().first { !it }
+                    }
+                    delay(120L)
+                }
+
+                val label = callerNameState.value.takeIf { it.isNotBlank() && it != "Test WhatsApp Call" } ?: "WhatsApp_Video"
+                val setupResult = withContext(Dispatchers.IO) {
+                    val output = AppFeatures.createVideoRecordingOutput(this@WhatsAppCallBubbleService, label)
+                        ?: return@withContext null
+                    val shizukuStream = AppFeatures.startShizukuVoipPcmStream(this@WhatsAppCallBubbleService, 48000)
+                    val recorder = WhatsAppVideoAudioRecorder(
+                        context = this@WhatsAppCallBubbleService,
+                        mediaProjection = projection,
+                        output = output,
+                        shizukuStream = shizukuStream,
+                        onStatusMessage = { msg ->
+                            serviceScope.launch {
+                                Toast.makeText(this@WhatsAppCallBubbleService, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onProjectionStopped = {
+                            serviceScope.launch {
+                                stopVideoRecordingAsync()
+                            }
+                        }
+                    )
+                    if (recorder.start()) {
+                        Triple(output, recorder, shizukuStream != null)
+                    } else {
+                        recorder.stop()
+                        AppFeatures.deleteVideoRecordingOutput(this@WhatsAppCallBubbleService, output)
+                        null
+                    }
+                }
+
+                if (setupResult == null) {
+                    runCatching { projection.stop() }
+                    if (activeMediaProjection === projection) activeMediaProjection = null
+                    isVideoRecordingState.value = false
+                    updateTimerState()
+                    ensureForegroundService(includeMediaProjection = false)
+                    Toast.makeText(
+                        this@WhatsAppCallBubbleService,
+                        "Failed to start video recording",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+
+                val (output, recorder, usedShizuku) = setupResult
+                currentVideoOutput = output
+                videoRecorder = recorder
+                isVideoRecordingState.value = true
+                lastForegroundProjectionMode = null
+                ensureForegroundService(includeMediaProjection = true)
                 updateTimerState()
-                Toast.makeText(this, "Recording WhatsApp Video + Call Audio...", Toast.LENGTH_SHORT).show()
-                return
+
+                if (usedShizuku) {
+                    Toast.makeText(
+                        this@WhatsAppCallBubbleService,
+                        "Recording WhatsApp Video + Two-Way Audio...",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } catch (e: Exception) {
+                runCatching { projection.stop() }
+                if (activeMediaProjection === projection) activeMediaProjection = null
+                isVideoRecordingState.value = false
+                updateTimerState()
+                ensureForegroundService(includeMediaProjection = false)
+                Toast.makeText(
+                    this@WhatsAppCallBubbleService,
+                    "Video recording error: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
-
-            // Fallback: Standard MediaRecorder (MIC + Screen) when hardware codec muxing is unavailable
-            val displayMetrics = resources.displayMetrics
-            val width = (displayMetrics.widthPixels / 2) * 2
-            val height = (displayMetrics.heightPixels / 2) * 2
-            val dpi = displayMetrics.densityDpi
-
-            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(this)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-
-            try {
-                recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            } catch (_: Exception) {}
-
-            recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            recorder.setOutputFile(videoFile.absolutePath)
-            recorder.setVideoSize(width, height)
-            recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-            try {
-                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            } catch (_: Exception) {}
-            recorder.setVideoEncodingBitRate(6_000_000)
-            recorder.setVideoFrameRate(30)
-            recorder.prepare()
-
-            virtualDisplay = projection.createVirtualDisplay(
-                "WhatsAppScreenRecording",
-                width, height, dpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                recorder.surface, null, null
-            )
-
-            recorder.start()
-            mediaRecorder = recorder
-            updateTimerState()
-            Toast.makeText(this, "Recording WhatsApp Video + Audio...", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            isVideoRecordingState.value = false
-            Toast.makeText(this, "Failed to start video recording: ${e.message}", Toast.LENGTH_LONG).show()
-            stopVideoRecordingInternal()
         }
     }
 
-    private fun stopVideoRecordingInternal() {
-        if (!isVideoRecordingState.value && mediaRecorder == null && mixedRecorder == null) return
-        try {
-            mixedRecorder?.stop()
-        } catch (_: Exception) {}
-        mixedRecorder = null
+    private fun stopVideoRecordingAsync() {
+        val recorder = videoRecorder
+        val output = currentVideoOutput
+        val projection = activeMediaProjection
+        if (recorder == null && output == null && projection == null && !isVideoRecordingState.value) return
 
-        try {
-            mediaRecorder?.stop()
-        } catch (_: Exception) {}
-        try {
-            mediaRecorder?.reset()
-            mediaRecorder?.release()
-        } catch (_: Exception) {}
-        mediaRecorder = null
-
-        try {
-            virtualDisplay?.release()
-        } catch (_: Exception) {}
-        virtualDisplay = null
-
-        try {
-            mediaProjection?.stop()
-        } catch (_: Exception) {}
-        mediaProjection = null
-
+        videoRecorder = null
+        currentVideoOutput = null
+        activeMediaProjection = null
         isVideoRecordingState.value = false
         updateTimerState()
-        ensureForegroundService()
 
-        val savedFile = currentVideoFile
-        currentVideoFile = null
-        if (savedFile != null) {
-            try {
-                MediaScannerConnection.scanFile(this, arrayOf(savedFile.absolutePath), arrayOf("video/mp4"), null)
-            } catch (_: Exception) {}
-            Toast.makeText(
-                this,
-                "Saved to Movies/TheDialer/WhatsAppCalls/${savedFile.name}",
-                Toast.LENGTH_LONG
-            ).show()
+        serviceScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                finalizeVideoRecordingBlocking(recorder, output, projection)
+            }
+            ensureForegroundService(includeMediaProjection = false)
+            if (saved && output != null) {
+                AppFeatures.notifyPostVideoRecording(this@WhatsAppCallBubbleService, output, callerNameState.value)
+                Toast.makeText(
+                    this@WhatsAppCallBubbleService,
+                    "Saved video call recording to Call Recordings",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
-    private var audioPollerJob: Job? = null
+    private fun stopVideoRecordingBlocking() {
+        val recorder = videoRecorder
+        val output = currentVideoOutput
+        val projection = activeMediaProjection
+        if (recorder == null && output == null && projection == null && !isVideoRecordingState.value) return
+
+        videoRecorder = null
+        currentVideoOutput = null
+        activeMediaProjection = null
+        isVideoRecordingState.value = false
+        updateTimerState()
+
+        val saved = runBlocking(Dispatchers.IO) {
+            finalizeVideoRecordingBlocking(recorder, output, projection)
+        }
+        if (saved && output != null) {
+            AppFeatures.notifyPostVideoRecording(this, output, callerNameState.value)
+        }
+    }
+
+    private fun finalizeVideoRecordingBlocking(
+        recorder: WhatsAppVideoAudioRecorder?,
+        output: VideoRecordingOutput?,
+        projection: MediaProjection?
+    ): Boolean {
+        runCatching { recorder?.stop() }
+        runCatching { projection?.stop() }
+        runCatching { output?.descriptor?.close() }
+
+        val hasFrames = recorder?.hasWrittenSamples == true
+        if (!hasFrames && output != null) {
+            AppFeatures.deleteVideoRecordingOutput(this, output)
+            return false
+        }
+        return output != null && hasFrames
+    }
 
     private fun startAudioManagerObservation() {
         audioPollerJob?.cancel()
-        audioPollerJob = scope.launch(Dispatchers.Default) {
+        audioPollerJob = serviceScope.launch(Dispatchers.Default) {
             val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@launch
             var normalModeCount = 0
             while (isActive) {
-                delay(2000)
+                delay(2000L)
                 val mode = audioManager.mode
                 if (mode != AudioManager.MODE_IN_COMMUNICATION && mode != AudioManager.MODE_IN_CALL) {
                     normalModeCount++
@@ -511,35 +683,104 @@ class WhatsAppCallBubbleService : Service() {
     private fun cleanupAndStop() {
         audioPollerJob?.cancel()
         audioPollerJob = null
-        if (isVideoRecordingState.value) {
-            stopVideoRecordingInternal()
-        }
         timerJob?.cancel()
         timerJob = null
-        if (bubbleView != null) {
-            try {
-                wm.removeView(bubbleView)
-            } catch (_: Exception) {}
-            bubbleView = null
-        }
+        videoSessionJob?.cancel()
+        videoSessionJob = null
+
+        stopVideoRecordingBlocking()
+        removeBubbleView()
+        lastForegroundProjectionMode = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
         cleanupAndStop()
-        lifecycleOwner.onDestroy()
-        scope.cancel()
+        serviceScope.cancel()
         super.onDestroy()
+    }
+
+    /**
+     * Native touch-intercepting container that drives [WindowManager.updateViewLayout]
+     * directly from raw screen coordinates without triggering Jetpack Compose recomposition.
+     */
+    private inner class DraggableBubbleContainer(context: Context) : FrameLayout(context) {
+        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        private var trackingDragCandidate = false
+        private var isDragging = false
+        private var downRawX = 0f
+        private var downRawY = 0f
+        private var startParamX = 0
+        private var startParamY = 0
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val inHandle = dragHandleBounds.isEmpty || dragHandleBounds.contains(ev.x, ev.y)
+                    trackingDragCandidate = inHandle
+                    isDragging = false
+                    downRawX = ev.rawX
+                    downRawY = ev.rawY
+                    startParamX = bubbleParams.x
+                    startParamY = bubbleParams.y
+                    return false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!trackingDragCandidate) return false
+                    if (!isDragging && hypot(ev.rawX - downRawX, ev.rawY - downRawY) > touchSlop) {
+                        isDragging = true
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    trackingDragCandidate = false
+                    isDragging = false
+                }
+            }
+            return false
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            if (!isDragging) return super.onTouchEvent(ev)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    val (screenW, screenH) = currentScreenSize()
+                    val viewW = width.coerceAtLeast(1)
+                    val viewH = height.coerceAtLeast(1)
+                    val maxX = (screenW - viewW).coerceAtLeast(0)
+                    val maxY = (screenH - viewH).coerceAtLeast(0)
+
+                    val newX = (startParamX + (ev.rawX - downRawX).roundToInt()).coerceIn(0, maxX)
+                    val newY = (startParamY + (ev.rawY - downRawY).roundToInt()).coerceIn(0, maxY)
+                    if (newX != bubbleParams.x || newY != bubbleParams.y) {
+                        bubbleParams.x = newX
+                        bubbleParams.y = newY
+                        try {
+                            wm.updateViewLayout(this, bubbleParams)
+                        } catch (_: Exception) {}
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isDragging = false
+                    trackingDragCandidate = false
+                    savePosition(bubbleParams.x, bubbleParams.y)
+                    return true
+                }
+            }
+            return super.onTouchEvent(ev)
+        }
     }
 
     @Composable
     private fun WhatsAppBubbleContent(
-        callerName: String,
         isExpanded: Boolean,
         isVoiceRecording: Boolean,
         isVideoRecording: Boolean,
-        elapsedSeconds: Int,
+        elapsedSecondsState: State<Int>,
+        onDragHandleBoundsChanged: (RectF) -> Unit,
         onToggleExpand: () -> Unit,
         onStartVoiceRecord: () -> Unit,
         onStartVideoRecord: () -> Unit,
@@ -550,82 +791,36 @@ class WhatsAppCallBubbleService : Service() {
         val waGreen = Color(0xFF25D366)
         val waDarkGreen = Color(0xFF075E54)
         val recordRed = Color(0xFFE53935)
-
-        val pulseTransition = rememberInfiniteTransition(label = "pulse")
-        val pulseAlpha by pulseTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.72f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(750, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "circlePulseAlpha"
-        )
-
-        val minutes = elapsedSeconds / 60
-        val seconds = elapsedSeconds % 60
-        val timerString = String.format(Locale.US, "%02d:%02d", minutes, seconds)
-
-        val density = LocalDensity.current
         val haptic = LocalHapticFeedback.current
-        val bubbleSizeDp = 56.dp
-        val bubbleSizePx = with(density) { bubbleSizeDp.toPx() }
-        val dm = resources.displayMetrics
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.wrapContentSize()
         ) {
-            // Sleek 56.dp Circular Drag Handle & Tap Target (drag gesture isolated exclusively here)
+            // Lightweight hardware-accelerated 56.dp circular handle (no blur, no shadow, no infinite anim).
             Surface(
                 shape = CircleShape,
-                color = if (isRecording) recordRed.copy(alpha = pulseAlpha) else waGreen,
-                shadowElevation = 8.dp,
+                color = if (isRecording) recordRed else waGreen,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
                 border = BorderStroke(
                     width = 1.5.dp,
-                    color = Color.White.copy(alpha = if (isRecording) 0.75f else 0.45f)
+                    color = Color.White.copy(alpha = if (isRecording) 0.85f else 0.55f)
                 ),
                 modifier = Modifier
-                    .size(bubbleSizeDp)
+                    .size(56.dp)
+                    .onGloballyPositioned { coords ->
+                        val b = coords.boundsInRoot()
+                        onDragHandleBoundsChanged(RectF(b.left, b.top, b.right, b.bottom))
+                    }
                     .clip(CircleShape)
-                    .pointerInput(isRecording) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val grabX = down.position.x
-                            val grabY = down.position.y
-                            var dragged = false
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!dragged && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
-                                    dragged = true
-                                }
-                                if (dragged) {
-                                    change.consume()
-                                    val maxX = (dm.widthPixels - bubbleSizePx.roundToInt()).coerceAtLeast(0)
-                                    val maxY = (dm.heightPixels - bubbleSizePx.roundToInt()).coerceAtLeast(0)
-                                    bubbleParams.x = (bubbleParams.x + change.position.x - grabX).roundToInt().coerceIn(0, maxX)
-                                    bubbleParams.y = (bubbleParams.y + change.position.y - grabY).roundToInt().coerceAtLeast(0).coerceAtMost(maxY)
-                                    try {
-                                        bubbleView?.let { wm.updateViewLayout(it, bubbleParams) }
-                                    } catch (_: Exception) {}
-                                }
-                                if (!change.pressed) {
-                                    if (dragged) {
-                                        savePosition(bubbleParams.x, bubbleParams.y)
-                                    } else {
-                                        change.consume()
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (isRecording) {
-                                            onStopRecording()
-                                        } else {
-                                            onToggleExpand()
-                                        }
-                                    }
-                                    break
-                                }
-                            }
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (isRecording) {
+                            onStopRecording()
+                        } else {
+                            onToggleExpand()
                         }
                     }
             ) {
@@ -644,13 +839,7 @@ class WhatsAppCallBubbleService : Service() {
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Text(
-                                text = timerString,
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
+                            BubbleTimerText(elapsedSecondsState)
                         }
                     } else {
                         Icon(
@@ -663,41 +852,31 @@ class WhatsAppCallBubbleService : Service() {
                 }
             }
 
-            // Expandable Floating Pill Menu (no drag pointerInput here — taps respond immediately!)
-            AnimatedVisibility(
-                visible = isExpanded && !isRecording,
-                enter = fadeIn(tween(180)) + expandHorizontally(tween(200)),
-                exit = fadeOut(tween(140)) + shrinkHorizontally(tween(160))
-            ) {
+            // Expandable action pill (toggles cleanly without frame-by-frame WindowManager resizing).
+            if (isExpanded && !isRecording) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                    shadowElevation = 8.dp,
-                    border = BorderStroke(1.dp, waGreen.copy(alpha = 0.45f))
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(1.dp, waGreen.copy(alpha = 0.5f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val voiceInteraction = remember { MutableInteractionSource() }
-                        val voicePressed by voiceInteraction.collectIsPressedAsState()
                         Surface(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onStartVoiceRecord()
                                 onToggleExpand()
                             },
-                            interactionSource = voiceInteraction,
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier
-                                .height(36.dp)
-                                .graphicsLayer {
-                                    val s = if (voicePressed) 0.94f else 1f
-                                    scaleX = s
-                                    scaleY = s
-                                }
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier.height(36.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -710,28 +889,26 @@ class WhatsAppCallBubbleService : Service() {
                                     tint = waDarkGreen,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Text("Voice", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                Text(
+                                    "Voice",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
                             }
                         }
 
-                        val videoInteraction = remember { MutableInteractionSource() }
-                        val videoPressed by videoInteraction.collectIsPressedAsState()
                         Surface(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onStartVideoRecord()
                                 onToggleExpand()
                             },
-                            interactionSource = videoInteraction,
                             shape = CircleShape,
                             color = waGreen,
-                            modifier = Modifier
-                                .height(36.dp)
-                                .graphicsLayer {
-                                    val s = if (videoPressed) 0.94f else 1f
-                                    scaleX = s
-                                    scaleY = s
-                                }
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier.height(36.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -744,27 +921,25 @@ class WhatsAppCallBubbleService : Service() {
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Text("Video + Audio", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                Text(
+                                    "Video + Audio",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
                             }
                         }
 
-                        val closeInteraction = remember { MutableInteractionSource() }
-                        val closePressed by closeInteraction.collectIsPressedAsState()
                         Surface(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onDismiss()
                             },
-                            interactionSource = closeInteraction,
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier
-                                .size(30.dp)
-                                .graphicsLayer {
-                                    val s = if (closePressed) 0.9f else 1f
-                                    scaleX = s
-                                    scaleY = s
-                                }
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier.size(30.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -779,5 +954,19 @@ class WhatsAppCallBubbleService : Service() {
                 }
             }
         }
+    }
+
+    @Composable
+    private fun BubbleTimerText(elapsedSecondsState: State<Int>) {
+        val elapsed = elapsedSecondsState.value
+        val minutes = elapsed / 60
+        val seconds = elapsed % 60
+        Text(
+            text = String.format(Locale.US, "%02d:%02d", minutes, seconds),
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }

@@ -8,7 +8,11 @@
 
 package com.coolappstore.evercallrecorder.by.svhp.services
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.os.ParcelFileDescriptor
@@ -28,11 +32,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlin.system.exitProcess
 
 /**
@@ -86,6 +93,13 @@ class ShellService : IShellService.Stub {
          * frame if the server is encoding when the stop request arrives.
          */
         const val PROCESS_STOP_GRACE_PERIOD_SEC = 2L
+
+        /** 4-byte stream header magic ("SPCM") for direct Shizuku PCM pipe. */
+        const val PCM_STREAM_MAGIC = 0x5350434D
+        const val PCM_MIN_RING_BUFFER_BYTES = 8192
+        const val PCM_PROBE_WINDOW_NANOS = 240_000_000L
+        const val PCM_PROBE_MAX_BYTES = 64 * 1024
+        const val PCM_ENERGY_THRESHOLD = 4
     }
 
     /**
@@ -97,6 +111,23 @@ class ShellService : IShellService.Stub {
      * needing a `synchronized` block.
      */
     private val isRecordingActive = AtomicBoolean(false)
+
+    // -- Direct Shizuku AudioRecord PCM capture session (for VoIP / WhatsApp voice & video calls)
+    private val isPcmCaptureActive = AtomicBoolean(false)
+    @Volatile
+    private var pcmAudioRecord: AudioRecord? = null
+    @Volatile
+    private var pcmWriteEnd: ParcelFileDescriptor? = null
+    @Volatile
+    private var pcmCaptureThread: Thread? = null
+
+    private data class ValidatedPcmSource(
+        val record: AudioRecord,
+        val audioSource: Int,
+        val sampleRate: Int,
+        val chunkSizeBytes: Int,
+        val initialBytes: ByteArray
+    )
 
     // -- System resources (all nullable; null = not allocated in current session)
 
@@ -384,6 +415,91 @@ class ShellService : IShellService.Stub {
     }
 
     /**
+     * Starts direct AudioRecord PCM capture inside the privileged Shizuku shell process
+     * (using CAPTURE_AUDIO_OUTPUT) on an urgent-audio priority thread and streams raw
+     * 16-bit mono PCM over a kernel pipe after a 16-byte "SPCM" header.
+     */
+    override fun startPcmCapture(
+        preferredSampleRate: Int,
+        isVoipCall: Boolean,
+        isDebuggingModeEnabled: Boolean,
+        listener: ILogCallback
+    ): ParcelFileDescriptor? {
+        AppLogger.initAsRemote(listener, isDebuggingModeEnabled)
+
+        if (isPcmCaptureActive.get()) {
+            AppLogger.w(TAG, "startPcmCapture() rejected: a PCM capture session is already active")
+            return null
+        }
+
+        return try {
+            val pipe = ParcelFileDescriptor.createPipe()
+            val readEnd = pipe[0]
+            val writeEnd = pipe[1]
+            pcmWriteEnd = writeEnd
+
+            if (!isPcmCaptureActive.compareAndSet(false, true)) {
+                runCatching { readEnd.close() }
+                runCatching { writeEnd.close() }
+                pcmWriteEnd = null
+                return null
+            }
+
+            val captureThread = Thread({
+                try {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+                } catch (t: Throwable) {
+                    AppLogger.w(TAG, "Unable to elevate PCM capture thread priority: ${t.message}")
+                }
+                runPcmCaptureLoop(preferredSampleRate, isVoipCall, writeEnd)
+            }, "ShizukuPcmCapture")
+
+            pcmCaptureThread = captureThread
+            captureThread.start()
+            AppLogger.i(TAG, "Direct Shizuku PCM capture thread started (preferredRate=$preferredSampleRate, voip=$isVoipCall)")
+            readEnd
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Failed to start direct Shizuku PCM capture: ${e.message}", e)
+            stopPcmCapture()
+            null
+        }
+    }
+
+    override fun stopPcmCapture() {
+        val wasActive = isPcmCaptureActive.compareAndSet(true, false)
+        val thread = pcmCaptureThread
+        val record = pcmAudioRecord
+        if (!wasActive && thread == null && record == null && pcmWriteEnd == null) {
+            return
+        }
+
+        AppLogger.i(TAG, "Stopping direct Shizuku PCM capture...")
+        runCatching { record?.stop() }
+
+        if (thread != null && thread !== Thread.currentThread()) {
+            runCatching { thread.join(1500L) }
+            if (thread.isAlive) {
+                AppLogger.w(TAG, "PCM capture thread did not exit in time; interrupting")
+                runCatching { thread.interrupt() }
+                runCatching { pcmAudioRecord?.release() }
+                runCatching { pcmWriteEnd?.close() }
+                pcmAudioRecord = null
+                pcmWriteEnd = null
+                pcmCaptureThread = null
+            }
+        } else if (!wasActive) {
+            runCatching { pcmAudioRecord?.release() }
+            runCatching { pcmWriteEnd?.close() }
+            pcmAudioRecord = null
+            pcmWriteEnd = null
+            pcmCaptureThread = null
+        }
+        AppLogger.i(TAG, "Direct Shizuku PCM capture stopped")
+    }
+
+    override fun isPcmCapturing(): Boolean = isPcmCaptureActive.get()
+
+    /**
      * Called by Shizuku when it wants to shut down this user service.
      * MUST call [exitProcess] so the entire shell process is terminated; otherwise Shizuku may
      * be unable to clean up the process, and it will linger in memory.
@@ -391,7 +507,243 @@ class ShellService : IShellService.Stub {
     override fun destroy() {
         AppLogger.i(TAG,"ShellService.destroy() – terminating shell process")
         stopRecording()
+        stopPcmCapture()
         exitProcess(0)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun runPcmCaptureLoop(
+        preferredSampleRate: Int,
+        isVoipCall: Boolean,
+        writeEnd: ParcelFileDescriptor
+    ) {
+        var activeRecord: AudioRecord? = null
+        var outputStream: ParcelFileDescriptor.AutoCloseOutputStream? = null
+        try {
+            val validated = openAndValidatePcmSource(preferredSampleRate, isVoipCall)
+            if (validated == null) {
+                AppLogger.e(TAG, "All PCM AudioSource candidates failed validation")
+                return
+            }
+
+            activeRecord = validated.record
+            pcmAudioRecord = activeRecord
+
+            outputStream = ParcelFileDescriptor.AutoCloseOutputStream(writeEnd)
+            val headerOut = DataOutputStream(outputStream)
+            headerOut.writeInt(PCM_STREAM_MAGIC)
+            headerOut.writeInt(validated.sampleRate)
+            headerOut.writeInt(1) // CHANNEL_IN_MONO
+            headerOut.writeInt(validated.audioSource)
+            headerOut.flush()
+
+            AppLogger.i(
+                TAG,
+                "PCM stream started: source=${validated.audioSource} rate=${validated.sampleRate}Hz " +
+                    "chunkBytes=${validated.chunkSizeBytes} probeBytes=${validated.initialBytes.size}"
+            )
+
+            if (validated.initialBytes.isNotEmpty() && isPcmCaptureActive.get()) {
+                val alignedInit = validated.initialBytes.size and 1.inv()
+                if (alignedInit > 0) {
+                    outputStream.write(validated.initialBytes, 0, alignedInit)
+                }
+            }
+
+            val buffer = ByteArray(validated.chunkSizeBytes)
+            while (isPcmCaptureActive.get() && !Thread.currentThread().isInterrupted) {
+                val bytesRead = activeRecord.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
+                if (bytesRead < 0) {
+                    if (isPcmCaptureActive.get()) {
+                        AppLogger.w(TAG, "AudioRecord.read returned error=$bytesRead; stopping PCM loop")
+                    }
+                    break
+                }
+                if (bytesRead == 0) continue
+
+                val evenBytes = bytesRead and 1.inv()
+                if (evenBytes > 0) {
+                    outputStream.write(buffer, 0, evenBytes)
+                }
+            }
+        } catch (e: IOException) {
+            if (isPcmCaptureActive.get()) {
+                AppLogger.w(TAG, "PCM pipe write ended: ${e.message}")
+            } else {
+                AppLogger.d(TAG, "PCM pipe closed during stop: ${e.message}")
+            }
+        } catch (t: Throwable) {
+            AppLogger.e(TAG, "Unexpected PCM capture failure: ${t.message}", t)
+        } finally {
+            isPcmCaptureActive.set(false)
+            runCatching { activeRecord?.stop() }
+            runCatching { activeRecord?.release() }
+            pcmAudioRecord = null
+            runCatching { outputStream?.close() }
+            runCatching { writeEnd.close() }
+            pcmWriteEnd = null
+            pcmCaptureThread = null
+            AppLogger.d(TAG, "Shizuku PCM capture loop finished cleanly")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openAndValidatePcmSource(
+        preferredSampleRate: Int,
+        isVoipCall: Boolean
+    ): ValidatedPcmSource? {
+        val sourceCandidates = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_CALL,       // 4
+            MediaRecorder.AudioSource.REMOTE_SUBMIX,    // 8
+            MediaRecorder.AudioSource.VOICE_RECOGNITION // 6 (non-contending fallback)
+        )
+        val rateCandidates = if (preferredSampleRate == 16000) {
+            intArrayOf(16000, 48000)
+        } else {
+            intArrayOf(48000, 16000)
+        }
+
+        for (source in sourceCandidates) {
+            if (!isPcmCaptureActive.get()) return null
+            for (rate in rateCandidates) {
+                if (!isPcmCaptureActive.get()) return null
+
+                val minBuf = AudioRecord.getMinBufferSize(
+                    rate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                if (minBuf <= 0) continue
+
+                val ringBufferSize = maxOf(minBuf * 4, PCM_MIN_RING_BUFFER_BYTES).let {
+                    if ((it and 1) != 0) it + 1 else it
+                }
+                val chunkBytes = ((rate / 50) * 2).coerceAtLeast(640).let {
+                    if ((it and 1) != 0) it + 1 else it
+                }
+
+                var record: AudioRecord? = null
+                try {
+                    val format = AudioFormat.Builder()
+                        .setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build()
+
+                    record = AudioRecord.Builder()
+                        .setAudioSource(source)
+                        .setAudioFormat(format)
+                        .setBufferSizeInBytes(ringBufferSize)
+                        .build()
+
+                    if (record.state != AudioRecord.STATE_INITIALIZED) {
+                        AppLogger.d(TAG, "AudioRecord uninitialized for source=$source rate=$rate")
+                        record.release()
+                        continue
+                    }
+
+                    record.startRecording()
+                    if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                        AppLogger.d(TAG, "AudioRecord failed to enter RECORDSTATE_RECORDING for source=$source rate=$rate")
+                        runCatching { record.stop() }
+                        record.release()
+                        continue
+                    }
+
+                    // Final fallback VOICE_RECOGNITION (6): verify one healthy read without rejecting quiet audio.
+                    if (source == MediaRecorder.AudioSource.VOICE_RECOGNITION) {
+                        val firstBuf = ByteArray(chunkBytes)
+                        val firstRead = record.read(firstBuf, 0, firstBuf.size, AudioRecord.READ_BLOCKING)
+                        if (firstRead < 0) {
+                            AppLogger.w(TAG, "VOICE_RECOGNITION read error=$firstRead at ${rate}Hz")
+                            runCatching { record.stop() }
+                            record.release()
+                            continue
+                        }
+                        val aligned = (firstRead and 1.inv()).coerceAtLeast(0)
+                        val initBytes = if (aligned > 0) firstBuf.copyOf(aligned) else ByteArray(0)
+                        return ValidatedPcmSource(record, source, rate, chunkBytes, initBytes)
+                    }
+
+                    // For VOICE_CALL (4) and REMOTE_SUBMIX (8), probe up to 240ms to verify non-zero PCM energy
+                    // so silent/unrouted VoIP HAL sources cleanly fall through to the next candidate.
+                    val probeStream = ByteArrayOutputStream(8192)
+                    val tempBuf = ByteArray(chunkBytes)
+                    val deadlineNs = System.nanoTime() + PCM_PROBE_WINDOW_NANOS
+                    var zeroReadCount = 0
+                    var failed = false
+                    var hasValidEnergy = false
+
+                    while (isPcmCaptureActive.get() && System.nanoTime() < deadlineNs) {
+                        val read = record.read(tempBuf, 0, tempBuf.size, AudioRecord.READ_BLOCKING)
+                        if (read < 0) {
+                            AppLogger.d(TAG, "Probe read error=$read for source=$source rate=$rate")
+                            failed = true
+                            break
+                        }
+                        if (read == 0) {
+                            zeroReadCount++
+                            if (zeroReadCount >= 8) {
+                                failed = true
+                                break
+                            }
+                            continue
+                        }
+                        zeroReadCount = 0
+                        val alignedLen = read and 1.inv()
+                        if (alignedLen > 0) {
+                            if (probeStream.size() + alignedLen <= PCM_PROBE_MAX_BYTES) {
+                                probeStream.write(tempBuf, 0, alignedLen)
+                            }
+                            if (hasNonZeroPcmEnergy(tempBuf, alignedLen)) {
+                                hasValidEnergy = true
+                                break
+                            }
+                        }
+                    }
+
+                    if (!isPcmCaptureActive.get()) {
+                        runCatching { record.stop() }
+                        record.release()
+                        return null
+                    }
+
+                    if (!failed && hasValidEnergy) {
+                        return ValidatedPcmSource(record, source, rate, chunkBytes, probeStream.toByteArray())
+                    }
+
+                    AppLogger.d(
+                        TAG,
+                        "Rejected source=$source rate=$rate (voip=$isVoipCall, failed=$failed, hasValidEnergy=$hasValidEnergy); trying next"
+                    )
+                    runCatching { record.stop() }
+                    record.release()
+                } catch (t: Throwable) {
+                    AppLogger.d(TAG, "AudioRecord init exception for source=$source rate=$rate: ${t.message}")
+                    runCatching { record?.stop() }
+                    runCatching { record?.release() }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun hasNonZeroPcmEnergy(pcm16Le: ByteArray, lengthBytes: Int): Boolean {
+        var minSample = Int.MAX_VALUE
+        var maxSample = Int.MIN_VALUE
+        var maxAbs = 0
+        var i = 0
+        while (i + 1 < lengthBytes) {
+            val lo = pcm16Le[i].toInt() and 0xFF
+            val hi = pcm16Le[i + 1].toInt()
+            val sample = (hi shl 8) or lo
+            if (sample < minSample) minSample = sample
+            if (sample > maxSample) maxSample = sample
+            val mag = abs(sample)
+            if (mag > maxAbs) maxAbs = mag
+            i += 2
+        }
+        return maxAbs >= PCM_ENERGY_THRESHOLD && minSample != maxSample
     }
 
     // -- Private coroutine helpers

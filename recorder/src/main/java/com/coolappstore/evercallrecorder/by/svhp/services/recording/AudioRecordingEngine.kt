@@ -8,10 +8,13 @@
 
 package com.coolappstore.evercallrecorder.by.svhp.services.recording
 
+import android.Manifest
 import android.app.Service
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.core.content.ContextCompat
 import com.coolappstore.evercallrecorder.by.svhp.IShellService
 import com.coolappstore.evercallrecorder.by.svhp.R
 import com.coolappstore.evercallrecorder.by.svhp.data.AppPreferences
@@ -55,6 +58,12 @@ class AudioRecordingEngine {
 
     /** Writes scrcpy decoded audio packets into the output container (OPUS/AAC). */
     var scrcpyAudioMuxer: ScrcpyAudioMuxer? = null
+
+    /** Direct Shizuku PCM -> AAC/M4A pipeline used for VoIP calls (WhatsApp/Telegram). */
+    var shizukuPcmRecorder: ShizukuPcmAacRecorder? = null
+
+    val hasCapturedValidAudio: Boolean
+        get() = shizukuPcmRecorder?.hasWrittenSamples ?: true
 
     /** Metadata captured during the [startPipeline] and locked. Used for checks in [release] if we need to query call logs for the final file name if phone number is empty. */
     var initializationMetadata: RecordingMetadata? = null
@@ -125,7 +134,12 @@ class AudioRecordingEngine {
      * Orchestrates the initialization and connection of the entire recording pipeline.
      * @throws PipelineInitializationException if any step of the initialization fails, with details for user-friendly and technical error reporting.
      */
-    fun startPipeline(context: Service, service: IShellService, metadata: RecordingMetadata) {
+    fun startPipeline(
+        context: Service,
+        service: IShellService,
+        metadata: RecordingMetadata,
+        allowLocalMicFallback: Boolean = false
+    ) {
         initializationMetadata = metadata
         val preferences = AppPreferences(context)
 
@@ -136,26 +150,18 @@ class AudioRecordingEngine {
             )
         }
 
+        // VoIP calls (WhatsApp / Telegram): bypass scrcpy-server's fixed 48kHz stereo OUTPUT
+        // path and use direct Shizuku AudioRecord PCM capture (VOICE_CALL -> REMOTE_SUBMIX ->
+        // VOICE_RECOGNITION) on an urgent-audio thread encoded to clean mono AAC-LC (.m4a).
+        if (metadata.sourceApp != null) {
+            startVoipShizukuPipeline(context, preferences, service, metadata, allowLocalMicFallback)
+            return
+        }
+
+        // Normal SIM / PSTN telephony calls: preserve existing proven scrcpy-server pipeline 100%.
         val codecEnum = ScrcpyAudioCodec.fromKey(preferences.getAudioCodec())
         val bitRate = preferences.getAudioBitRate().takeIf { it > 0 } ?: codecEnum.defaultBitRate
-
-        // Calls placed through messaging apps (WhatsApp/Telegram) are VoIP, not telephony: there is no
-        // modem-level VOICE_CALL tap for them. We force OUTPUT (REMOTE_SUBMIX) instead, regardless of the
-        // user's normal phone-call audio source preference. Both PLAYBACK and MIC-family sources were tried
-        // and produced silent recordings: PLAYBACK (AudioPlaybackCaptureConfiguration) hard-excludes audio
-        // tagged AudioAttributes.USAGE_VOICE_COMMUNICATION — exactly how these apps tag call audio — at the
-        // platform level, regardless of caller privilege; and any MIC-class source competes with the app's
-        // own concurrent microphone session for the call, which Android silences for privacy. OUTPUT avoids
-        // both problems: it's a privileged, CAPTURE_AUDIO_OUTPUT-gated system mix tap (the same permission
-        // class as VOICE_CALL, which already works reliably for normal calls), not a microphone capture, and
-        // it predates the USAGE_VOICE_COMMUNICATION exclusion that was only added for the newer Playback
-        // Capture API. See "Record calls from apps" in Settings.
-        val audioSourceEnum = if (metadata.sourceApp != null) {
-            AppLogger.i(TAG, "Session originates from app '${metadata.sourceApp}' — forcing OUTPUT audio source instead of the configured '${preferences.getAudioSource()}'")
-            ScrcpyAudioSource.OUTPUT
-        } else {
-            ScrcpyAudioSource.fromKey(preferences.getAudioSource())
-        }
+        val audioSourceEnum = ScrcpyAudioSource.fromKey(preferences.getAudioSource())
 
         AppLogger.i(TAG, "Starting recording pipeline: source=${audioSourceEnum.cliKey} codec=${codecEnum.cliKey} bitrate=$bitRate")
 
@@ -250,18 +256,137 @@ class AudioRecordingEngine {
     }
 
     /**
+     * Starts VoIP PCM capture via Shizuku's [IShellService.startPcmCapture], or falls back cleanly
+     * to local single-stream VOICE_RECOGNITION when [allowLocalMicFallback] is enabled.
+     */
+    private fun startVoipShizukuPipeline(
+        context: Service,
+        preferences: AppPreferences,
+        service: IShellService?,
+        metadata: RecordingMetadata,
+        allowLocalMicFallback: Boolean
+    ) {
+        val codecEnum = ScrcpyAudioCodec.AAC
+        val bitRate = maxOf(preferences.getAudioBitRate(), 64_000)
+
+        val fileName = RecordingFileNameFormatter.formatFileName(
+            context,
+            metadata,
+            codecEnum,
+            startTimeMillis = System.currentTimeMillis().also { recordingStartTimeMillis = it }
+        )
+
+        val safResult = SafHelper.createAudioFile(context, preferences, fileName, codecEnum.mimeType)
+            ?: throw PipelineInitializationException(
+                userFriendlyMessage = context.getString(R.string.recording_error_file_creation),
+                technicalLogMessage = "Failed to create VoIP AAC recording file in configured storage"
+            )
+
+        AppLogger.d(TAG, "Created VoIP recording file: ${safResult.uri}")
+        currentRecordingUri = safResult.uri
+        outputPfd = safResult.descriptor
+        currentCodecEnum = codecEnum
+
+        var pipePfd: ParcelFileDescriptor? = null
+        if (service != null) {
+            pipePfd = try {
+                service.startPcmCapture(
+                    48000,
+                    true,
+                    preferences.isDebugEnabled(),
+                    AppLogger.callback
+                )
+            } catch (e: Exception) {
+                if (!allowLocalMicFallback) {
+                    throw PipelineInitializationException(
+                        userFriendlyMessage = e.localizedMessage ?: context.getString(R.string.recording_error_start_failed),
+                        technicalLogMessage = "Remote exception calling startPcmCapture",
+                        cause = e
+                    )
+                }
+                AppLogger.w(TAG, "startPcmCapture failed; attempting local fallback: ${e.message}")
+                null
+            }
+        }
+
+        if (pipePfd == null) {
+            val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (!allowLocalMicFallback || !hasMic) {
+                throw PipelineInitializationException(
+                    userFriendlyMessage = context.getString(R.string.recording_error_start_failed),
+                    technicalLogMessage = "Shell service returned null PCM pipe and local mic fallback unavailable (allowFallback=$allowLocalMicFallback, hasMic=$hasMic)"
+                )
+            }
+            AppLogger.i(TAG, "Using local VOICE_RECOGNITION fallback for VoIP recording")
+        }
+
+        audioReadPipePfd = pipePfd
+        val pcmRecorder = ShizukuPcmAacRecorder(
+            inputPfd = pipePfd,
+            outputFileDescriptor = outputPfd!!.fileDescriptor,
+            outputDisplayPath = safResult.displayName,
+            requestedBitRate = bitRate,
+            isPausedProvider = { isPaused }
+        )
+        shizukuPcmRecorder = pcmRecorder
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        audioPipeReadScope = scope
+        audioPipeReadJob = scope.launch(Dispatchers.IO) {
+            try {
+                pcmRecorder.run()
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Shizuku PCM AAC recorder ended: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Starts local single-stream VOICE_RECOGNITION VoIP recording when Shizuku is unavailable.
+     */
+    fun startVoipLocalFallbackPipeline(context: Service, metadata: RecordingMetadata) {
+        initializationMetadata = metadata
+        val preferences = AppPreferences(context)
+        if (!SafHelper.isStorageConfigured(context, preferences)) {
+            throw PipelineInitializationException(
+                userFriendlyMessage = context.getString(R.string.recording_error_folder_missing),
+                technicalLogMessage = "Cannot start fallback recording: storage not configured"
+            )
+        }
+        startVoipShizukuPipeline(
+            context = context,
+            preferences = preferences,
+            service = null,
+            metadata = metadata,
+            allowLocalMicFallback = true
+        )
+    }
+
+    /**
      * Safely releases all held resources in the correct order.
      * Everything is wrapped in runCatching to ignore any exceptions and continue the cleanup.
-     *
-     * 1. Stops the remote shell service process natively, which gives scrcpy-server a grace period
-     *    to write its final audio bytes before closing the pipe from the sender side.
-     * 2. Waits for the local reading coroutine to reach EOF and finish parsing the late bytes.
-     * 3. Cancels the active reading coroutine and scrcpy client as a fallback.
-     * 4. Closes the inbound pipe.
-     * 5. Closes the muxer and output file descriptor to finalize the container header.
      */
     fun release(shellService: IShellService?) {
         AppLogger.i(TAG, "Releasing session resources and recording pipeline...")
+        if (shizukuPcmRecorder != null) {
+            runCatching { shellService?.stopPcmCapture() }
+            runCatching { shizukuPcmRecorder?.stop() }
+
+            runCatching {
+                runBlocking {
+                    withTimeoutOrNull(3000L) {
+                        audioPipeReadJob?.join()
+                    }
+                }
+            }
+
+            runCatching { shizukuPcmRecorder?.close() }
+            runCatching { audioPipeReadScope?.cancel() }
+            runCatching { audioReadPipePfd?.close() }
+            runCatching { outputPfd?.close() }
+            return
+        }
+
         runCatching { shellService?.stopRecording() }
 
         runCatching {

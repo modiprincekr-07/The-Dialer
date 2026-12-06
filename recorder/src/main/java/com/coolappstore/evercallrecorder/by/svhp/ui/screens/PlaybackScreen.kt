@@ -1,5 +1,6 @@
 package com.coolappstore.evercallrecorder.by.svhp.ui.screens
 
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -31,7 +32,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.ui.PlayerView
 import com.coolappstore.evercallrecorder.by.svhp.ui.common.DualRecordingAvatar
 import com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.HomeViewModel
 import com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.PlaybackViewModel
@@ -210,7 +213,39 @@ fun PlaybackScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    PlayerVisualizer(isPlaying = isPlaying, accentColor = accentColor)
+                    val isVideoRecording = recording.extension.equals("mp4", ignoreCase = true)
+                    if (isVideoRecording) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(320.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.Black),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    PlayerView(ctx).apply {
+                                        layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                        useController = false
+                                        player = vm.player
+                                    }
+                                },
+                                update = { pv ->
+                                    if (pv.player !== vm.player) pv.player = vm.player
+                                },
+                                onRelease = { pv ->
+                                    pv.player = null
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    } else {
+                        PlayerVisualizer(isPlaying = isPlaying, accentColor = accentColor)
+                    }
 
                     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         var isSeeking by remember { mutableStateOf(false) }

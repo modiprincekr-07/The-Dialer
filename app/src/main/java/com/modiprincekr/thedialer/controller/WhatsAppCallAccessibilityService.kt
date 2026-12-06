@@ -16,6 +16,8 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 class WhatsAppCallAccessibilityService : AccessibilityService() {
 
     private var isCallOverlayShown = false
+    private var lastShownCallerName: String? = null
+    private var lastShownIsVideo: Boolean = false
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
@@ -37,7 +39,6 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
 
         if (isNonCallScreen) {
             if (isCallOverlayShown) {
-                isCallOverlayShown = false
                 hideBubbleIfCallEnded()
             }
             return
@@ -48,22 +49,29 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
             className.contains("InCallActivity", ignoreCase = true)
 
         val rootNode = rootInActiveWindow
-        val callDetected = isStrictVoipActivity || isActiveCallScreen(rootNode)
+        val scan = scanCallScreen(rootNode)
+        val callDetected = isStrictVoipActivity || scan.isCallScreen()
         if (callDetected) {
             val callerName = extractCallerName(rootNode) ?: "WhatsApp Call"
-            isCallOverlayShown = true
-            showBubble(callerName)
+            val isVideo = scan.hasSwitchCamera
+            val isMeaningfulCallerUpdate = callerName != "WhatsApp Call" && callerName != lastShownCallerName
+            if (!isCallOverlayShown || isMeaningfulCallerUpdate || isVideo != lastShownIsVideo) {
+                isCallOverlayShown = true
+                lastShownCallerName = callerName
+                lastShownIsVideo = isVideo
+                showBubble(callerName, isVideo)
+            }
         } else if (isCallOverlayShown) {
-            isCallOverlayShown = false
             hideBubbleIfCallEnded()
         }
     }
 
-    private fun showBubble(callerName: String) {
+    private fun showBubble(callerName: String, isVideo: Boolean) {
         try {
             val intent = Intent(WhatsAppCallBubbleService.ACTION_SHOW_WHATSAPP_BUBBLE).apply {
                 setClass(this@WhatsAppCallAccessibilityService, WhatsAppCallBubbleService::class.java)
                 putExtra(WhatsAppCallBubbleService.EXTRA_CALLER_NAME, callerName)
+                putExtra(WhatsAppCallBubbleService.EXTRA_IS_VIDEO, isVideo)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
@@ -80,6 +88,9 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
             if (mode == android.media.AudioManager.MODE_IN_COMMUNICATION || mode == android.media.AudioManager.MODE_IN_CALL) {
                 return
             }
+            isCallOverlayShown = false
+            lastShownCallerName = null
+            lastShownIsVideo = false
             val intent = Intent(WhatsAppCallBubbleService.ACTION_HIDE_WHATSAPP_BUBBLE).apply {
                 setClass(this@WhatsAppCallAccessibilityService, WhatsAppCallBubbleService::class.java)
             }
@@ -98,11 +109,12 @@ class WhatsAppCallAccessibilityService : AccessibilityService() {
             hasVoipViewId || (hasEndCall && (hasCallAudioToggle || hasSwitchCamera || hasCallStateLabel))
     }
 
-    private fun isActiveCallScreen(node: AccessibilityNodeInfo?): Boolean {
-        if (node == null) return false
+    private fun scanCallScreen(node: AccessibilityNodeInfo?): CallNodeScanResult {
         val scan = CallNodeScanResult()
-        scanNodeForCallControls(node, scan, depth = 0)
-        return scan.isCallScreen()
+        if (node != null) {
+            scanNodeForCallControls(node, scan, depth = 0)
+        }
+        return scan
     }
 
     private fun scanNodeForCallControls(

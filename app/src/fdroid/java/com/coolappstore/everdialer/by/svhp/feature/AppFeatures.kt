@@ -4,12 +4,17 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.media.MediaRecorder
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.core.content.FileProvider
+import com.modiprincekr.thedialer.controller.ShizukuPcmStream
+import com.modiprincekr.thedialer.controller.VideoRecordingOutput
 import com.modiprincekr.thedialer.modal.data.RecordingItem
 import java.io.File
 import java.text.SimpleDateFormat
@@ -57,11 +62,11 @@ object AppFeatures {
                 @Suppress("DEPRECATION")
                 MediaRecorder()
             }
-            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
             recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            recorder.setAudioEncodingBitRate(128000)
-            recorder.setAudioSamplingRate(44100)
+            recorder.setAudioEncodingBitRate(64000)
+            recorder.setAudioSamplingRate(16000)
             recorder.setOutputFile(audioFile.absolutePath)
             recorder.prepare()
             recorder.start()
@@ -71,6 +76,49 @@ object AppFeatures {
             fallbackRecorder?.release()
             fallbackRecorder = null
             _recordingFlow.value = false
+        }
+    }
+
+    suspend fun startShizukuVoipPcmStream(
+        context: Context,
+        preferredSampleRate: Int = 48000
+    ): ShizukuPcmStream? = null
+
+    fun createVideoRecordingOutput(context: Context, callerName: String): VideoRecordingOutput? {
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val cleanName = callerName.replace(Regex("[^a-zA-Z0-9_]"), "_").take(24).ifBlank { "WhatsApp" }
+        val fileName = "WA_${cleanName}_$timeStamp.mp4"
+        return try {
+            val publicDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                "TheDialer/WhatsAppCalls"
+            )
+            val videoFile = runCatching {
+                if (!publicDir.exists()) publicDir.mkdirs()
+                File(publicDir, fileName).also { if (!it.exists()) it.createNewFile() }
+            }.getOrElse {
+                File(getPrivateStorageDir(context), fileName).also { if (!it.exists()) it.createNewFile() }
+            }
+            val pfd = ParcelFileDescriptor.open(videoFile, ParcelFileDescriptor.MODE_READ_WRITE)
+            val uri = FileProvider.getUriForFile(context, getPrivateStorageAuthority(context), videoFile)
+            VideoRecordingOutput(uri, pfd, videoFile.name, videoFile)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun deleteVideoRecordingOutput(context: Context, output: VideoRecordingOutput) {
+        runCatching { output.descriptor.close() }
+        runCatching {
+            val f = output.directFile
+            if (f != null && f.exists()) f.delete()
+        }
+    }
+
+    fun notifyPostVideoRecording(context: Context, output: VideoRecordingOutput, callerName: String) {
+        val file = output.directFile ?: return
+        runCatching {
+            MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("video/mp4"), null)
         }
     }
 

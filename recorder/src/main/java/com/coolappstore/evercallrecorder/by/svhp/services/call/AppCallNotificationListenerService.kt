@@ -10,6 +10,7 @@ package com.coolappstore.evercallrecorder.by.svhp.services.call
 
 import android.app.Notification
 import android.content.Intent
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.coolappstore.evercallrecorder.by.svhp.data.AppPreferences
@@ -49,17 +50,27 @@ class AppCallNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "SCR:AppCallNotifListener"
+        private val TIMER_TOKEN_REGEX = Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""")
     }
 
+    private data class ActiveCallState(
+        val target: AppCallTarget,
+        val callerName: String,
+        val isVideo: Boolean,
+        val normalizedStateText: String,
+        val recordingStarted: Boolean,
+        val bubbleShown: Boolean
+    )
+
     /**
-     * Notification key → [AppCallTarget] for every call we are currently treating as active.
+     * Notification key → [ActiveCallState] for every call we are currently treating as active.
      *
      * Both WhatsApp and Telegram keep updating their ongoing-call notification every second (to tick the call
      * duration shown to the user), which re-triggers [onNotificationPosted] for the *same* notification key
-     * many times over a single call. We only want to start a recording session once per call, so we track
-     * which keys we've already reacted to here, and only stop when that key is actually removed.
+     * many times over a single call. We strip timer tokens and deduplicate by key/state so timer ticks
+     * ("00:01", "00:02", etc.) never re-trigger overlay creation, layout updates, or duplicate recordings.
      */
-    private val activeCalls = ConcurrentHashMap<String, AppCallTarget>()
+    private val activeCalls = ConcurrentHashMap<String, ActiveCallState>()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -86,10 +97,13 @@ class AppCallNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = handlePosted(sbn)
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        val target = activeCalls.remove(sbn.key) ?: return
+        val state = activeCalls.remove(sbn.key) ?: return
+        val target = state.target
         AppLogger.i(TAG, "${target.key} call notification ended (key=${sbn.key}). Stopping recording session.")
-        sendServiceCommand(RecordingForegroundService.ACTION_STOP_RECORDING)
-        if (target == AppCallTarget.WHATSAPP) {
+        if (state.recordingStarted) {
+            sendServiceCommand(RecordingForegroundService.ACTION_STOP_RECORDING)
+        }
+        if (target == AppCallTarget.WHATSAPP && state.bubbleShown) {
             try {
                 val hideIntent = Intent("com.modiprincekr.thedialer.ACTION_HIDE_WHATSAPP_BUBBLE").setPackage(packageName)
                 startService(hideIntent)
@@ -103,7 +117,8 @@ class AppCallNotificationListenerService : NotificationListenerService() {
 
     private fun handlePosted(sbn: StatusBarNotification) {
         val target = AppCallTarget.fromPackageName(sbn.packageName) ?: return
-        if (!looksLikeOngoingCallNotification(sbn.notification)) return
+        val notification = sbn.notification
+        if (!looksLikeOngoingCallNotification(notification)) return
 
         val preferences = AppPreferences(applicationContext)
         val recordingEnabled = isTargetEnabled(target)
@@ -111,30 +126,93 @@ class AppCallNotificationListenerService : NotificationListenerService() {
 
         if (!recordingEnabled && !bubbleEnabled) return
 
-        // putIfAbsent: if this key is already tracked, this is just the call-duration ticking the
-        // notification text every second, not a new call. Ignore it to avoid sending duplicate START intents.
-        if (activeCalls.putIfAbsent(sbn.key, target) != null) return
+        val extras = notification.extras
+        val rawTitle = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val rawText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val rawSubText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        val normalizedStateText = "$rawText $rawSubText"
+            .replace(TIMER_TOKEN_REGEX, "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .lowercase(Locale.ROOT)
+        val isVideo = detectIsVideo(notification, rawTitle, rawText, rawSubText)
 
-        val metadata = buildMetadata(target, sbn.notification)
+        val existing = activeCalls[sbn.key]
+        val resolvedCaller = rawTitle.ifBlank { existing?.callerName ?: "WhatsApp Call" }
+
+        if (existing != null) {
+            val sameCaller = resolvedCaller == existing.callerName || resolvedCaller.equals("WhatsApp", ignoreCase = true)
+            val sameState = sameCaller && existing.isVideo == isVideo && existing.normalizedStateText == normalizedStateText
+            if (sameState) {
+                // Pure timer tick ("00:01" -> "00:02") or redundant update: ignore completely.
+                return
+            }
+
+            // Meaningful state update (e.g. voice upgraded to video, or generic title updated to caller name).
+            val updated = existing.copy(
+                callerName = if (!resolvedCaller.equals("WhatsApp", ignoreCase = true)) resolvedCaller else existing.callerName,
+                isVideo = isVideo,
+                normalizedStateText = normalizedStateText
+            )
+            activeCalls[sbn.key] = updated
+
+            if (bubbleEnabled && (!existing.bubbleShown || updated.callerName != existing.callerName || updated.isVideo != existing.isVideo)) {
+                sendShowBubbleIntent(updated.callerName, updated.isVideo)
+                activeCalls[sbn.key] = updated.copy(bubbleShown = true)
+            }
+            return
+        }
+
+        val metadata = buildMetadata(target, notification)
+        val newState = ActiveCallState(
+            target = target,
+            callerName = metadata.rawPhoneNumber ?: "WhatsApp Call",
+            isVideo = isVideo,
+            normalizedStateText = normalizedStateText,
+            recordingStarted = recordingEnabled,
+            bubbleShown = bubbleEnabled
+        )
+        if (activeCalls.putIfAbsent(sbn.key, newState) != null) return
+
         if (recordingEnabled) {
             AppLogger.i(TAG, "Detected ongoing ${target.key} call (notification key=${sbn.key}, direction=${metadata.direction}). Starting recording session.")
             sendServiceCommand(RecordingForegroundService.ACTION_START_RECORDING, metadata)
         }
 
         if (bubbleEnabled) {
-            try {
-                val showIntent = Intent("com.modiprincekr.thedialer.ACTION_SHOW_WHATSAPP_BUBBLE")
-                    .setPackage(packageName)
-                    .putExtra("caller_name", metadata.rawPhoneNumber ?: "WhatsApp Call")
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    startForegroundService(showIntent)
-                } else {
-                    startService(showIntent)
-                }
-            } catch (e: Exception) {
-                AppLogger.w(TAG, "Failed to send show WhatsApp bubble intent: ${e.message}")
+            sendShowBubbleIntent(newState.callerName, newState.isVideo)
+        }
+    }
+
+    private fun sendShowBubbleIntent(callerName: String, isVideo: Boolean) {
+        try {
+            val showIntent = Intent("com.modiprincekr.thedialer.ACTION_SHOW_WHATSAPP_BUBBLE")
+                .setPackage(packageName)
+                .putExtra("caller_name", callerName)
+                .putExtra("is_video", isVideo)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(showIntent)
+            } else {
+                startService(showIntent)
+            }
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "Failed to send show WhatsApp bubble intent: ${e.message}")
+        }
+    }
+
+    private fun detectIsVideo(
+        notification: Notification,
+        title: String,
+        text: String,
+        subText: String
+    ): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (notification.extras?.getBoolean(Notification.EXTRA_CALL_IS_VIDEO, false) == true) {
+                return true
             }
         }
+        val combined = "$title $text $subText".lowercase(Locale.ROOT)
+        return combined.contains("video call") || combined.contains("video")
     }
 
     private fun isTargetEnabled(target: AppCallTarget): Boolean {

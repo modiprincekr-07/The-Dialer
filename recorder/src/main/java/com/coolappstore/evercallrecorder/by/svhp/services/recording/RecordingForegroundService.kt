@@ -8,14 +8,17 @@
 
 package com.coolappstore.evercallrecorder.by.svhp.services.recording
 
+import android.Manifest
 import android.app.Notification
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
 import android.content.pm.ServiceInfo
 import android.provider.CallLog
+import androidx.core.content.ContextCompat
 import com.coolappstore.evercallrecorder.by.svhp.system.storage.SafHelper
 import com.coolappstore.evercallrecorder.by.svhp.integrations.shizuku.ShizukuConnectionManager
 import com.coolappstore.evercallrecorder.by.svhp.IShellService
@@ -97,6 +100,12 @@ class RecordingForegroundService : Service() {
         /** Intent action sent to this service when the user dismisses the notification (Android 14+). */
         const val ACTION_NOTIFICATION_DISMISSED = "com.coolappstore.evercallrecorder.by.svhp.SERVICE_NOTIFICATION_DISMISSED"
 
+        /**
+         * Boolean intent extra set by the floating WhatsApp bubble so manual user-triggered
+         * recordings still run even if automatic background call recording is turned off.
+         */
+        const val EXTRA_ALLOW_MANUAL_BUBBLE_RECORD = "com.coolappstore.evercallrecorder.by.svhp.EXTRA_ALLOW_MANUAL_BUBBLE_RECORD"
+
         private val _isRecordingActiveFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
         val isRecordingActiveFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _isRecordingActiveFlow
     }
@@ -139,6 +148,9 @@ class RecordingForegroundService : Service() {
     private val isCurrentlyRecording: Boolean
         get() = (currentState as? RecordingServiceState.Active)?.engine?.audioPipeReadJob?.isActive == true
 
+    @Volatile
+    private var isManualBubbleSession: Boolean = false
+
     // ── Service lifecycle ──────────────────────────────────────────────────────────────
 
     override fun onCreate() {
@@ -177,10 +189,19 @@ class RecordingForegroundService : Service() {
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+        if (intent?.getBooleanExtra(EXTRA_ALLOW_MANUAL_BUBBLE_RECORD, false) == true) {
+            isManualBubbleSession = true
+        }
 
-        // Universal master switch: if the user has call recording turned off, this service must
-        // not run at all — not even in standby / notification-only mode. Bail out immediately.
-        if (!appPreferences.isCallRecordingEnabled()) {
+        val isControlAction = action == ACTION_STOP_RECORDING ||
+            action == ACTION_PAUSE_RECORDING ||
+            action == ACTION_RESUME_RECORDING ||
+            action == ACTION_NOTIFICATION_DISMISSED
+
+        // Universal master switch: if the user has call recording turned off, refuse background
+        // automatic monitoring, while still allowing explicit manual WhatsApp bubble recording
+        // or stop/control intents.
+        if (!appPreferences.isCallRecordingEnabled() && !isManualBubbleSession && !isControlAction) {
             AppLogger.d(TAG, "Call recording is disabled by the universal switch. Refusing to start/continue and stopping service.")
             stopRecordingSessionAndService()
             return START_NOT_STICKY
@@ -229,24 +250,35 @@ class RecordingForegroundService : Service() {
                 // If enabled in the user preferences, we try to start the Shizuku as we are now starting the recording.
                 tryStartShizukuServer()
 
+                val allowFallback = isManualBubbleSession && currentMeta.sourceApp != null
                 serviceScope.launch {
                     try {
+                        if (allowFallback &&
+                            !ShizukuConnectionManager.isAvailable() &&
+                            !appPreferences.isShizukuAutoManageEnabled()
+                        ) {
+                            throw IllegalStateException("Shizuku is not running")
+                        }
                         // Wait for Shizuku server to be available
                         ShizukuConnectionManager.waitForServer()
                         val service = shizukuManager.getShellService()
                         shellService = service // update local ref
-                        startNewRecordingSession(service, currentMeta)
+                        startNewRecordingSession(service, currentMeta, allowFallback)
                     } catch (e: SecurityException) { // Shizuku permission not granted
                         AppLogger.e(TAG, "Shizuku permission was denied / not granted", e)
-                        notificationHelper.showErrorNotification(getString(R.string.recording_shizuku_permission_denied))
-                        stopRecordingSessionAndService()
+                        if (!allowFallback || !tryStartLocalVoipFallback(currentMeta)) {
+                            notificationHelper.showErrorNotification(getString(R.string.recording_shizuku_permission_denied))
+                            stopRecordingSessionAndService()
+                        }
                     } catch (e: Exception) { // Shizuku not running or other binding connection errors
                         // Don't catch coroutine cancellations, they are used for cleanup. This creates a false error notification when everything's fine.
                         if (e is CancellationException) throw e
 
                         AppLogger.e(TAG, "Failed to perform ShellService binding with Shizuku. Ensure it is running, else look at error related to failed binding.", e)
-                        notificationHelper.showErrorNotification(getString(R.string.recording_shizuku_not_started) + "\nLocalized: " + e.localizedMessage)
-                        stopRecordingSessionAndService()
+                        if (!allowFallback || !tryStartLocalVoipFallback(currentMeta)) {
+                            notificationHelper.showErrorNotification(getString(R.string.recording_shizuku_not_started) + "\nLocalized: " + e.localizedMessage)
+                            stopRecordingSessionAndService()
+                        }
                     } finally {
                         if (currentState is RecordingServiceState.Starting) {
                             if (!hasSession) {
@@ -330,7 +362,11 @@ class RecordingForegroundService : Service() {
      * Creates a new [AudioRecordingEngine], starts the I/O pipeline, updates the visible notification,
      * and handles fatal [PipelineInitializationException].
      */
-    private fun startNewRecordingSession(service: IShellService, metadata: RecordingMetadata) {
+    private fun startNewRecordingSession(
+        service: IShellService,
+        metadata: RecordingMetadata,
+        allowLocalMicFallback: Boolean = false
+    ) {
         if (hasSession) {
             AppLogger.w(TAG, "startNewRecordingSession() called while already active – ignoring")
             return
@@ -341,7 +377,7 @@ class RecordingForegroundService : Service() {
 
         try {
             // 2. Try to start the pipeline
-            activeSession.startPipeline(this, service, metadata)
+            activeSession.startPipeline(this, service, metadata, allowLocalMicFallback)
             // 3. Success
             currentState = RecordingServiceState.Active(activeSession, false, metadata)
             AppLogger.i(TAG, "Recording pipeline started successfully")
@@ -352,6 +388,27 @@ class RecordingForegroundService : Service() {
             activeSession.cancel(this, shellService)
             currentState = RecordingServiceState.Standby(metadata)
             stopRecordingSessionAndService()
+        }
+    }
+
+    private fun tryStartLocalVoipFallback(metadata: RecordingMetadata): Boolean {
+        if (hasSession) return true
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!hasMic) {
+            AppLogger.w(TAG, "Shizuku unavailable and RECORD_AUDIO not granted — cannot run fallback")
+            return false
+        }
+        val activeSession = AudioRecordingEngine()
+        return try {
+            activeSession.startVoipLocalFallbackPipeline(this, metadata)
+            currentState = RecordingServiceState.Active(activeSession, false, metadata)
+            notificationHelper.showToast("Shizuku disconnected — recording via mic fallback")
+            AppLogger.i(TAG, "Started VoIP local mic fallback recording")
+            true
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Local VoIP fallback failed: ${e.message}", e)
+            activeSession.cancel(this, shellService)
+            false
         }
     }
 
@@ -381,6 +438,19 @@ class RecordingForegroundService : Service() {
 
         // Release all resources held by the recording session, and stop the remote shell service, finalizing the recording file.
         activeSession.release(shellService)
+
+        if (!activeSession.hasCapturedValidAudio) {
+            AppLogger.w(TAG, "No audio samples were captured; removing empty recording file")
+            if (uriToRename != null) {
+                runCatching { SafHelper.deleteRecording(applicationContext, uriToRename) }
+            }
+            notificationHelper.showErrorNotification(getString(R.string.recording_error_start_failed))
+            isManualBubbleSession = false
+            currentState = RecordingServiceState.Standby(null)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
 
         if (uriToRename != null) {
             notificationHelper.showPostCallNotification(uriToRename, originalMetadata)
@@ -427,6 +497,7 @@ class RecordingForegroundService : Service() {
                 }
             }
         }
+        isManualBubbleSession = false
         currentState = RecordingServiceState.Standby(null)
         AppLogger.i(TAG, "The recording session has been stopped and resources have been released. Stopping foreground service. Goodbye >3")
         stopForeground(STOP_FOREGROUND_REMOVE)

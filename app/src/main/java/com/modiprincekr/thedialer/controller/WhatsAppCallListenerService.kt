@@ -34,8 +34,26 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         val photoUri: String?
     )
 
+    private data class NotificationSignature(
+        val callerName: String,
+        val isOngoing: Boolean,
+        val isVideo: Boolean,
+        val isMissed: Boolean,
+        val normalizedStateText: String
+    )
+
     companion object {
         private val activeSessions = ConcurrentHashMap<String, CallSession>()
+        private val lastNotificationSignatures = ConcurrentHashMap<String, NotificationSignature>()
+        private val TIMER_TOKEN_REGEX = Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""")
+    }
+
+    private fun stripTimerTokens(vararg parts: String): String {
+        return parts.joinToString(" ")
+            .replace(TIMER_TOKEN_REGEX, "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .lowercase()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -44,6 +62,8 @@ class WhatsAppCallListenerService : NotificationListenerService() {
 
         val pkg = sbn.packageName ?: return
         if (pkg !in WHATSAPP_PACKAGES) return
+
+        lastNotificationSignatures.remove(sbn.key)
 
         val prefs = PreferenceManager(applicationContext)
         if (!prefs.getBoolean(PreferenceManager.KEY_SHOW_WHATSAPP_CALLS, false)) return
@@ -66,6 +86,22 @@ class WhatsAppCallListenerService : NotificationListenerService() {
 
         val isMissed = isMissedCall(notification, rawTitle, rawText, actionTitles)
 
+        val hasAnswerAction = actionTitles.any { it.contains("answer") }
+        val isOngoing = !isMissed && (sbn.isOngoing || (notification.flags and Notification.FLAG_ONGOING_EVENT != 0)) && !hasAnswerAction
+
+        val signature = NotificationSignature(
+            callerName = callerName,
+            isOngoing = isOngoing,
+            isVideo = isVideo,
+            isMissed = isMissed,
+            normalizedStateText = stripTimerTokens(rawText, rawSubText)
+        )
+        // Ignore ongoing call timer ticks ("00:01", "00:02", ...) and identical re-posts.
+        if (lastNotificationSignatures[sbn.key] == signature) {
+            return
+        }
+        lastNotificationSignatures[sbn.key] = signature
+
         if (isMissed) {
             // Missed call detected
             val contact = resolveContact(this, callerName)
@@ -83,13 +119,11 @@ class WhatsAppCallListenerService : NotificationListenerService() {
             WhatsAppCallRepository.addCallRecord(this, record)
             activeSessions.remove(sbn.key)
             activeSessions.remove(callerName)
+            lastNotificationSignatures.remove(sbn.key)
             return
         }
 
         // Check if ongoing / active call
-        val hasAnswerAction = actionTitles.any { it.contains("answer") }
-        val isOngoing = (sbn.isOngoing || (notification.flags and Notification.FLAG_ONGOING_EVENT != 0)) && !hasAnswerAction
-
         val existing = activeSessions[sbn.key] ?: activeSessions[callerName]
         if (isOngoing) {
             val now = System.currentTimeMillis()
@@ -136,6 +170,8 @@ class WhatsAppCallListenerService : NotificationListenerService() {
 
         val pkg = sbn.packageName ?: return
         if (pkg !in WHATSAPP_PACKAGES) return
+
+        lastNotificationSignatures.remove(sbn.key)
 
         val prefs = PreferenceManager(applicationContext)
         if (!prefs.getBoolean(PreferenceManager.KEY_SHOW_WHATSAPP_CALLS, false)) return

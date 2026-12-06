@@ -330,6 +330,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 // how the ContentResolver resolves a FileProvider URI.
                 val ext  = rawName.substringAfterLast('.', "").lowercase()
                 val mime = when (ext) {
+                    "mp4"  -> "video/mp4"
                     "m4a"  -> "audio/mp4"
                     "aac"  -> "audio/aac"
                     "mp3"  -> "audio/mpeg"

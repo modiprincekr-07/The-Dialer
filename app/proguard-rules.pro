@@ -52,10 +52,26 @@
 
 # 5. Telecom, Call Recording, Shizuku, Root & Network Switcher
 -keep class com.coolappstore.evercallrecorder.** { *; }
+-keep interface com.coolappstore.evercallrecorder.by.svhp.IShellService { *; }
+-keep class com.coolappstore.evercallrecorder.by.svhp.IShellService$** { *; }
+-keep interface com.coolappstore.evercallrecorder.by.svhp.ILogCallback { *; }
+-keep class com.coolappstore.evercallrecorder.by.svhp.ILogCallback$** { *; }
+-keep class com.coolappstore.evercallrecorder.by.svhp.services.ShellService { *; }
+-keep class com.coolappstore.evercallrecorder.by.svhp.services.recording.** { *; }
 -keep class com.coolappstore.everdialer.** { *; }
+-keep class com.modiprincekr.thedialer.controller.WhatsAppVideoAudioRecorder { *; }
+-keep class com.modiprincekr.thedialer.controller.WhatsAppCallBubbleService { *; }
+-keep class com.modiprincekr.thedialer.controller.WhatsAppCallBubbleService$** { *; }
+-keep class com.modiprincekr.thedialer.controller.WhatsAppVideoRecordPromptActivity { *; }
+-keep class com.modiprincekr.thedialer.controller.ShizukuPcmStream { *; }
+-keep class com.modiprincekr.thedialer.controller.VideoRecordingOutput { *; }
+-keep class com.modiprincekr.thedialer.controller.ServiceLifecycleOwner { *; }
+-keep class com.modiprincekr.thedialer.controller.WhatsAppCallListenerService { *; }
+-keep class com.modiprincekr.thedialer.controller.WhatsAppCallAccessibilityService { *; }
 -keep class com.supernova.networkswitch.** { *; }
 -keep class rikka.shizuku.** { *; }
 -keep class com.topjohnwu.superuser.** { *; }
+-keepclassmembers class * extends android.os.Binder { *; }
 -keep class * implements android.os.Parcelable { *; }
 -keep public class * extends android.telecom.InCallService { *; }
 -keep public class * extends android.telecom.ConnectionService { *; }

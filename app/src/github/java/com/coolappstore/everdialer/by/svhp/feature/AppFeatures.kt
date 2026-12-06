@@ -11,14 +11,21 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.coolappstore.evercallrecorder.by.svhp.data.AppPreferences
 import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingDirection
 import com.coolappstore.evercallrecorder.by.svhp.data.recordings.RecordingMetadata
+import com.coolappstore.evercallrecorder.by.svhp.integrations.shizuku.ShizukuConnectionManager
 import com.coolappstore.evercallrecorder.by.svhp.onboarding.OnboardingSession
 import com.coolappstore.evercallrecorder.by.svhp.services.call.CallRecordingComponentGuard
 import com.coolappstore.evercallrecorder.by.svhp.services.call.CallSessionManager
 import com.coolappstore.evercallrecorder.by.svhp.services.recording.RecordingForegroundService
+import com.coolappstore.evercallrecorder.by.svhp.services.recording.RecordingNotificationHelper
+import com.coolappstore.evercallrecorder.by.svhp.system.storage.SafHelper
 import com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.HomeViewModel
 import com.coolappstore.evercallrecorder.by.svhp.utils.AppLogger
+import com.coolappstore.evercallrecorder.by.svhp.utils.RecordingFileNameFormatter
+import com.modiprincekr.thedialer.controller.ShizukuPcmStream
+import com.modiprincekr.thedialer.controller.VideoRecordingOutput
 import com.modiprincekr.thedialer.controller.util.UpdateNotificationManager
 import com.modiprincekr.thedialer.modal.data.RecordingItem
+import kotlinx.coroutines.delay
 
 object AppFeatures {
     val isCallRecorderAvailable: Boolean = true
@@ -64,6 +71,7 @@ object AppFeatures {
 
     fun startVoiceRecording(context: Context, callerName: String = "WhatsApp Call") {
         try {
+            ensurePrivateStorageMode(context)
             val intent = Intent(context, RecordingForegroundService::class.java).apply {
                 action = RecordingForegroundService.ACTION_START_RECORDING
                 val meta = RecordingMetadata(
@@ -74,6 +82,7 @@ object AppFeatures {
                     sourceApp = "WhatsApp"
                 )
                 putExtra(RecordingMetadata.EXTRA_METADATA, meta)
+                putExtra(RecordingForegroundService.EXTRA_ALLOW_MANUAL_BUBBLE_RECORD, true)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -81,6 +90,94 @@ object AppFeatures {
                 context.startService(intent)
             }
         } catch (_: Throwable) {}
+    }
+
+    suspend fun startShizukuVoipPcmStream(
+        context: Context,
+        preferredSampleRate: Int = 48000
+    ): ShizukuPcmStream? {
+        if (!ShizukuConnectionManager.isAvailable() || !ShizukuConnectionManager.hasPermission(context)) {
+            return null
+        }
+        val manager = ShizukuConnectionManager(context.applicationContext)
+        return try {
+            val service = manager.getShellService()
+            val debug = AppPreferences(context).isDebugEnabled()
+            var pfd = runCatching {
+                service.startPcmCapture(preferredSampleRate, true, debug, AppLogger.callback)
+            }.getOrNull()
+            if (pfd == null && runCatching { service.isPcmCapturing() }.getOrDefault(false)) {
+                delay(300)
+                pfd = runCatching {
+                    service.startPcmCapture(preferredSampleRate, true, debug, AppLogger.callback)
+                }.getOrNull()
+            }
+            if (pfd == null) {
+                runCatching { manager.unbind() }
+                null
+            } else {
+                ShizukuPcmStream(pfd) {
+                    runCatching { service.stopPcmCapture() }
+                    runCatching { manager.unbind() }
+                }
+            }
+        } catch (t: Throwable) {
+            AppLogger.w("AppFeatures", "Failed to start Shizuku VoIP PCM stream: ${t.message}")
+            runCatching { manager.unbind() }
+            null
+        }
+    }
+
+    fun createVideoRecordingOutput(context: Context, callerName: String): VideoRecordingOutput? {
+        return try {
+            ensurePrivateStorageMode(context)
+            val prefs = AppPreferences(context)
+            val meta = RecordingMetadata(
+                rawPhoneNumber = callerName.ifBlank { "WhatsApp Video" },
+                direction = RecordingDirection.OUTGOING,
+                isEnriched = true,
+                isCrossCountry = false,
+                sourceApp = "WhatsApp"
+            )
+            val fileName = RecordingFileNameFormatter.formatFileNameWithExtension(
+                context = context,
+                metadata = meta,
+                extension = ".mp4"
+            )
+            val safResult = SafHelper.createAudioFile(context, prefs, fileName, "video/mp4") ?: return null
+            val directFile = SafHelper.privateFileFromUri(context, safResult.uri)
+            VideoRecordingOutput(
+                uri = safResult.uri,
+                descriptor = safResult.descriptor,
+                displayName = safResult.displayName,
+                directFile = directFile
+            )
+        } catch (t: Throwable) {
+            AppLogger.e("AppFeatures", "Failed to create video recording output: ${t.message}", t)
+            null
+        }
+    }
+
+    fun deleteVideoRecordingOutput(context: Context, output: VideoRecordingOutput) {
+        runCatching { output.descriptor.close() }
+        runCatching { SafHelper.deleteRecording(context, output.uri) }
+        runCatching {
+            val f = output.directFile
+            if (f != null && f.exists()) f.delete()
+        }
+    }
+
+    fun notifyPostVideoRecording(context: Context, output: VideoRecordingOutput, callerName: String) {
+        runCatching {
+            val meta = RecordingMetadata(
+                rawPhoneNumber = callerName.ifBlank { "WhatsApp Video" },
+                direction = RecordingDirection.OUTGOING,
+                isEnriched = true,
+                isCrossCountry = false,
+                sourceApp = "WhatsApp"
+            )
+            RecordingNotificationHelper(context).showPostCallNotification(output.uri, meta)
+        }
     }
 
     fun stopVoiceRecording(context: Context) {

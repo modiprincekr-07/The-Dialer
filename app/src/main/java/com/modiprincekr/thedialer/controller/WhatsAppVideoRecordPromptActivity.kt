@@ -11,7 +11,7 @@ import androidx.core.content.ContextCompat
 
 /**
  * Transparent activity that requests MediaProjection permission from the user
- * and forwards the grant token to [WhatsAppCallBubbleService].
+ * and forwards the grant (or denial) result back to [WhatsAppCallBubbleService].
  */
 class WhatsAppVideoRecordPromptActivity : ComponentActivity() {
 
@@ -24,7 +24,16 @@ class WhatsAppVideoRecordPromptActivity : ComponentActivity() {
                 putExtra(WhatsAppCallBubbleService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(WhatsAppCallBubbleService.EXTRA_RESULT_DATA, result.data)
             }
-            ContextCompat.startForegroundService(this, serviceIntent)
+            try {
+                ContextCompat.startForegroundService(this, serviceIntent)
+            } catch (_: Exception) {}
+        } else {
+            val deniedIntent = Intent(this, WhatsAppCallBubbleService::class.java).apply {
+                action = WhatsAppCallBubbleService.ACTION_VIDEO_PERMISSION_DENIED
+            }
+            try {
+                startService(deniedIntent)
+            } catch (_: Exception) {}
         }
         finish()
     }
@@ -33,13 +42,25 @@ class WhatsAppVideoRecordPromptActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         if (mpm == null) {
+            notifyDenied()
             finish()
             return
         }
         try {
             captureLauncher.launch(mpm.createScreenCaptureIntent())
         } catch (_: Exception) {
+            notifyDenied()
             finish()
         }
+    }
+
+    private fun notifyDenied() {
+        try {
+            startService(
+                Intent(this, WhatsAppCallBubbleService::class.java).apply {
+                    action = WhatsAppCallBubbleService.ACTION_VIDEO_PERMISSION_DENIED
+                }
+            )
+        } catch (_: Exception) {}
     }
 }
