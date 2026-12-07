@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.AnimatedVisibility
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -390,14 +391,32 @@ fun RivoExpressiveCard(
     icon: ImageVector? = null,
     shape: androidx.compose.ui.graphics.Shape? = null,
     containerColor: Color? = null,
+    frostedGlass: Boolean = false,
+    overWallpaper: Boolean = false,
     trailingContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isExpressive = isMaterialExpressive()
     val resolvedShape = shape ?: RoundedCornerShape(if (isExpressive) 28.dp else LocalCardCornerRadius.current)
-    val resolvedContainerColor = containerColor ?: if (isExpressive) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLow
+    val resolvedContainerColor = if (frostedGlass) {
+        Color.Transparent
+    } else {
+        containerColor ?: if (isExpressive) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLow
+    }
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (frostedGlass) {
+                    Modifier.eyeOsGlassSurface(
+                        shape = resolvedShape,
+                        overWallpaper = overWallpaper,
+                        tintColor = containerColor?.takeIf { it != Color.Transparent }
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         shape = resolvedShape,
         colors = CardDefaults.cardColors(containerColor = resolvedContainerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)

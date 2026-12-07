@@ -63,6 +63,10 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.SwipeableItemContainer
 import com.modiprincekr.thedialer.controller.util.SwipeActionHelper
 import com.modiprincekr.thedialer.controller.util.deduplicatePhoneNumbers
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.controller.util.makeCall
@@ -241,10 +245,19 @@ fun AZListContent(
 
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             RivoScrollAnimatedItem(delayMs = 0L) {
+                                val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+                                val eyeOsPalette = rememberEyeOsGlassPalette()
                                 Surface(
                                     shape = shape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    modifier = Modifier.fillMaxWidth()
+                                    color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                shape = shape,
+                                                borderWidth = 0.75.dp
+                                            ) else Modifier
+                                        )
                                 ) {
                                     Column {
                                         ContactListItem(
@@ -258,7 +271,8 @@ fun AZListContent(
                                         if (!isLast) {
                                             HorizontalDivider(
                                                 modifier = Modifier.padding(horizontal = 16.dp),
-                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                                color = if (isEyeOsGlass) eyeOsPalette.dividerColor
+                                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                                             )
                                         }
                                     }
@@ -298,10 +312,19 @@ fun AZListContent(
 
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         RivoScrollAnimatedItem(delayMs = 0L) {
+                            val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+                            val eyeOsPalette = rememberEyeOsGlassPalette()
                             Surface(
                                 shape = shape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth()
+                                color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                            shape = shape,
+                                            borderWidth = 0.75.dp
+                                        ) else Modifier
+                                    )
                             ) {
                                 Column {
                                     ContactListItem(
@@ -315,7 +338,8 @@ fun AZListContent(
                                     if (!isLast) {
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 16.dp),
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                            color = if (isEyeOsGlass) eyeOsPalette.dividerColor
+                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                                         )
                                     }
                                 }

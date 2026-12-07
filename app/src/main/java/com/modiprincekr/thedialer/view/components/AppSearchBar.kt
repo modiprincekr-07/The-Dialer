@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.tr
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import org.koin.compose.koinInject
 
 /**
@@ -99,6 +102,8 @@ fun AppSearchBar(
         animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "appSearchBarPressScale"
     )
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val useGlassSearchPill = isEyeOsGlass && !(isSaturatedActive && (isSaturatedContainer || isBackgroundTarget))
 
     Surface(
         onClick = { onSearchBarClick?.invoke() },
@@ -109,9 +114,13 @@ fun AppSearchBar(
             .then(
                 if (onGloballyPositioned != null) Modifier.onGloballyPositioned(onGloballyPositioned)
                 else Modifier
+            )
+            .then(
+                if (useGlassSearchPill) Modifier.eyeOsGlassPill(elevated = isEditable)
+                else Modifier
             ),
         shape = CircleShape,
-        color = searchBarBg,
+        color = if (useGlassSearchPill) Color.Transparent else searchBarBg,
         shadowElevation = 0.dp,
         interactionSource = activeSource
     ) {

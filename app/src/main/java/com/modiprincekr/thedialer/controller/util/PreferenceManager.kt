@@ -1005,6 +1005,24 @@ class PreferenceManager(context: Context) {
     fun setMaterialTheme(theme: String) =
         setString(KEY_MATERIAL_THEME, theme)
 
+    fun getAppLook(): String =
+        getString(KEY_APP_LOOK, APP_LOOK_THE_DIALER) ?: APP_LOOK_THE_DIALER
+
+    fun setAppLook(look: String) =
+        setString(KEY_APP_LOOK, look)
+
+    fun getEyeOsTabBarSurface(): String =
+        getString(KEY_EYEOS_TAB_BAR_SURFACE, EYEOS_TAB_SURFACE_GLASS) ?: EYEOS_TAB_SURFACE_GLASS
+
+    fun setEyeOsTabBarSurface(surface: String) =
+        setString(KEY_EYEOS_TAB_BAR_SURFACE, surface)
+
+    fun getEyeOsTabBarShape(): String =
+        getString(KEY_EYEOS_TAB_BAR_SHAPE, EYEOS_TAB_SHAPE_PILL) ?: EYEOS_TAB_SHAPE_PILL
+
+    fun setEyeOsTabBarShape(shape: String) =
+        setString(KEY_EYEOS_TAB_BAR_SHAPE, shape)
+
     fun getAnimationStyle(): String =
         getString(KEY_ANIMATION_STYLE, ANIMATION_STYLE_ZOOM) ?: ANIMATION_STYLE_ZOOM
 
@@ -2028,6 +2046,18 @@ class PreferenceManager(context: Context) {
         const val KEY_MATERIAL_THEME        = "material_theme"
         const val MATERIAL_THEME_YOU        = "material_you"
         const val MATERIAL_THEME_EXPRESSIVE = "material_expressive"
+
+        const val KEY_APP_LOOK                 = "app_look"
+        const val APP_LOOK_THE_DIALER          = "the_dialer"
+        const val APP_LOOK_FROSTED_EYEOS_GLASS = "frosted_eyeos_glass"
+
+        const val KEY_EYEOS_TAB_BAR_SURFACE    = "eyeos_tab_bar_surface"
+        const val EYEOS_TAB_SURFACE_GLASS      = "glass"
+        const val EYEOS_TAB_SURFACE_NORMAL     = "normal"
+
+        const val KEY_EYEOS_TAB_BAR_SHAPE      = "eyeos_tab_bar_shape"
+        const val EYEOS_TAB_SHAPE_PILL         = "pill"
+        const val EYEOS_TAB_SHAPE_NORMAL       = "normal"
 
         const val KEY_ANIMATION_STYLE       = "animation_style"
         const val ANIMATION_STYLE_ZOOM      = "zoom"

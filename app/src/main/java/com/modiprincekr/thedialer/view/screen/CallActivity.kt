@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +47,11 @@ import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.ui.text.font.FontFamily
 import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.modiprincekr.thedialer.view.theme.expressive.RotatingPfpShapeContainer
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.modiprincekr.thedialer.controller.util.getSimCarrierName
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.PhoneCallback
@@ -1779,12 +1785,15 @@ private fun FullScreenCallingCardOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Message Pill
+                val isEyeOsCallingCard = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
                 Surface(
                     onClick = onMessage,
                     shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = 0.22f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
-                    modifier = Modifier.height(38.dp)
+                    color = if (isEyeOsCallingCard) Color.Transparent else Color.White.copy(alpha = 0.22f),
+                    border = if (isEyeOsCallingCard) null else androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
+                    modifier = Modifier
+                        .height(38.dp)
+                        .then(if (isEyeOsCallingCard) Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = true) else Modifier)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -1813,12 +1822,20 @@ private fun FullScreenCallingCardOverlay(
                 Surface(
                     onClick = onMuteToggle,
                     shape = RoundedCornerShape(50),
-                    color = if (isMuted) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.22f),
-                    border = androidx.compose.foundation.BorderStroke(
+                    color = if (isEyeOsCallingCard) Color.Transparent else if (isMuted) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.22f),
+                    border = if (isEyeOsCallingCard) null else androidx.compose.foundation.BorderStroke(
                         1.dp,
                         Color.White.copy(alpha = if (isMuted) 0.70f else 0.32f)
                     ),
-                    modifier = Modifier.height(38.dp)
+                    modifier = Modifier
+                        .height(38.dp)
+                        .then(
+                            if (isEyeOsCallingCard) Modifier.eyeOsGlassPill(
+                                overWallpaper = true,
+                                elevated = isMuted,
+                                forceDark = true
+                            ) else Modifier
+                        )
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -3323,6 +3340,7 @@ fun ExpressiveCallScreen(
                                     val endInteraction2 = remember { MutableInteractionSource() }
                                     val endPressed2 by endInteraction2.collectIsPressedAsState()
                                     val endRadius2 by animateDpAsState(if (endPressed2) 16.dp else 32.dp, spring(stiffness = Spring.StiffnessMedium), label = "endRadius2")
+                                    val isEyeOsEndCall2 = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
                                     Surface(
                                         onClick = {
                                             CallService.cancelAutoRedial()
@@ -3330,7 +3348,10 @@ fun ExpressiveCallScreen(
                                             try { call.disconnect() } catch (_: Exception) {}
                                         },
                                         modifier = Modifier.fillMaxWidth(0.8f).heightIn(min = 56.dp).scale(if (endPressed2) 0.96f else 1f),
-                                        shape = RoundedCornerShape(endRadius2), color = Color(0xFFD32F2F), interactionSource = endInteraction2
+                                        shape = if (isEyeOsEndCall2) CircleShape else RoundedCornerShape(endRadius2),
+                                        color = if (isEyeOsEndCall2) EyeOsColors.CallRed else Color(0xFFD32F2F),
+                                        border = if (isEyeOsEndCall2) BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)) else null,
+                                        interactionSource = endInteraction2
                                     ) { Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) { Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(28.dp)) } }
                                 }
                                 }
@@ -3749,13 +3770,16 @@ fun ExpressiveCallScreen(
                                             .fillMaxWidth(hangupWidthFraction.coerceIn(0.1f, 1.0f))
                                             .height(76.dp)
                                             .scale(if (endPressed) 0.96f else 1f),
-                                        shape = if (isMaterialExpressive()) {
+                                        shape = if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS) {
+                                            if (isCircleHangup) CircleShape else CircleShape
+                                        } else if (isMaterialExpressive()) {
                                             if (isCircleHangup) PetalMaterialShapes.Sunny.toShape()
                                             else RoundedCornerShape(endRadius)
                                         } else {
                                             if (isCircleHangup) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(endRadius)
                                         },
-                                        color = Color(0xFFD32F2F),
+                                        color = if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS) EyeOsColors.CallRed else Color(0xFFD32F2F),
+                                        border = if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS) BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)) else null,
                                         interactionSource = endInteraction
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -4741,9 +4765,12 @@ fun AnimatedCallButton(
     val btnSize = (68.dp * sizeScale)
     val iconSize = (26.dp * sizeScale)
     val isExpressive = isMaterialExpressive()
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val radius by animateDpAsState(if (isPressed) 16.dp * sizeScale else 32.dp * sizeScale, spring(stiffness = Spring.StiffnessMedium), label = "btnRadius")
 
-    val buttonShape = if (isExpressive) {
+    val buttonShape = if (isEyeOsGlass && !isExpressive) {
+        CircleShape
+    } else if (isExpressive) {
         val shapeHolder = when (label.lowercase().trim()) {
             "mute", "unmute" -> PetalMaterialShapes.Sunny
             "speaker", "audio" -> PetalMaterialShapes.Cookie9Sided
@@ -4758,13 +4785,44 @@ fun AnimatedCallButton(
         RoundedCornerShape(radius)
     }
 
+    val isEyeOsSpecialActive = isEyeOsGlass && isActive && (
+        label.equals("hang up", ignoreCase = true) ||
+            label.equals("recording", ignoreCase = true) ||
+            label.equals("merge", ignoreCase = true)
+        )
+    val useEyeOsFrostedInactive = isEyeOsGlass && !isActive && !label.equals("hang up", ignoreCase = true)
+    val eyeOsResolvedActiveBg = when {
+        label.equals("hang up", ignoreCase = true) -> EyeOsColors.CallRed
+        label.equals("recording", ignoreCase = true) -> EyeOsColors.CallRed
+        label.equals("merge", ignoreCase = true) -> EyeOsColors.CallGreen
+        else -> activeBtnColor
+    }
+
+    val isEyeOsFgBright = (0.299f * fgColor.red + 0.587f * fgColor.green + 0.114f * fgColor.blue) > 0.55f
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.Center) {
             Surface(
                 onClick = onClick,
-                modifier = Modifier.size(btnSize).scale(if (isPressed) (if (isExpressive) 0.88f else 0.9f) else 1f),
+                modifier = Modifier
+                    .size(btnSize)
+                    .scale(if (isPressed) (if (isExpressive) 0.88f else 0.9f) else 1f)
+                    .then(
+                        if (useEyeOsFrostedInactive) Modifier.eyeOsGlassSurface(
+                            shape = buttonShape,
+                            overWallpaper = true,
+                            elevated = isPressed,
+                            forceDark = isEyeOsFgBright
+                        ) else Modifier
+                    ),
                 shape = buttonShape,
-                color = if (isActive) activeBtnColor else btnColor,
+                color = when {
+                    useEyeOsFrostedInactive -> Color.Transparent
+                    isActive -> if (isEyeOsGlass) eyeOsResolvedActiveBg else activeBtnColor
+                    else -> btnColor
+                },
+                border = if (isEyeOsGlass && isActive && !isEyeOsSpecialActive) {
+                    BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
+                } else null,
                 interactionSource = interaction
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -4968,11 +5026,16 @@ fun NewSwipeToAnswer(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Message quick-reply pill
+            val isEyeOsSwipeGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+            val isEyeOsSwipeLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
             Surface(
                 onClick = onMessage,
                 shape = CircleShape,
-                color = bgColor,
-                modifier = Modifier.height(45.dp).width(if (showMuteButton) 130.dp else 140.dp)
+                color = if (isEyeOsSwipeGlass) Color.Transparent else bgColor,
+                modifier = Modifier
+                    .height(45.dp)
+                    .width(if (showMuteButton) 130.dp else 140.dp)
+                    .then(if (isEyeOsSwipeGlass) Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsSwipeLabelBright) else Modifier)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -4990,8 +5053,11 @@ fun NewSwipeToAnswer(
                 Surface(
                     onClick = onMute,
                     shape = CircleShape,
-                    color = bgColor,
-                    modifier = Modifier.height(45.dp).width(130.dp)
+                    color = if (isEyeOsSwipeGlass) Color.Transparent else bgColor,
+                    modifier = Modifier
+                        .height(45.dp)
+                        .width(130.dp)
+                        .then(if (isEyeOsSwipeGlass) Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsSwipeLabelBright) else Modifier)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -5007,13 +5073,17 @@ fun NewSwipeToAnswer(
 
         // Swipe pill, with its recurring hint pulse layered above the solid background
         // but below the labels/handle, so it's actually visible on top of the pill.
+        val isEyeOsTrackGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+        val isEyeOsTrackLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
         Box(contentAlignment = Alignment.Center) {
             Box(
                 modifier = Modifier
                     .height(98.dp)
                     .fillMaxWidth(pillWidthFraction)
-                    .clip(CircleShape)
-                    .background(bgColor)
+                    .then(
+                        if (isEyeOsTrackGlass) Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsTrackLabelBright)
+                        else Modifier.clip(CircleShape).background(bgColor)
+                    )
                     .onSizeChanged { pillWidthPx = it.width.toFloat() },
                 contentAlignment = Alignment.Center
             ) {

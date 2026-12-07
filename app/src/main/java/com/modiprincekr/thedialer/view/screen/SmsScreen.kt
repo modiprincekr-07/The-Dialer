@@ -62,6 +62,13 @@ import com.modiprincekr.thedialer.controller.SmsViewModel
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.DefaultSmsManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
+import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import android.telecom.TelecomManager
 import com.modiprincekr.thedialer.controller.util.getPhoneAccountForSimSlot
 import com.modiprincekr.thedialer.view.components.SimSlotBadge
@@ -382,6 +389,9 @@ fun SmsScreen(
         }
     }
 
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val eyeOsPalette = rememberEyeOsGlassPalette()
+    Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
     Scaffold(
         topBar = {
             AnimatedContent(
@@ -503,7 +513,14 @@ fun SmsScreen(
                         ) {
                             Text(
                                 text = "Messages",
-                                style = MaterialTheme.typography.titleLarge,
+                                style = if (isEyeOsGlass) {
+                                    MaterialTheme.typography.headlineMedium.copy(
+                                        fontSize = 30.sp,
+                                        letterSpacing = (-0.5).sp
+                                    )
+                                } else {
+                                    MaterialTheme.typography.titleLarge
+                                },
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -653,10 +670,16 @@ fun SmsScreen(
                                     label = { Text(label, style = MaterialTheme.typography.labelMedium) },
                                     shape = RoundedCornerShape(50.dp),
                                     border = null,
+                                    modifier = if (isEyeOsGlass && !isSelected) Modifier.eyeOsGlassPill() else Modifier,
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                                        selectedContainerColor = if (isEyeOsGlass) EyeOsColors.ActionBlue
+                                        else if (usePrimary) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = if (isEyeOsGlass) Color.White
+                                        else if (usePrimary) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        containerColor = if (isEyeOsGlass) Color.Transparent
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
                                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 )
@@ -756,7 +779,7 @@ fun SmsScreen(
                 }
             }
         },
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0)
     ) { paddingValues ->
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -1078,10 +1101,16 @@ fun SmsScreen(
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     Surface(
                                         shape = itemShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .then(
+                                                if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                    shape = itemShape,
+                                                    borderWidth = 0.75.dp
+                                                ) else Modifier
+                                            )
                                             .onGloballyPositioned { starredCoords = it }
                                             .combinedClickable(
                                                 onClick = {
@@ -1294,10 +1323,16 @@ fun SmsScreen(
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     Surface(
                                         shape = itemShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .then(
+                                                if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                    shape = itemShape,
+                                                    borderWidth = 0.75.dp
+                                                ) else Modifier
+                                            )
                                             .clickable {
                                                 navigator.navigate(
                                                     SmsChatScreenDestination(
@@ -1545,14 +1580,22 @@ fun SmsScreen(
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     Surface(
                                         shape = itemShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        modifier = Modifier.fillMaxWidth()
+                                        color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                    shape = itemShape,
+                                                    borderWidth = 0.75.dp
+                                                ) else Modifier
+                                            )
                                     ) {
                                         Column {
                                             if (!isFirst) {
                                                 HorizontalDivider(
                                                     modifier = Modifier.padding(horizontal = 16.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                    color = if (isEyeOsGlass) eyeOsPalette.dividerColor
+                                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                                     thickness = 0.5.dp
                                                 )
                                             }
@@ -1832,14 +1875,22 @@ fun SmsScreen(
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     Surface(
                                         shape = itemShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        modifier = Modifier.fillMaxWidth()
+                                        color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                    shape = itemShape,
+                                                    borderWidth = 0.75.dp
+                                                ) else Modifier
+                                            )
                                     ) {
                                         Column {
                                             if (!isFirst) {
                                                 HorizontalDivider(
                                                     modifier = Modifier.padding(horizontal = 16.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                    color = if (isEyeOsGlass) eyeOsPalette.dividerColor
+                                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                                     thickness = 0.5.dp
                                                 )
                                             }
@@ -2006,14 +2057,22 @@ fun SmsScreen(
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     Surface(
                                         shape = itemShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        modifier = Modifier.fillMaxWidth()
+                                        color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                    shape = itemShape,
+                                                    borderWidth = 0.75.dp
+                                                ) else Modifier
+                                            )
                                     ) {
                                         Column {
                                             if (!isFirst) {
                                                 HorizontalDivider(
                                                     modifier = Modifier.padding(horizontal = 16.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                    color = if (isEyeOsGlass) eyeOsPalette.dividerColor
+                                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                                     thickness = 0.5.dp
                                                 )
                                             }
@@ -2250,6 +2309,7 @@ fun SmsScreen(
             }
             }
         }
+    }
     }
 
     // Delete single thread confirmation (Trash vs permanent delete with Default SMS check)

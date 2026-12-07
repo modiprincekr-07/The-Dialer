@@ -103,6 +103,13 @@ import coil.compose.AsyncImage
 import com.modiprincekr.thedialer.controller.CallLogViewModel
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.NoteManager
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassCircle
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
 import com.modiprincekr.thedialer.controller.util.QrCodeUtils
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.placeCallWithSimPreference
@@ -1353,11 +1360,16 @@ fun ContactDetailsScreen(
     }
 
     com.modiprincekr.thedialer.view.theme.ExpandingScreenContainer(onClose = { navigator.navigateUp() }) { closeWithAnimation ->
+        val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+        val hasContactBackdrop = hasCustomPageBg || hasCustomHeader || !contactMediaPath.isNullOrBlank()
         val isHeaderWallpaperOnly = hasCustomHeader && headerBgType == "wallpaper" && !hasCustomPageBg
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (hasCustomPageBg || isHeaderWallpaperOnly) Color.Transparent else MaterialTheme.colorScheme.surface)
+                .then(
+                    if (isEyeOsGlass) Modifier.eyeOsScreenCanvas(hasCustomBackground = hasCustomPageBg || isHeaderWallpaperOnly)
+                    else Modifier.background(if (hasCustomPageBg || isHeaderWallpaperOnly) Color.Transparent else MaterialTheme.colorScheme.surface)
+                )
         ) {
             if (isHeaderWallpaperOnly) {
                 Box(
@@ -1473,8 +1485,10 @@ fun ContactDetailsScreen(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(topFloatingBg),
+                                    .then(
+                                        if (isEyeOsGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasCustomBg)
+                                        else Modifier.clip(CircleShape).background(topFloatingBg)
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 IconButton(onClick = { closeWithAnimation() }) {
@@ -1495,10 +1509,17 @@ fun ContactDetailsScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    tonalElevation = 6.dp,
-                                    shadowElevation = 8.dp,
-                                    modifier = Modifier.padding(end = 8.dp)
+                                    color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    tonalElevation = if (isEyeOsGlass) 0.dp else 6.dp,
+                                    shadowElevation = if (isEyeOsGlass) 0.dp else 8.dp,
+                                    modifier = Modifier
+                                        .padding(end = 8.dp)
+                                        .then(
+                                            if (isEyeOsGlass) Modifier.eyeOsGlassPill(
+                                                overWallpaper = hasCustomBg,
+                                                elevated = true
+                                            ) else Modifier
+                                        )
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -1563,8 +1584,10 @@ fun ContactDetailsScreen(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(topFloatingBg),
+                                    .then(
+                                        if (isEyeOsGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasCustomBg)
+                                        else Modifier.clip(CircleShape).background(topFloatingBg)
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 IconButton(onClick = { showTopActionMenu = !showTopActionMenu }) {
@@ -1679,6 +1702,293 @@ fun ContactDetailsScreen(
                     "quick_actions" -> {
                         if (showQuickActions) {
                             item {
+                                val triggerCallAction: () -> Unit = {
+                                    if (contact != null && contactPhoneNumbers.size > 1) {
+                                        if (contactDefaultNumber != null) initiateCall(contactDefaultNumber)
+                                        else showNumberPicker = true
+                                    }
+                                    else if (contact != null && contactPhoneNumbers.isNotEmpty()) initiateCall(contactPhoneNumbers.first())
+                                    else if (displayPhone != "Unknown") initiateCall(displayPhone)
+                                }
+                                val renderCallLongPressMenu: @Composable () -> Unit = {
+                                    RivoDropdownMenu(
+                                        expanded = showCallLongPressMenu,
+                                        onDismissRequest = { showCallLongPressMenu = false }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Surface(
+                                                onClick = {
+                                                    showCallLongPressMenu = false
+                                                    callWithSimSlot(0)
+                                                },
+                                                modifier = Modifier.weight(1f).height(48.dp),
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = sim1Color,
+                                                contentColor = Color.White
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(Icons.Default.SimCard, contentDescription = "SIM 1", modifier = Modifier.size(20.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("SIM 1", fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                            if (hasTwoSims) {
+                                                Surface(
+                                                    onClick = {
+                                                        showCallLongPressMenu = false
+                                                        callWithSimSlot(1)
+                                                    },
+                                                    modifier = Modifier.weight(1f).height(48.dp),
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    color = sim2Color,
+                                                    contentColor = Color.White
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        horizontalArrangement = Arrangement.Center,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(Icons.Default.SimCard, contentDescription = "SIM 2", modifier = Modifier.size(20.dp))
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("SIM 2", fontWeight = FontWeight.SemiBold)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (whatsAppInstalled) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                            )
+                                            RivoDropdownMenuItem(
+                                                text = "Call via WhatsApp",
+                                                iconBitmap = whatsAppIcon,
+                                                onClick = {
+                                                    showCallLongPressMenu = false
+                                                    chooseSocialApp("whatsapp")
+                                                }
+                                            )
+                                        }
+                                        if (whatsAppBusinessInstalled) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                            )
+                                            RivoDropdownMenuItem(
+                                                text = "Call via WhatsApp Business",
+                                                iconBitmap = whatsAppBusinessIcon,
+                                                onClick = {
+                                                    showCallLongPressMenu = false
+                                                    chooseSocialApp("whatsapp_business")
+                                                }
+                                            )
+                                        }
+                                        if (meetInstalled) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                            )
+                                            RivoDropdownMenuItem(
+                                                text = "Call via Google Meet",
+                                                iconBitmap = meetIcon,
+                                                onClick = {
+                                                    showCallLongPressMenu = false
+                                                    chooseSocialApp("googlemeet")
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                val renderTextLongPressMenu: @Composable () -> Unit = {
+                                    RivoDropdownMenu(
+                                        expanded = showTextLongPressMenu,
+                                        onDismissRequest = { showTextLongPressMenu = false }
+                                    ) {
+                                        RivoDropdownMenuItem(
+                                            text = "SMS",
+                                            icon = Icons.AutoMirrored.Filled.Message,
+                                            onClick = {
+                                                showTextLongPressMenu = false
+                                                chooseTextApp("sms")
+                                            }
+                                        )
+                                        if (whatsAppInstalled) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                            )
+                                            RivoDropdownMenuItem(
+                                                text = "Chat on WhatsApp",
+                                                iconBitmap = whatsAppIcon,
+                                                onClick = {
+                                                    showTextLongPressMenu = false
+                                                    chooseTextApp("whatsapp")
+                                                }
+                                            )
+                                        }
+                                        if (whatsAppBusinessInstalled) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                            )
+                                            RivoDropdownMenuItem(
+                                                text = "Chat on WhatsApp Business",
+                                                iconBitmap = whatsAppBusinessIcon,
+                                                onClick = {
+                                                    showTextLongPressMenu = false
+                                                    chooseTextApp("whatsapp_business")
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                if (isEyeOsGlass) {
+                                    val tileShape = RoundedCornerShape(18.dp)
+                                    val targetPhone = (contactDefaultNumber ?: contactPhoneNumbers.firstOrNull() ?: displayPhone).takeIf { it != "Unknown" }
+                                    val firstEmail = contact?.emails?.firstOrNull()
+                                    val overWall = hasCustomPageBg || hasCustomBg
+                                    val eyeOsAccent = EyeOsColors.ActionBlue
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        // Message tile
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(68.dp)
+                                                    .eyeOsGlassSurface(shape = tileShape, overWallpaper = overWall, elevated = true)
+                                                    .combinedClickable(
+                                                        onClick = { chooseTextApp("sms") },
+                                                        onLongClick = { showTextLongPressMenu = true }
+                                                    ),
+                                                shape = tileShape,
+                                                color = Color.Transparent,
+                                                contentColor = eyeOsAccent
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                                    verticalArrangement = Arrangement.Center,
+                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                                ) {
+                                                    Icon(Icons.AutoMirrored.Filled.Message, contentDescription = "Message", modifier = Modifier.size(22.dp))
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text("Message", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                            renderTextLongPressMenu()
+                                        }
+                                        // Call tile
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(68.dp)
+                                                    .eyeOsGlassSurface(shape = tileShape, overWallpaper = overWall, elevated = true)
+                                                    .combinedClickable(
+                                                        onClick = triggerCallAction,
+                                                        onLongClick = { showCallLongPressMenu = true }
+                                                    ),
+                                                shape = tileShape,
+                                                color = Color.Transparent,
+                                                contentColor = eyeOsAccent
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                                    verticalArrangement = Arrangement.Center,
+                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                                ) {
+                                                    Icon(Icons.Default.Call, contentDescription = "Call", modifier = Modifier.size(22.dp))
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text("Call", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                            renderCallLongPressMenu()
+                                        }
+                                        // Video tile
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            val videoAvailable = !targetPhone.isNullOrBlank()
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(68.dp)
+                                                    .alpha(if (videoAvailable) 1f else 0.45f)
+                                                    .eyeOsGlassSurface(shape = tileShape, overWallpaper = overWall, elevated = true)
+                                                    .clickable(enabled = videoAvailable) {
+                                                        val num = targetPhone ?: return@clickable
+                                                        if (whatsAppInstalled) {
+                                                            com.modiprincekr.thedialer.controller.util.launchDirectWhatsAppVideoCall(context, num)
+                                                        } else {
+                                                            val videoIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(num)}")).apply {
+                                                                putExtra(TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE, android.telecom.VideoProfile.STATE_BIDIRECTIONAL)
+                                                            }
+                                                            val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+                                                            runCatching {
+                                                                if (hasPerm) context.startActivity(videoIntent)
+                                                                else context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(num)}")))
+                                                            }
+                                                        }
+                                                    },
+                                                shape = tileShape,
+                                                color = Color.Transparent,
+                                                contentColor = eyeOsAccent
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                                    verticalArrangement = Arrangement.Center,
+                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                                ) {
+                                                    Icon(Icons.Default.Videocam, contentDescription = "Video", modifier = Modifier.size(22.dp))
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text("Video", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                        // Mail tile
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            val mailAvailable = !firstEmail.isNullOrBlank()
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(68.dp)
+                                                    .alpha(if (mailAvailable) 1f else 0.45f)
+                                                    .eyeOsGlassSurface(shape = tileShape, overWallpaper = overWall, elevated = true)
+                                                    .clickable {
+                                                        if (!firstEmail.isNullOrBlank()) {
+                                                            runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$firstEmail"))) }
+                                                        } else {
+                                                            android.widget.Toast.makeText(context, "No email saved for this contact", android.widget.Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    },
+                                                shape = tileShape,
+                                                color = Color.Transparent,
+                                                contentColor = if (mailAvailable) eyeOsAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                                    verticalArrangement = Arrangement.Center,
+                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                                ) {
+                                                    Icon(Icons.Default.Email, contentDescription = "Mail", modifier = Modifier.size(22.dp))
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text("Mail", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1692,14 +2002,7 @@ fun ContactDetailsScreen(
                                                 .height(64.dp)
                                                 .clip(RoundedCornerShape(50))
                                                 .combinedClickable(
-                                                    onClick = {
-                                                        if (contact != null && contactPhoneNumbers.size > 1) {
-                                                            if (contactDefaultNumber != null) initiateCall(contactDefaultNumber)
-                                                            else showNumberPicker = true
-                                                        }
-                                                        else if (contact != null && contactPhoneNumbers.isNotEmpty()) initiateCall(contactPhoneNumbers.first())
-                                                        else if (displayPhone != "Unknown") initiateCall(displayPhone)
-                                                    },
+                                                    onClick = triggerCallAction,
                                                     onLongClick = {
                                                         showCallLongPressMenu = true
                                                     }
@@ -1719,102 +2022,7 @@ fun ContactDetailsScreen(
                                             }
                                         }
 
-                                        RivoDropdownMenu(
-                                            expanded = showCallLongPressMenu,
-                                            onDismissRequest = { showCallLongPressMenu = false }
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Surface(
-                                                    onClick = {
-                                                        showCallLongPressMenu = false
-                                                        callWithSimSlot(0)
-                                                    },
-                                                    modifier = Modifier.weight(1f).height(48.dp),
-                                                    shape = RoundedCornerShape(16.dp),
-                                                    color = sim1Color,
-                                                    contentColor = Color.White
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxSize(),
-                                                        horizontalArrangement = Arrangement.Center,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Icon(Icons.Default.SimCard, contentDescription = "SIM 1", modifier = Modifier.size(20.dp))
-                                                        Spacer(modifier = Modifier.width(6.dp))
-                                                        Text("SIM 1", fontWeight = FontWeight.SemiBold)
-                                                    }
-                                                }
-                                                if (hasTwoSims) {
-                                                    Surface(
-                                                        onClick = {
-                                                            showCallLongPressMenu = false
-                                                            callWithSimSlot(1)
-                                                        },
-                                                        modifier = Modifier.weight(1f).height(48.dp),
-                                                        shape = RoundedCornerShape(16.dp),
-                                                        color = sim2Color,
-                                                        contentColor = Color.White
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxSize(),
-                                                            horizontalArrangement = Arrangement.Center,
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Icon(Icons.Default.SimCard, contentDescription = "SIM 2", modifier = Modifier.size(20.dp))
-                                                            Spacer(modifier = Modifier.width(6.dp))
-                                                            Text("SIM 2", fontWeight = FontWeight.SemiBold)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            if (whatsAppInstalled) {
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                                )
-                                                RivoDropdownMenuItem(
-                                                    text = "Call via WhatsApp",
-                                                    iconBitmap = whatsAppIcon,
-                                                    onClick = {
-                                                        showCallLongPressMenu = false
-                                                        chooseSocialApp("whatsapp")
-                                                    }
-                                                )
-                                            }
-                                            if (whatsAppBusinessInstalled) {
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                                )
-                                                RivoDropdownMenuItem(
-                                                    text = "Call via WhatsApp Business",
-                                                    iconBitmap = whatsAppBusinessIcon,
-                                                    onClick = {
-                                                        showCallLongPressMenu = false
-                                                        chooseSocialApp("whatsapp_business")
-                                                    }
-                                                )
-                                            }
-                                            if (meetInstalled) {
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                                )
-                                                RivoDropdownMenuItem(
-                                                    text = "Call via Google Meet",
-                                                    iconBitmap = meetIcon,
-                                                    onClick = {
-                                                        showCallLongPressMenu = false
-                                                        chooseSocialApp("googlemeet")
-                                                    }
-                                                )
-                                            }
-                                        }
+                                        renderCallLongPressMenu()
                                     }
                                     Box(modifier = Modifier.weight(1f)) {
                                         Surface(
@@ -1845,48 +2053,9 @@ fun ContactDetailsScreen(
                                             }
                                         }
 
-                                        RivoDropdownMenu(
-                                            expanded = showTextLongPressMenu,
-                                            onDismissRequest = { showTextLongPressMenu = false }
-                                        ) {
-                                            RivoDropdownMenuItem(
-                                                text = "SMS",
-                                                icon = Icons.AutoMirrored.Filled.Message,
-                                                onClick = {
-                                                    showTextLongPressMenu = false
-                                                    chooseTextApp("sms")
-                                                }
-                                            )
-                                            if (whatsAppInstalled) {
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                                )
-                                                RivoDropdownMenuItem(
-                                                    text = "Chat on WhatsApp",
-                                                    iconBitmap = whatsAppIcon,
-                                                    onClick = {
-                                                        showTextLongPressMenu = false
-                                                        chooseTextApp("whatsapp")
-                                                    }
-                                                )
-                                            }
-                                            if (whatsAppBusinessInstalled) {
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                                )
-                                                RivoDropdownMenuItem(
-                                                    text = "Chat on WhatsApp Business",
-                                                    iconBitmap = whatsAppBusinessIcon,
-                                                    onClick = {
-                                                        showTextLongPressMenu = false
-                                                        chooseTextApp("whatsapp_business")
-                                                    }
-                                                )
-                                            }
-                                        }
+                                        renderTextLongPressMenu()
                                     }
+                                }
                                 }
                             }
                         }
@@ -1896,7 +2065,7 @@ fun ContactDetailsScreen(
                     "contact_info" -> {
                         if (showContactInfo) {
                             item {
-                                RivoExpressiveCard(title = "Contact Info", icon = Icons.Default.Info, containerColor = cardBg) {
+                                RivoExpressiveCard(title = "Contact Info", icon = Icons.Default.Info, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     if (contact != null) {
                                         contactPhoneNumbers.forEachIndexed { index, number ->
                                             val isPrimary = contactDefaultNumber == number
@@ -2532,7 +2701,7 @@ fun ContactDetailsScreen(
                     "social" -> {
                         if (showSocial && hasAnySocialApp) {
                             item {
-                                RivoExpressiveCard(title = "Social", icon = Icons.Default.Share, containerColor = cardBg) {
+                                RivoExpressiveCard(title = "Social", icon = Icons.Default.Share, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     val socialScrollState = rememberScrollState()
                                     val isScrollable = socialScrollState.maxValue > 0
                                     Box(modifier = Modifier.fillMaxWidth()) {
@@ -2910,7 +3079,7 @@ fun ContactDetailsScreen(
                                     mutableStateOf(currentNote.lines().size > 5)
                                 }
 
-                                RivoExpressiveCard(title = "Note (Phone Only)", icon = Icons.Default.Note, containerColor = cardBg) {
+                                RivoExpressiveCard(title = "Note (Phone Only)", icon = Icons.Default.Note, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     if (currentNote.isNotBlank()) {
                                         // Inline preview with selectable text and clickable links
                                         val annotated = buildClickableAnnotatedString(currentNote)
@@ -2987,7 +3156,7 @@ fun ContactDetailsScreen(
                     "events" -> {
                         if (showEvents && contact != null && (contact.events.isNotEmpty() || contact.addresses.isNotEmpty())) {
                             item {
-                                RivoExpressiveCard(title = "Events & More", icon = Icons.Default.Event, containerColor = cardBg) {
+                                RivoExpressiveCard(title = "Events & More", icon = Icons.Default.Event, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     contact.events.forEachIndexed { index, event ->
                                         val isBirthday = event.type == ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY
                                         RivoListItem(headline = event.date, supporting = event.label ?: if (isBirthday) "Birthday" else "Event", leadingIcon = if (isBirthday) Icons.Outlined.Cake else Icons.Outlined.Event, onClick = {})
@@ -3016,6 +3185,8 @@ fun ContactDetailsScreen(
                                     title = "Recent Activity",
                                     icon = Icons.Default.History,
                                     containerColor = cardBg,
+                                    frostedGlass = isEyeOsGlass,
+                                    overWallpaper = hasContactBackdrop,
                                     trailingContent = {
                                         val targetNum = contactLogs.firstOrNull()?.number ?: displayPhone
                                         if (targetNum.isNotBlank() && targetNum != "Unknown") {
@@ -3082,7 +3253,7 @@ fun ContactDetailsScreen(
                     "choose_sim" -> {
                         if (showChooseSim) {
                             item {
-                                RivoExpressiveCard(title = "Choose Sim", icon = Icons.Default.SimCard, containerColor = cardBg) {
+                                RivoExpressiveCard(title = "Choose Sim", icon = Icons.Default.SimCard, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     RivoListItem(
                                         headline = simChoiceLabel(contactSimChoice),
                                         supporting = "Sim used to call this contact",
@@ -3118,7 +3289,7 @@ fun ContactDetailsScreen(
                                     (contactMediaPath != null)
                                 val customSupporting = if (contactMediaPath != null) "Custom media background configured" else if (isCustomized) "Custom background & PFP configured" else "According to Settings (Default)"
 
-                                RivoExpressiveCard(title = "Background And Contact PFP Customisation", icon = Icons.Default.Wallpaper, containerColor = cardBg) {
+                                RivoExpressiveCard(title = "Background And Contact PFP Customisation", icon = Icons.Default.Wallpaper, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     RivoListItem(
                                         headline = "Background And Contact PFP Customisation",
                                         supporting = customSupporting,
@@ -3136,7 +3307,7 @@ fun ContactDetailsScreen(
                     "ringtone" -> {
                         if (showRingtone && contact != null) {
                             item {
-                                RivoExpressiveCard(title = "Ringtone", icon = Icons.Default.MusicNote, containerColor = cardBg) {
+                                RivoExpressiveCard(title = "Ringtone", icon = Icons.Default.MusicNote, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     RivoListItem(
                                         headline = contactRingtoneLabel,
                                         supporting = "Ringtone for calls from this contact",
@@ -3154,7 +3325,7 @@ fun ContactDetailsScreen(
                     "choose_default_number" -> {
                         if (showChooseDefaultNumber && contact != null && contactPhoneNumbers.size > 1) {
                             item {
-                                RivoExpressiveCard(title = "Choose Default Number", icon = Icons.Default.Numbers, containerColor = cardBg) {
+                                RivoExpressiveCard(title = "Choose Default Number", icon = Icons.Default.Numbers, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     RivoListItem(
                                         headline = contactDefaultNumber ?: "Ask Every Time",
                                         supporting = "Number used when calling this contact",
@@ -3173,7 +3344,7 @@ fun ContactDetailsScreen(
                     "saved_in" -> {
                         if (showSavedIn && contact != null && contact.sourceAccounts.isNotEmpty()) {
                             item {
-                                RivoExpressiveCard(title = "Saved In", icon = Icons.Default.Storage, containerColor = cardBg) {
+                                RivoExpressiveCard(title = "Saved In", icon = Icons.Default.Storage, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     contact.sourceAccounts.forEachIndexed { index, source ->
                                         val icon = when {
                                             source.startsWith("SIM", ignoreCase = true) -> Icons.Default.SimCard
@@ -3194,7 +3365,7 @@ fun ContactDetailsScreen(
                     "contact_info_settings" -> {
                         if (showContactInfoSettings) {
                             item {
-                                RivoExpressiveCard(containerColor = cardBg) {
+                                RivoExpressiveCard(containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     RivoListItem(
                                         headline = "Contact Info Settings",
                                         supporting = "Customize contact display, profile picture size, and element order",

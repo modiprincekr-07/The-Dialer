@@ -569,11 +569,17 @@ fun Rivo4Theme(
     }
 
     val materialThemeStyle = prefs.getMaterialTheme()
+    val appLook = remember(settingsState) { AppLook.fromId(prefs.getAppLook()) }
+    val eyeOsTabBarSurface = remember(settingsState) { EyeOsTabBarSurface.fromId(prefs.getEyeOsTabBarSurface()) }
+    val eyeOsTabBarShape = remember(settingsState) { EyeOsTabBarShape.fromId(prefs.getEyeOsTabBarShape()) }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDirection,
         LocalCardCornerRadius provides cornerRadius.dp,
         LocalMaterialThemeStyle provides materialThemeStyle,
+        LocalAppLook provides appLook,
+        LocalEyeOsTabBarSurface provides eyeOsTabBarSurface,
+        LocalEyeOsTabBarShape provides eyeOsTabBarShape,
         com.modiprincekr.thedialer.controller.util.LocalAppLanguage provides appLanguage
     ) {
         MaterialTheme(

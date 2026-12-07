@@ -132,6 +132,22 @@ object BackupManager {
                 key == PreferenceManager.KEY_HIDDEN_CONTACT_GROUPS
     }
 
+    fun isAppLookKey(key: String): Boolean {
+        return key == PreferenceManager.KEY_APP_LOOK ||
+                key == PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE ||
+                key == PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE
+    }
+
+    private fun sanitizeAppLookValue(key: String, raw: String): String = when (key) {
+        PreferenceManager.KEY_APP_LOOK ->
+            if (raw == PreferenceManager.APP_LOOK_FROSTED_EYEOS_GLASS) raw else PreferenceManager.APP_LOOK_THE_DIALER
+        PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE ->
+            if (raw == PreferenceManager.EYEOS_TAB_SURFACE_NORMAL) raw else PreferenceManager.EYEOS_TAB_SURFACE_GLASS
+        PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE ->
+            if (raw == PreferenceManager.EYEOS_TAB_SHAPE_NORMAL) raw else PreferenceManager.EYEOS_TAB_SHAPE_PILL
+        else -> raw
+    }
+
     fun isLiquidGlassKey(key: String): Boolean {
         return key == PreferenceManager.KEY_LIQUID_GLASS ||
                 key == PreferenceManager.KEY_BLUR_EFFECTS ||
@@ -1486,6 +1502,24 @@ object BackupManager {
                 }
             }
         }
+        if (predicate(PreferenceManager.KEY_APP_LOOK) && !json.has(PreferenceManager.KEY_APP_LOOK)) {
+            val v = prefs.getString(PreferenceManager.KEY_APP_LOOK, PreferenceManager.APP_LOOK_THE_DIALER)
+                ?: PreferenceManager.APP_LOOK_THE_DIALER
+            json.put(PreferenceManager.KEY_APP_LOOK, sanitizeAppLookValue(PreferenceManager.KEY_APP_LOOK, v))
+            meta.put(PreferenceManager.KEY_APP_LOOK, "string")
+        }
+        if (predicate(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE) && !json.has(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE)) {
+            val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, PreferenceManager.EYEOS_TAB_SURFACE_GLASS)
+                ?: PreferenceManager.EYEOS_TAB_SURFACE_GLASS
+            json.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, sanitizeAppLookValue(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, v))
+            meta.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, "string")
+        }
+        if (predicate(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE) && !json.has(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE)) {
+            val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, PreferenceManager.EYEOS_TAB_SHAPE_PILL)
+                ?: PreferenceManager.EYEOS_TAB_SHAPE_PILL
+            json.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, sanitizeAppLookValue(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, v))
+            meta.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, "string")
+        }
         val wrapper = JSONObject()
         wrapper.put("data", json)
         wrapper.put("meta", meta)
@@ -1527,6 +1561,24 @@ object BackupManager {
                 }
             }
         }
+        if (predicate(PreferenceManager.KEY_APP_LOOK) && !json.has(PreferenceManager.KEY_APP_LOOK)) {
+            val v = prefs.getString(PreferenceManager.KEY_APP_LOOK, PreferenceManager.APP_LOOK_THE_DIALER)
+                ?: PreferenceManager.APP_LOOK_THE_DIALER
+            json.put(PreferenceManager.KEY_APP_LOOK, sanitizeAppLookValue(PreferenceManager.KEY_APP_LOOK, v))
+            meta.put(PreferenceManager.KEY_APP_LOOK, "string")
+        }
+        if (predicate(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE) && !json.has(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE)) {
+            val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, PreferenceManager.EYEOS_TAB_SURFACE_GLASS)
+                ?: PreferenceManager.EYEOS_TAB_SURFACE_GLASS
+            json.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, sanitizeAppLookValue(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, v))
+            meta.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, "string")
+        }
+        if (predicate(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE) && !json.has(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE)) {
+            val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, PreferenceManager.EYEOS_TAB_SHAPE_PILL)
+                ?: PreferenceManager.EYEOS_TAB_SHAPE_PILL
+            json.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, sanitizeAppLookValue(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, v))
+            meta.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, "string")
+        }
         val wrapper = JSONObject()
         wrapper.put("data", json)
         wrapper.put("meta", meta)
@@ -1566,6 +1618,24 @@ object BackupManager {
                 }
             }
         }
+        if (predicate(PreferenceManager.KEY_APP_LOOK) && !json.has(PreferenceManager.KEY_APP_LOOK)) {
+            val v = prefs.getString(PreferenceManager.KEY_APP_LOOK, PreferenceManager.APP_LOOK_THE_DIALER)
+                ?: PreferenceManager.APP_LOOK_THE_DIALER
+            json.put(PreferenceManager.KEY_APP_LOOK, sanitizeAppLookValue(PreferenceManager.KEY_APP_LOOK, v))
+            meta.put(PreferenceManager.KEY_APP_LOOK, "string")
+        }
+        if (predicate(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE) && !json.has(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE)) {
+            val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, PreferenceManager.EYEOS_TAB_SURFACE_GLASS)
+                ?: PreferenceManager.EYEOS_TAB_SURFACE_GLASS
+            json.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, sanitizeAppLookValue(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, v))
+            meta.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, "string")
+        }
+        if (predicate(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE) && !json.has(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE)) {
+            val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, PreferenceManager.EYEOS_TAB_SHAPE_PILL)
+                ?: PreferenceManager.EYEOS_TAB_SHAPE_PILL
+            json.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, sanitizeAppLookValue(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, v))
+            meta.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, "string")
+        }
         val wrapper = JSONObject()
         wrapper.put("data", json)
         wrapper.put("meta", meta)
@@ -1603,6 +1673,8 @@ object BackupManager {
                     if (localFile.exists()) localFile.absolutePath else strValue
                 } else if (key == PreferenceManager.KEY_CUSTOM_FONT_PATH && strValue.isNotBlank() && strValue.endsWith("custom_font.ttf")) {
                     File(context.filesDir, "custom_font.ttf").absolutePath
+                } else if (isAppLookKey(key)) {
+                    sanitizeAppLookValue(key, strValue)
                 } else {
                     strValue
                 }

@@ -352,7 +352,8 @@ val settingsRoutes = setOf(
     "new_message_screen",
     "blocked_numbers_screen",
     "blocked_sms_screen",
-    "notifications_settings_screen"
+    "notifications_settings_screen",
+    "app_look_screen"
 )
 
 fun isRecordingsFromSettings(entry: NavBackStackEntry?): Boolean {

@@ -52,6 +52,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.tr
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.ramcosta.composedestinations.generated.destinations.SearchScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SettingsScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -198,6 +202,19 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
     val currentRoute = navBackStackEntry?.destination?.route ?: ""
     val isSettingsRunning = currentRoute.contains("settings", ignoreCase = true) || SettingsClickTracker.isSettingsOpening
     val isSearchRunning = currentRoute.contains("search", ignoreCase = true) || SettingsClickTracker.isSearchOpening
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val eyeOsTitle = remember(currentRoute, isEyeOsGlass) {
+        if (!isEyeOsGlass) null
+        else when {
+            currentRoute.startsWith("recent_screen", ignoreCase = true) -> tr("Recents")
+            currentRoute.startsWith("contact_screen", ignoreCase = true) -> tr("Contacts")
+            currentRoute.startsWith("favorites_screen", ignoreCase = true) -> tr("Favourites")
+            currentRoute.startsWith("groups_screen", ignoreCase = true) -> tr("Groups")
+            currentRoute.startsWith("recordings_screen", ignoreCase = true) -> tr("Recordings")
+            currentRoute.startsWith("notes_screen", ignoreCase = true) -> tr("Notes")
+            else -> null
+        }
+    }
 
     var prevRoute by remember { mutableStateOf(currentRoute) }
     LaunchedEffect(currentRoute) {
@@ -222,25 +239,43 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                 .zIndex(if (isSettingsRunning) 1000f else 1f)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Search bar
-                SearchBarPill(navigator = navigator, isExpanded = isSearchRunning, modifier = Modifier.weight(1f))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (isEyeOsGlass && eyeOsTitle != null) {
+                    Text(
+                        text = eyeOsTitle,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 30.sp,
+                            letterSpacing = (-0.5).sp
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp, top = 2.dp)
+                    )
+                }
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Search bar
+                        SearchBarPill(navigator = navigator, isExpanded = isSearchRunning, modifier = Modifier.weight(1f))
 
-                // Spacer placeholder preserving identical SearchBarPill width and alignment
-                Spacer(modifier = Modifier.size(52.dp))
-            }
+                        // Spacer placeholder preserving identical SearchBarPill width and alignment
+                        Spacer(modifier = Modifier.size(52.dp))
+                    }
 
-            // Settings button rendered in floating top layer above row and search bar
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .zIndex(if (isSettingsRunning) 1000f else 2f)
-            ) {
-                SettingsIconButton(navigator = navigator, isExpanded = isSettingsRunning)
+                    // Settings button rendered in floating top layer above row and search bar
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .zIndex(if (isSettingsRunning) 1000f else 2f)
+                    ) {
+                        SettingsIconButton(navigator = navigator, isExpanded = isSettingsRunning)
+                    }
+                }
             }
         }
     }
@@ -324,6 +359,8 @@ fun SettingsIconButton(
     val settingsShape = IconShapeRegistry.resolveShape(settingsShapeKey, defaultSettingsShape, 0.dp)
     val shouldAnimateSettings = iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
     val rotationAngleProvider = LocalPfpRotationAngle.current
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val useGlassSettingsBtn = isEyeOsGlass && !(isSaturatedActive && isBackgroundTarget)
 
     var iconCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
@@ -370,9 +407,13 @@ fun SettingsIconButton(
                     val py = (center.y / rootSize.height.toFloat()).coerceIn(0f, 1f)
                     SettingsClickTracker.settingsIconOrigin = TransformOrigin(px, py)
                 }
-            },
+            }
+            .then(
+                if (useGlassSettingsBtn) Modifier.eyeOsGlassSurface(shape = settingsShape)
+                else Modifier
+            ),
         shape = settingsShape,
-        color = settingsBgColor,
+        color = if (useGlassSettingsBtn) Color.Transparent else settingsBgColor,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
         interactionSource = settingsSource
@@ -381,7 +422,7 @@ fun SettingsIconButton(
             Icon(
                 imageVector = Icons.Default.Tune,
                 contentDescription = "Settings",
-                tint = settingsFgColor,
+                tint = if (useGlassSettingsBtn) MaterialTheme.colorScheme.onSurface else settingsFgColor,
                 modifier = Modifier
                     .size(safeIconSize)
                     .then(if (shouldAnimateSettings) Modifier.graphicsLayer {

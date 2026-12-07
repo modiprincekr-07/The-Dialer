@@ -63,7 +63,17 @@ import com.modiprincekr.thedialer.view.components.sortContacts
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
-import com.modiprincekr.thedialer.view.components.RivoDropdownMenuItem
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
+import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvasItem
 import com.modiprincekr.thedialer.view.components.RivoScrollAnimatedItem
 import com.modiprincekr.thedialer.view.components.ScrollHapticsGridEffect
 import com.modiprincekr.thedialer.view.components.SimPickerDialog
@@ -263,7 +273,8 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
 
     val pillNav = remember { prefs.getBoolean(PreferenceManager.KEY_PILL_NAV, true) }
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    Box(modifier = Modifier.fillMaxSize()) {
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -305,7 +316,7 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
                 }
             },
         topBar = { TopBar(navController, navigator) },
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
         val avatarConfig = com.modiprincekr.thedialer.view.components.rememberAvatarDisplayConfig(
@@ -691,12 +702,21 @@ private fun FavoriteContactCard(
         label = "cardBg"
     )
 
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val cardShape = RoundedCornerShape(if (isListView) 18.dp else 22.dp)
     Surface(
-        shape = RoundedCornerShape(if (isListView) 16.dp else 20.dp),
-        color = cardBgColor,
-        tonalElevation = if (isDragging) 8.dp else 2.dp,
+        shape = cardShape,
+        color = if (isEyeOsGlass) Color.Transparent else cardBgColor,
+        tonalElevation = if (isEyeOsGlass) 0.dp else if (isDragging) 8.dp else 2.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                    shape = cardShape,
+                    elevated = isSelected || isDragging,
+                    tintColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else null
+                ) else Modifier
+            )
             .alpha(alpha)
             .scale(scale)
             .zIndex(if (isDragging) 10f else 0f)
@@ -877,14 +897,16 @@ private fun FavoriteContactCard(
 
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                        color = if (isEyeOsGlass) EyeOsColors.CallGreen.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Call,
                                 contentDescription = "Call",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                tint = if (isEyeOsGlass) EyeOsColors.CallGreen
+                                else MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -914,7 +936,8 @@ private fun FavoriteContactCard(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                color = if (isEyeOsGlass) EyeOsColors.CallGreen.copy(alpha = 0.90f)
+                                else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
                                 modifier = Modifier.size(24.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -922,7 +945,8 @@ private fun FavoriteContactCard(
                                         Icons.Default.Call,
                                         contentDescription = null,
                                         modifier = Modifier.size(12.dp),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        tint = if (isEyeOsGlass) Color.White
+                                        else MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 }
                             }

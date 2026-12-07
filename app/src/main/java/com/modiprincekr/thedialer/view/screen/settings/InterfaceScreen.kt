@@ -1,5 +1,6 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import com.ramcosta.composedestinations.generated.destinations.AppLookScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CustomFontScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.IconShapesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.PfpShapesSettingsScreenDestination
@@ -894,6 +895,25 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         }
                                     }
                                 }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            val activeAppLook = remember(rateReviewToggleSettingsVersion) {
+                                com.modiprincekr.thedialer.view.theme.AppLook.fromId(prefs.getAppLook())
+                            }
+                            RivoExpressiveCard {
+                                RivoListItem(
+                                    headline = "App Look",
+                                    supporting = activeAppLook.title,
+                                    leadingIcon = Icons.Outlined.Layers,
+                                    iconContainerColor = Color(0xFF5E35B1),
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("app_look", highlightedKey) { highlightedKey = null },
+                                    onClick = {
+                                        if (isInteractive) {
+                                            navigator.navigate(AppLookScreenDestination())
+                                        }
+                                    }
+                                )
                             }
                             Spacer(Modifier.height(12.dp))
                             RivoExpressiveCard {

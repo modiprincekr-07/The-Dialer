@@ -108,6 +108,14 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassCircle
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
+import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ContactDetailsScreenDestination
@@ -763,6 +771,8 @@ fun SmsChatScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = Color.Transparent
     ) { _ ->
+        val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+        val hasChatWallpaper = !customWallpaperUri.isNullOrBlank() || customBgColorInt != null
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -776,7 +786,8 @@ fun SmsChatScreen(
                         if (customBgColorInt != null && customWallpaperUri.isNullOrBlank()) {
                             Modifier.background(Color(customBgColorInt))
                         } else if (customWallpaperUri.isNullOrBlank()) {
-                            Modifier.background(MaterialTheme.colorScheme.background)
+                            if (isEyeOsGlass) Modifier.eyeOsScreenCanvas(hasCustomBackground = false)
+                            else Modifier.background(MaterialTheme.colorScheme.background)
                         } else {
                             Modifier
                         }
@@ -927,14 +938,17 @@ fun SmsChatScreen(
                         FilledIconButton(
                             onClick = { selectedMessageIds.clear() },
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = topGlassContainerColor,
+                                containerColor = if (isEyeOsGlass && !useLgTopBar && !useBlurTopBar) Color.Transparent else topGlassContainerColor,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
                             shape = CircleShape,
                             modifier = Modifier
                                 .padding(start = 8.dp)
                                 .size(40.dp)
-                                .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                .then(
+                                    if (isEyeOsGlass && !useLgTopBar && !useBlurTopBar) Modifier.eyeOsGlassCircle(overWallpaper = hasChatWallpaper, elevated = true)
+                                    else Modifier.chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                )
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Cancel")
                         }
@@ -1008,13 +1022,17 @@ fun SmsChatScreen(
                 TopAppBar(
                     title = {
                         var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        val useEyeOsHeaderPill = isEyeOsGlass && !useLgTopBar && !useBlurTopBar
                         Surface(
                             shape = CircleShape,
-                            color = topGlassContainerColor,
-                            border = if (useLgTopBar || useBlurTopBar) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            color = if (useEyeOsHeaderPill) Color.Transparent else topGlassContainerColor,
+                            border = if (useEyeOsHeaderPill || useLgTopBar || useBlurTopBar) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                             modifier = Modifier
                                 .onGloballyPositioned { pillCoords = it }
-                                .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                .then(
+                                    if (useEyeOsHeaderPill) Modifier.eyeOsGlassPill(overWallpaper = hasChatWallpaper, elevated = true)
+                                    else Modifier.chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                )
                                 .clip(CircleShape)
                                 .clickable {
                                     pillCoords?.let { coords ->
@@ -1066,17 +1084,21 @@ fun SmsChatScreen(
                         }
                     },
                     navigationIcon = {
+                        val useEyeOsTopGlass = isEyeOsGlass && !useLgTopBar && !useBlurTopBar
                         FilledIconButton(
                             onClick = { navigator.navigateUp() },
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = topGlassContainerColor,
-                                contentColor = MaterialTheme.colorScheme.primary
+                                containerColor = if (useEyeOsTopGlass) Color.Transparent else topGlassContainerColor,
+                                contentColor = if (isEyeOsGlass) EyeOsColors.ActionBlue else MaterialTheme.colorScheme.primary
                             ),
                             shape = CircleShape,
                             modifier = Modifier
                                 .padding(start = 8.dp)
                                 .size(40.dp)
-                                .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                .then(
+                                    if (useEyeOsTopGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasChatWallpaper, elevated = true)
+                                    else Modifier.chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                )
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
@@ -1249,18 +1271,22 @@ fun SmsChatScreen(
                             Spacer(Modifier.width(8.dp))
                         }
 
+                        val useEyeOsTopActionsGlass = isEyeOsGlass && !useLgTopBar && !useBlurTopBar
                         FilledIconButton(
                             onClick = {
                                 makeCall(context, address, null)
                             },
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = topGlassContainerColor,
-                                contentColor = MaterialTheme.colorScheme.primary
+                                containerColor = if (useEyeOsTopActionsGlass) Color.Transparent else topGlassContainerColor,
+                                contentColor = if (isEyeOsGlass) EyeOsColors.ActionBlue else MaterialTheme.colorScheme.primary
                             ),
                             shape = CircleShape,
                             modifier = Modifier
                                 .size(40.dp)
-                                .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                .then(
+                                    if (useEyeOsTopActionsGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasChatWallpaper, elevated = true)
+                                    else Modifier.chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                )
                         ) {
                             Icon(
                                 Icons.Default.Call,
@@ -1272,13 +1298,16 @@ fun SmsChatScreen(
                             FilledIconButton(
                                 onClick = { showMenu = true },
                                 colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = topGlassContainerColor,
-                                    contentColor = MaterialTheme.colorScheme.primary
+                                    containerColor = if (useEyeOsTopActionsGlass) Color.Transparent else topGlassContainerColor,
+                                    contentColor = if (isEyeOsGlass) EyeOsColors.ActionBlue else MaterialTheme.colorScheme.primary
                                 ),
                                 shape = CircleShape,
                                 modifier = Modifier
                                     .size(40.dp)
-                                    .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                    .then(
+                                        if (useEyeOsTopActionsGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasChatWallpaper, elevated = true)
+                                        else Modifier.chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                                    )
                             ) {
                                 Icon(Icons.Default.MoreVert, contentDescription = "More")
                             }
@@ -1711,17 +1740,25 @@ fun SmsChatScreen(
                 .align(Alignment.CenterHorizontally)
                 .drawSendBurstOverlay(sendBurstController)
         ) {
+            val useEyeOsComposerGlass = isEyeOsGlass && !useLgBottomBar && !useBlurBottomBar
             val composerShape = RoundedCornerShape(28.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .chatGlassBackdrop(chatBackdrop, composerShape, useLgBottomBar, useBlurBottomBar, bottomBarLg, bottomBarBlur),
+                    .then(
+                        if (useEyeOsComposerGlass) Modifier.eyeOsGlassSurface(
+                            shape = composerShape,
+                            overWallpaper = hasChatWallpaper,
+                            elevated = true
+                        )
+                        else Modifier.chatGlassBackdrop(chatBackdrop, composerShape, useLgBottomBar, useBlurBottomBar, bottomBarLg, bottomBarBlur)
+                    ),
                 shape = composerShape,
-                color = bottomGlassContainerColor,
+                color = if (useEyeOsComposerGlass) Color.Transparent else bottomGlassContainerColor,
                 shadowElevation = 0.dp,
-                tonalElevation = if (useLgBottomBar || useBlurBottomBar) 0.dp else 2.dp
+                tonalElevation = if (useEyeOsComposerGlass || useLgBottomBar || useBlurBottomBar) 0.dp else 2.dp
             ) {
                 Row(
                     modifier = Modifier
@@ -1907,7 +1944,7 @@ fun SmsChatScreen(
                         Surface(
                             shape = CircleShape,
                             color = if (canSend) {
-                                MaterialTheme.colorScheme.primary
+                                if (isEyeOsGlass) EyeOsColors.ActionBlue else MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
                             },
@@ -1934,7 +1971,7 @@ fun SmsChatScreen(
                                     Icons.AutoMirrored.Filled.Send,
                                     contentDescription = "Send",
                                     tint = if (canSend) {
-                                        MaterialTheme.colorScheme.onPrimary
+                                        if (isEyeOsGlass) Color.White else MaterialTheme.colorScheme.onPrimary
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
                                     },
@@ -2347,9 +2384,12 @@ private fun ChatBubble(
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val contentColor = LocalContentColor.current
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val useEyeOsIncomingGlass = isEyeOsGlass && !isOut && incomingCustomColor == null && !isTranslucentBubbles
+    val useEyeOsOutgoingAccent = isEyeOsGlass && isOut && outgoingCustomColor == null && !isTranslucentBubbles
 
     val baseBubbleColor = if (isOut) {
-        outgoingCustomColor ?: colorScheme.primaryContainer
+        outgoingCustomColor ?: if (useEyeOsOutgoingAccent) EyeOsColors.ActionBlue.copy(alpha = 0.90f) else colorScheme.primaryContainer
     } else {
         incomingCustomColor ?: colorScheme.surfaceVariant
     }
@@ -2366,6 +2406,10 @@ private fun ChatBubble(
     val textColor = if (outgoingCustomColor != null || incomingCustomColor != null) {
         val lum = 0.299f * baseBubbleColor.red + 0.587f * baseBubbleColor.green + 0.114f * baseBubbleColor.blue
         if (lum > 0.55f) Color(0xFF1C1B1F) else Color(0xFFF4EFF4)
+    } else if (useEyeOsOutgoingAccent) {
+        Color.White
+    } else if (useEyeOsIncomingGlass) {
+        colorScheme.onSurface
     } else {
         if (isOut) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
     }
@@ -2433,6 +2477,21 @@ private fun ChatBubble(
         com.modiprincekr.thedialer.view.components.LiquidGlassPanel(
             modifier = Modifier
                 .widthIn(max = 300.dp)
+                .then(
+                    if (isEyeOsGlass && !isTranslucentBubbles) {
+                        Modifier.eyeOsGlassSurface(
+                            shape = bubbleShape,
+                            overWallpaper = true,
+                            elevated = isOut,
+                            tintColor = if (useEyeOsOutgoingAccent) EyeOsColors.ActionBlue
+                            else if (useEyeOsIncomingGlass) null
+                            else baseBubbleColor,
+                            alphaMultiplier = if (useEyeOsOutgoingAccent) 1.05f else 0.92f
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .combinedClickable(
                     onClick = {
                         if (isSelectionMode) {
@@ -2448,8 +2507,8 @@ private fun ChatBubble(
                     }
                 ),
             shape = bubbleShape,
-            tintColor = if (isSelected) colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
-            accentColor = if (isOut) colorScheme.primary else colorScheme.secondary,
+            tintColor = if (isEyeOsGlass && !isTranslucentBubbles) Color.Transparent else if (isSelected) colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
+            accentColor = if (isOut) (if (isEyeOsGlass) EyeOsColors.ActionBlue else colorScheme.primary) else colorScheme.secondary,
             blurRadius = 0.dp,
             isGlassActive = isTranslucentBubbles,
             isBlurActive = false,

@@ -2,6 +2,10 @@ package com.modiprincekr.thedialer.view.screen
 
 import android.Manifest
 import com.modiprincekr.thedialer.view.theme.TabTransitionStyle
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
+import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
 import android.content.Intent
 import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
@@ -157,8 +161,9 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
 
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val contactBackdrop = rememberLayerBackdrop()
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -303,7 +308,7 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
                 ) { Icon(Icons.Default.PersonAdd, "Add Contact") }
             }
         },
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
         val settingsVer by prefs_ui.settingsChanged.collectAsState()
@@ -562,6 +567,7 @@ fun ContactContent(
             }
 
             // ── 2. Contacts to Display Button Composable ─────────
+            val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
             val displayButtonContent: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier
@@ -574,10 +580,11 @@ fun ContactContent(
                     Surface(
                         onClick = { showAccountSheet = true },
                         shape = RoundedCornerShape(20.dp),
-                        color = if (selectedAccountKey != null)
+                        color = if (isEyeOsGlass) Color.Transparent else if (selectedAccountKey != null)
                             MaterialTheme.colorScheme.secondaryContainer
                         else
-                            activePillBg
+                            activePillBg,
+                        modifier = if (isEyeOsGlass) Modifier.eyeOsGlassPill() else Modifier
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

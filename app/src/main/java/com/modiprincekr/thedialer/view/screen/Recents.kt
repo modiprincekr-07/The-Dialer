@@ -20,6 +20,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.modiprincekr.thedialer.view.theme.scrollMotionBlur
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
+import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -391,7 +397,10 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
         c as? Activity
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val eyeOsPalette = rememberEyeOsGlassPalette()
+    val hasCustomRecentsBg = dialpadBgType == "wallpaper"
+    Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas(hasCustomBackground = hasCustomRecentsBg)) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -564,7 +573,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 ) { Icon(Icons.Default.Dialpad, "Dialpad") }
             }
         },
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
         val settingsVer by prefs.settingsChanged.collectAsState()
@@ -1562,9 +1571,10 @@ fun CallLogFullContent(
                             Box {
                                 Surface(
                                     shape = RoundedCornerShape(50.dp),
-                                    color = containerColor,
+                                    color = if (isEyeOsGlass && !isSelected) Color.Transparent else containerColor,
                                     modifier = Modifier
                                         .scale(scale)
+                                        .then(if (isEyeOsGlass && !isSelected) Modifier.eyeOsGlassPill() else Modifier)
                                         .clip(RoundedCornerShape(50.dp))
                                         .combinedClickable(
                                             onClick = {
@@ -1778,9 +1788,10 @@ fun CallLogFullContent(
                                         Box {
                                             Surface(
                                                 shape = RoundedCornerShape(50.dp),
-                                                color = containerColor,
+                                                color = if (isEyeOsGlass && !isSelected) Color.Transparent else containerColor,
                                                 modifier = Modifier
                                                     .scale(scale)
+                                                    .then(if (isEyeOsGlass && !isSelected) Modifier.eyeOsGlassPill() else Modifier)
                                                     .clip(RoundedCornerShape(50.dp))
                                                     .combinedClickable(
                                                         onClick = {
@@ -1894,22 +1905,31 @@ fun CallLogFullContent(
                                 val bottomStart = if (isLast) cornerRadius else 0.dp
                                 val bottomEnd = if (isLast) cornerRadius else 0.dp
                                 RivoScrollAnimatedItem(delayMs = 0L, enabled = callLogDisplayConfig.isScrollAnimEnabled) {
+                                    val logRowShape = RoundedCornerShape(
+                                        topStart = topStart,
+                                        topEnd = topEnd,
+                                        bottomStart = bottomStart,
+                                        bottomEnd = bottomEnd
+                                    )
                                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                         Surface(
-                                            shape = RoundedCornerShape(
-                                                topStart = topStart,
-                                                topEnd = topEnd,
-                                                bottomStart = bottomStart,
-                                                bottomEnd = bottomEnd
-                                            ),
-                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                            modifier = Modifier.fillMaxWidth()
+                                            shape = logRowShape,
+                                            color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .then(
+                                                    if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                        shape = logRowShape,
+                                                        borderWidth = 0.75.dp
+                                                    ) else Modifier
+                                                )
                                         ) {
                                             Column {
                                                 if (!isFirst) {
                                                     HorizontalDivider(
                                                         modifier = Modifier.padding(horizontal = 16.dp),
-                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                        color = if (isEyeOsGlass) eyeOsPalette.dividerColor
+                                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                                         thickness = 0.5.dp
                                                     )
                                                 }
@@ -2032,6 +2052,7 @@ private fun AnimatedStatCard(
     onClick: () -> Unit = {},
     onLongClick: (() -> Unit)? = null
 ) {
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(delayMs); visible = true }
     val cardAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(350), label = "statAlpha")
@@ -2043,6 +2064,12 @@ private fun AnimatedStatCard(
         Box(
             modifier = modifier
                 .clip(RoundedCornerShape(20.dp))
+                .then(
+                    if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        tintColor = containerColor
+                    ) else Modifier
+                )
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
@@ -2053,7 +2080,7 @@ private fun AnimatedStatCard(
                 value = value,
                 icon = icon,
                 iconTint = iconTint,
-                containerColor = containerColor,
+                containerColor = if (isEyeOsGlass) Color.Transparent else containerColor,
                 badgeBgColor = badgeBgColor,
                 badgeContentColor = badgeContentColor,
                 modifier = Modifier.fillMaxSize()
