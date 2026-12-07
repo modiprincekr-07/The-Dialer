@@ -1394,13 +1394,23 @@ object BackupManager {
                     // Re-apply SMS launcher alias
                     val smsIconEnabled = prefMgr?.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, true) ?: true
                     val smsAppName = prefMgr?.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
-                    val smsIcon = prefMgr?.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, "default") ?: "default"
+                    val smsIcon = com.modiprincekr.thedialer.view.screen.settings.normalizeSmsAppIconKey(
+                        prefMgr?.getString(
+                            PreferenceManager.KEY_SMS_SELECTED_APP_ICON,
+                            com.modiprincekr.thedialer.view.screen.settings.DEFAULT_SMS_APP_ICON_KEY
+                        )
+                    )
                     com.modiprincekr.thedialer.view.screen.settings.updateSmsLauncherAliasFull(context, smsIconEnabled, smsAppName, smsIcon)
 
                     // Re-apply Contacts launcher alias
                     val contactsIconEnabled = prefMgr?.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false) ?: false
                     val contactsAppName = prefMgr?.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts"
-                    val contactsIcon = prefMgr?.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, "default") ?: "default"
+                    val contactsIcon = com.modiprincekr.thedialer.view.screen.settings.normalizeContactsAppIconKey(
+                        prefMgr?.getString(
+                            PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON,
+                            com.modiprincekr.thedialer.view.screen.settings.DEFAULT_CONTACTS_APP_ICON_KEY
+                        )
+                    )
                     com.modiprincekr.thedialer.view.screen.settings.updateContactsLauncherAlias(context, contactsIconEnabled, contactsAppName, contactsIcon)
 
                     // Re-schedule Auto Backup if configured

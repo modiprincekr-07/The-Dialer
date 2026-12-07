@@ -1,8 +1,5 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
-import android.content.ComponentName
-import android.content.Context
-import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -67,6 +64,7 @@ import com.modiprincekr.thedialer.view.theme.expressive.RotatingPfpShapeContaine
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.generated.destinations.ContactsAppIconScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -108,17 +106,23 @@ fun ContactInfoSettingsScreen(
     val settingsVer by prefs.settingsChanged.collectAsState()
     var highlightedKey by remember { mutableStateOf(highlightKey) }
 
-    var contactsLauncherIconEnabled by remember {
+    var contactsLauncherIconEnabled by remember(settingsVer) {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false))
     }
-    var contactsLauncherAppName by remember {
+    var contactsLauncherAppName by remember(settingsVer) {
         mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts")
     }
-    var contactsLauncherAppIcon by remember {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, "default") ?: "default")
+    var contactsLauncherAppIcon by remember(settingsVer) {
+        mutableStateOf(
+            normalizeContactsAppIconKey(
+                prefs.getString(
+                    PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON,
+                    DEFAULT_CONTACTS_APP_ICON_KEY
+                )
+            )
+        )
     }
     var showContactsAppNameDialog by remember { mutableStateOf(false) }
-    var showContactsAppIconDialog by remember { mutableStateOf(false) }
 
     var hideDuplicateNumbersInContact by remember {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_HIDE_DUPLICATE_NUMBERS_IN_CONTACT, true))
@@ -677,9 +681,14 @@ fun ContactInfoSettingsScreen(
                             checked = contactsLauncherIconEnabled,
                             modifier = Modifier.settingsSearchHighlight("contacts_app_icon", highlightedKey) { highlightedKey = null },
                             onCheckedChange = { enabled ->
+                                val normalizedIcon = normalizeContactsAppIconKey(contactsLauncherAppIcon)
+                                contactsLauncherAppIcon = normalizedIcon
+                                if (enabled && prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, null) != normalizedIcon) {
+                                    prefs.setString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, normalizedIcon)
+                                }
                                 contactsLauncherIconEnabled = enabled
                                 prefs.setBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, enabled)
-                                updateContactsLauncherAlias(context, enabled, contactsLauncherAppName, contactsLauncherAppIcon)
+                                updateContactsLauncherAlias(context, enabled, contactsLauncherAppName, normalizedIcon)
                             }
                         )
 
@@ -699,14 +708,14 @@ fun ContactInfoSettingsScreen(
                                     onClick = { showContactsAppNameDialog = true }
                                 )
                                 CardDivider()
-                                val contactsIconLabel = contactsAppIconLabel(contactsLauncherAppIcon)
+                                val contactsIconLabel = getContactsAppIconDisplayName(contactsLauncherAppIcon)
                                 RivoListItem(
                                     headline = "App icon",
                                     supporting = contactsIconLabel,
                                     leadingIcon = Icons.Outlined.Palette,
                                     iconContainerColor = ColorPurple,
                                     trailingIcon = Icons.Default.ChevronRight,
-                                    onClick = { showContactsAppIconDialog = true }
+                                    onClick = { navigator.navigate(ContactsAppIconScreenDestination) }
                                 )
                             }
                         }
@@ -745,39 +754,6 @@ fun ContactInfoSettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showContactsAppNameDialog = false }) { Text("Close") }
-            }
-        )
-    }
-
-    if (showContactsAppIconDialog) {
-        val iconOptions = listOf("default", "phone", "google", "nothing", "lineageos")
-        AlertDialog(
-            onDismissRequest = { showContactsAppIconDialog = false },
-            title = { Text("Contacts App Icon", fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    iconOptions.forEach { key ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    contactsLauncherAppIcon = key
-                                    prefs.setString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, key)
-                                    updateContactsLauncherAlias(context, contactsLauncherIconEnabled, contactsLauncherAppName, key)
-                                    showContactsAppIconDialog = false
-                                }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = contactsLauncherAppIcon == key, onClick = null)
-                            Spacer(Modifier.width(10.dp))
-                            Text(contactsAppIconLabel(key), style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showContactsAppIconDialog = false }) { Text("Close") }
             }
         )
     }
@@ -902,62 +878,5 @@ fun ContactInfoSettingsScreen(
                 Toast.makeText(context, "Contact Info background saved", Toast.LENGTH_SHORT).show()
             }
         )
-    }
-}
-
-private fun contactsAppIconLabel(iconKey: String): String = when (iconKey) {
-    "phone" -> "Classic Phone"
-    "google" -> "Google"
-    "nothing" -> "NOTHING"
-    "lineageos" -> "LineageOS"
-    else -> "Default"
-}
-
-internal fun updateContactsLauncherAlias(
-    context: Context,
-    enabled: Boolean,
-    appName: String,
-    iconKey: String
-) {
-    val pm = context.packageManager
-    val nameMap = mapOf(
-        "Contacts" to "Contacts",
-        "Ever Contacts" to "EverContacts",
-        "People" to "People"
-    )
-    val icons = listOf("default", "phone", "google", "nothing", "lineageos")
-    val iconSuffixMap = mapOf(
-        "default" to "",
-        "phone" to "_Phone",
-        "google" to "_Google",
-        "nothing" to "_Nothing",
-        "lineageos" to "_LineageOS"
-    )
-
-    val targetName = nameMap[appName] ?: "Contacts"
-    val targetIcon = iconSuffixMap[iconKey] ?: ""
-    val targetAlias = "${context.packageName}.ContactsLauncherAlias${targetName}${targetIcon}"
-
-    for ((_, nameSuffix) in nameMap) {
-        for (icon in icons) {
-            val iconSuffix = iconSuffixMap[icon] ?: ""
-            val componentName = "${context.packageName}.ContactsLauncherAlias${nameSuffix}${iconSuffix}"
-            try {
-                val shouldEnable = enabled && (componentName == targetAlias)
-                val newState = if (shouldEnable) {
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                } else {
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                }
-                val current = pm.getComponentEnabledSetting(ComponentName(context.packageName, componentName))
-                if (current != newState) {
-                    pm.setComponentEnabledSetting(
-                        ComponentName(context.packageName, componentName),
-                        newState,
-                        PackageManager.DONT_KILL_APP
-                    )
-                }
-            } catch (_: Exception) {}
-        }
     }
 }

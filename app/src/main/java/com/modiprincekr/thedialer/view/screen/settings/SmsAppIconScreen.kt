@@ -1,6 +1,7 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,13 +12,31 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.modiprincekr.thedialer.R
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.components.RivoSettingsScaffold
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
@@ -37,7 +57,93 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
-private fun loadSmsBitmapFromRes(context: android.content.Context, resId: Int): Bitmap? {
+internal const val DEFAULT_SMS_APP_ICON_KEY = "custom_5"
+
+internal data class LauncherIconOption(
+    val key: String,
+    val label: String,
+    @DrawableRes val previewRes: Int
+)
+
+private val SMS_ICON_ALIAS_SUFFIXES = linkedMapOf(
+    "custom_5" to "_Custom5",
+    "custom_4" to "_Custom4",
+    "custom_3" to "_Custom3",
+    "custom_2" to "_Custom2",
+    "custom_1" to "_Custom1"
+)
+
+internal fun normalizeSmsAppIconKey(iconKey: String?): String =
+    if (iconKey != null && iconKey in SMS_ICON_ALIAS_SUFFIXES) iconKey else DEFAULT_SMS_APP_ICON_KEY
+
+internal fun getSmsAppIconDisplayName(iconKey: String?): String = when (normalizeSmsAppIconKey(iconKey)) {
+    "custom_4" -> "Jellyfish Glass"
+    "custom_3" -> "Liquid Frost"
+    "custom_2" -> "Obsidian 3D"
+    "custom_1" -> "Emerald 3D"
+    else -> "Plush Blue"
+}
+
+internal fun buildSmsIcons(): List<LauncherIconOption> = listOf(
+    LauncherIconOption("custom_5", "Plush Blue", R.drawable.ic_sms_custom_5),
+    LauncherIconOption("custom_4", "Jellyfish Glass", R.drawable.ic_sms_custom_4),
+    LauncherIconOption("custom_3", "Liquid Frost", R.drawable.ic_sms_custom_3),
+    LauncherIconOption("custom_2", "Obsidian 3D", R.drawable.ic_sms_custom_2),
+    LauncherIconOption("custom_1", "Emerald 3D", R.drawable.ic_sms_custom_1)
+)
+
+internal fun syncLauncherAliasComponents(
+    context: Context,
+    allAliasComponentNames: List<String>,
+    targetAliasComponentName: String,
+    enabled: Boolean
+) {
+    val pm = context.packageManager
+    for (aliasComponentStr in allAliasComponentNames) {
+        try {
+            val shouldEnable = enabled && (aliasComponentStr == targetAliasComponentName)
+            val newState = if (shouldEnable) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            val componentName = ComponentName(context.packageName, aliasComponentStr)
+            if (pm.getComponentEnabledSetting(componentName) != newState) {
+                pm.setComponentEnabledSetting(componentName, newState, PackageManager.DONT_KILL_APP)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+}
+
+internal fun updateSmsLauncherAliasFull(
+    context: Context,
+    enabled: Boolean,
+    appName: String,
+    iconKey: String
+) {
+    val nameKeyMap = mapOf(
+        "Ever SMS" to "EverSms",
+        "Ever Messages" to "EverMessages",
+        "SMS" to "Sms",
+        "Messages" to "Messages",
+        "Chats" to "Chats"
+    )
+    val normalizedIconKey = normalizeSmsAppIconKey(iconKey)
+    val nameSuffix = nameKeyMap[appName] ?: "EverSms"
+    val iconSuffix = SMS_ICON_ALIAS_SUFFIXES[normalizedIconKey] ?: "_Custom5"
+    val targetAlias = "${context.packageName}.SmsLauncherAlias${nameSuffix}${iconSuffix}"
+
+    val allCandidates = nameKeyMap.values.flatMap { curNameSuffix ->
+        SMS_ICON_ALIAS_SUFFIXES.values.map { curIconSuffix ->
+            "${context.packageName}.SmsLauncherAlias${curNameSuffix}${curIconSuffix}"
+        }
+    }
+    syncLauncherAliasComponents(context, allCandidates, targetAlias, enabled)
+}
+
+internal fun loadLauncherBitmapFromRes(context: Context, resId: Int): Bitmap? {
     if (resId == 0) return null
     return try {
         val drawable = context.resources.getDrawable(resId, context.theme)
@@ -52,159 +158,41 @@ private fun loadSmsBitmapFromRes(context: android.content.Context, resId: Int): 
             }
             else -> drawable.toBitmap(192, 192)
         }
-    } catch (_: Exception) { null }
-}
-
-data class SmsAppIconEntry(
-    val key: String,
-    val label: String,
-    @DrawableRes val previewRes: Int
-)
-
-private val SMS_ICON_ALIAS_SUFFIXES = linkedMapOf(
-    "default" to "",
-    "google" to "_Google",
-    "nothing" to "_Nothing",
-    "lineageos" to "_LineageOS",
-    "windows_phone" to "_WindowsPhone",
-    "bubble_blue" to "_BubbleBlue",
-    "purple" to "_Purple",
-    "amoled" to "_Amoled",
-    "coral" to "_Coral",
-    "neon_green" to "_NeonGreen",
-    "yellow" to "_Yellow",
-    "custom_5" to "_Custom5",
-    "custom_4" to "_Custom4",
-    "custom_3" to "_Custom3",
-    "custom_2" to "_Custom2",
-    "custom_1" to "_Custom1"
-)
-
-internal fun getSmsAppIconDisplayName(iconKey: String, isFdroidOrPlay: Boolean = false): String = when (iconKey) {
-    "google" -> if (isFdroidOrPlay) "Ggl" else "Google"
-    "nothing" -> "NOTHING"
-    "lineageos" -> if (isFdroidOrPlay) "Line" else "LineageOS"
-    "windows_phone" -> "Windows Phone"
-    "bubble_blue" -> "Bubble Blue"
-    "purple" -> "Purple Velvet"
-    "amoled" -> if (isFdroidOrPlay) "Black" else "GrapheneOS"
-    "coral" -> "Coral Sunset"
-    "neon_green" -> "Neon Mint"
-    "yellow" -> "Yellow"
-    "custom_5" -> "Plush Blue"
-    "custom_4" -> "Jellyfish Glass"
-    "custom_3" -> "Liquid Frost"
-    "custom_2" -> "Obsidian 3D"
-    "custom_1" -> "Emerald 3D"
-    else -> "Default"
-}
-
-internal fun buildSmsIcons(context: android.content.Context) = listOf(
-    SmsAppIconEntry("default", "Default", context.resources.getIdentifier("ic_launcher_sms", "mipmap", context.packageName)),
-    SmsAppIconEntry("google", "Google", context.resources.getIdentifier("ic_launcher_sms_google", "mipmap", context.packageName)),
-    SmsAppIconEntry("nothing", "NOTHING", context.resources.getIdentifier("ic_launcher_sms_nothing", "mipmap", context.packageName)),
-    SmsAppIconEntry("lineageos", "LineageOS", context.resources.getIdentifier("ic_launcher_sms_lineageos", "mipmap", context.packageName)),
-    SmsAppIconEntry("windows_phone", "Windows Phone", context.resources.getIdentifier("ic_launcher_sms_windows_phone", "mipmap", context.packageName)),
-    SmsAppIconEntry("bubble_blue", "Bubble Blue", context.resources.getIdentifier("ic_launcher_sms_bubble_blue", "mipmap", context.packageName)),
-    SmsAppIconEntry("purple", "Purple Velvet", context.resources.getIdentifier("ic_launcher_sms_purple", "mipmap", context.packageName)),
-    SmsAppIconEntry("amoled", "GrapheneOS", context.resources.getIdentifier("ic_launcher_sms_amoled", "mipmap", context.packageName)),
-    SmsAppIconEntry("coral", "Coral Sunset", context.resources.getIdentifier("ic_launcher_sms_coral", "mipmap", context.packageName)),
-    SmsAppIconEntry("neon_green", "Neon Mint", context.resources.getIdentifier("ic_launcher_sms_neon_green", "mipmap", context.packageName)),
-    SmsAppIconEntry("yellow", "Yellow", context.resources.getIdentifier("ic_launcher_sms_yellow", "mipmap", context.packageName)),
-    SmsAppIconEntry("custom_5", "Plush Blue", R.drawable.ic_sms_custom_5),
-    SmsAppIconEntry("custom_4", "Jellyfish Glass", R.drawable.ic_sms_custom_4),
-    SmsAppIconEntry("custom_3", "Liquid Frost", R.drawable.ic_sms_custom_3),
-    SmsAppIconEntry("custom_2", "Obsidian 3D", R.drawable.ic_sms_custom_2),
-    SmsAppIconEntry("custom_1", "Emerald 3D", R.drawable.ic_sms_custom_1)
-)
-
-internal fun updateSmsLauncherAliasFull(
-    context: android.content.Context,
-    enabled: Boolean,
-    appName: String,
-    iconKey: String
-) {
-    val pm = context.packageManager
-    val nameKeyMap = mapOf(
-        "Ever SMS" to "EverSms",
-        "Ever Messages" to "EverMessages",
-        "SMS" to "Sms",
-        "Messages" to "Messages",
-        "Chats" to "Chats"
-    )
-    val appNames = listOf("Ever SMS", "Ever Messages", "SMS", "Messages", "Chats")
-
-    val nameSuffix = nameKeyMap[appName] ?: "EverSms"
-    val iconSuffix = SMS_ICON_ALIAS_SUFFIXES[iconKey] ?: ""
-    val targetAlias = "${context.packageName}.SmsLauncherAlias${nameSuffix}${iconSuffix}"
-
-    // Disable legacy alias
-    val oldAlias = "${context.packageName}.SmsLauncherAlias"
-    try {
-        pm.setComponentEnabledSetting(
-            ComponentName(context.packageName, oldAlias),
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP
-        )
-    } catch (_: Exception) {}
-
-    // Update all combinations
-    for (name in appNames) {
-        val curNameSuffix = nameKeyMap[name] ?: "EverSms"
-        for ((_, curIconSuffix) in SMS_ICON_ALIAS_SUFFIXES) {
-            val aliasComponentStr = "${context.packageName}.SmsLauncherAlias${curNameSuffix}${curIconSuffix}"
-            try {
-                val shouldEnable = enabled && (aliasComponentStr == targetAlias)
-                val newState = if (shouldEnable) {
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                } else {
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                }
-                val current = pm.getComponentEnabledSetting(ComponentName(context.packageName, aliasComponentStr))
-                if (current != newState) {
-                    pm.setComponentEnabledSetting(
-                        ComponentName(context.packageName, aliasComponentStr),
-                        newState,
-                        PackageManager.DONT_KILL_APP
-                    )
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+    } catch (_: Exception) {
+        null
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Destination<RootGraph>(style = SettingsTransitionStyle::class)
 @Composable
-fun SmsAppIconScreen(navigator: DestinationsNavigator) {
+internal fun LauncherIconGridScreen(
+    title: String,
+    icons: List<LauncherIconOption>,
+    selectedKey: String,
+    onBackClick: () -> Unit,
+    onSelectIcon: (LauncherIconOption) -> Unit
+) {
     val context = LocalContext.current
-    val prefs = koinInject<PreferenceManager>()
-    val settingsVer by prefs.settingsChanged.collectAsState()
-
-    val icons = remember { buildSmsIcons(context) }
-    var selectedKey by remember(settingsVer) {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, "default") ?: "default")
-    }
-
-    val iconBitmaps = remember {
+    val iconBitmaps = remember(icons) {
         icons.associate { entry ->
-            entry.key to loadSmsBitmapFromRes(context, entry.previewRes)?.asImageBitmap()
+            entry.key to loadLauncherBitmapFromRes(context, entry.previewRes)?.asImageBitmap()
         }
     }
 
-    com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
+    RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             SettingsPillTopAppBar(
-                title = "SMS App Icon",
-                onBackClick = { navigator.navigateUp() }
+                title = title,
+                onBackClick = onBackClick
             )
         }
     ) { padding ->
-        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
+        val navBarBottom = maxOf(
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            padding.calculateBottomPadding()
+        )
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier
@@ -223,13 +211,7 @@ fun SmsAppIconScreen(navigator: DestinationsNavigator) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable {
-                            selectedKey = entry.key
-                            prefs.setString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, entry.key)
-                            val smsLauncherIconEnabled = prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, true)
-                            val smsAppName = prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
-                            updateSmsLauncherAliasFull(context, smsLauncherIconEnabled, smsAppName, entry.key)
-                        }
+                        .clickable { onSelectIcon(entry) }
                         .padding(8.dp)
                 ) {
                     Box(
@@ -239,8 +221,15 @@ fun SmsAppIconScreen(navigator: DestinationsNavigator) {
                             .clip(RoundedCornerShape(20.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .then(
-                                if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
-                                else Modifier
+                                if (isSelected) {
+                                    Modifier.border(
+                                        3.dp,
+                                        MaterialTheme.colorScheme.primary,
+                                        RoundedCornerShape(20.dp)
+                                    )
+                                } else {
+                                    Modifier
+                                }
                             )
                     ) {
                         if (bitmap != null) {
@@ -260,12 +249,49 @@ fun SmsAppIconScreen(navigator: DestinationsNavigator) {
                         text = entry.label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                         textAlign = TextAlign.Center
                     )
                 }
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Destination<RootGraph>(style = SettingsTransitionStyle::class)
+@Composable
+fun SmsAppIconScreen(navigator: DestinationsNavigator) {
+    val context = LocalContext.current
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVer by prefs.settingsChanged.collectAsState()
+
+    val icons = remember { buildSmsIcons() }
+    var selectedKey by remember(settingsVer) {
+        mutableStateOf(
+            normalizeSmsAppIconKey(
+                prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, DEFAULT_SMS_APP_ICON_KEY)
+            )
+        )
+    }
+
+    LauncherIconGridScreen(
+        title = "SMS App Icon",
+        icons = icons,
+        selectedKey = selectedKey,
+        onBackClick = { navigator.navigateUp() },
+        onSelectIcon = { entry ->
+            selectedKey = entry.key
+            prefs.setString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, entry.key)
+            val smsLauncherIconEnabled =
+                prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, true)
+            val smsAppName =
+                prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
+            updateSmsLauncherAliasFull(context, smsLauncherIconEnabled, smsAppName, entry.key)
+        }
+    )
 }

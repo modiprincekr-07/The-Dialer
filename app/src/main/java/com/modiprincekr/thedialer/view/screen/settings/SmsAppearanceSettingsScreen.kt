@@ -90,7 +90,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.modal.`interface`.IContactsRepository
@@ -206,7 +205,7 @@ fun SmsAppearanceSettingsScreen(
         prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
     }
     val smsAppIcon = remember(settingsVer) {
-        prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, "default") ?: "default"
+        normalizeSmsAppIconKey(prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, DEFAULT_SMS_APP_ICON_KEY))
     }
 
     var showAppNameDialog by remember { mutableStateOf(false) }
@@ -573,8 +572,12 @@ fun SmsAppearanceSettingsScreen(
                                         checked = smsLauncherIconEnabled,
                                         modifier = Modifier.settingsSearchHighlight("sms_app_icon_drawer", highlightedKey) { highlightedKey = null },
                                         onCheckedChange = { enabled ->
+                                            val normalizedIcon = normalizeSmsAppIconKey(smsAppIcon)
+                                            if (enabled && prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, null) != normalizedIcon) {
+                                                prefs.setString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, normalizedIcon)
+                                            }
                                             prefs.setBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, enabled)
-                                            updateSmsLauncherAliasFull(context, enabled, smsAppName, smsAppIcon)
+                                            updateSmsLauncherAliasFull(context, enabled, smsAppName, normalizedIcon)
                                         }
                                     )
                                     AnimatedVisibility(
@@ -596,7 +599,7 @@ fun SmsAppearanceSettingsScreen(
                                             )
                                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                                            val smsAppIconLabel = getSmsAppIconDisplayName(smsAppIcon, AppFeatures.isFdroidOrPlay)
+                                            val smsAppIconLabel = getSmsAppIconDisplayName(smsAppIcon)
                                             RivoListItem(
                                                 headline = "App icon",
                                                 supporting = smsAppIconLabel,

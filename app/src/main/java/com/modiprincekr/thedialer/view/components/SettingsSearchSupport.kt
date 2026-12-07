@@ -131,6 +131,7 @@ import com.ramcosta.composedestinations.generated.destinations.BiometricScreenDe
 import com.ramcosta.composedestinations.generated.destinations.CallLogsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallerUIScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ContactsAppIconScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CustomFontScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.IconShapesScreenDestination
@@ -159,6 +160,7 @@ import com.ramcosta.composedestinations.generated.destinations.VolumeDndScreenDe
 import com.ramcosta.composedestinations.generated.destinations.PcConnectScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.PcSyncSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NotificationsSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SmsAppIconScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsAppearanceSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsArchiveSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsChatCustomizationScreenDestination
@@ -460,6 +462,7 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("App Icon (Change)", "Choose a custom launcher icon", "app_icon_link", Icons.Outlined.Palette, GsColorRed) { it.navigate(InterfaceScreenDestination(highlightKey = "app_icon_link")) },
         GlobalSettingsSearchEntry("App Name (Change)", "Change the name shown for the app", "app_name_link", Icons.Outlined.Badge, GsColorTeal) { it.navigate(InterfaceScreenDestination(highlightKey = "app_name_link")) },
         GlobalSettingsSearchEntry("Contacts app icon in App Drawer", "Add dedicated Contacts icon, custom name & launcher icon in App Drawer", "contacts_app_icon", Icons.Outlined.Contacts, GsColorBlue) { it.navigate(ContactInfoSettingsScreenDestination(highlightKey = "contacts_app_icon")) },
+        GlobalSettingsSearchEntry("Contacts App Icon", "Contacts: Choose Liquid Gold, Liquid Silver, Obsidian Chrome, Cobalt 3D, Reflective Chrome, Frosted Sky or Monochrome 3D", "contacts_app_icon_picker", Icons.Outlined.Palette, GsColorPurple) { it.navigate(ContactsAppIconScreenDestination) },
         GlobalSettingsSearchEntry("Show call logs in the dialpad search list", "UI Elements: Show recent call logs in the search list when nothing is typed or searched", "show_call_logs_in_dialpad_search_list", Icons.Outlined.History, GsColorTeal) { it.navigate(DialpadSettingsScreenDestination(highlightKey = "show_call_logs_in_dialpad_search_list")) },
         GlobalSettingsSearchEntry("Show numbers in call logs", "UI Elements: Show phone numbers below contact names in call logs", "show_numbers_in_call_logs", Icons.Outlined.Numbers, GsColorBlue) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "show_numbers_in_call_logs")) },
         GlobalSettingsSearchEntry("Show WhatsApp calls", "UI Elements: Display incoming, missed, and outgoing WhatsApp calls in call logs", "show_whatsapp_calls", Icons.Outlined.Call, GsColorGreen) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "show_whatsapp_calls")) },
@@ -532,6 +535,7 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Prevent Screenshots in SMS", "SMS: Block screen captures and screen recording in SMS", "sms_prevent_screenshots", Icons.Outlined.Security, GsColorRed) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_prevent_screenshots")) },
         GlobalSettingsSearchEntry("Floating SMS", "SMS: Float bubble on incoming messages to chat without leaving apps", "sms_floating_bubble", Icons.Outlined.SpeakerNotes, GsColorBlue) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_floating_bubble")) },
         GlobalSettingsSearchEntry("SMS App Icon in App Drawer", "SMS: Show dedicated icon in app drawer to launch SMS directly", "sms_app_icon_drawer", Icons.Outlined.Apps, GsColorIndigo) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_app_icon_drawer")) },
+        GlobalSettingsSearchEntry("SMS App Icon", "SMS: Choose Plush Blue, Jellyfish Glass, Liquid Frost, Obsidian 3D or Emerald 3D", "sms_app_icon_picker", Icons.Outlined.Palette, GsColorPurple) { it.navigate(SmsAppIconScreenDestination) },
         GlobalSettingsSearchEntry("SMS App Name", "SMS: Customize launcher name for the dedicated SMS shortcut", "sms_app_name", Icons.Outlined.Badge, GsColorTeal) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_app_name")) },
         GlobalSettingsSearchEntry("SMS Archive Settings", "SMS: Keep chats archived on notification and 3-dot menu indicator", "sms_archive_settings", Icons.Outlined.Archive, GsColorPurple) { it.navigate(SmsArchiveSettingsScreenDestination) },
         GlobalSettingsSearchEntry("Delay Sending SMS", "SMS: Delay outgoing messages for a few seconds to allow cancelling", "sms_send_delay", Icons.Outlined.Timer, GsColorAmber) { it.navigate(SmsSendingReceivingSettingsScreenDestination(highlightKey = "sms_send_delay")) },

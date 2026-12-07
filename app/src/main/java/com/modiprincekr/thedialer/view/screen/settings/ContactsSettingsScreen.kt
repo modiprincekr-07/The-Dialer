@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.*
@@ -31,6 +30,7 @@ import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.generated.destinations.ContactsAppIconScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.PfpShapeChooserScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
@@ -55,7 +55,6 @@ fun ContactsSettingsScreen(
 
     var showContactsToDisplayDialog by remember { mutableStateOf(false) }
     var showAppNameDialog by remember { mutableStateOf(false) }
-    var showAppIconDialog by remember { mutableStateOf(false) }
 
     var contactsLauncherIconEnabled by remember(settingsVer) {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false))
@@ -64,7 +63,14 @@ fun ContactsSettingsScreen(
         mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts")
     }
     var contactsAppIcon by remember(settingsVer) {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, "default") ?: "default")
+        mutableStateOf(
+            normalizeContactsAppIconKey(
+                prefs.getString(
+                    PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON,
+                    DEFAULT_CONTACTS_APP_ICON_KEY
+                )
+            )
+        )
     }
 
     val contactsPfpShape = remember(settingsVer) {
@@ -110,53 +116,6 @@ fun ContactsSettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAppNameDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (showAppIconDialog) {
-        val iconOptions = listOf("default", "phone", "google", "nothing", "lineageos")
-        AlertDialog(
-            onDismissRequest = { showAppIconDialog = false },
-            title = { Text("Contacts App Icon", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    iconOptions.forEach { key ->
-                        val label = when (key) {
-                            "phone" -> "Phone"
-                            "google" -> if (AppFeatures.isFdroidOrPlay) "Ggl" else "Google"
-                            "nothing" -> "NOTHING"
-                            "lineageos" -> "LineageOS Contacts"
-                            else -> "Default"
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (contactsAppIcon == key) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    contactsAppIcon = key
-                                    prefs.setString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, key)
-                                    updateContactsLauncherAlias(context, contactsLauncherIconEnabled, contactsAppName, key)
-                                    showAppIconDialog = false
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(selected = contactsAppIcon == key, onClick = null)
-                                Spacer(Modifier.width(12.dp))
-                                Text(label, style = MaterialTheme.typography.bodyLarge)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAppIconDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -291,9 +250,14 @@ fun ContactsSettingsScreen(
                             iconContainerColor = ColorIndigo,
                             checked = contactsLauncherIconEnabled,
                             onCheckedChange = { enabled ->
+                                val normalizedIcon = normalizeContactsAppIconKey(contactsAppIcon)
+                                contactsAppIcon = normalizedIcon
+                                if (enabled && prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, null) != normalizedIcon) {
+                                    prefs.setString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, normalizedIcon)
+                                }
                                 contactsLauncherIconEnabled = enabled
                                 prefs.setBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, enabled)
-                                updateContactsLauncherAlias(context, enabled, contactsAppName, contactsAppIcon)
+                                updateContactsLauncherAlias(context, enabled, contactsAppName, normalizedIcon)
                             }
                         )
                     }
@@ -313,13 +277,7 @@ fun ContactsSettingsScreen(
                             }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        val contactsAppIconLabel = when (contactsAppIcon) {
-                            "phone" -> "Phone"
-                            "google" -> if (AppFeatures.isFdroidOrPlay) "Ggl" else "Google"
-                            "nothing" -> "NOTHING"
-                            "lineageos" -> "LineageOS Contacts"
-                            else -> "Default"
-                        }
+                        val contactsAppIconLabel = getContactsAppIconDisplayName(contactsAppIcon)
                         RivoListItem(
                             headline = "App icon",
                             supporting = contactsAppIconLabel,
@@ -329,7 +287,7 @@ fun ContactsSettingsScreen(
                             modifier = if (!contactsLauncherIconEnabled) Modifier.alpha(0.4f) else Modifier,
                             onClick = {
                                 if (contactsLauncherIconEnabled) {
-                                    showAppIconDialog = true
+                                    navigator.navigate(ContactsAppIconScreenDestination)
                                 }
                             }
                         )
