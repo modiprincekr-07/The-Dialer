@@ -203,18 +203,19 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
     val isSettingsRunning = currentRoute.contains("settings", ignoreCase = true) || SettingsClickTracker.isSettingsOpening
     val isSearchRunning = currentRoute.contains("search", ignoreCase = true) || SettingsClickTracker.isSearchOpening
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val eyeOsTitle = remember(currentRoute, isEyeOsGlass) {
+    val eyeOsTitleKey = remember(currentRoute, isEyeOsGlass) {
         if (!isEyeOsGlass) null
         else when {
-            currentRoute.startsWith("recent_screen", ignoreCase = true) -> tr("Recents")
-            currentRoute.startsWith("contact_screen", ignoreCase = true) -> tr("Contacts")
-            currentRoute.startsWith("favorites_screen", ignoreCase = true) -> tr("Favourites")
-            currentRoute.startsWith("groups_screen", ignoreCase = true) -> tr("Groups")
-            currentRoute.startsWith("recordings_screen", ignoreCase = true) -> tr("Recordings")
-            currentRoute.startsWith("notes_screen", ignoreCase = true) -> tr("Notes")
+            currentRoute.startsWith("recent_screen", ignoreCase = true) -> "Recents"
+            currentRoute.startsWith("contact_screen", ignoreCase = true) -> "Contacts"
+            currentRoute.startsWith("favorites_screen", ignoreCase = true) -> "Favourites"
+            currentRoute.startsWith("groups_screen", ignoreCase = true) -> "Groups"
+            currentRoute.startsWith("recordings_screen", ignoreCase = true) -> "Recordings"
+            currentRoute.startsWith("notes_screen", ignoreCase = true) -> "Notes"
             else -> null
         }
     }
+    val eyeOsTitle = if (eyeOsTitleKey != null) tr(eyeOsTitleKey) else null
 
     var prevRoute by remember { mutableStateOf(currentRoute) }
     LaunchedEffect(currentRoute) {
