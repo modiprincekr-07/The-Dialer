@@ -398,7 +398,6 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
     }
 
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val eyeOsPalette = rememberEyeOsGlassPalette()
     val hasCustomRecentsBg = dialpadBgType == "wallpaper"
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas(hasCustomBackground = hasCustomRecentsBg)) {
     Scaffold(
@@ -986,6 +985,8 @@ fun CallLogFullContent(
     val prefs = koinInject<com.modiprincekr.thedialer.controller.util.PreferenceManager>()
     val settingsVersion by prefs.settingsChanged.collectAsState()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val eyeOsPalette = rememberEyeOsGlassPalette()
 
     if (isGranted) {
         val viewModel: CallLogViewModel = koinActivityViewModel()
