@@ -573,12 +573,12 @@ fun IconShapesScreen(
                 }
             }
 
-            // Dialpad & PFP Shapes shortcut card
+            // Dialpad shortcut card
             item(span = { GridItemSpan(3) }) {
                 RivoAnimatedSection(delayMs = 28L) {
                     Column {
                         Text(
-                            "Dialpad & PFP Shapes",
+                            "Dialpad",
                             style = MaterialTheme.typography.labelLarge,
                             color = rivoHeadingColor(),
                             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
@@ -591,22 +591,6 @@ fun IconShapesScreen(
                                 iconContainerColor = Color(0xFF9C27B0),
                                 trailingIcon = Icons.Default.ChevronRight,
                                 onClick = { navigator.navigate(DialpadCustomizationScreenDestination) }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                            )
-                            RivoListItem(
-                                headline = "PFP Shapes",
-                                supporting = "Customize profile picture shapes and rotation across the app",
-                                leadingIcon = Icons.Outlined.AccountCircle,
-                                iconContainerColor = Color(0xFF009688),
-                                trailingIcon = Icons.Default.ChevronRight,
-                                onClick = {
-                                    navigator.navigate(
-                                        com.ramcosta.composedestinations.generated.destinations.PfpShapesSettingsScreenDestination()
-                                    )
-                                }
                             )
                         }
                     }

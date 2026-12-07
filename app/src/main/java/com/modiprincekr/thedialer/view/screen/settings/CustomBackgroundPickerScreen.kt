@@ -2160,29 +2160,6 @@ fun CustomBackgroundPickerScreen(
                                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                                     )
                                 }
-
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-
-                                // Feature 4: PFP Shape Chooser
-                                RivoListItem(
-                                    headline = "PFP Shape",
-                                    supporting = com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.getDisplayLabel(pfpShape),
-                                    leadingIcon = if (pfpShape.contains("square")) Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
-                                    iconContainerColor = Color(0xFF673AB7),
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    onClick = {
-                                        navigator.navigate(
-                                            com.ramcosta.composedestinations.generated.destinations.PfpShapeChooserScreenDestination(
-                                                title = "PFP Shape",
-                                                shapePrefKey = "${prefix}_custom_pfp_shape",
-                                                animatePrefKey = "${prefix}_custom_pfp_shape_animate"
-                                            )
-                                        )
-                                    }
-                                )
                             }
                         }
                     }

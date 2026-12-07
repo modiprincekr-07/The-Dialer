@@ -19,13 +19,11 @@ import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
-import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ActionButtonsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CustomBackgroundPickerScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.PfpShapeChooserScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -55,9 +53,6 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
     }
     var showPhoneNumber by remember {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_ONGOING_SHOW_PHONE_NUMBER, true))
-    }
-    var ongoingPfpShape by remember(settingsVersion) {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE, "circle") ?: "circle")
     }
 
     val bgLabel = when (ongoingBgType) {
@@ -172,27 +167,6 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                         prefs.setBoolean(PreferenceManager.KEY_ONGOING_SHOW_CONTACT_PFP, it)
                                     },
                                     modifier = Modifier.settingsSearchHighlight("ongoing_show_contact_pfp", highlightedKey) { highlightedKey = null }
-                                )
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-                                RivoListItem(
-                                    headline = "PFP Shape",
-                                    supporting = PfpShapeRegistry.getDisplayLabel(ongoingPfpShape),
-                                    leadingIcon = if (ongoingPfpShape.contains("square")) Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
-                                    iconContainerColor = Color(0xFF9C27B0),
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("ongoing_pfp_shape", highlightedKey) { highlightedKey = null },
-                                    onClick = {
-                                        navigator.navigate(
-                                            PfpShapeChooserScreenDestination(
-                                                title = "Ongoing Call PFP Shape",
-                                                shapePrefKey = PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE,
-                                                animatePrefKey = PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE
-                                            )
-                                        )
-                                    }
                                 )
                                 HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 16.dp),

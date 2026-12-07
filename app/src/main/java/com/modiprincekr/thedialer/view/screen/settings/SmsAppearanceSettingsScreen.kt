@@ -47,7 +47,6 @@ import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Badge
-import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
@@ -103,12 +102,10 @@ import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.components.SmsCategoriesDialog
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
-import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.CreateSmsCategoryScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.PfpShapeChooserScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsAppIconScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.Dispatchers
@@ -148,9 +145,6 @@ fun SmsAppearanceSettingsScreen(
     }
     val showAvatar = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_AVATAR, true)
-    }
-    val smsPfpShape = remember(settingsVer) {
-        prefs.getString(PreferenceManager.KEY_SMS_PFP_SHAPE, "circle") ?: "circle"
     }
     val showStt = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_STT, true)
@@ -322,25 +316,6 @@ fun SmsAppearanceSettingsScreen(
                                         checked = showAvatar,
                                         modifier = Modifier.settingsSearchHighlight("sms_show_avatar", highlightedKey) { highlightedKey = null },
                                         onCheckedChange = { prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_AVATAR, it) }
-                                    )
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                                    RivoListItem(
-                                        headline = "PFP Shape",
-                                        supporting = PfpShapeRegistry.getDisplayLabel(smsPfpShape),
-                                        leadingIcon = if (smsPfpShape.contains("square")) Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
-                                        iconContainerColor = ColorPurple,
-                                        trailingIcon = Icons.Default.ChevronRight,
-                                        modifier = Modifier.settingsSearchHighlight("sms_pfp_shape", highlightedKey) { highlightedKey = null },
-                                        onClick = {
-                                            navigator.navigate(
-                                                PfpShapeChooserScreenDestination(
-                                                    title = "SMS PFP Shape",
-                                                    shapePrefKey = PreferenceManager.KEY_SMS_PFP_SHAPE,
-                                                    animatePrefKey = PreferenceManager.KEY_SMS_PFP_SHAPE_ANIMATE
-                                                )
-                                            )
-                                        }
                                     )
                                 }
                             }

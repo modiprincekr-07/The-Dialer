@@ -16,10 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Badge
-import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.FilterNone
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Panorama
@@ -28,8 +26,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,8 +55,6 @@ import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
-import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
-import com.modiprincekr.thedialer.view.theme.expressive.RotatingPfpShapeContainer
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -131,13 +125,6 @@ fun ContactInfoSettingsScreen(
     var contactInfoPfpSize by remember(settingsVer) {
         mutableFloatStateOf(prefs.getContactInfoPfpSize())
     }
-    var contactInfoPfpShape by remember {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE, "circle") ?: "circle")
-    }
-    var animateShapeRotation by remember {
-        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, true))
-    }
-    var showPfpShapeDialog by remember { mutableStateOf(false) }
 
     var headerBgType by remember(settingsVer) {
         mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACT_HEADER_BG_TYPE, "none") ?: "none")
@@ -352,128 +339,6 @@ fun ContactInfoSettingsScreen(
         )
     }
 
-    if (showPfpShapeDialog) {
-        AlertDialog(
-            onDismissRequest = { showPfpShapeDialog = false },
-            title = { Text("Choose PFP Shape", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Animate Shape Rotation Toggle
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    animateShapeRotation = !animateShapeRotation
-                                    prefs.setBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, animateShapeRotation)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(
-                                    "Animate Shape Rotation",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "Smooth 360° rotating mask while contact photo stays upright",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = animateShapeRotation,
-                                onCheckedChange = {
-                                    animateShapeRotation = it
-                                    prefs.setBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, it)
-                                }
-                            )
-                        }
-                    }
-
-                    // 32 Shapes Scrollable Grid
-                    Box(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-                        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            items(PfpShapeRegistry.allShapes.size) { index ->
-                                val item = PfpShapeRegistry.allShapes[index]
-                                val isSelected = contactInfoPfpShape == item.key
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        if (isSelected) 2.dp else 1.dp,
-                                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            contactInfoPfpShape = item.key
-                                            prefs.setString(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE, item.key)
-                                            showPfpShapeDialog = false
-                                        }
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        RotatingPfpShapeContainer(
-                                            shapeKey = item.key,
-                                            shape = item.shape,
-                                            animateRotation = animateShapeRotation && isSelected,
-                                            modifier = Modifier.size(42.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.70f)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.Person,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                            }
-                                        }
-
-                                        Text(
-                                            text = item.label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showPfpShapeDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
     com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -594,29 +459,6 @@ fun ContactInfoSettingsScreen(
                             )
                         }
 
-                        CardDivider()
-
-                        // PFP Shape Chooser
-                        RivoListItem(
-                            headline = "PFP Shape",
-                            supporting = PfpShapeRegistry.getShapeItem(contactInfoPfpShape).label,
-                            leadingIcon = if (contactInfoPfpShape == "square") Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
-                            iconContainerColor = Color(0xFF673AB7),
-                            trailingIcon = Icons.Default.ChevronRight,
-                            onClick = { showPfpShapeDialog = true }
-                        )
-                        CardDivider()
-                        RivoSwitchListItem(
-                            headline = "Animate Shape Rotation",
-                            supporting = "Continuously rotate outer shape while photo remains upright",
-                            leadingIcon = Icons.Default.RotateRight,
-                            iconContainerColor = Color(0xFF3F51B5),
-                            checked = animateShapeRotation,
-                            onCheckedChange = {
-                                animateShapeRotation = it
-                                prefs.setBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, it)
-                            }
-                        )
                         CardDivider()
                         val isCustomBgOn = infoBgType != "none"
                         val headerBgLabel = when {

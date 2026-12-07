@@ -11,8 +11,6 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,7 +48,6 @@ import com.modiprincekr.thedialer.view.components.FloatingColorPickerDialog
 import com.modiprincekr.thedialer.view.components.MaterialYouColorPaletteRow
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
-import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -184,7 +181,7 @@ fun SmsChatCustomizationScreen(
                             outgoingColorInt = null
                             incomingColorInt = null
                             textSizeSp = PreferenceManager.DEFAULT_SMS_CHAT_TEXT_SIZE
-                            pfpShapeKey = prefs.getSelectedPfpShape()
+                            pfpShapeKey = SmsChatCustomizationManager.getPfpShape(prefs, effectiveAddress)
                             isTranslucentBars = false
                             isTranslucentBubbles = false
                             isLgMaster = false
@@ -523,99 +520,6 @@ fun SmsChatCustomizationScreen(
                         Text("12 sp (Small)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("16 sp (Default)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("26 sp (Large)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-
-            // ── Section 4: Animated PFP Shapes ────────────────────────────────────
-            CustomizationSectionHeader(
-                title = "Animated Contact PFP Shapes",
-                icon = Icons.Outlined.Animation
-            )
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Choose from 32 animated shapes:",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        TextButton(
-                            onClick = {
-                                pfpShapeKey = prefs.getSelectedPfpShape()
-                                SmsChatCustomizationManager.setPfpShape(prefs, effectiveAddress, null)
-                                Toast.makeText(context, "PFP shape reset", Toast.LENGTH_SHORT).show()
-                            }
-                        ) {
-                            Text("Reset", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-
-                    // PFP Shapes Horizontal Flow / List
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(PfpShapeRegistry.allShapes) { shapeItem ->
-                            val isSelected = pfpShapeKey == shapeItem.key
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        pfpShapeKey = shapeItem.key
-                                        SmsChatCustomizationManager.setPfpShape(prefs, effectiveAddress, shapeItem.key)
-                                    }
-                                    .padding(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                            else MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                        .border(
-                                            width = if (isSelected) 2.dp else 1.dp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                            shape = RoundedCornerShape(12.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    ExpressiveAvatar(
-                                        name = "A",
-                                        shapeKey = shapeItem.key,
-                                        size = 38.dp,
-                                        obeySolidIcons = false
-                                    )
-                                }
-                                Text(
-                                    text = shapeItem.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                        }
                     }
                 }
             }

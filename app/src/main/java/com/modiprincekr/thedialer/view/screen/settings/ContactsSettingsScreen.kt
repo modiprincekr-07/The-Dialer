@@ -7,11 +7,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Contacts
-import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,12 +24,10 @@ import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.*
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
-import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ContactsAppIconScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.PfpShapeChooserScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
@@ -71,10 +67,6 @@ fun ContactsSettingsScreen(
                 )
             )
         )
-    }
-
-    val contactsPfpShape = remember(settingsVer) {
-        prefs.getString(PreferenceManager.KEY_CONTACTS_PFP_SHAPE, "circle") ?: "circle"
     }
 
     if (showAppNameDialog) {
@@ -190,36 +182,6 @@ fun ContactsSettingsScreen(
                             trailingIcon = Icons.Default.ChevronRight,
                             modifier = Modifier.settingsSearchHighlight("contacts_to_display", highlightedKey) { highlightedKey = null },
                             onClick = { showContactsToDisplayDialog = true }
-                        )
-                    }
-                }
-            }
-
-            RivoAnimatedSection(delayMs = 20L) {
-                Column {
-                    Text(
-                        "Profile Picture",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = rivoHeadingColor(),
-                        modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
-                    )
-                    RivoExpressiveCard {
-                        RivoListItem(
-                            headline = "PFP Shape",
-                            supporting = PfpShapeRegistry.getDisplayLabel(contactsPfpShape),
-                            leadingIcon = if (contactsPfpShape.contains("square")) Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
-                            iconContainerColor = ColorPurple,
-                            trailingIcon = Icons.Default.ChevronRight,
-                            modifier = Modifier.settingsSearchHighlight("contacts_pfp_shape", highlightedKey) { highlightedKey = null },
-                            onClick = {
-                                navigator.navigate(
-                                    PfpShapeChooserScreenDestination(
-                                        title = "Contacts PFP Shape",
-                                        shapePrefKey = PreferenceManager.KEY_CONTACTS_PFP_SHAPE,
-                                        animatePrefKey = PreferenceManager.KEY_CONTACTS_PFP_SHAPE_ANIMATE
-                                    )
-                                )
-                            }
                         )
                     }
                 }

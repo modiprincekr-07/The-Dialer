@@ -3197,7 +3197,7 @@ fun ContactDetailsScreen(
                                 RivoExpressiveCard(containerColor = cardBg) {
                                     RivoListItem(
                                         headline = "Contact Info Settings",
-                                        supporting = "Customize contact display, profile picture size, shape, and element order",
+                                        supporting = "Customize contact display, profile picture size, and element order",
                                         leadingIcon = Icons.Default.Settings,
                                         iconContainerColor = Color(0xFF673AB7),
                                         trailingIcon = Icons.Default.ChevronRight,

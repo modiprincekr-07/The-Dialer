@@ -7,8 +7,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lens
@@ -32,12 +30,10 @@ import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
-import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.DialpadCustomizationScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.PfpShapeChooserScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SpeedDialScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.UssdCodesScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -56,15 +52,11 @@ fun DialpadSettingsScreen(
     highlightKey: String? = null
 ) {
     val prefs = koinInject<PreferenceManager>()
-    val settingsState by prefs.settingsChanged.collectAsState()
     var highlightedKey by remember { mutableStateOf(highlightKey) }
 
     var dialpadMemory by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_DIALPAD_MEMORY, true)) }
     var showCallLogsInDialpadSearchList by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_CALL_LOGS_IN_DIALPAD_SEARCH_LIST, true)) }
     var openDialpadDefault by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_OPEN_DIALPAD_DEFAULT, false)) }
-    var dialpadPfpShape by remember(settingsState) {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_DIALPAD_PFP_SHAPE, "circle") ?: "circle")
-    }
 
     RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
@@ -101,36 +93,6 @@ fun DialpadSettingsScreen(
                             trailingIcon = Icons.Default.ChevronRight,
                             modifier = Modifier.settingsSearchHighlight("dialpad_customization", highlightedKey) { highlightedKey = null },
                             onClick = { navigator.navigate(DialpadCustomizationScreenDestination()) }
-                        )
-                    }
-                }
-            }
-
-            RivoAnimatedSection(delayMs = 10L) {
-                Column {
-                    Text(
-                        "Profile Picture",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = rivoHeadingColor(),
-                        modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
-                    )
-                    RivoExpressiveCard {
-                        RivoListItem(
-                            headline = "PFP Shape",
-                            supporting = PfpShapeRegistry.getDisplayLabel(dialpadPfpShape),
-                            leadingIcon = if (dialpadPfpShape.contains("square")) Icons.Outlined.CropSquare else Icons.Outlined.AccountCircle,
-                            iconContainerColor = ColorPurple,
-                            trailingIcon = Icons.Default.ChevronRight,
-                            modifier = Modifier.settingsSearchHighlight("dialpad_pfp_shape", highlightedKey) { highlightedKey = null },
-                            onClick = {
-                                navigator.navigate(
-                                    PfpShapeChooserScreenDestination(
-                                        title = "Dialpad PFP Shape",
-                                        shapePrefKey = PreferenceManager.KEY_DIALPAD_PFP_SHAPE,
-                                        animatePrefKey = PreferenceManager.KEY_DIALPAD_PFP_SHAPE_ANIMATE
-                                    )
-                                )
-                            }
                         )
                     }
                 }

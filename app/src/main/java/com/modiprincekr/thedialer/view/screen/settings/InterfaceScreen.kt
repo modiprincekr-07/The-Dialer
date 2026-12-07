@@ -2,7 +2,6 @@ package com.modiprincekr.thedialer.view.screen.settings
 
 import com.ramcosta.composedestinations.generated.destinations.CustomFontScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.IconShapesScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.PfpShapesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.PfpShapesSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BackgroundsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactsSettingsScreenDestination
@@ -2225,7 +2224,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 RivoListItem(
                                     headline = "Contacts",
-                                    supporting = "Customize contacts to display and profile picture shape",
+                                    supporting = "Customize contacts to display, swipe actions, and app drawer shortcut",
                                     leadingIcon = Icons.Outlined.Contacts,
                                     iconContainerColor = ColorTeal,
                                     trailingIcon = Icons.Default.ChevronRight,
@@ -2268,7 +2267,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 RivoListItem(
-                                    headline = "Pfp shapes",
+                                    headline = "PFP Shapes",
                                     supporting = "Customize profile picture shapes across all screens",
                                     leadingIcon = Icons.Outlined.AccountCircle,
                                     iconContainerColor = ColorPurple,
@@ -2413,18 +2412,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     checked = colorfulAvatars,
                                     modifier = Modifier.settingsSearchHighlight("colorful_avatars", highlightedKey) { highlightedKey = null },
                                     onCheckedChange = { colorfulAvatars = it; prefs.setBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, it) }
-                                )
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                val activePfpLabel = com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.getShapeItem(prefs.getSelectedPfpShape()).label
-                                RivoListItem(
-                                    headline = "PFP Shapes",
-                                    supporting = "$activePfpLabel • 32 expressive shapes per screen",
-                                    leadingIcon = Icons.Outlined.Face,
-                                    iconContainerColor = ColorOrange,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("pfp_shapes_gallery", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(PfpShapesScreenDestination()) }
                                 )
                             }
                         }
