@@ -81,15 +81,27 @@ import androidx.compose.ui.layout.positionInRoot
 import com.modiprincekr.thedialer.controller.util.getPhoneAccountForSimSlot
 import com.modiprincekr.thedialer.view.components.findMatchingRecording
 import com.modiprincekr.thedialer.view.components.NavBarVisibilityState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.zIndex
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -273,7 +285,6 @@ fun ContactDetailsScreen(
             else -> PfpShapeRegistry.getShape(pfpShapeSetting)
         }
     }
-    val pfpSizeDp = prefs.calculateContactInfoPfpSizeDp(pfpSizeFraction)
     val headerBgType = remember(settingsVer) { prefs.getString(PreferenceManager.KEY_CONTACT_HEADER_BG_TYPE, "none") ?: "none" }
     val headerBgPath = remember(settingsVer) { prefs.getString(PreferenceManager.KEY_CONTACT_HEADER_BG_PATH, "") ?: "" }
     val headerBgFile = remember(headerBgPath) { if (headerBgPath.isNotEmpty()) File(headerBgPath) else null }
@@ -1369,20 +1380,124 @@ fun ContactDetailsScreen(
         val hasContactBackdrop = hasCustomPageBg || hasCustomHeader || !contactMediaPath.isNullOrBlank()
         val isHeaderWallpaperOnly = hasCustomHeader && headerBgType == "wallpaper" && !hasCustomPageBg
         val eyeOsCanvas = EyeOsColors.canvasColor(isEyeOsDark)
-        Box(
+        val density = LocalDensity.current
+        val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val overscrollAnim = remember { Animatable(0f) }
+        val maxPullPx = remember(density) { with(density) { 260.dp.toPx() } }
+        val expandRangePx = remember(density) { with(density) { 180.dp.toPx() } }
+        val collapseRangePx = remember(density) { with(density) { 156.dp.toPx() } }
+        val heroRestingSpacerHeightDp = statusBarTopDp + 212.dp
+
+        val rawScrollPx by remember(collapseRangePx) {
+            derivedStateOf {
+                if (listState.firstVisibleItemIndex == 0) {
+                    listState.firstVisibleItemScrollOffset.toFloat()
+                } else {
+                    collapseRangePx + 1000f
+                }
+            }
+        }
+
+        val overscrollPx = overscrollAnim.value
+        val expandProgress = (overscrollPx / expandRangePx).coerceIn(0f, 1f)
+        val easeExpand = FastOutSlowInEasing.transform(expandProgress)
+        val collapseProgress = if (overscrollPx > 1f) 0f else (rawScrollPx / collapseRangePx).coerceIn(0f, 1f)
+
+        val heroNestedScrollConnection = remember(listState, overscrollAnim, maxPullPx) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (source == NestedScrollSource.UserInput && available.y < 0f && overscrollAnim.value > 0f) {
+                        val consumeY = available.y.coerceAtLeast(-overscrollAnim.value)
+                        val target = (overscrollAnim.value + consumeY).coerceAtLeast(0f)
+                        scope.launch { overscrollAnim.snapTo(target) }
+                        return Offset(0f, consumeY)
+                    }
+                    return Offset.Zero
+                }
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source == NestedScrollSource.UserInput &&
+                        available.y > 0f &&
+                        listState.firstVisibleItemIndex == 0 &&
+                        listState.firstVisibleItemScrollOffset == 0
+                    ) {
+                        val dragFrac = (overscrollAnim.value / maxPullPx).coerceIn(0f, 1f)
+                        val resistance = (1f - dragFrac * 0.65f).coerceIn(0.20f, 1f)
+                        val next = (overscrollAnim.value + available.y * resistance).coerceIn(0f, maxPullPx)
+                        scope.launch { overscrollAnim.snapTo(next) }
+                        return Offset(0f, available.y)
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (overscrollAnim.value > 0f) {
+                        val absorbDownward = available.y > 0f
+                        scope.launch {
+                            overscrollAnim.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.82f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                        }
+                        if (absorbDownward) {
+                            return available
+                        }
+                    }
+                    return Velocity.Zero
+                }
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    if (overscrollAnim.value > 0f) {
+                        scope.launch {
+                            overscrollAnim.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.82f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                        }
+                    }
+                    return Velocity.Zero
+                }
+            }
+        }
+
+        LaunchedEffect(listState.isScrollInProgress) {
+            if (!listState.isScrollInProgress && overscrollAnim.value > 0f) {
+                overscrollAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+        }
+
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(heroNestedScrollConnection)
                 .then(
                     if (isEyeOsGlass) Modifier.eyeOsScreenCanvas(hasCustomBackground = hasCustomPageBg || isHeaderWallpaperOnly)
                     else Modifier.background(if (hasCustomPageBg || isHeaderWallpaperOnly) Color.Transparent else MaterialTheme.colorScheme.surface)
                 )
         ) {
+            val screenWidthDp = maxWidth
+            val expandedHeroHeightDp = maxOf(340.dp, statusBarTopDp + 292.dp)
+            val expandDeltaPx = with(density) { (expandedHeroHeightDp - heroRestingSpacerHeightDp).coerceAtLeast(48.dp).toPx() }
+            val surfaceBgColor = if (isEyeOsGlass) eyeOsCanvas else MaterialTheme.colorScheme.surface
+
             if (isHeaderWallpaperOnly) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 340.dp)
-                        .background(if (isEyeOsGlass) eyeOsCanvas else MaterialTheme.colorScheme.surface)
+                        .padding(top = maxOf(340.dp, expandedHeroHeightDp))
+                        .background(surfaceBgColor)
                 )
             }
             if (hasCustomPageBg) {
@@ -1412,7 +1527,17 @@ fun ContactDetailsScreen(
             // Background image layer sits behind the whole column so it shows through
             // the transparent header instead of a solid banner (when custom page bg is off).
             if (!hasCustomPageBg) {
-                Box(modifier = Modifier.fillMaxWidth().height(340.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .graphicsLayer {
+                            translationY = if (overscrollPx > 0f) (overscrollPx * 0.14f) else (-rawScrollPx * 0.45f)
+                            val stretchY = 1f + easeExpand * 0.24f
+                            scaleY = stretchY
+                            alpha = if (overscrollPx > 0f) (1f - easeExpand * 0.30f) else (1f - collapseProgress * 0.85f).coerceIn(0f, 1f)
+                        }
+                ) {
                     if (!contactMediaPath.isNullOrBlank()) {
                         ContactMediaBackground(
                             mediaPath = contactMediaPath,
@@ -1455,7 +1580,7 @@ fun ContactDetailsScreen(
                             Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    if (isEyeOsGlass) eyeOsCanvas else MaterialTheme.colorScheme.surface
+                                    surfaceBgColor
                                 )
                             )
                         )
@@ -1465,266 +1590,39 @@ fun ContactDetailsScreen(
 
             val cardBg = if (hasCustomPageBg) (if (isDark) Color.Black.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.70f)) else null
 
+            val avatarGlowColor = remember(displayName, contactAvatarConfig) {
+                when {
+                    contactAvatarConfig.colorfulAvatars -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
+                    contactAvatarConfig.solidIcons -> contactAvatarConfig.solidBgColor
+                    else -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
+                }
+            }
+            val contactNameColor = if (hasCustomBg) {
+                if (isCustomBgBright) Color(0xFF1C1B1F) else Color.White
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+            val headerNumber = (contactDefaultNumber ?: contactPhoneNumbers.firstOrNull() ?: displayPhone)
+                .takeIf { it != "Unknown" && it.isNotBlank() }
+            val heroSubtitle = if (headerNumber != null && headerNumber != displayName) {
+                val phoneEntry = contact?.phones?.firstOrNull { it.number == headerNumber || numbersLikelyMatch(it.number, headerNumber) }
+                val typeLabel = if (phoneEntry != null) getPhoneTypeLabel(phoneEntry.type, phoneEntry.label).lowercase() else "mobile"
+                "$typeLabel • $headerNumber"
+            } else null
+
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationY = expandDeltaPx * easeExpand
+                    },
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        val topFloatingBg = if (hasCustomBg) {
-                            if (isCustomBgBright) Color.White.copy(alpha = 0.85f)
-                            else Color.Black.copy(alpha = 0.50f)
-                        } else if (isSaturatedActive) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        }
-
-                        val topFloatingContentColor = if (hasCustomBg) {
-                            if (isCustomBgBright) Color(0xFF1C1B1F) else Color.White
-                        } else if (isSaturatedActive) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .statusBarsPadding(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .then(
-                                        if (isEyeOsGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasCustomBg)
-                                        else Modifier.clip(CircleShape).background(topFloatingBg)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                IconButton(onClick = { closeWithAnimation() }) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Back",
-                                        tint = topFloatingContentColor
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.weight(1f))
-
-                            AnimatedVisibility(
-                                visible = showTopActionMenu,
-                                enter = slideInHorizontally(initialOffsetX = { it / 2 }) + fadeIn() + expandHorizontally(expandFrom = Alignment.End),
-                                exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    tonalElevation = if (isEyeOsGlass) 0.dp else 6.dp,
-                                    shadowElevation = if (isEyeOsGlass) 0.dp else 8.dp,
-                                    modifier = Modifier
-                                        .padding(end = 8.dp)
-                                        .then(
-                                            if (isEyeOsGlass) Modifier.eyeOsGlassPill(
-                                                overWallpaper = hasCustomBg,
-                                                elevated = true
-                                            ) else Modifier
-                                        )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        IconButton(onClick = {
-                                            showTopActionMenu = false
-                                            if (shortcutNumbers.isEmpty()) {
-                                                android.widget.Toast.makeText(context, "No phone number to add", android.widget.Toast.LENGTH_SHORT).show()
-                                            } else if (shortcutNumbers.size > 1) {
-                                                showShortcutNumberPicker = true
-                                            } else {
-                                                pendingShortcutNumber = shortcutNumbers.first()
-                                                showShortcutActionPicker = true
-                                            }
-                                        }) { Icon(Icons.Default.AddToHomeScreen, "Add to Home Screen") }
-                                        IconButton(onClick = {
-                                            showTopActionMenu = false
-                                            showQrDialog = true
-                                        }) { Icon(Icons.Outlined.QrCode2, "QR Code") }
-                                        if (contact != null) {
-                                            IconButton(onClick = {
-                                                showTopActionMenu = false
-                                                contactsViewModel.toggleFavorite(contact)
-                                            }) {
-                                                Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (isFavorite) Color.Red else LocalContentColor.current)
-                                            }
-                                            IconButton(onClick = {
-                                                showTopActionMenu = false
-                                                showBlockConfirm = true
-                                            }) {
-                                                Icon(
-                                                    if (isContactBlocked) Icons.Default.Block else Icons.Outlined.Block,
-                                                    contentDescription = if (isContactBlocked) "Unblock" else "Block",
-                                                    tint = if (isContactBlocked) MaterialTheme.colorScheme.error else LocalContentColor.current
-                                                )
-                                            }
-                                            IconButton(onClick = {
-                                                showTopActionMenu = false
-                                                navigator.navigate(ContactEditScreenDestination(contactId = contact.id))
-                                            }) { Icon(Icons.Default.Edit, "Edit") }
-                                        } else if (phoneNumber != null && phoneNumber != "Unknown") {
-                                            IconButton(onClick = {
-                                                showTopActionMenu = false
-                                                showBlockConfirm = true
-                                            }) {
-                                                Icon(
-                                                    if (isContactBlocked) Icons.Default.Block else Icons.Outlined.Block,
-                                                    contentDescription = if (isContactBlocked) "Unblock" else "Block",
-                                                    tint = if (isContactBlocked) MaterialTheme.colorScheme.error else LocalContentColor.current
-                                                )
-                                            }
-                                            IconButton(onClick = {
-                                                showTopActionMenu = false
-                                                showAddContactChoiceDialog = true
-                                            }) { Icon(Icons.Default.PersonAdd, "Add Contact") }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .then(
-                                        if (isEyeOsGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasCustomBg)
-                                        else Modifier.clip(CircleShape).background(topFloatingBg)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                IconButton(onClick = { showTopActionMenu = !showTopActionMenu }) {
-                                    Icon(
-                                        Icons.Default.MoreVert,
-                                        contentDescription = "More actions",
-                                        tint = topFloatingContentColor
-                                    )
-                                }
-                            }
-                        }
-
-                        val avatarGlowColor = remember(displayName, contactAvatarConfig) {
-                            when {
-                                contactAvatarConfig.colorfulAvatars -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
-                                contactAvatarConfig.solidIcons -> contactAvatarConfig.solidBgColor
-                                else -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
-                            }
-                        }
-                        Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                modifier = if (isFullWidthSquare) {
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .layout { measurable, constraints ->
-                                            val extraPx = 32.dp.roundToPx()
-                                            val targetWidth = constraints.maxWidth + extraPx
-                                            val placeable = measurable.measure(
-                                                constraints.copy(
-                                                    minWidth = targetWidth,
-                                                    maxWidth = targetWidth,
-                                                    minHeight = targetWidth,
-                                                    maxHeight = targetWidth
-                                                )
-                                            )
-                                            layout(constraints.maxWidth, targetWidth) {
-                                                placeable.place(-16.dp.roundToPx(), 0)
-                                            }
-                                        }
-                                } else {
-                                    Modifier.size(400.dp)
-                                },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!isFullWidthSquare) {
-                                    Box(modifier = Modifier.size((pfpSizeDp * 1.35f).coerceAtMost(420.dp)).background(brush = Brush.radialGradient(colors = listOf(avatarGlowColor.copy(alpha = 0.45f), Color.Transparent))).blur(60.dp))
-                                }
-                                CompositionLocalProvider(
-                                    com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
-                                ) {
-                                    RotatingPfpShapeContainer(
-                                        shapeKey = pfpShapeSetting,
-                                        shape = pfpShape,
-                                        animateRotation = animatePfpShape,
-                                        modifier = (if (isFullWidthSquare) Modifier.fillMaxSize() else Modifier.size(pfpSizeDp))
-                                            .onGloballyPositioned { coordinates ->
-                                                val root = coordinates.findRootCoordinates()
-                                                val rootSize = root.size
-                                                if (rootSize.width > 0 && rootSize.height > 0) {
-                                                    val pos = coordinates.positionInRoot()
-                                                    val cx = (pos.x + coordinates.size.width / 2f) / rootSize.width.toFloat()
-                                                    val cy = (pos.y + coordinates.size.height / 2f) / rootSize.height.toFloat()
-                                                    pfpTransformOrigin = TransformOrigin(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f))
-                                                }
-                                            }
-                                            .clickable {
-                                                showPfpPreview = true
-                                            }
-                                    ) {
-                                        RivoAvatar(
-                                            name = displayName,
-                                            photoUri = contact?.photoUri,
-                                            forcePersonIcon = true,
-                                            modifier = Modifier.fillMaxSize(),
-                                            shape = androidx.compose.ui.graphics.RectangleShape
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    onClick = { showBackgroundPfpChoiceDialog = true },
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    tonalElevation = 6.dp,
-                                    shadowElevation = 4.dp,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(end = (80 - (pfpSizeDp.value - 240) * 0.2f).coerceAtLeast(40f).dp, bottom = (80 - (pfpSizeDp.value - 240) * 0.2f).coerceAtLeast(40f).dp)
-                                        .size(46.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Default.Wallpaper,
-                                            contentDescription = "Change GIF Background",
-                                            tint = if (contactMediaPath != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            val contactNameColor = if (hasCustomBg) {
-                                if (isCustomBgBright) Color(0xFF1C1B1F) else Color.White
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                            Text(text = displayName, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = contactNameColor)
-                            if (isEyeOsGlass) {
-                                val headerNumber = (contactDefaultNumber ?: contactPhoneNumbers.firstOrNull() ?: displayPhone).takeIf { it != "Unknown" && it.isNotBlank() }
-                                if (headerNumber != null && headerNumber != displayName) {
-                                    val phoneEntry = contact?.phones?.firstOrNull { it.number == headerNumber || numbersLikelyMatch(it.number, headerNumber) }
-                                    val typeLabel = if (phoneEntry != null) getPhoneTypeLabel(phoneEntry.type, phoneEntry.label).lowercase() else "mobile"
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = "$typeLabel • $headerNumber",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (hasCustomBg) contactNameColor.copy(alpha = 0.80f) else EyeOsColors.MutedGray,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
+                item(key = "telegram_hero_spacer") {
+                    Spacer(modifier = Modifier.fillMaxWidth().height(heroRestingSpacerHeightDp))
                 }
 
             contactInfoOrder.forEach { elementKey ->
@@ -3415,6 +3313,118 @@ fun ContactDetailsScreen(
             item { Spacer(modifier = Modifier.height(100.dp)) }
         }
 
+        // Universal 3-stage Telegram-inspired elastic PFP hero & sticky header (all App Look skins)
+        TelegramContactHeader(
+            screenWidthDp = screenWidthDp,
+            statusBarTopDp = statusBarTopDp,
+            expandedHeroHeightDp = expandedHeroHeightDp,
+            rawScrollPx = rawScrollPx,
+            overscrollPx = overscrollPx,
+            collapseRangePx = collapseRangePx,
+            expandRangePx = expandRangePx,
+            pfpShapeSetting = pfpShapeSetting,
+            pfpShape = pfpShape,
+            animatePfpShape = animatePfpShape,
+            contactAvatarConfig = contactAvatarConfig,
+            displayName = displayName,
+            subtitleText = heroSubtitle,
+            photoUri = contact?.photoUri,
+            avatarGlowColor = avatarGlowColor,
+            restingNameColor = contactNameColor,
+            isEyeOsGlass = isEyeOsGlass,
+            isEyeOsDark = isEyeOsDark,
+            hasCustomBg = hasCustomBg,
+            isCustomBgBright = isCustomBgBright,
+            isSaturatedActive = isSaturatedActive,
+            hasCustomMedia = contactMediaPath != null,
+            showTopActionMenu = showTopActionMenu,
+            onBackClick = { closeWithAnimation() },
+            onToggleActionMenu = { showTopActionMenu = !showTopActionMenu },
+            onPfpClick = { showPfpPreview = true },
+            onPfpPositioned = { origin -> pfpTransformOrigin = origin },
+            onMediaButtonClick = { showBackgroundPfpChoiceDialog = true },
+            topActionMenuContent = {
+                AnimatedVisibility(
+                    visible = showTopActionMenu,
+                    enter = slideInHorizontally(initialOffsetX = { it / 2 }) + fadeIn() + expandHorizontally(expandFrom = Alignment.End),
+                    exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = if (isEyeOsGlass) 0.dp else 6.dp,
+                        shadowElevation = if (isEyeOsGlass) 0.dp else 8.dp,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .then(
+                                if (isEyeOsGlass) Modifier.eyeOsGlassPill(
+                                    overWallpaper = hasCustomBg,
+                                    elevated = true
+                                ) else Modifier
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = {
+                                showTopActionMenu = false
+                                if (shortcutNumbers.isEmpty()) {
+                                    android.widget.Toast.makeText(context, "No phone number to add", android.widget.Toast.LENGTH_SHORT).show()
+                                } else if (shortcutNumbers.size > 1) {
+                                    showShortcutNumberPicker = true
+                                } else {
+                                    pendingShortcutNumber = shortcutNumbers.first()
+                                    showShortcutActionPicker = true
+                                }
+                            }) { Icon(Icons.Default.AddToHomeScreen, "Add to Home Screen") }
+                            IconButton(onClick = {
+                                showTopActionMenu = false
+                                showQrDialog = true
+                            }) { Icon(Icons.Outlined.QrCode2, "QR Code") }
+                            if (contact != null) {
+                                IconButton(onClick = {
+                                    showTopActionMenu = false
+                                    contactsViewModel.toggleFavorite(contact)
+                                }) {
+                                    Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (isFavorite) Color.Red else LocalContentColor.current)
+                                }
+                                IconButton(onClick = {
+                                    showTopActionMenu = false
+                                    showBlockConfirm = true
+                                }) {
+                                    Icon(
+                                        if (isContactBlocked) Icons.Default.Block else Icons.Outlined.Block,
+                                        contentDescription = if (isContactBlocked) "Unblock" else "Block",
+                                        tint = if (isContactBlocked) MaterialTheme.colorScheme.error else LocalContentColor.current
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    showTopActionMenu = false
+                                    navigator.navigate(ContactEditScreenDestination(contactId = contact.id))
+                                }) { Icon(Icons.Default.Edit, "Edit") }
+                            } else if (phoneNumber != null && phoneNumber != "Unknown") {
+                                IconButton(onClick = {
+                                    showTopActionMenu = false
+                                    showBlockConfirm = true
+                                }) {
+                                    Icon(
+                                        if (isContactBlocked) Icons.Default.Block else Icons.Outlined.Block,
+                                        contentDescription = if (isContactBlocked) "Unblock" else "Block",
+                                        tint = if (isContactBlocked) MaterialTheme.colorScheme.error else LocalContentColor.current
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    showTopActionMenu = false
+                                    showAddContactChoiceDialog = true
+                                }) { Icon(Icons.Default.PersonAdd, "Add Contact") }
+                            }
+                        }
+                    }
+                }
+            }
+        )
+
         ContactPfpPreviewDialog(
             visible = showPfpPreview,
             displayName = displayName,
@@ -3434,6 +3444,488 @@ fun ContactDetailsScreen(
             onDismissRequest = { showAddContactChoiceDialog = false },
             navigator = navigator
         )
+    }
+}
+
+/**
+ * Reusable 3-stage Telegram-inspired elastic profile header overlay (shared across all AppLook skins):
+ * - Stage A (resting): 108.dp shaped & animated hero PFP + centered Name/subtitle below.
+ * - Stage B (pull-down overscroll > 0): expands PFP edge-to-edge (up to 340.dp) with bottom legibility scrim.
+ * - Stage C (scroll-up collapse): shrinks & vertically elongates PFP via GPU graphicsLayer into top-center
+ *   status-bar region while fading in the compact sticky top bar (Back + 32.dp PFP + Name + More).
+ */
+@Composable
+private fun TelegramContactHeader(
+    screenWidthDp: Dp,
+    statusBarTopDp: Dp,
+    expandedHeroHeightDp: Dp,
+    rawScrollPx: Float,
+    overscrollPx: Float,
+    collapseRangePx: Float,
+    expandRangePx: Float,
+    pfpShapeSetting: String,
+    pfpShape: Shape,
+    animatePfpShape: Boolean,
+    contactAvatarConfig: AvatarDisplayConfig,
+    displayName: String,
+    subtitleText: String?,
+    photoUri: String?,
+    avatarGlowColor: Color,
+    restingNameColor: Color,
+    isEyeOsGlass: Boolean,
+    isEyeOsDark: Boolean,
+    hasCustomBg: Boolean,
+    isCustomBgBright: Boolean,
+    isSaturatedActive: Boolean,
+    hasCustomMedia: Boolean,
+    showTopActionMenu: Boolean,
+    onBackClick: () -> Unit,
+    onToggleActionMenu: () -> Unit,
+    onPfpClick: () -> Unit,
+    onPfpPositioned: (TransformOrigin) -> Unit,
+    onMediaButtonClick: () -> Unit,
+    topActionMenuContent: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    val expandProgress = (overscrollPx / expandRangePx).coerceIn(0f, 1f)
+    val easeExpand = FastOutSlowInEasing.transform(expandProgress)
+    val collapseProgress = if (overscrollPx > 1f) 0f else (rawScrollPx / collapseRangePx).coerceIn(0f, 1f)
+    val easeCollapse = FastOutSlowInEasing.transform(collapseProgress)
+
+    val titleFade = (1f - (collapseProgress / 0.55f)).coerceIn(0f, 1f)
+    val stickyProgress = ((collapseProgress - 0.55f) / 0.45f).coerceIn(0f, 1f)
+
+    val restingPfpTopDp = statusBarTopDp + 24.dp
+    val restingPfpSizeDp = 108.dp
+    val tuckTravelPx = with(density) { (restingPfpTopDp + 54.dp - statusBarTopDp * 0.48f).toPx() }
+
+    val topFloatingBg = if (hasCustomBg) {
+        if (isCustomBgBright) Color.White.copy(alpha = 0.85f)
+        else Color.Black.copy(alpha = 0.50f)
+    } else if (isSaturatedActive) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val baseFloatingTint = if (hasCustomBg) {
+        if (isCustomBgBright) Color(0xFF1C1B1F) else Color.White
+    } else if (isSaturatedActive) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val topIconTint = androidx.compose.ui.graphics.lerp(
+        androidx.compose.ui.graphics.lerp(baseFloatingTint, Color.White, easeExpand),
+        MaterialTheme.colorScheme.onSurface,
+        stickyProgress
+    )
+    val effectiveNameColor = androidx.compose.ui.graphics.lerp(restingNameColor, Color.White, easeExpand)
+    val effectiveSubtitleColor = androidx.compose.ui.graphics.lerp(
+        if (hasCustomBg) restingNameColor.copy(alpha = 0.82f)
+        else if (isEyeOsGlass) EyeOsColors.MutedGray
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        Color.White.copy(alpha = 0.86f),
+        easeExpand
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // ── Stage B: Full-Bleed Pull-Down Hero Photo/Monogram Expansion ──────────
+        if (expandProgress > 0.002f) {
+            val expandW = androidx.compose.ui.unit.lerp(restingPfpSizeDp, screenWidthDp, easeExpand)
+            val expandH = androidx.compose.ui.unit.lerp(restingPfpSizeDp, expandedHeroHeightDp, easeExpand)
+            val expandTop = androidx.compose.ui.unit.lerp(restingPfpTopDp, 0.dp, easeExpand)
+            val topCorner = androidx.compose.ui.unit.lerp(54.dp, 0.dp, easeExpand)
+            val botCorner = androidx.compose.ui.unit.lerp(54.dp, 24.dp, easeExpand)
+            val morphShape = RoundedCornerShape(
+                topStart = topCorner,
+                topEnd = topCorner,
+                bottomStart = botCorner,
+                bottomEnd = botCorner
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = expandTop)
+                    .size(width = expandW, height = expandH)
+                    .clip(morphShape)
+                    .graphicsLayer {
+                        alpha = (expandProgress / 0.22f).coerceIn(0f, 1f)
+                    }
+            ) {
+                if (!photoUri.isNullOrBlank()) {
+                    AsyncImage(
+                        model = photoUri,
+                        contentDescription = displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        avatarGlowColor,
+                                        avatarGlowColor.copy(alpha = 0.72f)
+                                    )
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CompositionLocalProvider(
+                            com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
+                        ) {
+                            RivoAvatar(
+                                name = displayName,
+                                photoUri = null,
+                                forcePersonIcon = true,
+                                modifier = Modifier.size(136.dp),
+                                size = 136.dp,
+                                shape = CircleShape
+                            )
+                        }
+                    }
+                }
+                // Top scrim for Back/More icons + Bottom gradient scrim for Name/subtitle
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.34f * easeExpand),
+                                0.25f to Color.Transparent,
+                                0.45f to Color.Transparent,
+                                1.0f to Color.Black.copy(alpha = 0.76f * easeExpand)
+                            )
+                        )
+                )
+            }
+        }
+
+        // ── Stage A & Stage C: Shaped & Animated 108.dp Hero PFP ────────────────
+        if (collapseProgress < 0.995f && expandProgress < 0.40f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = restingPfpTopDp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Soft glow behind shaped PFP at rest
+                Box(
+                    modifier = Modifier
+                        .size(144.dp)
+                        .graphicsLayer {
+                            alpha = (1f - easeCollapse) * (1f - (expandProgress / 0.3f).coerceIn(0f, 1f))
+                        }
+                        .background(
+                            brush = Brush.radialGradient(
+                                colors = listOf(avatarGlowColor.copy(alpha = 0.38f), Color.Transparent)
+                            )
+                        )
+                        .blur(36.dp)
+                )
+
+                val p = collapseProgress
+                val baseScale = if (p <= 0.80f) {
+                    1f - (1f - 0.28f) * (p / 0.80f)
+                } else {
+                    0.28f * (1f - ((p - 0.80f) / 0.20f))
+                }.coerceIn(0f, 1f)
+                val elongationBell = if (p in 0.55f..0.90f) {
+                    sin(((p - 0.55f) / 0.35f) * PI).toFloat()
+                } else {
+                    0f
+                }
+                val expandFadeOut = (1f - (expandProgress / 0.28f)).coerceIn(0f, 1f)
+                val collapseFadeOut = if (p <= 0.78f) 1f else ((1f - p) / 0.22f).coerceIn(0f, 1f)
+
+                CompositionLocalProvider(
+                    com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
+                ) {
+                    RotatingPfpShapeContainer(
+                        shapeKey = pfpShapeSetting,
+                        shape = pfpShape,
+                        animateRotation = animatePfpShape,
+                        modifier = Modifier
+                            .size(restingPfpSizeDp)
+                            .graphicsLayer {
+                                val sx = if (expandProgress > 0f) (1f + easeExpand * 0.45f) else (baseScale * (1f - 0.14f * elongationBell))
+                                val sy = if (expandProgress > 0f) (1f + easeExpand * 0.45f) else (baseScale * (1f + 0.24f * elongationBell))
+                                scaleX = sx
+                                scaleY = sy
+                                translationY = if (expandProgress > 0f) (-easeExpand * with(density) { 12.dp.toPx() }) else (-tuckTravelPx * easeCollapse)
+                                alpha = if (expandProgress > 0f) expandFadeOut else collapseFadeOut
+                                transformOrigin = TransformOrigin.Center
+                            }
+                            .onGloballyPositioned { coordinates ->
+                                val root = coordinates.findRootCoordinates()
+                                val rootSize = root.size
+                                if (rootSize.width > 0 && rootSize.height > 0) {
+                                    val pos = coordinates.positionInRoot()
+                                    val cx = (pos.x + coordinates.size.width / 2f) / rootSize.width.toFloat()
+                                    val cy = (pos.y + coordinates.size.height / 2f) / rootSize.height.toFloat()
+                                    onPfpPositioned(TransformOrigin(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f)))
+                                }
+                            }
+                            .clickable(enabled = collapseProgress < 0.65f && expandProgress < 0.08f) {
+                                onPfpClick()
+                            }
+                    ) {
+                        RivoAvatar(
+                            name = displayName,
+                            photoUri = photoUri,
+                            forcePersonIcon = true,
+                            size = restingPfpSizeDp,
+                            modifier = Modifier.fillMaxSize(),
+                            shape = androidx.compose.ui.graphics.RectangleShape
+                        )
+                    }
+                }
+            }
+        }
+
+        // ── Contact Name & Subtitle (Stage A centered -> Stage B bottom scrim -> Stage C fade) ──
+        if (titleFade > 0.01f) {
+            val restingNameTopDp = restingPfpTopDp + restingPfpSizeDp + 10.dp
+            val expandedNameTopDp = expandedHeroHeightDp - 74.dp
+            val nameTopDp = androidx.compose.ui.unit.lerp(restingNameTopDp, expandedNameTopDp, easeExpand)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(top = nameTopDp, start = 24.dp, end = 24.dp)
+                    .graphicsLayer {
+                        alpha = titleFade
+                        translationY = if (overscrollPx > 0f) 0f else (-rawScrollPx * 0.68f)
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = displayName,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = effectiveNameColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+                if (!subtitleText.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = effectiveSubtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+
+        // ── Compact Media/Wallpaper Quick-Edit Button on Hero Edge ───────────────
+        val mediaBtnAlpha = titleFade * (1f - (expandProgress / 0.25f).coerceIn(0f, 1f))
+        if (mediaBtnAlpha > 0.05f) {
+            Surface(
+                onClick = onMediaButtonClick,
+                enabled = mediaBtnAlpha > 0.45f,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
+                tonalElevation = 4.dp,
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = restingPfpTopDp + restingPfpSizeDp - 32.dp, end = 20.dp)
+                    .size(34.dp)
+                    .graphicsLayer {
+                        alpha = mediaBtnAlpha
+                        translationY = -rawScrollPx * 0.68f
+                    }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Wallpaper,
+                        contentDescription = "Change GIF Background",
+                        tint = if (hasCustomMedia) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // ── Stage C: Sticky Compact Top Bar Backdrop (fades/slides in over 0.55f..1.0f) ──
+        if (stickyProgress > 0.01f) {
+            val stickyBgColor = if (isEyeOsGlass) {
+                EyeOsColors.barBackgroundColor(isEyeOsDark)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
+            val stickyDividerColor = if (isEyeOsGlass) {
+                EyeOsColors.dividerColor(isEyeOsDark)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            }
+            Surface(
+                color = stickyBgColor,
+                shadowElevation = if (isEyeOsGlass) 0.dp else 2.dp,
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .zIndex(15f)
+                    .graphicsLayer {
+                        alpha = stickyProgress
+                        translationY = (1f - stickyProgress) * -with(density) { 10.dp.toPx() }
+                    }
+                    .then(
+                        if (stickyProgress > 0.8f) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                        } else Modifier
+                    )
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.statusBarsPadding().height(56.dp))
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = stickyDividerColor
+                    )
+                }
+            }
+        }
+
+        // ── Pinned Top Controls (Back, Sticky Centered 32.dp PFP + Name, Expandable Menu & 3-Dot) ──
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .zIndex(20f)
+                .statusBarsPadding()
+                .height(56.dp)
+                .padding(horizontal = 16.dp)
+        ) {
+            // Top-left Back Button
+            val floatingBgAlpha = (1f - stickyProgress).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(44.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = floatingBgAlpha }
+                        .then(
+                            if (isEyeOsGlass) {
+                                Modifier.eyeOsGlassCircle(
+                                    overWallpaper = hasCustomBg || expandProgress > 0.25f
+                                )
+                            } else {
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(topFloatingBg)
+                            }
+                        )
+                )
+                IconButton(onClick = onBackClick) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = topIconTint
+                    )
+                }
+            }
+
+            // Center Compact 32.dp PFP + Single-line Contact Name (Stage C Sticky Bar)
+            if (stickyProgress > 0.01f) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 56.dp)
+                        .graphicsLayer {
+                            alpha = stickyProgress
+                            translationY = (1f - stickyProgress) * with(density) { 14.dp.toPx() }
+                        }
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(enabled = stickyProgress > 0.5f) { onPfpClick() }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CompositionLocalProvider(
+                        com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
+                    ) {
+                        RotatingPfpShapeContainer(
+                            shapeKey = pfpShapeSetting,
+                            shape = pfpShape,
+                            animateRotation = animatePfpShape,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            RivoAvatar(
+                                name = displayName,
+                                photoUri = photoUri,
+                                forcePersonIcon = true,
+                                size = 32.dp,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = androidx.compose.ui.graphics.RectangleShape
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Top-right Expandable Action Pill + 3-Dot Button
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .zIndex(30f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                topActionMenuContent()
+                Box(
+                    modifier = Modifier.size(44.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer { alpha = floatingBgAlpha }
+                            .then(
+                                if (isEyeOsGlass) {
+                                    Modifier.eyeOsGlassCircle(
+                                        overWallpaper = hasCustomBg || expandProgress > 0.25f
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(topFloatingBg)
+                                }
+                            )
+                    )
+                    IconButton(onClick = onToggleActionMenu) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "More actions",
+                            tint = topIconTint
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
