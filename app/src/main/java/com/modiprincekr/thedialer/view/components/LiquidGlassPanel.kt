@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -15,6 +20,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.modiprincekr.thedialer.controller.util.BlurElementConfig
+import com.modiprincekr.thedialer.controller.util.LiquidGlassElementConfig
+import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.liquidglass.Backdrop
+import com.modiprincekr.thedialer.liquidglass.LocalLiquidGlassBackdrop
+import com.modiprincekr.thedialer.liquidglass.drawBackdrop
+import com.modiprincekr.thedialer.liquidglass.effects.blur
+import com.modiprincekr.thedialer.liquidglass.effects.colorControls
+import com.modiprincekr.thedialer.liquidglass.effects.lens
+import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
+import com.modiprincekr.thedialer.liquidglass.shadow.Shadow
+import org.koin.compose.koinInject
 
 @Composable
 fun LiquidGlassPanel(
@@ -90,5 +107,114 @@ fun LiquidGlassPanel(
 
         // 3. Foreground content
         content()
+    }
+}
+
+val LocalContactsAddBackdrop = compositionLocalOf<Backdrop?> { null }
+val LocalDialpadBackdrop = compositionLocalOf<Backdrop?> { null }
+
+/**
+ * Skin-independent resolved state for global Liquid Glass & Blur Effects on a specific UI element.
+ * Works identically across every [com.modiprincekr.thedialer.view.theme.AppLook] preset.
+ */
+@Immutable
+data class ElementLiquidBlurState(
+    val useLiquidGlass: Boolean,
+    val useBlur: Boolean,
+    val lgConfig: LiquidGlassElementConfig,
+    val blurConfig: BlurElementConfig,
+    val backdrop: Backdrop?
+) {
+    val isAnyEffectActive: Boolean get() = useLiquidGlass || useBlur
+}
+
+@Composable
+fun rememberBackdropRequired(
+    lgKey: String,
+    blurKey: String,
+    defaultElementEnabled: Boolean = true
+): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVer by prefs.settingsChanged.collectAsState()
+    return remember(settingsVer, lgKey, blurKey, defaultElementEnabled) {
+        val lg = prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) &&
+            prefs.getBoolean(lgKey, defaultElementEnabled)
+        val bl = prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) &&
+            prefs.getBoolean(blurKey, defaultElementEnabled)
+        lg || bl
+    }
+}
+
+@Composable
+fun rememberElementLiquidBlurState(
+    lgKey: String,
+    blurKey: String,
+    defaultElementEnabled: Boolean = true,
+    backdrop: Backdrop? = LocalLiquidGlassBackdrop.current
+): ElementLiquidBlurState {
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVer by prefs.settingsChanged.collectAsState()
+    val lgMaster = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
+    val blurMaster = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) }
+    val lgElem = remember(settingsVer, lgKey, defaultElementEnabled) { prefs.getBoolean(lgKey, defaultElementEnabled) }
+    val blurElem = remember(settingsVer, blurKey, defaultElementEnabled) { prefs.getBoolean(blurKey, defaultElementEnabled) }
+    val lgConfig = remember(settingsVer, lgKey) { prefs.getLiquidGlassConfig(lgKey) }
+    val blurConfig = remember(settingsVer, blurKey) { prefs.getBlurConfig(blurKey) }
+
+    val canRenderShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop != null
+    val useLg = canRenderShader && lgMaster && lgElem
+    val useBlur = canRenderShader && !useLg && blurMaster && blurElem
+
+    return ElementLiquidBlurState(
+        useLiquidGlass = useLg,
+        useBlur = useBlur,
+        lgConfig = lgConfig,
+        blurConfig = blurConfig,
+        backdrop = backdrop
+    )
+}
+
+/**
+ * Applies the shared Liquid Glass refraction or Blur `drawBackdrop` modifier consistently
+ * across all App Look skins.
+ */
+fun Modifier.applyElementLiquidBlur(
+    state: ElementLiquidBlurState,
+    shape: Shape,
+    highlight: (() -> Highlight?)? = { Highlight.Default },
+    shadow: (() -> Shadow?)? = null
+): Modifier {
+    val backdrop = state.backdrop ?: return this
+    return when {
+        state.useLiquidGlass -> this.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                val d = density
+                colorControls(brightness = state.lgConfig.brightness, saturation = state.lgConfig.saturation)
+                if (state.lgConfig.blurRadiusDp > 0f) blur(state.lgConfig.blurRadiusDp * d)
+                lens(
+                    refractionHeight = state.lgConfig.refractionHeightDp * d,
+                    refractionAmount = state.lgConfig.refractionAmountDp * d,
+                    chromaticAberration = state.lgConfig.chromaticAberration,
+                    depthEffect = state.lgConfig.depthEffect
+                )
+            },
+            highlight = highlight,
+            shadow = shadow
+        )
+        state.useBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> this.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                val d = density
+                colorControls(saturation = state.blurConfig.saturation)
+                if (state.blurConfig.blurRadiusDp > 0f) blur(state.blurConfig.blurRadiusDp * d)
+            },
+            highlight = highlight,
+            shadow = shadow
+        )
+        else -> this
     }
 }

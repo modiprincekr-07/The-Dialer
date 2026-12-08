@@ -202,25 +202,28 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
                     }
                 }
             },
-        topBar = { TopBar(navController, navigator) },
+        topBar = {
+            CompositionLocalProvider(LocalContactsAddBackdrop provides contactBackdrop) {
+                TopBar(navController, navigator)
+            }
+        },
         floatingActionButton = {
             if (!isEyeOsGlass || isLandscape) {
+            val contactsBlurState = rememberElementLiquidBlurState(
+                lgKey = PreferenceManager.KEY_LG_CONTACTS_FAB,
+                blurKey = PreferenceManager.KEY_BLUR_CONTACTS_FAB,
+                backdrop = contactBackdrop
+            )
             val settingsVer by prefs_ui.settingsChanged.collectAsState()
-            val liquidGlass = remember(settingsVer) { prefs_ui.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
-            val lgContactsFab = remember(settingsVer) { prefs_ui.getBoolean(PreferenceManager.KEY_LG_CONTACTS_FAB, true) }
-            val blurEffects = remember(settingsVer) { prefs_ui.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) }
-            val blurContactsFab = remember(settingsVer) { prefs_ui.getBoolean(PreferenceManager.KEY_BLUR_CONTACTS_FAB, true) }
-            val lgContactsConfig = remember(settingsVer) { prefs_ui.getLiquidGlassConfig(PreferenceManager.KEY_LG_CONTACTS_FAB) }
-            val blurContactsConfig = remember(settingsVer) { prefs_ui.getBlurConfig(PreferenceManager.KEY_BLUR_CONTACTS_FAB) }
             val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
             val isSaturatedActive = remember(settingsVer, isDark) { prefs_ui.isSaturatedForTheme(isDark) }
             val isDynamic = remember(settingsVer) { prefs_ui.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
             val usePrimary = isSaturatedActive || !isDynamic
             val fabBg = if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
             val fabFg = if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
-            val fabShape = RoundedCornerShape(17.dp)
-            val useLiquidGlass = !isEyeOsGlass && liquidGlass && lgContactsFab && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val useBlur = !isEyeOsGlass && blurEffects && blurContactsFab && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val fabShape = if (isEyeOsGlass) CircleShape else RoundedCornerShape(17.dp)
+            val useLiquidGlass = contactsBlurState.useLiquidGlass
+            val useBlur = contactsBlurState.useBlur
             val baseModifier = Modifier
                 .scale(fabScale)
                 .then(
@@ -248,34 +251,18 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
                         focusedElevation = 0.dp,
                         hoveredElevation = 0.dp
                     ),
-                    modifier = baseModifier.drawBackdrop(
-                        backdrop = contactBackdrop,
-                        shape = { fabShape },
-                        effects = {
-                            val d = density
-                            colorControls(brightness = lgContactsConfig.brightness, saturation = lgContactsConfig.saturation)
-                            if (lgContactsConfig.blurRadiusDp > 0f) blur(lgContactsConfig.blurRadiusDp * d)
-                            lens(
-                                refractionHeight = lgContactsConfig.refractionHeightDp * d,
-                                refractionAmount = lgContactsConfig.refractionAmountDp * d,
-                                chromaticAberration = lgContactsConfig.chromaticAberration,
-                                depthEffect = lgContactsConfig.depthEffect
-                            )
-                        },
-                        highlight = { Highlight.Default }
+                    modifier = baseModifier.applyElementLiquidBlur(
+                        state = contactsBlurState,
+                        shape = fabShape,
+                        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
                     )
                 ) { Icon(Icons.Default.PersonAdd, "Add Contact") }
             } else if (useBlur) {
                 Box(
-                    modifier = baseModifier.drawBackdrop(
-                        backdrop = contactBackdrop,
-                        shape = { fabShape },
-                        effects = {
-                            val d = density
-                            colorControls(saturation = blurContactsConfig.saturation)
-                            blur(blurContactsConfig.blurRadiusDp * d)
-                        },
-                        highlight = { Highlight.Default }
+                    modifier = baseModifier.applyElementLiquidBlur(
+                        state = contactsBlurState,
+                        shape = fabShape,
+                        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
                     )
                 ) {
                     Box(
@@ -316,13 +303,10 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
         containerColor = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
-        val settingsVer by prefs_ui.settingsChanged.collectAsState()
-        val needBackdropContent = remember(settingsVer) {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (
-                (prefs_ui.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) && prefs_ui.getBoolean(PreferenceManager.KEY_LG_CONTACTS_FAB, true)) ||
-                (prefs_ui.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) && prefs_ui.getBoolean(PreferenceManager.KEY_BLUR_CONTACTS_FAB, true))
-            )
-        }
+        val needBackdropContent = rememberBackdropRequired(
+            lgKey = PreferenceManager.KEY_LG_CONTACTS_FAB,
+            blurKey = PreferenceManager.KEY_BLUR_CONTACTS_FAB
+        )
         Box(
             modifier = Modifier
                 .padding(innerPadding)
@@ -359,20 +343,33 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
                         IconButton(onClick = { showSelectionMenu = true }) {
                             Icon(Icons.Default.MoreVert, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
-                        DropdownMenu(expanded = showSelectionMenu, onDismissRequest = { showSelectionMenu = false }) {
-                            DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = { showSelectionMenu = false; if (selectedContacts.isNotEmpty()) showDeleteConfirm = true })
-                            DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Default.Share, null) },
+                        RivoDropdownMenu(expanded = showSelectionMenu, onDismissRequest = { showSelectionMenu = false }) {
+                            RivoDropdownMenuItem(
+                                text = "Delete",
+                                icon = Icons.Default.Delete,
+                                isDestructive = true,
+                                onClick = { showSelectionMenu = false; if (selectedContacts.isNotEmpty()) showDeleteConfirm = true }
+                            )
+                            RivoDropdownMenuItem(
+                                text = "Share",
+                                icon = Icons.Default.Share,
                                 onClick = {
                                     showSelectionMenu = false
                                     val text = displayedContacts2.filter { selectedContacts.contains(it.id) }.joinToString("\n") { "${it.name}: ${it.phoneNumbers.firstOrNull() ?: ""}" }
                                     val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }
                                     context.startActivity(android.content.Intent.createChooser(intent, "Share contacts"))
-                                })
-                            DropdownMenuItem(text = { Text("Select All") }, leadingIcon = { Icon(Icons.Default.SelectAll, null) },
-                                onClick = { showSelectionMenu = false; selectedContacts = displayedContacts2.map { it.id }.toSet() })
-                            DropdownMenuItem(text = { Text("Deselect All") }, leadingIcon = { Icon(Icons.Default.Close, null) },
-                                onClick = { showSelectionMenu = false; selectedContacts = emptySet() })
+                                }
+                            )
+                            RivoDropdownMenuItem(
+                                text = "Select All",
+                                icon = Icons.Default.SelectAll,
+                                onClick = { showSelectionMenu = false; selectedContacts = displayedContacts2.map { it.id }.toSet() }
+                            )
+                            RivoDropdownMenuItem(
+                                text = "Deselect All",
+                                icon = Icons.Default.Close,
+                                onClick = { showSelectionMenu = false; selectedContacts = emptySet() }
+                            )
                         }
                     }
                 }

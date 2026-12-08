@@ -176,6 +176,9 @@ import com.modiprincekr.thedialer.controller.util.getPhoneAccountForSimSlot
 import com.modiprincekr.thedialer.view.components.TopBar
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenuItem
+import com.modiprincekr.thedialer.view.components.LocalDialpadBackdrop
+import com.modiprincekr.thedialer.view.components.rememberBackdropRequired
+import com.modiprincekr.thedialer.view.components.rememberElementLiquidBlurState
 import com.modiprincekr.thedialer.view.components.getSearchFilterState
 import com.modiprincekr.thedialer.view.components.tiles.SingleTile
 import com.modiprincekr.thedialer.view.components.tiles.TileGroup
@@ -202,6 +205,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import kotlinx.coroutines.CancellationException
 import com.modiprincekr.thedialer.liquidglass.backdrops.rememberLayerBackdrop
+import com.modiprincekr.thedialer.liquidglass.backdrops.rememberCombinedBackdrop
 import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
 import com.modiprincekr.thedialer.liquidglass.LocalLiquidGlassBackdrop
 
@@ -507,34 +511,53 @@ fun DialPadScreen(
                 tonalElevation = if (hasCustomBg || isEyeOsDialpadScreen) 0.dp else 4.dp
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (hasCustomBg) {
-                        if (bgType == "wallpaper") {
-                            if (wallpaperDisplayAlpha < 1f) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = (1f - wallpaperDisplayAlpha).coerceIn(0f, 1f)))
+                    val dialpadScreenBackdrop = rememberLayerBackdrop()
+                    val needDialpadScreenBackdrop = rememberBackdropRequired(
+                        lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
+                        blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (needDialpadScreenBackdrop) Modifier.layerBackdrop(dialpadScreenBackdrop) else Modifier)
+                    ) {
+                        if (!hasCustomBg) {
+                            val fallbackCanvas = when {
+                                isEyeOsDialpadScreen -> EyeOsColors.canvasColor(isDarkTheme)
+                                !isDarkTheme -> Color(0xFFFFFFFF)
+                                else -> MaterialTheme.colorScheme.surface
+                            }
+                            Box(modifier = Modifier.fillMaxSize().background(fallbackCanvas))
+                        }
+                        if (hasCustomBg) {
+                            if (bgType == "wallpaper") {
+                                if (wallpaperDisplayAlpha < 1f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = (1f - wallpaperDisplayAlpha).coerceIn(0f, 1f)))
+                                    )
+                                }
+                                if (bgDim > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .background(Color.Black.copy(alpha = bgDim * wallpaperDisplayAlpha))
+                                    )
+                                }
+                            } else if (bgFile != null) {
+                                DialpadBackgroundLayer(
+                                    bgType = bgType,
+                                    bgFile = bgFile,
+                                    bgZoom = bgZoom,
+                                    bgPanX = bgPanX,
+                                    bgPanY = bgPanY,
+                                    bgDim = bgDim,
+                                    bgBlur = bgBlur,
+                                    bgVideoSpeed = bgVideoSpeed,
+                                    modifier = Modifier.matchParentSize()
                                 )
                             }
-                            if (bgDim > 0f) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .background(Color.Black.copy(alpha = bgDim * wallpaperDisplayAlpha))
-                                )
-                            }
-                        } else if (bgFile != null) {
-                            DialpadBackgroundLayer(
-                                bgType = bgType,
-                                bgFile = bgFile,
-                                bgZoom = bgZoom,
-                                bgPanX = bgPanX,
-                                bgPanY = bgPanY,
-                                bgDim = bgDim,
-                                bgBlur = bgBlur,
-                                bgVideoSpeed = bgVideoSpeed,
-                                modifier = Modifier.matchParentSize()
-                            )
                         }
                     }
 
@@ -605,14 +628,7 @@ fun DialPadScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                when {
-                                    hasCustomBg -> Color.Transparent
-                                    isEyeOsDialpadScreen -> EyeOsColors.canvasColor(isDarkTheme)
-                                    !isDarkTheme -> Color(0xFFFFFFFF)
-                                    else -> Color.Transparent
-                                }
-                            )
+                            .background(Color.Transparent)
                             .statusBarsPadding()
                             .navigationBarsPadding()
                     ) {
@@ -667,15 +683,19 @@ fun DialPadScreen(
                                     .background(handleColor, RoundedCornerShape(percent = 50))
                             )
                         }
-                        DialPadContent(
-                            initialNumber = initialNumber,
-                            navigator = navigator,
-                            onDismiss = { closeWithSlowAnimation() },
-                            closing = dialpadClosing,
-                            onNavigateToContact = { contactId, phoneNumber ->
-                                navigator.navigate(ContactDetailsScreenDestination(contactId = contactId, phoneNumber = phoneNumber))
-                            }
-                        )
+                        CompositionLocalProvider(
+                            LocalDialpadBackdrop provides if (needDialpadScreenBackdrop) dialpadScreenBackdrop else null
+                        ) {
+                            DialPadContent(
+                                initialNumber = initialNumber,
+                                navigator = navigator,
+                                onDismiss = { closeWithSlowAnimation() },
+                                closing = dialpadClosing,
+                                onNavigateToContact = { contactId, phoneNumber ->
+                                    navigator.navigate(ContactDetailsScreenDestination(contactId = contactId, phoneNumber = phoneNumber))
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1496,6 +1516,11 @@ fun DialPadContent(
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
+    val dialpadButtonBlurState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
+        blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON,
+        backdrop = LocalDialpadBackdrop.current
+    )
 
     CompositionLocalProvider(
         LocalDensity provides dialpadDensity,
@@ -1924,13 +1949,25 @@ fun DialPadContent(
                     .fillMaxHeight()
                     .padding(horizontal = 8.dp, vertical = 8.dp)
                     .then(
-                        if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
-                            shape = RoundedCornerShape(20.dp),
-                            overWallpaper = hasCustomBg,
-                            elevated = true,
-                            minAlpha = 0.92f,
-                            solidColor = if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightCard
-                        ) else Modifier
+                        if (isEyeOsGlass) {
+                            if (dialpadButtonBlurState.isAnyEffectActive) {
+                                Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(
+                                        EyeOsColors.cardColor(isEyeOsDark).copy(
+                                            alpha = if (hasCustomBg) 0.50f else 0.90f
+                                        )
+                                    )
+                            } else {
+                                Modifier.eyeOsGlassSurface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    overWallpaper = hasCustomBg,
+                                    elevated = true,
+                                    minAlpha = 0.92f,
+                                    solidColor = if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightCard
+                                )
+                            }
+                        } else Modifier
                             .clip(RoundedCornerShape(28.dp))
                             .background(
                                 if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = if (isBrightBg) 0.50f else 0.35f) else Color.White.copy(alpha = if (isBrightBg) 0.60f else 0.45f))
@@ -2092,7 +2129,7 @@ fun DialPadContent(
                                     },
                                     icon = Icons.Default.PersonAdd,
                                     contentDescription = "Add Contact",
-                                    containerColor = if (isEyeOsGlass && !isEyeOsLiquidGlass) Color.Transparent else if (!hasCustomBg && !isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    containerColor = if (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive) Color.Transparent else if (!hasCustomBg && !isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                     contentColor = if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark) else if (!hasCustomBg && !isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(width = keyWidth, height = keyHeight),
                                     isLarge = true,
@@ -2378,6 +2415,22 @@ fun DialPadContent(
             }
         }
 
+        val layer1Backdrop = rememberLayerBackdrop()
+        val dialpadBgBackdrop = LocalDialpadBackdrop.current
+        val combinedKeypadBackdrop = rememberCombinedBackdrop(
+            dialpadBgBackdrop ?: layer1Backdrop,
+            layer1Backdrop
+        )
+        val needLayer1Backdrop = rememberBackdropRequired(
+            lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
+            blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON
+        )
+        val activeKeypadBackdrop: com.modiprincekr.thedialer.liquidglass.Backdrop? = when {
+            !needLayer1Backdrop -> null
+            dialpadBgBackdrop != null -> combinedKeypadBackdrop
+            else -> layer1Backdrop
+        }
+
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -2390,6 +2443,7 @@ fun DialPadContent(
                 state = resultsListState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (needLayer1Backdrop) Modifier.layerBackdrop(layer1Backdrop) else Modifier)
                     .nestedScroll(resultsNestedScroll),
                 verticalArrangement = Arrangement.Top
             ) {
@@ -2773,7 +2827,15 @@ fun DialPadContent(
                         .fillMaxWidth()
                         .then(
                             if (isEyeOsGlass && !(isGridButtonsCard && hasCustomBg)) {
-                                if (isEyeOsLiquidGlass) {
+                                if (dialpadButtonBlurState.isAnyEffectActive) {
+                                    Modifier
+                                        .clip(dialpadContainerShape)
+                                        .background(
+                                            EyeOsColors.cardColor(isEyeOsDark).copy(
+                                                alpha = if (hasCustomBg) 0.50f else 0.90f
+                                            )
+                                        )
+                                } else if (isEyeOsLiquidGlass) {
                                     Modifier.eyeOsGlassSurface(
                                         shape = dialpadContainerShape,
                                         overWallpaper = hasCustomBg,
@@ -2811,7 +2873,10 @@ fun DialPadContent(
                         )
                     }
 
-                    CompositionLocalProvider(LocalDensity provides dialpadDensity) {
+                    CompositionLocalProvider(
+                        LocalDensity provides dialpadDensity,
+                        LocalDialpadBackdrop provides activeKeypadBackdrop
+                    ) {
                         BoxWithConstraints(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
@@ -3240,7 +3305,7 @@ fun DialPadContent(
                                                     },
                                                     icon = Icons.Default.PersonAdd,
                                                     contentDescription = "Add Contact",
-                                                    containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass)) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive)) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                     contentColor = if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark) else if (isGridButtons) (if (hasCustomBg) (if (isDark) Color.White else Color(0xFF1A1A1C)) else MaterialTheme.colorScheme.onSurface) else if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
                                                     modifier = if (isGridButtons) Modifier.size(effectiveSimCallH) else Modifier.width(simBtnW).height(effectiveSimCallH),
                                                     isLarge = true,
@@ -3309,7 +3374,7 @@ fun DialPadContent(
                                                     }) else null,
                                                     icon = Icons.AutoMirrored.Rounded.Backspace,
                                                     contentDescription = "Delete",
-                                                    containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass)) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive)) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                     contentColor = if (isEyeOsGlass) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f) else if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
                                                     modifier = if (isGridButtons) Modifier.size(effectiveSimCallH) else Modifier.width(simBtnW).height(effectiveSimCallH),
                                                     isLarge = true,
@@ -3336,7 +3401,7 @@ fun DialPadContent(
                                                     },
                                                     icon = Icons.Default.PersonAdd,
                                                     contentDescription = "Add Contact",
-                                                    containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass)) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive)) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                     contentColor = if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark) else if (isGridButtons) (if (hasCustomBg) (if (isDark) Color.White else Color(0xFF1A1A1C)) else MaterialTheme.colorScheme.onSurface) else if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
                                                     modifier = if (isGridButtons) Modifier.size(callH) else Modifier.width(keyWidth).height(callH),
                                                     isLarge = true,
@@ -3379,7 +3444,7 @@ fun DialPadContent(
                                                     }) else null,
                                                     icon = Icons.AutoMirrored.Rounded.Backspace,
                                                     contentDescription = "Delete",
-                                                    containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass)) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive)) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                     contentColor = if (isEyeOsGlass) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f) else if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
                                                     modifier = if (isGridButtons) Modifier.size(callH) else Modifier.width(keyWidth).height(callH),
                                                     isLarge = true,
@@ -3571,9 +3636,16 @@ fun DialerActionExpressive(
         targetValue = if (isVisuallyPressed) (if (isLarge) 14.dp else 10.dp) else (if (isLarge) 28.dp else 24.dp),
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy), label = "ButtonShape"
     )
-    val useLiquidGlass = liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && liquidGlassBackdrop != null
-    val lgCallButtonConfig = remember(settingsState) { prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON) }
-    val blurCallButtonConfig = remember(settingsState) { prefs.getBlurConfig(PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON) }
+    val actionBlurState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
+        blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON,
+        backdrop = liquidGlassBackdrop ?: LocalDialpadBackdrop.current ?: LocalLiquidGlassBackdrop.current
+    )
+    val effectiveBackdrop = actionBlurState.backdrop
+    val useLiquidGlass = (liquidGlassEnabled || actionBlurState.useLiquidGlass) &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBackdrop != null
+    val lgCallButtonConfig = actionBlurState.lgConfig
+    val blurCallButtonConfig = actionBlurState.blurConfig
     val isExpressive = com.modiprincekr.thedialer.view.theme.isMaterialExpressive()
     val buttonStyle = remember(settingsState) {
         prefs.getDialpadButtonStyle()
@@ -3621,6 +3693,11 @@ fun DialerActionExpressive(
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
+    val dialpadButtonBlurState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
+        blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON,
+        backdrop = LocalDialpadBackdrop.current
+    )
     val buttonShape = if (isCustomButtons) {
         IconShapeRegistry.resolveShape(resolvedCustomKey, RoundedCornerShape(cornerRadius), 0.dp)
     } else if (isEyeOsGlass && !isGridButtons) {
@@ -3640,7 +3717,8 @@ fun DialerActionExpressive(
     } else {
         RoundedCornerShape(cornerRadius)
     }
-    val useBackdropBlur = blurEnabled && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useBackdropBlur = !useLiquidGlass && (blurEnabled || actionBlurState.useBlur) &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBackdrop != null
 
     val actionContent = @Composable {
         Box(
@@ -3690,12 +3768,12 @@ fun DialerActionExpressive(
             else Modifier
         )
 
-        if (useLiquidGlass && liquidGlassBackdrop != null) {
+        if (useLiquidGlass && effectiveBackdrop != null) {
             Box(
                 modifier = btnModifier
                     .scale(scale)
                     .drawBackdrop(
-                        backdrop = liquidGlassBackdrop,
+                        backdrop = effectiveBackdrop,
                         shape = { buttonShape },
                         effects = {
                             colorControls(brightness = lgCallButtonConfig.brightness, saturation = lgCallButtonConfig.saturation)
@@ -3725,12 +3803,12 @@ fun DialerActionExpressive(
                     actionContent()
                 }
             }
-        } else if (useBackdropBlur && liquidGlassBackdrop != null) {
+        } else if (useBackdropBlur && effectiveBackdrop != null) {
             Box(
                 modifier = btnModifier
                     .scale(scale)
                     .drawBackdrop(
-                        backdrop = liquidGlassBackdrop,
+                        backdrop = effectiveBackdrop,
                         shape = { buttonShape },
                         effects = {
                             colorControls(saturation = blurCallButtonConfig.saturation)
@@ -3904,6 +3982,11 @@ fun DialPadKey(
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
+    val dialpadButtonBlurState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
+        blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON,
+        backdrop = LocalDialpadBackdrop.current
+    )
     val useEyeOsCircle = isEyeOsGlass && !isCustomButtons && !isGridButtons
 
     val buttonWidth = when {
@@ -4084,8 +4167,16 @@ fun DialPadKey(
         }
     }
 
-    val useLiquidGlass = liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && liquidGlassBackdrop != null
-    val useBackdropBlur = blurEnabled && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && liquidGlassBackdrop != null
+    val keyBlurState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
+        blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON,
+        backdrop = liquidGlassBackdrop ?: LocalDialpadBackdrop.current ?: LocalLiquidGlassBackdrop.current
+    )
+    val effectiveBackdrop = keyBlurState.backdrop
+    val useLiquidGlass = (liquidGlassEnabled || keyBlurState.useLiquidGlass) &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBackdrop != null
+    val useBackdropBlur = !useLiquidGlass && (blurEnabled || keyBlurState.useBlur) &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBackdrop != null
     val btnBorder: androidx.compose.foundation.BorderStroke? = null
 
     val wrappedOnClick = {
@@ -4184,15 +4275,15 @@ fun DialPadKey(
         modifier = keyBoxModifier,
         contentAlignment = Alignment.Center
     ) {
-        if (useLiquidGlass && liquidGlassBackdrop != null) {
+        if (useLiquidGlass && effectiveBackdrop != null) {
             Box(
                 modifier = btnSizeModifier
                     .scale(scale)
                     .drawBackdrop(
-                        backdrop = liquidGlassBackdrop,
+                        backdrop = effectiveBackdrop,
                         shape = { buttonShape },
                         effects = {
-                            val cfg = lgConfig ?: prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON)
+                            val cfg = lgConfig ?: keyBlurState.lgConfig
                             colorControls(brightness = cfg.brightness, saturation = cfg.saturation)
                             if (cfg.blurRadiusDp > 0f) blur(with(density) { cfg.blurRadiusDp.dp.toPx() })
                             lens(
@@ -4220,15 +4311,15 @@ fun DialPadKey(
                     keyContent()
                 }
             }
-        } else if (useBackdropBlur && liquidGlassBackdrop != null) {
+        } else if (useBackdropBlur && effectiveBackdrop != null) {
             Box(
                 modifier = btnSizeModifier
                     .scale(scale)
                     .drawBackdrop(
-                        backdrop = liquidGlassBackdrop,
+                        backdrop = effectiveBackdrop,
                         shape = { buttonShape },
                         effects = {
-                            val cfg = blurConfig ?: prefs.getBlurConfig(PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON)
+                            val cfg = blurConfig ?: keyBlurState.blurConfig
                             colorControls(saturation = cfg.saturation)
                             if (cfg.blurRadiusDp > 0f) blur(with(density) { cfg.blurRadiusDp.dp.toPx() })
                         },
@@ -4712,6 +4803,10 @@ private fun BackspaceActionButton(
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+    val dialpadKeyBlurActive = rememberBackdropRequired(
+        lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
+        blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON
+    )
     Box(
         modifier = Modifier.alpha(alpha).scale(scale)
     ) {
@@ -4720,7 +4815,7 @@ private fun BackspaceActionButton(
             onLongClick = if (hasContent) ({ onClear() }) else null,
             icon = Icons.AutoMirrored.Rounded.Backspace,
             contentDescription = "Backspace",
-            containerColor = if (isEyeOsGlass && !isEyeOsLiquidGlass) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = if (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadKeyBlurActive) Color.Transparent else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = if (isEyeOsGlass) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f) else Color(0xFFE53935),
             modifier = Modifier.size(size),
             isLarge = isLarge,

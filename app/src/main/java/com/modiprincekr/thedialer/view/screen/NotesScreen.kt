@@ -478,15 +478,16 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
                                 IconButton(onClick = { showNotesSelectionMenu = true }) {
                                     Icon(Icons.Default.MoreVert, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
-                                DropdownMenu(expanded = showNotesSelectionMenu, onDismissRequest = { showNotesSelectionMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Delete") },
-                                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                RivoDropdownMenu(expanded = showNotesSelectionMenu, onDismissRequest = { showNotesSelectionMenu = false }) {
+                                    RivoDropdownMenuItem(
+                                        text = "Delete",
+                                        icon = Icons.Default.Delete,
+                                        isDestructive = true,
                                         onClick = { showNotesSelectionMenu = false; if (selectedNotes.isNotEmpty()) showNotesDeleteConfirm = true }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Share") },
-                                        leadingIcon = { Icon(Icons.Default.Share, null) },
+                                    RivoDropdownMenuItem(
+                                        text = "Share",
+                                        icon = Icons.Default.Share,
                                         onClick = {
                                             showNotesSelectionMenu = false
                                             val text = notes.filter { selectedNotes.contains(it.file.absolutePath) }.joinToString("\n\n") { "${it.contactName}: ${it.content}" }
@@ -494,9 +495,9 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
                                             context.startActivity(Intent.createChooser(intent, "Share Notes"))
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Select All") },
-                                        leadingIcon = { Icon(Icons.Default.SelectAll, null) },
+                                    RivoDropdownMenuItem(
+                                        text = "Select All",
+                                        icon = Icons.Default.SelectAll,
                                         onClick = { showNotesSelectionMenu = false; selectedNotes = notes.map { it.file.absolutePath }.toSet() }
                                     )
                                 }

@@ -526,15 +526,16 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
                                 IconButton(onClick = { showFavSelectionMenu = true }) {
                                     Icon(Icons.Default.MoreVert, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
-                                DropdownMenu(expanded = showFavSelectionMenu, onDismissRequest = { showFavSelectionMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Remove from Favourites") },
-                                        leadingIcon = { Icon(Icons.Default.Favorite, null, tint = MaterialTheme.colorScheme.error) },
+                                RivoDropdownMenu(expanded = showFavSelectionMenu, onDismissRequest = { showFavSelectionMenu = false }) {
+                                    RivoDropdownMenuItem(
+                                        text = "Remove from Favourites",
+                                        icon = Icons.Default.Favorite,
+                                        isDestructive = true,
                                         onClick = { showFavSelectionMenu = false; if (selectedFavorites.isNotEmpty()) showFavDeleteConfirm = true }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Select All") },
-                                        leadingIcon = { Icon(Icons.Default.SelectAll, null) },
+                                    RivoDropdownMenuItem(
+                                        text = "Select All",
+                                        icon = Icons.Default.SelectAll,
                                         onClick = { showFavSelectionMenu = false; selectedFavorites = favorites.map { it.id }.toSet() }
                                     )
                                 }

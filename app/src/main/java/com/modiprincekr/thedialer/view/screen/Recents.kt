@@ -458,13 +458,12 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             },
         topBar = { TopBar(navController, navigator) },
         floatingActionButton = {
+            val recentsBlurState = rememberElementLiquidBlurState(
+                lgKey = PreferenceManager.KEY_LG_RECENTS_FAB,
+                blurKey = PreferenceManager.KEY_BLUR_RECENTS_FAB,
+                backdrop = recentsBackdrop
+            )
             val settingsVer by prefs.settingsChanged.collectAsState()
-            val liquidGlass = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
-            val lgRecentsFab = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_LG_RECENTS_FAB, true) }
-            val blurEffects = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) }
-            val blurRecentsFab = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_BLUR_RECENTS_FAB, true) }
-            val lgRecentsConfig = remember(settingsVer) { prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_RECENTS_FAB) }
-            val blurRecentsConfig = remember(settingsVer) { prefs.getBlurConfig(PreferenceManager.KEY_BLUR_RECENTS_FAB) }
             val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
             val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
             val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
@@ -473,8 +472,8 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             val fabBg = if (isEyeOsGlass) EyeOsColors.CallGreen else if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
             val fabFg = if (isEyeOsGlass) Color.White else if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
             val fabShape = if (isEyeOsGlass) CircleShape else RoundedCornerShape(17.dp)
-            val useLiquidGlass = !isEyeOsGlass && liquidGlass && lgRecentsFab && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val useBlur = !isEyeOsGlass && blurEffects && blurRecentsFab && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val useLiquidGlass = recentsBlurState.useLiquidGlass
+            val useBlur = recentsBlurState.useBlur
             val onOpenDialpad: () -> Unit = {
                 try {
                     performAppHaptic(
@@ -512,34 +511,18 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         focusedElevation = 0.dp,
                         hoveredElevation = 0.dp
                     ),
-                    modifier = baseModifier.drawBackdrop(
-                        backdrop = recentsBackdrop,
-                        shape = { fabShape },
-                        effects = {
-                            val d = density
-                            colorControls(brightness = lgRecentsConfig.brightness, saturation = lgRecentsConfig.saturation)
-                            if (lgRecentsConfig.blurRadiusDp > 0f) blur(lgRecentsConfig.blurRadiusDp * d)
-                            lens(
-                                refractionHeight = lgRecentsConfig.refractionHeightDp * d,
-                                refractionAmount = lgRecentsConfig.refractionAmountDp * d,
-                                chromaticAberration = lgRecentsConfig.chromaticAberration,
-                                depthEffect = lgRecentsConfig.depthEffect
-                            )
-                        },
-                        highlight = { Highlight.Default }
+                    modifier = baseModifier.applyElementLiquidBlur(
+                        state = recentsBlurState,
+                        shape = fabShape,
+                        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
                     )
                 ) { Icon(Icons.Default.Dialpad, "Dialpad") }
             } else if (useBlur) {
                 Box(
-                    modifier = baseModifier.drawBackdrop(
-                        backdrop = recentsBackdrop,
-                        shape = { fabShape },
-                        effects = {
-                            val d = density
-                            colorControls(saturation = blurRecentsConfig.saturation)
-                            blur(blurRecentsConfig.blurRadiusDp * d)
-                        },
-                        highlight = { Highlight.Default }
+                    modifier = baseModifier.applyElementLiquidBlur(
+                        state = recentsBlurState,
+                        shape = fabShape,
+                        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
                     )
                 ) {
                     Box(
@@ -597,14 +580,10 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
         containerColor = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
-        val settingsVer by prefs.settingsChanged.collectAsState()
-        val needBackdropContent = remember(settingsVer) {
-            val lg = prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) &&
-                     prefs.getBoolean(PreferenceManager.KEY_LG_RECENTS_FAB, true)
-            val bl = prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) &&
-                     prefs.getBoolean(PreferenceManager.KEY_BLUR_RECENTS_FAB, true)
-            (lg || bl) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        }
+        val needBackdropContent = rememberBackdropRequired(
+            lgKey = PreferenceManager.KEY_LG_RECENTS_FAB,
+            blurKey = PreferenceManager.KEY_BLUR_RECENTS_FAB
+        )
         Box(
             modifier = Modifier
                 .padding(innerPadding)
@@ -670,23 +649,24 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                                 IconButton(onClick = { showSelectionMenuOuter = true }) {
                                     Icon(Icons.Default.MoreVert, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
-                                DropdownMenu(expanded = showSelectionMenuOuter, onDismissRequest = { showSelectionMenuOuter = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Select All") },
-                                        leadingIcon = { Icon(Icons.Default.SelectAll, null) },
+                                RivoDropdownMenu(expanded = showSelectionMenuOuter, onDismissRequest = { showSelectionMenuOuter = false }) {
+                                    RivoDropdownMenuItem(
+                                        text = "Select All",
+                                        icon = Icons.Default.SelectAll,
                                         onClick = {
                                             showSelectionMenuOuter = false
                                             selectedLogs = allCallLogs.map { "${it.number}|${it.date}" }.toSet()
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete") },
-                                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                    RivoDropdownMenuItem(
+                                        text = "Delete",
+                                        icon = Icons.Default.Delete,
+                                        isDestructive = true,
                                         onClick = { showSelectionMenuOuter = false; if (selectedLogs.isNotEmpty()) showSelectionDeleteConfirm = true }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Share") },
-                                        leadingIcon = { Icon(Icons.Default.Share, null) },
+                                    RivoDropdownMenuItem(
+                                        text = "Share",
+                                        icon = Icons.Default.Share,
                                         onClick = {
                                             showSelectionMenuOuter = false
                                             val text = selectedLogs.joinToString("\n") { it.split("|").firstOrNull() ?: it }
@@ -694,9 +674,9 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                                             context.startActivity(Intent.createChooser(intent, "Share call logs"))
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Deselect All") },
-                                        leadingIcon = { Icon(Icons.Default.Close, null) },
+                                    RivoDropdownMenuItem(
+                                        text = "Deselect All",
+                                        icon = Icons.Default.Close,
                                         onClick = { showSelectionMenuOuter = false; selectedLogs = emptySet() }
                                     )
                                 }
@@ -787,7 +767,25 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     color = dialpadSheetBg,
                     tonalElevation = if (hasDialpadCustomBg || isLight || isEyeOsGlass) 0.dp else 4.dp
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val dialpadSheetBackdrop = rememberLayerBackdrop()
+                    val needDialpadBackdrop = rememberBackdropRequired(
+                        lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
+                        blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (needDialpadBackdrop) Modifier.layerBackdrop(dialpadSheetBackdrop) else Modifier)
+                    ) {
+                        if (!hasDialpadCustomBg) {
+                            val fallbackSheetCanvas = when {
+                                isEyeOsGlass -> EyeOsColors.canvasColor(isEyeOsDarkDialpad)
+                                isLight -> Color(0xFFFFFFFF)
+                                else -> MaterialTheme.colorScheme.surface
+                            }
+                            Box(modifier = Modifier.fillMaxSize().background(fallbackSheetCanvas))
+                        }
                         if (hasDialpadCustomBg) {
                             if (dialpadBgType == "wallpaper") {
                                 if (dialpadBgDim > 0f) {
@@ -811,17 +809,14 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                                 )
                             }
                         }
+                    }
+                    CompositionLocalProvider(
+                        LocalDialpadBackdrop provides if (needDialpadBackdrop) dialpadSheetBackdrop else null
+                    ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                when {
-                                    hasDialpadCustomBg -> Color.Transparent
-                                    isEyeOsGlass -> EyeOsColors.canvasColor(isEyeOsDarkDialpad)
-                                    isLight -> Color(0xFFFFFFFF)
-                                    else -> Color.Transparent
-                                }
-                            )
+                            .background(Color.Transparent)
                             .statusBarsPadding()
                             .navigationBarsPadding()
                     ) {
@@ -861,6 +856,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         }
                     }
                     }
+                }
                 }
             }
         }
@@ -2118,13 +2114,13 @@ private fun CallGroupingDropdownMenu(
     prefs: PreferenceManager,
     context: Context
 ) {
-    DropdownMenu(
+    RivoDropdownMenu(
         expanded = expanded,
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(16.dp)
+        onDismissRequest = onDismiss
     ) {
-        DropdownMenuItem(
-            text = { Text("Grouped based on date") },
+        RivoDropdownMenuItem(
+            text = "Grouped based on date",
+            icon = if (!groupCallsByLatest) Icons.Default.Check else null,
             onClick = {
                 if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                     performAppHaptic(
@@ -2136,17 +2132,11 @@ private fun CallGroupingDropdownMenu(
                 prefs.setBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, false)
                 prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, false)
                 onDismiss()
-            },
-            leadingIcon = {
-                if (!groupCallsByLatest) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                } else {
-                    Spacer(modifier = Modifier.size(24.dp))
-                }
             }
         )
-        DropdownMenuItem(
-            text = { Text("Grouped based on number") },
+        RivoDropdownMenuItem(
+            text = "Grouped based on number",
+            icon = if (groupCallsByLatest) Icons.Default.Check else null,
             onClick = {
                 if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                     performAppHaptic(
@@ -2158,13 +2148,6 @@ private fun CallGroupingDropdownMenu(
                 prefs.setBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, true)
                 prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, true)
                 onDismiss()
-            },
-            leadingIcon = {
-                if (groupCallsByLatest) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                } else {
-                    Spacer(modifier = Modifier.size(24.dp))
-                }
             }
         )
     }

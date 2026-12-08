@@ -42,6 +42,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -272,28 +273,87 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                             modifier = Modifier.weight(1f)
                         )
                         if (isContactsTab) {
-                            IconButton(
-                                onClick = {
-                                    if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                                        performAppHaptic(
-                                            context,
-                                            prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
-                                            prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                            val contactsAddBlurState = rememberElementLiquidBlurState(
+                                lgKey = PreferenceManager.KEY_LG_CONTACTS_FAB,
+                                blurKey = PreferenceManager.KEY_BLUR_CONTACTS_FAB,
+                                backdrop = LocalContactsAddBackdrop.current
+                            )
+                            val onAddContactClick: () -> Unit = {
+                                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                    performAppHaptic(
+                                        context,
+                                        prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                        prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                    )
+                                }
+                                runCatching {
+                                    val intent = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
+                                    context.startActivity(intent)
+                                }
+                            }
+                            if (contactsAddBlurState.useLiquidGlass) {
+                                Surface(
+                                    onClick = onAddContactClick,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                    shadowElevation = 0.dp,
+                                    tonalElevation = 0.dp,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .applyElementLiquidBlur(
+                                            state = contactsAddBlurState,
+                                            shape = CircleShape,
+                                            shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
+                                        )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Add Contact",
+                                            modifier = Modifier.size(24.dp)
                                         )
                                     }
-                                    runCatching {
-                                        val intent = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
-                                        context.startActivity(intent)
+                                }
+                            } else if (contactsAddBlurState.useBlur) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .applyElementLiquidBlur(
+                                            state = contactsAddBlurState,
+                                            shape = CircleShape,
+                                            shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
+                                        )
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .background(EyeOsColors.accentBlue(isEyeOsDark).copy(alpha = 0.35f), CircleShape)
+                                    )
+                                    IconButton(
+                                        onClick = onAddContactClick,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Add Contact",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
                                     }
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Add Contact",
-                                    tint = EyeOsColors.accentBlue(isEyeOsDark),
-                                    modifier = Modifier.size(28.dp)
-                                )
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = onAddContactClick,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "Add Contact",
+                                        tint = EyeOsColors.accentBlue(isEyeOsDark),
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -667,13 +727,11 @@ fun RivoSettingsScaffold(
     val settingsAtBottom = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SETTINGS_HEADER_AT_BOTTOM, false)
     }
-    val needTopBarBackdrop = remember(settingsVer) {
-        val lg = prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) &&
-            prefs.getBoolean(PreferenceManager.KEY_LG_SETTINGS_TOP_BAR, false)
-        val bl = prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) &&
-            prefs.getBoolean(PreferenceManager.KEY_BLUR_SETTINGS_TOP_BAR, false)
-        (lg || bl) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    }
+    val needTopBarBackdrop = rememberBackdropRequired(
+        lgKey = PreferenceManager.KEY_LG_SETTINGS_TOP_BAR,
+        blurKey = PreferenceManager.KEY_BLUR_SETTINGS_TOP_BAR,
+        defaultElementEnabled = false
+    )
     val topBarBackdrop = rememberLayerBackdrop()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val layoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
@@ -754,16 +812,16 @@ fun SettingsPillTopAppBar(
     val solidIconsDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false) }
     val solidStyle = remember(settingsVer, isDark) { prefs.getSolidIconsStyle(isDark) }
 
-    val liquidGlass = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
-    val lgSettingsTopBar = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_LG_SETTINGS_TOP_BAR, false) }
-    val blurEffects = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) }
-    val blurSettingsTopBar = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_BLUR_SETTINGS_TOP_BAR, false) }
-    val lgConfig = remember(settingsVer) { prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_SETTINGS_TOP_BAR) }
-    val blurConfig = remember(settingsVer) { prefs.getBlurConfig(PreferenceManager.KEY_BLUR_SETTINGS_TOP_BAR) }
     val settingsBackdrop = LocalSettingsTopBarBackdrop.current
     val isAtBottom = LocalSettingsPillAtBottom.current
-    val useLgPill = liquidGlass && lgSettingsTopBar && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settingsBackdrop != null
-    val useBlurPill = blurEffects && blurSettingsTopBar && !useLgPill && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settingsBackdrop != null
+    val topBarBlurState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_SETTINGS_TOP_BAR,
+        blurKey = PreferenceManager.KEY_BLUR_SETTINGS_TOP_BAR,
+        defaultElementEnabled = false,
+        backdrop = settingsBackdrop
+    )
+    val useLgPill = topBarBlurState.useLiquidGlass
+    val useBlurPill = topBarBlurState.useBlur
 
     val context = LocalContext.current
     val solidPillBackground = if (isSaturatedActive && isBackgroundTarget) {
@@ -775,37 +833,11 @@ fun SettingsPillTopAppBar(
     val pillCornerRadius = (appRoundness * (36f / 28f)).dp
     val pillShape = RoundedCornerShape(pillCornerRadius)
 
-    val pillEffectModifier: Modifier = when {
-        useLgPill -> Modifier.drawBackdrop(
-            backdrop = settingsBackdrop!!,
-            shape = { pillShape },
-            effects = {
-                val d = density
-                colorControls(brightness = lgConfig.brightness, saturation = lgConfig.saturation)
-                if (lgConfig.blurRadiusDp > 0f) blur(lgConfig.blurRadiusDp * d)
-                lens(
-                    refractionHeight = lgConfig.refractionHeightDp * d,
-                    refractionAmount = lgConfig.refractionAmountDp * d,
-                    chromaticAberration = lgConfig.chromaticAberration,
-                    depthEffect = lgConfig.depthEffect
-                )
-            },
-            highlight = { Highlight.Default },
-            shadow = null
-        )
-        useBlurPill -> Modifier.drawBackdrop(
-            backdrop = settingsBackdrop!!,
-            shape = { pillShape },
-            effects = {
-                val d = density
-                colorControls(saturation = blurConfig.saturation)
-                blur(blurConfig.blurRadiusDp * d)
-            },
-            highlight = { Highlight.Default },
-            shadow = null
-        )
-        else -> Modifier
-    }
+    val pillEffectModifier: Modifier = Modifier.applyElementLiquidBlur(
+        state = topBarBlurState,
+        shape = pillShape,
+        shadow = null
+    )
     val effectivePillColor = when {
         useLgPill -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f)
         useBlurPill -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f)

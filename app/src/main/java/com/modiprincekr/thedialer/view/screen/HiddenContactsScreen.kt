@@ -19,6 +19,8 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.view.components.RivoAvatar
+import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
+import com.modiprincekr.thedialer.view.components.RivoDropdownMenuItem
 import com.modiprincekr.thedialer.view.components.SimPickerDialog
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -80,13 +82,13 @@ fun HiddenContactsScreen(navigator: DestinationsNavigator) {
                         IconButton(onClick = { showMenu = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "More options")
                         }
-                        DropdownMenu(
+                        RivoDropdownMenu(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false }
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Contacts Hider Settings") },
-                                leadingIcon = { Icon(Icons.Default.Settings, null) },
+                            RivoDropdownMenuItem(
+                                text = "Contacts Hider Settings",
+                                icon = Icons.Default.Settings,
                                 onClick = {
                                     showMenu = false
                                     navigator.navigate(ContactsHiderScreenDestination)

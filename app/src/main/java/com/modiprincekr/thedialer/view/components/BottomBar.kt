@@ -192,16 +192,15 @@ fun BottomBar(navController: NavController) {
     val eyeOsAccentColor = MaterialTheme.colorScheme.primary
     val scrollIndication = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SCROLL_INDICATION, true) }
     val iconOnly         = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_ICON_ONLY_NAV, false) }
-    val liquidGlass  = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
-    val lgBottomNav  = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_LG_BOTTOM_NAV, true) }
-    val blurEffects  = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) }
-    val blurBottomNav = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_BLUR_BOTTOM_NAV, true) }
-    val lgBottomNavConfig = remember(settingsState) { prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_BOTTOM_NAV) }
-    val blurBottomNavConfig = remember(settingsState) { prefs.getBlurConfig(PreferenceManager.KEY_BLUR_BOTTOM_NAV) }
     val slideToOpen      = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SLIDE_TO_OPEN, true) }
     val globalBackdrop   = LocalLiquidGlassBackdrop.current
-    val useLgBottomNav   = !isEyeOsGlass && liquidGlass && lgBottomNav && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && globalBackdrop != null
-    val useBlurBottomNav = !isEyeOsGlass && blurEffects && blurBottomNav && !useLgBottomNav && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && globalBackdrop != null
+    val bottomNavBlurState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_BOTTOM_NAV,
+        blurKey = PreferenceManager.KEY_BLUR_BOTTOM_NAV,
+        backdrop = globalBackdrop
+    )
+    val useLgBottomNav   = bottomNavBlurState.useLiquidGlass
+    val useBlurBottomNav = bottomNavBlurState.useBlur
     val showFavoritesTab  = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES,  true) }
     val showCallsTab      = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS,      true) }
     val showContactsTab   = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS,   true) }
@@ -799,41 +798,23 @@ fun BottomBar(navController: NavController) {
                     )
                     .widthIn(max = maxPillWidth)
 
-                if (useLgBottomNav && globalBackdrop != null) {
+                if (useLgBottomNav) {
                     Surface(
                         shape           = pillShape,
                         color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
                         shadowElevation = 0.dp,
                         tonalElevation  = 0.dp,
-                        modifier        = mainPillModifier.drawBackdrop(
-                            backdrop = globalBackdrop,
-                            shape    = { pillShape },
-                            effects  = {
-                                val d = density
-                                colorControls(brightness = lgBottomNavConfig.brightness, saturation = lgBottomNavConfig.saturation)
-                                if (lgBottomNavConfig.blurRadiusDp > 0f) blur(lgBottomNavConfig.blurRadiusDp * d)
-                                lens(
-                                    refractionHeight = lgBottomNavConfig.refractionHeightDp * d,
-                                    refractionAmount = lgBottomNavConfig.refractionAmountDp * d,
-                                    chromaticAberration = lgBottomNavConfig.chromaticAberration,
-                                    depthEffect = lgBottomNavConfig.depthEffect
-                                )
-                            },
-                            highlight = { Highlight.Default },
-                            shadow    = null
+                        modifier        = mainPillModifier.applyElementLiquidBlur(
+                            state = bottomNavBlurState,
+                            shape = pillShape,
+                            shadow = null
                         )
                     ) { pillContent() }
-                } else if (useBlurBottomNav && globalBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                } else if (useBlurBottomNav) {
                     Box(
-                        modifier = mainPillModifier.drawBackdrop(
-                            backdrop = globalBackdrop,
-                            shape = { pillShape },
-                            effects = {
-                                val d = density
-                                colorControls(saturation = blurBottomNavConfig.saturation)
-                                blur(blurBottomNavConfig.blurRadiusDp * d)
-                            },
-                            highlight = { Highlight.Default },
+                        modifier = mainPillModifier.applyElementLiquidBlur(
+                            state = bottomNavBlurState,
+                            shape = pillShape,
                             shadow = null
                         )
                     ) {
@@ -1277,42 +1258,24 @@ fun BottomBar(navController: NavController) {
 
             val standardBarShape = RoundedCornerShape(0.dp)
 
-            if (useLgBottomNav && globalBackdrop != null) {
+            if (useLgBottomNav) {
                 Surface(
                     shape           = standardBarShape,
                     color           = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
                     shadowElevation = 0.dp,
                     tonalElevation  = 0.dp,
-                    modifier        = standardBarModifier.drawBackdrop(
-                        backdrop = globalBackdrop,
-                        shape    = { standardBarShape },
-                        effects  = {
-                            val d = density
-                            colorControls(brightness = lgBottomNavConfig.brightness, saturation = lgBottomNavConfig.saturation)
-                            if (lgBottomNavConfig.blurRadiusDp > 0f) blur(lgBottomNavConfig.blurRadiusDp * d)
-                            lens(
-                                refractionHeight = lgBottomNavConfig.refractionHeightDp * d,
-                                refractionAmount = lgBottomNavConfig.refractionAmountDp * d,
-                                chromaticAberration = lgBottomNavConfig.chromaticAberration,
-                                depthEffect = lgBottomNavConfig.depthEffect
-                            )
-                        },
-                        highlight = { Highlight.Default },
-                        shadow    = null
+                    modifier        = standardBarModifier.applyElementLiquidBlur(
+                        state = bottomNavBlurState,
+                        shape = standardBarShape,
+                        shadow = null
                     )
                 ) { standardBarContent() }
-            } else if (useBlurBottomNav && globalBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            } else if (useBlurBottomNav) {
                 Box(
-                    modifier = standardBarModifier.drawBackdrop(
-                        backdrop = globalBackdrop,
-                        shape    = { standardBarShape },
-                        effects  = {
-                            val d = density
-                            colorControls(saturation = blurBottomNavConfig.saturation)
-                            blur(blurBottomNavConfig.blurRadiusDp * d)
-                        },
-                        highlight = { Highlight.Default },
-                        shadow    = null
+                    modifier = standardBarModifier.applyElementLiquidBlur(
+                        state = bottomNavBlurState,
+                        shape = standardBarShape,
+                        shadow = null
                     )
                 ) {
                     Box(
@@ -1958,7 +1921,7 @@ private fun ScrollIndicatorPill(
         label         = "indicatorThumbOffset"
     )
 
-    val isEyeOsFrostedPill = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS &&
+    val isEyeOsFrostedPill = !useLg && !useBlur && LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS &&
         LocalEyeOsLiquidGlass.current
     Surface(
         shape           = indicatorPillShape,

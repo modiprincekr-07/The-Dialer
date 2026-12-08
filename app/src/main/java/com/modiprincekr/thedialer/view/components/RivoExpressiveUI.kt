@@ -1655,12 +1655,6 @@ fun RivoDropdownMenu(
 ) {
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
-    val liquidGlass = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
-    val lgDropdownMenu = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_LG_DROPDOWN_MENU, true) }
-    val blurEffects = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) }
-    val blurDropdownMenu = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_BLUR_DROPDOWN_MENU, true) }
-    val lgDropdownConfig = remember(settingsVer) { prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_DROPDOWN_MENU) }
-    val blurDropdownConfig = remember(settingsVer) { prefs.getBlurConfig(PreferenceManager.KEY_BLUR_DROPDOWN_MENU) }
     var showContent by remember { mutableStateOf(false) }
 
     LaunchedEffect(expanded) {
@@ -1732,8 +1726,15 @@ fun RivoDropdownMenu(
                     ) {
                         val menuShape = RoundedCornerShape(35.dp)
                         val globalBackdrop = LocalLiquidGlassBackdrop.current
-                        val useLgDropdown = liquidGlass && lgDropdownMenu && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && globalBackdrop != null
-                        val useBlurDropdown = blurEffects && blurDropdownMenu && !useLgDropdown
+                        val dropdownBlurState = rememberElementLiquidBlurState(
+                            lgKey = PreferenceManager.KEY_LG_DROPDOWN_MENU,
+                            blurKey = PreferenceManager.KEY_BLUR_DROPDOWN_MENU,
+                            backdrop = globalBackdrop
+                        )
+                        val useLgDropdown = dropdownBlurState.useLiquidGlass
+                        val useBlurDropdown = dropdownBlurState.useBlur
+                        val isEyeOsGlassMenu = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+                        val solidMenuColor = if (isEyeOsGlassMenu) EyeOsColors.cardColor(eyeOsIsDark()) else MaterialTheme.colorScheme.surfaceContainerHigh
 
                         Box(
                             modifier = Modifier
@@ -1761,21 +1762,11 @@ fun RivoDropdownMenu(
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .drawBackdrop(
-                                            backdrop = globalBackdrop!!,
-                                            shape = { menuShape },
-                                            effects = {
-                                                val d = density
-                                                colorControls(brightness = lgDropdownConfig.brightness, saturation = lgDropdownConfig.saturation)
-                                                if (lgDropdownConfig.blurRadiusDp > 0f) blur(lgDropdownConfig.blurRadiusDp * d)
-                                                lens(
-                                                    refractionHeight = lgDropdownConfig.refractionHeightDp * d,
-                                                    refractionAmount = lgDropdownConfig.refractionAmountDp * d,
-                                                    chromaticAberration = lgDropdownConfig.chromaticAberration,
-                                                    depthEffect = lgDropdownConfig.depthEffect
-                                                )
-                                            },
-                                            highlight = { Highlight.Plain }
+                                        .applyElementLiquidBlur(
+                                            state = dropdownBlurState,
+                                            shape = menuShape,
+                                            highlight = { Highlight.Plain },
+                                            shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
                                         ),
                                     shape = menuShape,
                                     color = Color.Black.copy(alpha = 0.25f),
@@ -1783,18 +1774,16 @@ fun RivoDropdownMenu(
                                 ) {
                                     Column(modifier = Modifier.padding(vertical = 8.dp)) { content() }
                                 }
-                            } else if (useBlurDropdown && globalBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            } else if (useBlurDropdown) {
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth().drawBackdrop(
-                                        backdrop = globalBackdrop,
-                                        shape    = { dropdownShape },
-                                        effects  = {
-                                            val d = density
-                                            colorControls(saturation = blurDropdownConfig.saturation)
-                                            blur(blurDropdownConfig.blurRadiusDp * d)
-                                        },
-                                        highlight = { Highlight.Default }
-                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .applyElementLiquidBlur(
+                                            state = dropdownBlurState,
+                                            shape = dropdownShape,
+                                            highlight = { Highlight.Default },
+                                            shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
+                                        ),
                                     shape = dropdownShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
                                     tonalElevation = 0.dp
@@ -1805,7 +1794,7 @@ fun RivoDropdownMenu(
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = dropdownShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = solidMenuColor,
                                     tonalElevation = 0.dp
                                 ) {
                                     Column(modifier = Modifier.padding(vertical = 8.dp)) { content() }
@@ -1838,14 +1827,17 @@ fun RivoDropdownMenuItem(
 ) {
     val prefs2 = koinInject<PreferenceManager>()
     val settingsVer2 by prefs2.settingsChanged.collectAsState()
-    val liquidGlass2 = remember(settingsVer2) { prefs2.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
-    val lgDropdown   = remember(settingsVer2) { prefs2.getBoolean(PreferenceManager.KEY_LG_DROPDOWN_MENU, false) }
+    val dropdownBlurState2 = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_DROPDOWN_MENU,
+        blurKey = PreferenceManager.KEY_BLUR_DROPDOWN_MENU
+    )
+    val useLgDropdown2 = dropdownBlurState2.useLiquidGlass
 
-    // Text color: white only when liquid glass dropdown is fully active
+    // Text color: white only when liquid glass dropdown is active
     val textColor  = when {
-        isDestructive          -> MaterialTheme.colorScheme.error
-        liquidGlass2 && lgDropdown -> Color.White
-        else                   -> MaterialTheme.colorScheme.onSurface
+        isDestructive -> MaterialTheme.colorScheme.error
+        useLgDropdown2 -> Color.White
+        else -> MaterialTheme.colorScheme.onSurface
     }
     val tintColor  = if (isDestructive) MaterialTheme.colorScheme.error else iconTint
     val interactionSource = remember { MutableInteractionSource() }
@@ -1875,7 +1867,7 @@ fun RivoDropdownMenuItem(
                 val solidIcons = remember(settingsVer2) { prefs2.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
                 val solidIconsDynamic = remember(settingsVer2) { prefs2.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false) }
                 val iconShape = remember(settingsVer2) { prefs2.getIconShape() }
-                val solidMode = solidIcons || (liquidGlass2 && lgDropdown)
+                val solidMode = solidIcons || useLgDropdown2
                 val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
                 val isSaturatedActive = remember(settingsVer2, isDark) { prefs2.isSaturatedForTheme(isDark) }
                 val solidStyle = remember(settingsVer2, isDark) { prefs2.getSolidIconsStyle(isDark) }

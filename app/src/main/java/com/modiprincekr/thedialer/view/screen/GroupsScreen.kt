@@ -165,64 +165,54 @@ fun GroupsScreen(
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                DropdownMenu(
+                                RivoDropdownMenu(
                                     expanded = showSortMenu,
                                     onDismissRequest = { showSortMenu = false }
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Default") },
+                                    RivoDropdownMenuItem(
+                                        text = "Default",
+                                        icon = if (groupSortOrder == "default") Icons.Default.Check else null,
                                         onClick = {
                                             groupSortOrder = "default"
                                             prefs.setString(PreferenceManager.KEY_GROUPS_SORT_ORDER, "default")
                                             showSortMenu = false
-                                        },
-                                        leadingIcon = if (groupSortOrder == "default") {
-                                            { Icon(Icons.Default.Check, contentDescription = null) }
-                                        } else null
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Name (A to Z)") },
+                                    RivoDropdownMenuItem(
+                                        text = "Name (A to Z)",
+                                        icon = if (groupSortOrder == "name_asc") Icons.Default.Check else null,
                                         onClick = {
                                             groupSortOrder = "name_asc"
                                             prefs.setString(PreferenceManager.KEY_GROUPS_SORT_ORDER, "name_asc")
                                             showSortMenu = false
-                                        },
-                                        leadingIcon = if (groupSortOrder == "name_asc") {
-                                            { Icon(Icons.Default.Check, contentDescription = null) }
-                                        } else null
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Name (Z to A)") },
+                                    RivoDropdownMenuItem(
+                                        text = "Name (Z to A)",
+                                        icon = if (groupSortOrder == "name_desc") Icons.Default.Check else null,
                                         onClick = {
                                             groupSortOrder = "name_desc"
                                             prefs.setString(PreferenceManager.KEY_GROUPS_SORT_ORDER, "name_desc")
                                             showSortMenu = false
-                                        },
-                                        leadingIcon = if (groupSortOrder == "name_desc") {
-                                            { Icon(Icons.Default.Check, contentDescription = null) }
-                                        } else null
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Most Contacts") },
+                                    RivoDropdownMenuItem(
+                                        text = "Most Contacts",
+                                        icon = if (groupSortOrder == "count_desc") Icons.Default.Check else null,
                                         onClick = {
                                             groupSortOrder = "count_desc"
                                             prefs.setString(PreferenceManager.KEY_GROUPS_SORT_ORDER, "count_desc")
                                             showSortMenu = false
-                                        },
-                                        leadingIcon = if (groupSortOrder == "count_desc") {
-                                            { Icon(Icons.Default.Check, contentDescription = null) }
-                                        } else null
+                                        }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Least Contacts") },
+                                    RivoDropdownMenuItem(
+                                        text = "Least Contacts",
+                                        icon = if (groupSortOrder == "count_asc") Icons.Default.Check else null,
                                         onClick = {
                                             groupSortOrder = "count_asc"
                                             prefs.setString(PreferenceManager.KEY_GROUPS_SORT_ORDER, "count_asc")
                                             showSortMenu = false
-                                        },
-                                        leadingIcon = if (groupSortOrder == "count_asc") {
-                                            { Icon(Icons.Default.Check, contentDescription = null) }
-                                        } else null
+                                        }
                                     )
                                 }
                             }

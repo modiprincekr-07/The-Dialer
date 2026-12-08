@@ -2830,19 +2830,13 @@ fun ContactDetailsScreen(
                                                         modifier = Modifier.size(20.dp)
                                                     )
                                                 }
-                                                DropdownMenu(
+                                                RivoDropdownMenu(
                                                     expanded = showDescriptionOverflowMenu,
                                                     onDismissRequest = { showDescriptionOverflowMenu = false }
                                                 ) {
-                                                    DropdownMenuItem(
-                                                        text = { Text("Visibility") },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                Icons.Default.Visibility,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(20.dp)
-                                                            )
-                                                        },
+                                                    RivoDropdownMenuItem(
+                                                        text = "Visibility",
+                                                        icon = Icons.Default.Visibility,
                                                         onClick = {
                                                             showDescriptionOverflowMenu = false
                                                             showVisibilityDialog = true
