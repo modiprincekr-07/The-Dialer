@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import android.media.RingtoneManager
@@ -30,6 +31,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -90,10 +93,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -1382,11 +1388,31 @@ fun ContactDetailsScreen(
         val eyeOsCanvas = EyeOsColors.canvasColor(isEyeOsDark)
         val density = LocalDensity.current
         val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        val overscrollAnim = remember { Animatable(0f) }
-        val maxPullPx = remember(density) { with(density) { 260.dp.toPx() } }
-        val expandRangePx = remember(density) { with(density) { 180.dp.toPx() } }
+        var isHeroExpanded by remember(contactId, phoneNumber) { mutableStateOf(false) }
+        val expandAnim = remember(contactId, phoneNumber) { Animatable(0f) }
+        val expandDragRangePx = remember(density) { with(density) { 160.dp.toPx() } }
         val collapseRangePx = remember(density) { with(density) { 156.dp.toPx() } }
         val heroRestingSpacerHeightDp = statusBarTopDp + 212.dp
+
+        var heroDragNeedsSettle by remember { mutableStateOf(false) }
+        var heroSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+        fun settleHeroLatch(forceExpand: Boolean? = null) {
+            heroDragNeedsSettle = false
+            val v = expandAnim.value
+            val targetExpand = forceExpand ?: if (!isHeroExpanded) (v >= 0.30f) else (v > 0.72f)
+            isHeroExpanded = targetExpand
+            val targetValue = if (targetExpand) 1f else 0f
+            val spec = if (!targetExpand && v < 0.30f) {
+                spring<Float>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)
+            } else {
+                spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+            }
+            heroSettleJob?.cancel()
+            heroSettleJob = scope.launch {
+                expandAnim.animateTo(targetValue = targetValue, animationSpec = spec)
+            }
+        }
 
         val rawScrollPx by remember(collapseRangePx) {
             derivedStateOf {
@@ -1398,68 +1424,67 @@ fun ContactDetailsScreen(
             }
         }
 
-        val overscrollPx = overscrollAnim.value
-        val expandProgress = (overscrollPx / expandRangePx).coerceIn(0f, 1f)
-        val easeExpand = FastOutSlowInEasing.transform(expandProgress)
-        val collapseProgress = if (overscrollPx > 1f) 0f else (rawScrollPx / collapseRangePx).coerceIn(0f, 1f)
+        val currentExpandProgress = expandAnim.value.coerceIn(0f, 1f)
+        val easeExpand = FastOutSlowInEasing.transform(currentExpandProgress)
+        val collapseProgress = if (currentExpandProgress > 0.002f) 0f else (rawScrollPx / collapseRangePx).coerceIn(0f, 1f)
 
-        val heroNestedScrollConnection = remember(listState, overscrollAnim, maxPullPx) {
+        val heroNestedScrollConnection = remember(listState, expandAnim, expandDragRangePx, collapseRangePx) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (source == NestedScrollSource.UserInput && available.y < 0f && overscrollAnim.value > 0f) {
-                        val consumeY = available.y.coerceAtLeast(-overscrollAnim.value)
-                        val target = (overscrollAnim.value + consumeY).coerceAtLeast(0f)
-                        scope.launch { overscrollAnim.snapTo(target) }
-                        return Offset(0f, consumeY)
+                    if (source == NestedScrollSource.UserInput &&
+                        available.y < 0f &&
+                        (isHeroExpanded || expandAnim.value > 0f)
+                    ) {
+                        heroSettleJob?.cancel()
+                        heroSettleJob = null
+                        val cur = expandAnim.value
+                        val next = (cur + available.y / expandDragRangePx).coerceIn(0f, 1f)
+                        val consumedY = (next - cur) * expandDragRangePx
+                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                            expandAnim.snapTo(next)
+                        }
+                        if (next <= 0.001f) {
+                            isHeroExpanded = false
+                            heroDragNeedsSettle = false
+                        } else {
+                            heroDragNeedsSettle = true
+                        }
+                        return Offset(0f, consumedY)
                     }
                     return Offset.Zero
                 }
 
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    if (source == NestedScrollSource.UserInput &&
-                        available.y > 0f &&
-                        listState.firstVisibleItemIndex == 0 &&
-                        listState.firstVisibleItemScrollOffset == 0
-                    ) {
-                        val dragFrac = (overscrollAnim.value / maxPullPx).coerceIn(0f, 1f)
-                        val resistance = (1f - dragFrac * 0.65f).coerceIn(0.20f, 1f)
-                        val next = (overscrollAnim.value + available.y * resistance).coerceIn(0f, maxPullPx)
-                        scope.launch { overscrollAnim.snapTo(next) }
-                        return Offset(0f, available.y)
+                    if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                        if (isHeroExpanded && expandAnim.value >= 1f) {
+                            return Offset(0f, available.y)
+                        }
+                        val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                        if (atTop && collapseProgress == 0f) {
+                            heroSettleJob?.cancel()
+                            heroSettleJob = null
+                            val next = (expandAnim.value + available.y / expandDragRangePx).coerceIn(0f, 1f)
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                expandAnim.snapTo(next)
+                            }
+                            heroDragNeedsSettle = true
+                            return Offset(0f, available.y)
+                        }
                     }
                     return Offset.Zero
                 }
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
-                    if (overscrollAnim.value > 0f) {
-                        val absorbDownward = available.y > 0f
-                        scope.launch {
-                            overscrollAnim.animateTo(
-                                targetValue = 0f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.82f,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
-                        }
-                        if (absorbDownward) {
-                            return available
-                        }
+                    val wasHeroActive = heroDragNeedsSettle || isHeroExpanded || expandAnim.value > 0.002f
+                    if (heroDragNeedsSettle) {
+                        settleHeroLatch()
                     }
-                    return Velocity.Zero
+                    return if (wasHeroActive) available else Velocity.Zero
                 }
 
                 override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                    if (overscrollAnim.value > 0f) {
-                        scope.launch {
-                            overscrollAnim.animateTo(
-                                targetValue = 0f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.82f,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
-                        }
+                    if (heroDragNeedsSettle) {
+                        settleHeroLatch()
                     }
                     return Velocity.Zero
                 }
@@ -1467,14 +1492,8 @@ fun ContactDetailsScreen(
         }
 
         LaunchedEffect(listState.isScrollInProgress) {
-            if (!listState.isScrollInProgress && overscrollAnim.value > 0f) {
-                overscrollAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = 0.82f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                )
+            if (!listState.isScrollInProgress && heroDragNeedsSettle) {
+                settleHeroLatch()
             }
         }
 
@@ -1482,21 +1501,33 @@ fun ContactDetailsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(heroNestedScrollConnection)
+                .pointerInput(expandDragRangePx) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                        do {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Final)
+                        } while (event.changes.any { it.pressed })
+                        if (heroDragNeedsSettle) {
+                            settleHeroLatch()
+                        }
+                    }
+                }
                 .then(
                     if (isEyeOsGlass) Modifier.eyeOsScreenCanvas(hasCustomBackground = hasCustomPageBg || isHeaderWallpaperOnly)
                     else Modifier.background(if (hasCustomPageBg || isHeaderWallpaperOnly) Color.Transparent else MaterialTheme.colorScheme.surface)
                 )
         ) {
             val screenWidthDp = maxWidth
-            val expandedHeroHeightDp = maxOf(340.dp, statusBarTopDp + 292.dp)
-            val expandDeltaPx = with(density) { (expandedHeroHeightDp - heroRestingSpacerHeightDp).coerceAtLeast(48.dp).toPx() }
+            val expandedHeroHeightDp = maxOf(360.dp, statusBarTopDp + 312.dp)
+            val heroExpandedSpacerHeightDp = expandedHeroHeightDp + 16.dp
+            val heroSpacerHeightDp = androidx.compose.ui.unit.lerp(heroRestingSpacerHeightDp, heroExpandedSpacerHeightDp, easeExpand)
             val surfaceBgColor = if (isEyeOsGlass) eyeOsCanvas else MaterialTheme.colorScheme.surface
 
             if (isHeaderWallpaperOnly) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = maxOf(340.dp, expandedHeroHeightDp))
+                        .padding(top = expandedHeroHeightDp)
                         .background(surfaceBgColor)
                 )
             }
@@ -1530,12 +1561,12 @@ fun ContactDetailsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .height(expandedHeroHeightDp)
                         .graphicsLayer {
-                            translationY = if (overscrollPx > 0f) (overscrollPx * 0.14f) else (-rawScrollPx * 0.45f)
+                            translationY = if (currentExpandProgress > 0.002f) (easeExpand * with(density) { 18.dp.toPx() }) else (-rawScrollPx * 0.45f)
                             val stretchY = 1f + easeExpand * 0.24f
                             scaleY = stretchY
-                            alpha = if (overscrollPx > 0f) (1f - easeExpand * 0.30f) else (1f - collapseProgress * 0.85f).coerceIn(0f, 1f)
+                            alpha = if (currentExpandProgress > 0.002f) (1f - easeExpand * 0.30f) else (1f - collapseProgress * 0.85f).coerceIn(0f, 1f)
                         }
                 ) {
                     if (!contactMediaPath.isNullOrBlank()) {
@@ -1612,17 +1643,40 @@ fun ContactDetailsScreen(
 
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = expandDeltaPx * easeExpand
-                    },
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "telegram_hero_spacer") {
-                    Spacer(modifier = Modifier.fillMaxWidth().height(heroRestingSpacerHeightDp))
+                    val pfpHitInteraction = remember { MutableInteractionSource() }
+                    val expandedHitInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(heroSpacerHeightDp)
+                            .clickable(
+                                enabled = isHeroExpanded || currentExpandProgress > 0.72f,
+                                interactionSource = expandedHitInteraction,
+                                indication = null
+                            ) {
+                                settleHeroLatch(forceExpand = false)
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = statusBarTopDp + 24.dp)
+                                .size(108.dp)
+                                .clickable(
+                                    enabled = !isHeroExpanded && currentExpandProgress < 0.08f && collapseProgress < 0.25f,
+                                    interactionSource = pfpHitInteraction,
+                                    indication = null
+                                ) {
+                                    showPfpPreview = true
+                                }
+                        )
+                    }
                 }
 
             contactInfoOrder.forEach { elementKey ->
@@ -3313,15 +3367,14 @@ fun ContactDetailsScreen(
             item { Spacer(modifier = Modifier.height(100.dp)) }
         }
 
-        // Universal 3-stage Telegram-inspired elastic PFP hero & sticky header (all App Look skins)
+        // Universal 3-stage AyuGram/Telegram-style PFP hero & punch-hole liquid blend header (all App Look skins)
         TelegramContactHeader(
             screenWidthDp = screenWidthDp,
             statusBarTopDp = statusBarTopDp,
             expandedHeroHeightDp = expandedHeroHeightDp,
             rawScrollPx = rawScrollPx,
-            overscrollPx = overscrollPx,
+            currentExpandProgress = currentExpandProgress,
             collapseRangePx = collapseRangePx,
-            expandRangePx = expandRangePx,
             pfpShapeSetting = pfpShapeSetting,
             pfpShape = pfpShape,
             animatePfpShape = animatePfpShape,
@@ -3340,7 +3393,6 @@ fun ContactDetailsScreen(
             showTopActionMenu = showTopActionMenu,
             onBackClick = { closeWithAnimation() },
             onToggleActionMenu = { showTopActionMenu = !showTopActionMenu },
-            onPfpClick = { showPfpPreview = true },
             onPfpPositioned = { origin -> pfpTransformOrigin = origin },
             onMediaButtonClick = { showBackgroundPfpChoiceDialog = true },
             topActionMenuContent = {
@@ -3448,11 +3500,12 @@ fun ContactDetailsScreen(
 }
 
 /**
- * Reusable 3-stage Telegram-inspired elastic profile header overlay (shared across all AppLook skins):
+ * Reusable 3-stage AyuGram / Telegram-inspired profile header overlay (shared across all AppLook skins):
  * - Stage A (resting): 108.dp shaped & animated hero PFP + centered Name/subtitle below.
- * - Stage B (pull-down overscroll > 0): expands PFP edge-to-edge (up to 340.dp) with bottom legibility scrim.
- * - Stage C (scroll-up collapse): shrinks & vertically elongates PFP via GPU graphicsLayer into top-center
- *   status-bar region while fading in the compact sticky top bar (Back + 32.dp PFP + Name + More).
+ * - Stage B (pull-down latch): expands PFP edge-to-edge up to 360.dp (behind status bar y=0) with bottom scrim.
+ * - Stage C (scroll-up punch-hole liquid blend): stretches PFP upward like a liquid teardrop into
+ *   WindowInsets.displayCutout via GPU graphicsLayer, disappearing inside the camera cutout while
+ *   fading in the compact Contact Name in the sticky top bar.
  */
 @Composable
 private fun TelegramContactHeader(
@@ -3460,9 +3513,8 @@ private fun TelegramContactHeader(
     statusBarTopDp: Dp,
     expandedHeroHeightDp: Dp,
     rawScrollPx: Float,
-    overscrollPx: Float,
+    currentExpandProgress: Float,
     collapseRangePx: Float,
-    expandRangePx: Float,
     pfpShapeSetting: String,
     pfpShape: Shape,
     animatePfpShape: Boolean,
@@ -3481,23 +3533,58 @@ private fun TelegramContactHeader(
     showTopActionMenu: Boolean,
     onBackClick: () -> Unit,
     onToggleActionMenu: () -> Unit,
-    onPfpClick: () -> Unit,
     onPfpPositioned: (TransformOrigin) -> Unit,
     onMediaButtonClick: () -> Unit,
     topActionMenuContent: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
-    val expandProgress = (overscrollPx / expandRangePx).coerceIn(0f, 1f)
-    val easeExpand = FastOutSlowInEasing.transform(expandProgress)
-    val collapseProgress = if (overscrollPx > 1f) 0f else (rawScrollPx / collapseRangePx).coerceIn(0f, 1f)
-    val easeCollapse = FastOutSlowInEasing.transform(collapseProgress)
+    val view = LocalView.current
+    val displayCutoutTopDp = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    var headerLeftInWindowPx by remember { mutableStateOf(0f) }
+    var headerTopInWindowPx by remember { mutableStateOf(0f) }
 
-    val titleFade = (1f - (collapseProgress / 0.55f)).coerceIn(0f, 1f)
-    val stickyProgress = ((collapseProgress - 0.55f) / 0.45f).coerceIn(0f, 1f)
+    val expandProgress = currentExpandProgress.coerceIn(0f, 1f)
+    val easeExpand = FastOutSlowInEasing.transform(expandProgress)
+    val collapseProgress = if (expandProgress > 0.002f) 0f else (rawScrollPx / collapseRangePx).coerceIn(0f, 1f)
+
+    val titleFade = (1f - collapseProgress * 2.0f).coerceIn(0f, 1f)
+    val stickyProgress = ((collapseProgress - 0.72f) / 0.28f).coerceIn(0f, 1f)
 
     val restingPfpTopDp = statusBarTopDp + 24.dp
     val restingPfpSizeDp = 108.dp
-    val tuckTravelPx = with(density) { (restingPfpTopDp + 54.dp - statusBarTopDp * 0.48f).toPx() }
+    val screenWidthPx = with(density) { screenWidthDp.toPx() }
+    val statusBarTopPx = with(density) { statusBarTopDp.toPx() }
+    val restingPfpTopPx = with(density) { restingPfpTopDp.toPx() }
+    val restingPfpSizePx = with(density) { restingPfpSizeDp.toPx() }
+
+    val cutoutTarget = remember(
+        view,
+        displayCutoutTopDp,
+        statusBarTopDp,
+        screenWidthPx,
+        headerLeftInWindowPx,
+        headerTopInWindowPx
+    ) {
+        val defaultCenterX = screenWidthPx / 2f
+        val defaultCenterY = statusBarTopPx + with(density) { 16.dp.toPx() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val cutout = view.rootWindowInsets?.displayCutout
+            val topCutoutLimit = (statusBarTopPx + with(density) { 28.dp.toPx() }).toInt().coerceAtLeast(120)
+            val topRect = cutout?.boundingRects
+                ?.filter { !it.isEmpty && it.top <= topCutoutLimit }
+                ?.minByOrNull { kotlin.math.abs(it.exactCenterX() - defaultCenterX) }
+            if (topRect != null) {
+                Offset(
+                    x = (topRect.exactCenterX() - headerLeftInWindowPx).coerceIn(0f, screenWidthPx),
+                    y = (topRect.exactCenterY() - headerTopInWindowPx).coerceAtLeast(with(density) { 8.dp.toPx() })
+                )
+            } else {
+                Offset(defaultCenterX, defaultCenterY)
+            }
+        } else {
+            Offset(defaultCenterX, defaultCenterY)
+        }
+    }
 
     val topFloatingBg = if (hasCustomBg) {
         if (isCustomBgBright) Color.White.copy(alpha = 0.85f)
@@ -3528,8 +3615,16 @@ private fun TelegramContactHeader(
         easeExpand
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // ── Stage B: Full-Bleed Pull-Down Hero Photo/Monogram Expansion ──────────
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val winPos = coords.positionInWindow()
+                headerLeftInWindowPx = winPos.x
+                headerTopInWindowPx = winPos.y
+            }
+    ) {
+        // ── Stage B: Full-Bleed Latching Pull-Down Hero Photo/Monogram Expansion ──────────
         if (expandProgress > 0.002f) {
             val expandW = androidx.compose.ui.unit.lerp(restingPfpSizeDp, screenWidthDp, easeExpand)
             val expandH = androidx.compose.ui.unit.lerp(restingPfpSizeDp, expandedHeroHeightDp, easeExpand)
@@ -3547,9 +3642,10 @@ private fun TelegramContactHeader(
                     .align(Alignment.TopCenter)
                     .padding(top = expandTop)
                     .size(width = expandW, height = expandH)
+                    .zIndex(1f)
                     .clip(morphShape)
                     .graphicsLayer {
-                        alpha = (expandProgress / 0.22f).coerceIn(0f, 1f)
+                        alpha = (expandProgress / 0.16f).coerceIn(0f, 1f)
                     }
             ) {
                 if (!photoUri.isNullOrBlank()) {
@@ -3560,6 +3656,7 @@ private fun TelegramContactHeader(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
+                    val expandedAvatarSize = androidx.compose.ui.unit.lerp(restingPfpSizeDp, 136.dp, easeExpand)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -3580,8 +3677,8 @@ private fun TelegramContactHeader(
                                 name = displayName,
                                 photoUri = null,
                                 forcePersonIcon = true,
-                                modifier = Modifier.size(136.dp),
-                                size = 136.dp,
+                                modifier = Modifier.size(expandedAvatarSize),
+                                size = expandedAvatarSize,
                                 shape = CircleShape
                             )
                         }
@@ -3593,53 +3690,66 @@ private fun TelegramContactHeader(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.34f * easeExpand),
+                                0.0f to Color.Black.copy(alpha = 0.36f * easeExpand),
                                 0.25f to Color.Transparent,
                                 0.45f to Color.Transparent,
-                                1.0f to Color.Black.copy(alpha = 0.76f * easeExpand)
+                                0.72f to Color.Black.copy(alpha = 0.40f * easeExpand),
+                                1.0f to Color.Black.copy(alpha = 0.80f * easeExpand)
                             )
                         )
                 )
             }
         }
 
-        // ── Stage A & Stage C: Shaped & Animated 108.dp Hero PFP ────────────────
-        if (collapseProgress < 0.995f && expandProgress < 0.40f) {
+        // ── Stage A Soft Radial Glow Behind Shaped PFP at Rest ──────────────────────────────
+        if (collapseProgress < 0.55f && expandProgress < 0.28f) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = restingPfpTopDp),
-                contentAlignment = Alignment.Center
-            ) {
-                // Soft glow behind shaped PFP at rest
-                Box(
-                    modifier = Modifier
-                        .size(144.dp)
-                        .graphicsLayer {
-                            alpha = (1f - easeCollapse) * (1f - (expandProgress / 0.3f).coerceIn(0f, 1f))
-                        }
-                        .background(
-                            brush = Brush.radialGradient(
-                                colors = listOf(avatarGlowColor.copy(alpha = 0.38f), Color.Transparent)
-                            )
+                    .padding(top = restingPfpTopDp - 18.dp)
+                    .size(144.dp)
+                    .zIndex(2f)
+                    .graphicsLayer {
+                        alpha = (1f - collapseProgress * 2.0f).coerceIn(0f, 1f) *
+                            (1f - (expandProgress / 0.24f).coerceIn(0f, 1f))
+                    }
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(avatarGlowColor.copy(alpha = 0.38f), Color.Transparent)
                         )
-                        .blur(36.dp)
-                )
+                    )
+                    .blur(36.dp)
+            )
+        }
 
-                val p = collapseProgress
-                val baseScale = if (p <= 0.80f) {
-                    1f - (1f - 0.28f) * (p / 0.80f)
-                } else {
-                    0.28f * (1f - ((p - 0.80f) / 0.20f))
-                }.coerceIn(0f, 1f)
-                val elongationBell = if (p in 0.55f..0.90f) {
-                    sin(((p - 0.55f) / 0.35f) * PI).toFloat()
-                } else {
-                    0f
-                }
-                val expandFadeOut = (1f - (expandProgress / 0.28f)).coerceIn(0f, 1f)
-                val collapseFadeOut = if (p <= 0.78f) 1f else ((1f - p) / 0.22f).coerceIn(0f, 1f)
+        // ── Stage A & Stage C: Shaped Hero PFP with Punch-Hole Liquid Teardrop Absorption ──
+        if (collapseProgress < 0.995f && expandProgress < 0.32f) {
+            val p = collapseProgress
+            val stretch = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val easeTravel = CubicBezierEasing(0.42f, 0.0f, 0.22f, 1.0f).transform(p)
+            val baseScale = if (p <= 0.78f) {
+                androidx.compose.ui.util.lerp(1.0f, 0.16f, p / 0.78f)
+            } else {
+                androidx.compose.ui.util.lerp(0.16f, 0.0f, (p - 0.78f) / 0.22f)
+            }.coerceIn(0f, 1f)
+            val collapseScaleX = baseScale * (1f - 0.24f * stretch)
+            val collapseScaleY = baseScale * (1f + 0.58f * stretch)
 
+            val restCenterX = screenWidthPx / 2f
+            val restCenterY = restingPfpTopPx + restingPfpSizePx / 2f
+            val desiredCenterX = androidx.compose.ui.util.lerp(restCenterX, cutoutTarget.x, easeTravel)
+            val desiredCenterY = androidx.compose.ui.util.lerp(restCenterY, cutoutTarget.y, easeTravel)
+
+            val expandFadeOut = (1f - (expandProgress / 0.22f)).coerceIn(0f, 1f)
+            val collapseFadeOut = if (p <= 0.82f) 1f else ((1f - p) / 0.18f).coerceIn(0f, 1f)
+            val morphCornerPercent = ((p / 0.35f).coerceIn(0f, 1f).coerceAtLeast(stretch * 0.85f) * 50f).toInt().coerceIn(0, 50)
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = restingPfpTopDp)
+                    .zIndex(18f)
+            ) {
                 CompositionLocalProvider(
                     com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
                 ) {
@@ -3650,36 +3760,58 @@ private fun TelegramContactHeader(
                         modifier = Modifier
                             .size(restingPfpSizeDp)
                             .graphicsLayer {
-                                val sx = if (expandProgress > 0f) (1f + easeExpand * 0.45f) else (baseScale * (1f - 0.14f * elongationBell))
-                                val sy = if (expandProgress > 0f) (1f + easeExpand * 0.45f) else (baseScale * (1f + 0.24f * elongationBell))
+                                val expandGrow = androidx.compose.ui.util.lerp(1f, 1.14f, (expandProgress / 0.22f).coerceIn(0f, 1f))
+                                val sx = if (expandProgress > 0.002f) expandGrow else collapseScaleX
+                                val sy = if (expandProgress > 0.002f) expandGrow else collapseScaleY
                                 scaleX = sx
                                 scaleY = sy
-                                translationY = if (expandProgress > 0f) (-easeExpand * with(density) { 12.dp.toPx() }) else (-tuckTravelPx * easeCollapse)
-                                alpha = if (expandProgress > 0f) expandFadeOut else collapseFadeOut
-                                transformOrigin = TransformOrigin.Center
-                            }
-                            .onGloballyPositioned { coordinates ->
-                                val root = coordinates.findRootCoordinates()
-                                val rootSize = root.size
-                                if (rootSize.width > 0 && rootSize.height > 0) {
-                                    val pos = coordinates.positionInRoot()
-                                    val cx = (pos.x + coordinates.size.width / 2f) / rootSize.width.toFloat()
-                                    val cy = (pos.y + coordinates.size.height / 2f) / rootSize.height.toFloat()
-                                    onPfpPositioned(TransformOrigin(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f)))
+                                translationX = if (expandProgress > 0.002f) 0f else (desiredCenterX - restCenterX)
+                                translationY = if (expandProgress > 0.002f) {
+                                    -(restingPfpSizePx * (sy - 1f)) * 0.5f
+                                } else {
+                                    (desiredCenterY - 0.5f * restingPfpSizePx * sy) - restingPfpTopPx
+                                }
+                                alpha = if (expandProgress > 0.002f) expandFadeOut else collapseFadeOut
+                                transformOrigin = TransformOrigin(0.5f, 0.0f)
+                                if (morphCornerPercent > 0 && expandProgress <= 0.002f) {
+                                    clip = true
+                                    shape = RoundedCornerShape(percent = morphCornerPercent)
                                 }
                             }
-                            .clickable(enabled = collapseProgress < 0.65f && expandProgress < 0.08f) {
-                                onPfpClick()
+                            .onGloballyPositioned { coordinates ->
+                                if (collapseProgress < 0.02f && expandProgress < 0.02f) {
+                                    val root = coordinates.findRootCoordinates()
+                                    val rootSize = root.size
+                                    if (rootSize.width > 0 && rootSize.height > 0) {
+                                        val pos = coordinates.positionInRoot()
+                                        val cx = (pos.x + coordinates.size.width / 2f) / rootSize.width.toFloat()
+                                        val cy = (pos.y + coordinates.size.height / 2f) / rootSize.height.toFloat()
+                                        onPfpPositioned(TransformOrigin(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f)))
+                                    }
+                                }
                             }
                     ) {
-                        RivoAvatar(
-                            name = displayName,
-                            photoUri = photoUri,
-                            forcePersonIcon = true,
-                            size = restingPfpSizeDp,
-                            modifier = Modifier.fillMaxSize(),
-                            shape = androidx.compose.ui.graphics.RectangleShape
-                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            RivoAvatar(
+                                name = displayName,
+                                photoUri = photoUri,
+                                forcePersonIcon = true,
+                                size = restingPfpSizeDp,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = androidx.compose.ui.graphics.RectangleShape
+                            )
+                            if (p > 0.68f && expandProgress <= 0.002f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Color.Black.copy(
+                                                alpha = ((p - 0.68f) / 0.24f).coerceIn(0f, 0.78f)
+                                            )
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -3688,16 +3820,17 @@ private fun TelegramContactHeader(
         // ── Contact Name & Subtitle (Stage A centered -> Stage B bottom scrim -> Stage C fade) ──
         if (titleFade > 0.01f) {
             val restingNameTopDp = restingPfpTopDp + restingPfpSizeDp + 10.dp
-            val expandedNameTopDp = expandedHeroHeightDp - 74.dp
+            val expandedNameTopDp = expandedHeroHeightDp - 78.dp
             val nameTopDp = androidx.compose.ui.unit.lerp(restingNameTopDp, expandedNameTopDp, easeExpand)
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
+                    .zIndex(5f)
                     .padding(top = nameTopDp, start = 24.dp, end = 24.dp)
                     .graphicsLayer {
                         alpha = titleFade
-                        translationY = if (overscrollPx > 0f) 0f else (-rawScrollPx * 0.68f)
+                        translationY = if (expandProgress > 0.002f) 0f else (-rawScrollPx * 0.68f)
                     },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -3736,6 +3869,7 @@ private fun TelegramContactHeader(
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .zIndex(6f)
                     .padding(top = restingPfpTopDp + restingPfpSizeDp - 32.dp, end = 20.dp)
                     .size(34.dp)
                     .graphicsLayer {
@@ -3754,7 +3888,7 @@ private fun TelegramContactHeader(
             }
         }
 
-        // ── Stage C: Sticky Compact Top Bar Backdrop (fades/slides in over 0.55f..1.0f) ──
+        // ── Stage C: Sticky Compact Top Bar Backdrop (fades/slides in after punch-hole absorption > 0.72f) ──
         if (stickyProgress > 0.01f) {
             val stickyBgColor = if (isEyeOsGlass) {
                 EyeOsColors.barBackgroundColor(isEyeOsDark)
@@ -3773,7 +3907,7 @@ private fun TelegramContactHeader(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .zIndex(15f)
+                    .zIndex(10f)
                     .graphicsLayer {
                         alpha = stickyProgress
                         translationY = (1f - stickyProgress) * -with(density) { 10.dp.toPx() }
@@ -3798,7 +3932,7 @@ private fun TelegramContactHeader(
             }
         }
 
-        // ── Pinned Top Controls (Back, Sticky Centered 32.dp PFP + Name, Expandable Menu & 3-Dot) ──
+        // ── Pinned Top Controls (Back, Compact Contact Name after absorption, Expandable Menu & 3-Dot) ──
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -3841,49 +3975,26 @@ private fun TelegramContactHeader(
                 }
             }
 
-            // Center Compact 32.dp PFP + Single-line Contact Name (Stage C Sticky Bar)
+            // Center Compact Single-line Contact Name (fades in once PFP merges into punch-hole > 0.72f)
             if (stickyProgress > 0.01f) {
-                Row(
+                Box(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = 56.dp)
                         .graphicsLayer {
                             alpha = stickyProgress
-                            translationY = (1f - stickyProgress) * with(density) { 14.dp.toPx() }
-                        }
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(enabled = stickyProgress > 0.5f) { onPfpClick() }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                            translationY = (1f - stickyProgress) * with(density) { 10.dp.toPx() }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    CompositionLocalProvider(
-                        com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
-                    ) {
-                        RotatingPfpShapeContainer(
-                            shapeKey = pfpShapeSetting,
-                            shape = pfpShape,
-                            animateRotation = animatePfpShape,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            RivoAvatar(
-                                name = displayName,
-                                photoUri = photoUri,
-                                forcePersonIcon = true,
-                                size = 32.dp,
-                                modifier = Modifier.fillMaxSize(),
-                                shape = androidx.compose.ui.graphics.RectangleShape
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = displayName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
