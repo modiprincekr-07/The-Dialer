@@ -25,7 +25,6 @@ import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassCircle
-import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
@@ -2172,8 +2171,8 @@ private fun CallGroupingDropdownMenu(
 }
 
 /**
- * Clean Right Dialer header bar: iOS segmented control (All | Missed) followed by compact
- * secondary filter pills (Unknown, Incoming, Outgoing, WhatsApp, custom categories).
+ * Clean Right Dialer header bar: a single horizontally scrollable rectangular segmented track
+ * containing all call-log filters (All, Missed, Unknown, Incoming, Outgoing, WhatsApp, etc.).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -2188,69 +2187,63 @@ private fun EyeOsRecentsFilterBar(
     onSelectCategory: (String) -> Unit,
     onAllLongClick: () -> Unit
 ) {
+    if (visibleCategories.isEmpty()) return
     val isDark = eyeOsIsDark()
-    val isLiquidGlass = LocalEyeOsLiquidGlass.current
-    val primarySegments = remember(visibleCategories) {
-        visibleCategories.filter { it.id == "all" || it.id == "missed" }
-    }
-    val secondaryCategories = remember(visibleCategories) {
-        visibleCategories.filterNot { it.id == "all" || it.id == "missed" }
+    val trackBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
+    val activeSegmentBg = if (isDark) Color(0xFF2C2C2E) else Color.White
+    val rowListState = rememberLazyListState()
+
+    LaunchedEffect(selectedCategoryId, visibleCategories) {
+        val selectedIndex = visibleCategories.indexOfFirst { it.id == selectedCategoryId }
+        if (selectedIndex >= 0) {
+            rowListState.animateScrollToItem(selectedIndex)
+        }
     }
 
-    Column(
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = trackBg,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        if (primarySegments.isNotEmpty()) {
-            val trackBg = if (isLiquidGlass) Color.Transparent else EyeOsColors.secondaryFillColor(isDark)
-            val selectedPillBg = if (isDark) Color(0xFF3A3A3C) else Color.White
-
-            Row(
-                modifier = Modifier
-                    .padding(horizontal = 48.dp)
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .then(
-                        if (isLiquidGlass) {
-                            Modifier.eyeOsGlassSurface(
-                                shape = RoundedCornerShape(10.dp),
-                                useLiquidGlass = true
-                            )
-                        } else {
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(trackBg)
-                        }
-                    )
-                    .padding(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                primarySegments.forEach { cat ->
-                    val isSelected = selectedCategoryId == cat.id
-                    val pillColor by animateColorAsState(
-                        targetValue = if (isSelected) selectedPillBg else Color.Transparent,
-                        animationSpec = tween(160),
-                        label = "segPillBg"
-                    )
+        LazyRow(
+            state = rowListState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items(visibleCategories, key = { it.id }) { cat ->
+                val isSelected = selectedCategoryId == cat.id
+                val segmentBg by animateColorAsState(
+                    targetValue = if (isSelected) activeSegmentBg else Color.Transparent,
+                    animationSpec = tween(160),
+                    label = "eyeOsFilterSegBg"
+                )
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = segmentBg,
+                    shadowElevation = if (isSelected) 2.dp else 0.dp,
+                    modifier = Modifier
+                        .height(34.dp)
+                        .defaultMinSize(minWidth = 64.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .combinedClickable(
+                            onClick = { onSelectCategory(cat.id) },
+                            onLongClick = if (cat.id == "all") onAllLongClick else null
+                        )
+                ) {
                     Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(pillColor)
-                            .combinedClickable(
-                                onClick = { onSelectCategory(cat.id) },
-                                onLongClick = if (cat.id == "all") onAllLongClick else null
-                            ),
+                        modifier = Modifier.padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = com.modiprincekr.thedialer.controller.util.tr(cat.name),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else EyeOsColors.MutedGray,
                             fontSize = 13.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2263,49 +2256,6 @@ private fun EyeOsRecentsFilterBar(
                                 context = context
                             )
                         }
-                    }
-                }
-            }
-        }
-
-        if (secondaryCategories.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(secondaryCategories, key = { it.id }) { cat ->
-                    val isSelected = selectedCategoryId == cat.id
-                    val selectedColor = EyeOsColors.accentBlue(isDark)
-                    Box(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .then(
-                                when {
-                                    isSelected -> Modifier
-                                        .clip(CircleShape)
-                                        .background(selectedColor)
-                                    isLiquidGlass -> Modifier.eyeOsGlassPill(
-                                        useLiquidGlass = true,
-                                        borderWidth = 0.75.dp
-                                    )
-                                    else -> Modifier
-                                        .clip(CircleShape)
-                                        .background(EyeOsColors.cardColor(isDark))
-                                }
-                            )
-                            .clickable { onSelectCategory(cat.id) }
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = com.modiprincekr.thedialer.controller.util.tr(cat.name),
-                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1
-                        )
                     }
                 }
             }

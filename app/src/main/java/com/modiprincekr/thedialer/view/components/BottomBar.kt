@@ -189,7 +189,7 @@ fun BottomBar(navController: NavController) {
     val eyeOsTabShape    = LocalEyeOsTabBarShape.current
     val effectivePillNav = if (isEyeOsGlass) (eyeOsTabShape == EyeOsTabBarShape.PILL) else pillNav
     val eyeOsPalette     = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
-    val eyeOsAccentColor = eyeOsPalette.accentBlue
+    val eyeOsAccentColor = MaterialTheme.colorScheme.primary
     val scrollIndication = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SCROLL_INDICATION, true) }
     val iconOnly         = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_ICON_ONLY_NAV, false) }
     val liquidGlass  = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
@@ -675,7 +675,7 @@ fun BottomBar(navController: NavController) {
                 val isDynamic = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
                 val usePrimary = isSaturatedActive || !isDynamic
                 val activeNavBg = when {
-                    isEyeOsGlass -> eyeOsPalette.activeCapsuleColor
+                    isEyeOsGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                     usePrimary -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.primaryContainer
                 }
@@ -1120,7 +1120,7 @@ fun BottomBar(navController: NavController) {
         val isStandardDynamic = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
         val useStandardPrimary = isStandardSaturatedActive || !isStandardDynamic
         val standardActiveNavBg = when {
-            isEyeOsGlass -> if (standardIsSliding) eyeOsPalette.activeCapsuleColor else Color.Transparent
+            isEyeOsGlass -> if (standardIsSliding) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
             useStandardPrimary -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.primaryContainer
         }
@@ -1437,12 +1437,12 @@ private fun AnimatedNavBarItem(
     val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val usePrimary = isSaturatedActive || !isDynamic
     val activeNavBg = when {
-        isEyeOsGlass -> if (isSliding) eyeOsPalette.activeCapsuleColor else Color.Transparent
+        isEyeOsGlass -> if (isSliding) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
         usePrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeNavFg = when {
-        isEyeOsGlass -> eyeOsPalette.accentBlue
+        isEyeOsGlass -> MaterialTheme.colorScheme.primary
         isSaturatedActive && isDark -> Color.Black
         usePrimary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -1601,7 +1601,7 @@ private fun AnimatedNavBarItem(
                 text     = label,
                 style    = if (isEyeOsGlass) labelStyle.copy(fontSize = 10.5.sp, fontWeight = if (selected || (isSliding && isHovered)) FontWeight.SemiBold else FontWeight.Medium) else labelStyle,
                 color    = when {
-                    isEyeOsGlass && (selected || (isSliding && isHovered)) -> eyeOsPalette.accentBlue
+                    isEyeOsGlass && (selected || (isSliding && isHovered)) -> MaterialTheme.colorScheme.primary
                     isEyeOsGlass -> EyeOsColors.MutedGray
                     selected || (isSliding && isHovered) -> MaterialTheme.colorScheme.onSurface
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -1645,12 +1645,12 @@ private fun PillNavItem(
     val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val usePrimary = isSaturatedActive || !isDynamic
     val activeNavBg = when {
-        isEyeOsGlass -> eyeOsPalette.activeCapsuleColor
+        isEyeOsGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
         usePrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeNavFg = when {
-        isEyeOsGlass -> eyeOsPalette.accentBlue
+        isEyeOsGlass -> MaterialTheme.colorScheme.primary
         isSaturatedActive && isDark -> Color.Black
         usePrimary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onPrimaryContainer

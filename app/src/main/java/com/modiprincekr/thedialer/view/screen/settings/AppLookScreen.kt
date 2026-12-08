@@ -1,16 +1,11 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,14 +38,10 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -61,12 +52,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -77,19 +66,13 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.FeatureIcon
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
-import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoSettingsScaffold
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
-import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
-import com.modiprincekr.thedialer.view.theme.EyeOsTabBarShape
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
-import com.modiprincekr.thedialer.view.theme.eyeOsGlassCircle
-import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
-import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -106,11 +89,8 @@ fun AppLookScreen(
     val prefs = koinInject<PreferenceManager>()
     val haptic = LocalHapticFeedback.current
     val settingsVer by prefs.settingsChanged.collectAsState()
-    var highlightedKey by remember { mutableStateOf(highlightKey) }
 
     val selectedLook = remember(settingsVer) { AppLook.fromId(prefs.getAppLook()) }
-    val liquidGlassEnabled = remember(settingsVer) { prefs.isEyeOsLiquidGlassEnabled() }
-    val selectedTabShape = remember(settingsVer) { EyeOsTabBarShape.fromId(prefs.getEyeOsTabBarShape()) }
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -148,9 +128,7 @@ fun AppLookScreen(
                         modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                     )
                     AppLookLivePreviewCard(
-                        appLook = selectedLook,
-                        liquidGlassEnabled = liquidGlassEnabled,
-                        tabShape = selectedTabShape
+                        appLook = selectedLook
                     )
                 }
             }
@@ -181,199 +159,24 @@ fun AppLookScreen(
                     }
                 }
             }
-
-            // ── Surface & Tab Bar Customization (Frosted EyeOS Glass) ────────
-            val showTabBarSection =
-                selectedLook == AppLook.FROSTED_EYEOS_GLASS ||
-                    highlightedKey == "eyeos_liquid_glass" ||
-                    highlightedKey == "eyeos_tab_bar_surface" ||
-                    highlightedKey == "eyeos_tab_bar_shape"
-
-            AnimatedVisibility(
-                visible = showTabBarSection,
-                enter = expandVertically(tween(240)) + fadeIn(tween(200)),
-                exit = shrinkVertically(tween(200)) + fadeOut(tween(150))
-            ) {
-                val isEyeOsActive = selectedLook == AppLook.FROSTED_EYEOS_GLASS
-                RivoAnimatedSection(delayMs = 80L) {
-                    Column {
-                        Text(
-                            text = "EyeOS Surface & Tab Bar",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = rivoHeadingColor(),
-                            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
-                        )
-                        RivoExpressiveCard {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(if (isEyeOsActive) 1f else 0.62f)
-                            ) {
-                                // Liquid Glass toggle (OFF by default -> crisp solid opaque iOS surfaces)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsSearchHighlight("eyeos_liquid_glass", highlightedKey) {
-                                            highlightedKey = null
-                                        }
-                                        .clickable(enabled = isEyeOsActive) {
-                                            val next = !liquidGlassEnabled
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            prefs.setEyeOsLiquidGlassEnabled(next)
-                                            prefs.setEyeOsTabBarSurface(
-                                                if (next) PreferenceManager.EYEOS_TAB_SURFACE_GLASS
-                                                else PreferenceManager.EYEOS_TAB_SURFACE_NORMAL
-                                            )
-                                        }
-                                        .padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    FeatureIcon(
-                                        icon = Icons.Outlined.AutoAwesome,
-                                        tint = EyeOsColors.ActionBlue,
-                                        size = 38.dp,
-                                        iconSize = 20.dp
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Liquid Glass",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = if (liquidGlassEnabled) {
-                                                "Frosted translucent glass on Tab Bar, Cards, Search Bars & Dialpad"
-                                            } else {
-                                                "Off (Default) • Crisp solid opaque iOS surfaces"
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Switch(
-                                        checked = liquidGlassEnabled,
-                                        enabled = isEyeOsActive,
-                                        onCheckedChange = { checked ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            prefs.setEyeOsLiquidGlassEnabled(checked)
-                                            prefs.setEyeOsTabBarSurface(
-                                                if (checked) PreferenceManager.EYEOS_TAB_SURFACE_GLASS
-                                                else PreferenceManager.EYEOS_TAB_SURFACE_NORMAL
-                                            )
-                                        },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = EyeOsColors.CallGreen
-                                        )
-                                    )
-                                }
-
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-
-                                // Tab Bar Shape: Pill Shaped vs Normal
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsSearchHighlight("eyeos_tab_bar_shape", highlightedKey) {
-                                            highlightedKey = null
-                                        }
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        FeatureIcon(
-                                            icon = Icons.Outlined.ViewWeek,
-                                            tint = EyeOsColors.ActionIndigo,
-                                            size = 38.dp,
-                                            iconSize = 20.dp
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Tab Bar Shape",
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = "Floating Pill Shaped dock or full-width Normal dock",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                    EyeOsSegmentedOptionRow(
-                                        options = EyeOsTabBarShape.entries.map { it to it.label },
-                                        selected = selectedTabShape,
-                                        enabled = isEyeOsActive,
-                                        onSelect = { shape ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            prefs.setEyeOsTabBarShape(shape.id)
-                                        }
-                                    )
-                                }
-
-                                if (!isEyeOsActive) {
-                                    Text(
-                                        text = "Switch App Look to Frosted EyeOS Glass above to customize Liquid Glass & Tab Bar Shape.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
 
 @Composable
 private fun AppLookLivePreviewCard(
-    appLook: AppLook,
-    liquidGlassEnabled: Boolean,
-    tabShape: EyeOsTabBarShape
+    appLook: AppLook
 ) {
-    val isGlassLook = appLook == AppLook.FROSTED_EYEOS_GLASS
+    val isEyeOsLook = appLook == AppLook.FROSTED_EYEOS_GLASS
     val isDark = eyeOsIsDark()
-    val useFrosted = isGlassLook && liquidGlassEnabled
-    val palette = rememberEyeOsGlassPalette(
-        overWallpaper = useFrosted,
-        elevated = true,
-        useLiquidGlass = useFrosted
-    )
     var previewSelectedTab by remember { mutableIntStateOf(0) }
     var activeDigit by remember { mutableStateOf("2") }
 
-    val backdropBrush = when {
-        useFrosted && isDark -> Brush.linearGradient(
-            colors = listOf(
-                lerp(Color(0xFF0A1628), MaterialTheme.colorScheme.primary, 0.25f),
-                lerp(Color(0xFF1A1033), MaterialTheme.colorScheme.tertiary, 0.22f),
-                Color(0xFF080A10)
-            )
-        )
-        useFrosted -> Brush.linearGradient(
-            colors = listOf(
-                lerp(Color(0xFFDCEBFF), MaterialTheme.colorScheme.primaryContainer, 0.35f),
-                lerp(Color(0xFFEDE2FF), MaterialTheme.colorScheme.tertiaryContainer, 0.32f),
-                Color(0xFFF6F9FF)
-            )
-        )
-        isGlassLook -> {
-            val solidBg = EyeOsColors.canvasColor(isDark)
-            Brush.verticalGradient(colors = listOf(solidBg, solidBg))
-        }
-        else -> Brush.verticalGradient(
+    val backdropBrush = if (isEyeOsLook) {
+        val solidBg = EyeOsColors.canvasColor(isDark)
+        Brush.verticalGradient(colors = listOf(solidBg, solidBg))
+    } else {
+        Brush.verticalGradient(
             colors = listOf(
                 MaterialTheme.colorScheme.surfaceContainerLow,
                 MaterialTheme.colorScheme.surfaceContainer
@@ -381,17 +184,14 @@ private fun AppLookLivePreviewCard(
         )
     }
 
-    val accentBlue = EyeOsColors.accentBlue(isDark)
-    val cardBorderColor = when {
-        useFrosted -> Color.White.copy(alpha = if (isDark) 0.22f else 0.72f)
-        isGlassLook -> EyeOsColors.dividerColor(isDark)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    }
+    val themeAccent = MaterialTheme.colorScheme.primary
+    val cardBorderColor = if (isEyeOsLook) EyeOsColors.dividerColor(isDark)
+    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
 
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = Color.Transparent,
-        border = BorderStroke(width = if (isGlassLook && !useFrosted) 0.5.dp else 1.dp, color = cardBorderColor),
+        border = BorderStroke(width = if (isEyeOsLook) 0.5.dp else 1.dp, color = cardBorderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(
@@ -408,46 +208,35 @@ private fun AppLookLivePreviewCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isGlassLook) "Recents" else "Material You",
+                        text = if (isEyeOsLook) "Recents" else "Material You",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Surface(
                         shape = CircleShape,
-                        color = (if (isGlassLook) accentBlue else MaterialTheme.colorScheme.primary).copy(alpha = 0.16f)
+                        color = themeAccent.copy(alpha = 0.14f)
                     ) {
                         Text(
-                            text = when {
-                                useFrosted -> "Liquid Glass • Live PFP"
-                                isGlassLook -> "Solid iOS • Live PFP"
-                                else -> "Default"
-                            },
+                            text = if (isEyeOsLook) "EyeOS UI" else "Default",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isGlassLook) accentBlue else MaterialTheme.colorScheme.primary,
+                            color = themeAccent,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
 
                 // Mini contact row showcasing user's live PFP shape & rotation
-                val rowMod = when {
-                    useFrosted -> Modifier
-                        .fillMaxWidth()
-                        .eyeOsGlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            overWallpaper = true,
-                            useLiquidGlass = true
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                    isGlassLook -> Modifier
+                val rowMod = if (isEyeOsLook) {
+                    Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(EyeOsColors.cardColor(isDark))
                         .border(0.5.dp, EyeOsColors.dividerColor(isDark), RoundedCornerShape(16.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp)
-                    else -> Modifier
+                } else {
+                    Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .background(MaterialTheme.colorScheme.surface)
@@ -475,7 +264,7 @@ private fun AppLookLivePreviewCard(
                         Text(
                             text = "Mobile • Preserves PFP shape & motion",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isGlassLook) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isEyeOsLook) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -483,7 +272,7 @@ private fun AppLookLivePreviewCard(
                     Icon(
                         imageVector = Icons.Default.Call,
                         contentDescription = null,
-                        tint = if (isGlassLook) EyeOsColors.CallGreen else MaterialTheme.colorScheme.primary,
+                        tint = if (isEyeOsLook) EyeOsColors.CallGreen else themeAccent,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -496,22 +285,16 @@ private fun AppLookLivePreviewCard(
                 ) {
                     listOf("1" to "", "2" to "ABC", "3" to "DEF").forEach { (digit, letters) ->
                         val isPressed = activeDigit == digit
-                        val keyMod = when {
-                            useFrosted -> Modifier
-                                .size(50.dp)
-                                .eyeOsGlassCircle(
-                                    overWallpaper = true,
-                                    elevated = isPressed,
-                                    useLiquidGlass = true
-                                )
-                            isGlassLook -> Modifier
+                        val keyMod = if (isEyeOsLook) {
+                            Modifier
                                 .size(50.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (isPressed) EyeOsColors.secondaryFillColor(isDark).copy(alpha = 0.72f)
                                     else EyeOsColors.secondaryFillColor(isDark)
                                 )
-                            else -> Modifier
+                        } else {
+                            Modifier
                                 .size(50.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(
@@ -536,7 +319,7 @@ private fun AppLookLivePreviewCard(
                                         fontSize = 7.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = 0.8.sp,
-                                        color = if (isGlassLook) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isEyeOsLook) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -545,15 +328,15 @@ private fun AppLookLivePreviewCard(
 
                     // Call button preview
                     Surface(
-                        shape = if (isGlassLook) CircleShape else RoundedCornerShape(16.dp),
-                        color = if (isGlassLook) EyeOsColors.CallGreen else MaterialTheme.colorScheme.primary,
-                        modifier = if (isGlassLook) Modifier.size(50.dp) else Modifier.size(width = 62.dp, height = 46.dp)
+                        shape = if (isEyeOsLook) CircleShape else RoundedCornerShape(16.dp),
+                        color = if (isEyeOsLook) EyeOsColors.CallGreen else themeAccent,
+                        modifier = if (isEyeOsLook) Modifier.size(50.dp) else Modifier.size(width = 62.dp, height = 46.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Call,
                                 contentDescription = null,
-                                tint = if (isGlassLook) Color.White else MaterialTheme.colorScheme.onPrimary,
+                                tint = if (isEyeOsLook) Color.White else MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -561,27 +344,15 @@ private fun AppLookLivePreviewCard(
                 }
 
                 // Mini Bottom Tab Bar Preview
-                val isPillShape = !isGlassLook || tabShape == EyeOsTabBarShape.PILL
-                val barShape = if (isPillShape) CircleShape else RoundedCornerShape(14.dp)
-                val barModifier = when {
-                    useFrosted -> Modifier
-                        .fillMaxWidth(if (isPillShape) 0.92f else 1f)
-                        .eyeOsGlassSurface(
-                            shape = barShape,
-                            overWallpaper = true,
-                            elevated = true,
-                            useLiquidGlass = true
-                        )
-                    isGlassLook -> Modifier
-                        .fillMaxWidth(if (isPillShape) 0.92f else 1f)
+                val barShape = CircleShape
+                val barModifier = if (isEyeOsLook) {
+                    Modifier
+                        .fillMaxWidth(0.92f)
                         .clip(barShape)
                         .background(EyeOsColors.barBackgroundColor(isDark))
-                        .border(
-                            0.5.dp,
-                            EyeOsColors.dividerColor(isDark),
-                            barShape
-                        )
-                    else -> Modifier
+                        .border(0.5.dp, EyeOsColors.dividerColor(isDark), barShape)
+                } else {
+                    Modifier
                         .fillMaxWidth()
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -594,25 +365,24 @@ private fun AppLookLivePreviewCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val previewTabs = listOf(
-                            Triple(0, if (isGlassLook) "Recents" else "Calls", Icons.Default.History),
+                            Triple(0, if (isEyeOsLook) "Recents" else "Calls", Icons.Default.History),
                             Triple(1, "Contacts", Icons.Default.Person),
-                            Triple(2, if (isGlassLook) "Keypad" else "Dialpad", Icons.Default.Dialpad)
+                            Triple(2, if (isEyeOsLook) "Keypad" else "Dialpad", Icons.Default.Dialpad)
                         )
                         previewTabs.forEach { (idx, label, icon) ->
                             val selected = previewSelectedTab == idx
                             val capColor = when {
                                 !selected -> Color.Transparent
-                                isGlassLook && isPillShape -> accentBlue.copy(alpha = if (isDark) 0.18f else 0.12f)
-                                isGlassLook -> Color.Transparent
+                                isEyeOsLook -> themeAccent.copy(alpha = 0.14f)
                                 else -> MaterialTheme.colorScheme.secondaryContainer
                             }
                             val fgColor = when {
-                                selected && isGlassLook -> accentBlue
-                                isGlassLook -> EyeOsColors.MutedGray
+                                selected && isEyeOsLook -> themeAccent
+                                isEyeOsLook -> EyeOsColors.MutedGray
                                 selected -> MaterialTheme.colorScheme.onSecondaryContainer
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
-                            if (isGlassLook) {
+                            if (isEyeOsLook) {
                                 Column(
                                     modifier = Modifier
                                         .clip(CircleShape)
@@ -693,7 +463,7 @@ private fun AppLookOptionCard(
         animationSpec = tween(200),
         label = "lookCardBorderColor"
     )
-    val isGlass = look == AppLook.FROSTED_EYEOS_GLASS
+    val isEyeOsLook = look == AppLook.FROSTED_EYEOS_GLASS
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -715,8 +485,8 @@ private fun AppLookOptionCard(
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             FeatureIcon(
-                icon = if (isGlass) Icons.Outlined.AutoAwesome else Icons.Outlined.Palette,
-                tint = if (isGlass) EyeOsColors.ActionBlue else MaterialTheme.colorScheme.primary,
+                icon = if (isEyeOsLook) Icons.Outlined.AutoAwesome else Icons.Outlined.Palette,
+                tint = MaterialTheme.colorScheme.primary,
                 size = 46.dp,
                 iconSize = 23.dp
             )
@@ -773,59 +543,6 @@ private fun AppLookOptionCard(
                             modifier = Modifier.size(15.dp)
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun <T> EyeOsSegmentedOptionRow(
-    options: List<Pair<T, String>>,
-    selected: T,
-    enabled: Boolean,
-    onSelect: (T) -> Unit
-) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            options.forEach { (value, label) ->
-                val isSelected = selected == value
-                val bgColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "eyeOsSegBg"
-                )
-                val fgColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(180),
-                    label = "eyeOsSegFg"
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(bgColor)
-                        .clickable(enabled = enabled) { onSelect(value) }
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = fgColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }

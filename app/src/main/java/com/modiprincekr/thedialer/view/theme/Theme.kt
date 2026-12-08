@@ -570,8 +570,8 @@ fun Rivo4Theme(
 
     val materialThemeStyle = prefs.getMaterialTheme()
     val appLook = remember(settingsState) { AppLook.fromId(prefs.getAppLook()) }
-    val eyeOsLiquidGlass = remember(settingsState) { prefs.isEyeOsLiquidGlassEnabled() }
-    val eyeOsTabBarSurface = if (eyeOsLiquidGlass) EyeOsTabBarSurface.GLASS else EyeOsTabBarSurface.NORMAL
+    val eyeOsLiquidGlass = false
+    val eyeOsTabBarSurface = EyeOsTabBarSurface.NORMAL
     val eyeOsTabBarShape = remember(settingsState) { EyeOsTabBarShape.fromId(prefs.getEyeOsTabBarShape()) }
 
     CompositionLocalProvider(

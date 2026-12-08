@@ -24,13 +24,13 @@ import androidx.core.graphics.ColorUtils
 
 /**
  * Top-level App Look selector controlling the visual skin layered over The Dialer.
- * [THE_DIALER] preserves the original UI 100% unchanged; [FROSTED_EYEOS_GLASS] applies a
- * clean iOS-inspired Right Dialer / Right Messages / Right Contacts skin with optional
- * frosted Liquid Glass (strictly opt-in, OFF by default) while keeping every engine and feature intact.
+ * [THE_DIALER] preserves the original UI 100% unchanged; [FROSTED_EYEOS_GLASS] applies
+ * EyeOS UI — a clean iOS-inspired Right Dialer / Right Messages / Right Contacts skin
+ * with solid opaque iOS surfaces while keeping every engine and feature intact.
  */
 enum class AppLook(val id: String, val title: String, val subtitle: String) {
     THE_DIALER("the_dialer", "The-Dialer", "Original expressive Material You interface"),
-    FROSTED_EYEOS_GLASS("frosted_eyeos_glass", "Frosted EyeOS Glass", "Clean iOS-inspired Right Dialer layout with optional Liquid Glass");
+    FROSTED_EYEOS_GLASS("frosted_eyeos_glass", "EyeOS UI", "Clean iOS-inspired Right Dialer layout");
 
     companion object {
         fun fromId(id: String?): AppLook =
@@ -301,9 +301,9 @@ fun buildEyeOsGlassPalette(
 }
 
 /**
- * Container modifier for Frosted EyeOS Glass skin.
- * Renders crisp solid opaque iOS surfaces by default when [useLiquidGlass] is false,
- * or frosted translucent glass with specular rim when [useLiquidGlass] is explicitly enabled.
+ * Container modifier for EyeOS UI skin.
+ * Renders crisp solid opaque iOS surfaces when [useLiquidGlass] is false,
+ * or frosted translucent glass with specular rim when [useLiquidGlass] is true.
  */
 fun Modifier.eyeOsGlassSurface(
     shape: Shape = RoundedCornerShape(16.dp),

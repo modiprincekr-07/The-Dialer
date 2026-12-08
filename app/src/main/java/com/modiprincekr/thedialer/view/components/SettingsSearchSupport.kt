@@ -378,10 +378,8 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Lock Call Actions", "Require authentication for sensitive call actions", "lock_call_actions", Icons.Outlined.PhonePaused, GsColorTeal) { it.navigate(BiometricScreenDestination(highlightKey = "lock_call_actions")) },
 
         // ── Interface screen ──────────────────────────────────────────────────────
-        GlobalSettingsSearchEntry("App Look", "App Theme: Choose between The-Dialer and Frosted EyeOS Glass", "app_look", Icons.Outlined.Layers, GsColorPurple) { it.navigate(AppLookScreenDestination()) },
-        GlobalSettingsSearchEntry("Frosted EyeOS Glass", "App Look: Clean iOS-inspired Right Dialer UI skin", "app_look_frosted", Icons.Outlined.BlurOn, GsColorCyan) { it.navigate(AppLookScreenDestination()) },
-        GlobalSettingsSearchEntry("EyeOS Liquid Glass", "App Look: Toggle frosted translucent glass vs solid iOS surfaces", "eyeos_liquid_glass", Icons.Outlined.BlurOn, GsColorBlue) { it.navigate(AppLookScreenDestination(highlightKey = "eyeos_liquid_glass")) },
-        GlobalSettingsSearchEntry("Tab Bar Shape", "App Look: Choose Pill Shaped or Normal bottom tab bar dock", "eyeos_tab_bar_shape", Icons.Default.ViewWeek, GsColorIndigo) { it.navigate(AppLookScreenDestination(highlightKey = "eyeos_tab_bar_shape")) },
+        GlobalSettingsSearchEntry("App Look", "App Theme: Choose between The-Dialer and EyeOS UI", "app_look", Icons.Outlined.Layers, GsColorPurple) { it.navigate(AppLookScreenDestination()) },
+        GlobalSettingsSearchEntry("EyeOS UI", "App Look: Clean iOS-inspired Right Dialer layout", "app_look_frosted", Icons.Outlined.BlurOn, GsColorCyan) { it.navigate(AppLookScreenDestination()) },
         GlobalSettingsSearchEntry("Dynamic Colors", "Match app colors to your wallpaper (Material You)", "dynamic_colors", Icons.Outlined.Palette, GsColorPurple) { it.navigate(InterfaceScreenDestination(highlightKey = "dynamic_colors")) },
         GlobalSettingsSearchEntry("Saturated Colors", "Apply rich saturated colors behind containers", "saturated_colors", Icons.Outlined.Palette, GsColorAmber) { it.navigate(InterfaceScreenDestination(highlightKey = "saturated_colors")) },
         GlobalSettingsSearchEntry("Show Back button and settings heading at bottom", "Move header pill to bottom center", "settings_header_at_bottom", Icons.Outlined.VerticalAlignBottom, GsColorTeal) { it.navigate(InterfaceScreenDestination(highlightKey = "settings_header_at_bottom")) },
