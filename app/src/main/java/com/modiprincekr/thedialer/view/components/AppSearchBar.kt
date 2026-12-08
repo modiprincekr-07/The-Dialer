@@ -35,8 +35,11 @@ import androidx.compose.ui.util.lerp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.tr
 import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import org.koin.compose.koinInject
 
 /**
@@ -103,24 +106,38 @@ fun AppSearchBar(
         label = "appSearchBarPressScale"
     )
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val useGlassSearchPill = isEyeOsGlass && !(isSaturatedActive && (isSaturatedContainer || isBackgroundTarget))
+    val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+    val isEyeOsDark = eyeOsIsDark()
+    val useEyeOsSearchPill = isEyeOsGlass && !(isSaturatedActive && (isSaturatedContainer || isBackgroundTarget))
+    val useGlassSearchPill = useEyeOsSearchPill && isEyeOsLiquidGlass
+    val resolvedSearchBg = if (useEyeOsSearchPill && !isEyeOsLiquidGlass) {
+        if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
+    } else {
+        searchBarBg
+    }
+    val resolvedSearchFg = if (useEyeOsSearchPill) {
+        if (isEditable) MaterialTheme.colorScheme.onSurface else EyeOsColors.MutedGray
+    } else {
+        searchBarFg
+    }
+    val resolvedPlaceholder = if (useEyeOsSearchPill) EyeOsColors.MutedGray else searchBarPlaceholder
 
     Surface(
         onClick = { onSearchBarClick?.invoke() },
         enabled = (!isEditable && onSearchBarClick != null),
         modifier = modifier
-            .height(52.dp)
+            .height(if (isEyeOsGlass) 48.dp else 52.dp)
             .scale(pressScale)
             .then(
                 if (onGloballyPositioned != null) Modifier.onGloballyPositioned(onGloballyPositioned)
                 else Modifier
             )
             .then(
-                if (useGlassSearchPill) Modifier.eyeOsGlassPill(elevated = isEditable)
+                if (useGlassSearchPill) Modifier.eyeOsGlassPill(elevated = isEditable, useLiquidGlass = true)
                 else Modifier
             ),
         shape = CircleShape,
-        color = if (useGlassSearchPill) Color.Transparent else searchBarBg,
+        color = if (useGlassSearchPill) Color.Transparent else resolvedSearchBg,
         shadowElevation = 0.dp,
         interactionSource = activeSource
     ) {
@@ -135,12 +152,12 @@ fun AppSearchBar(
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = "Search",
-                    tint = searchBarFg
+                    tint = resolvedSearchFg
                 )
                 Text(
                     text = placeholderText,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = searchBarFg,
+                    color = resolvedSearchFg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -150,7 +167,7 @@ fun AppSearchBar(
                         Icon(
                             imageVector = Icons.Default.Mic,
                             contentDescription = "Voice Search",
-                            tint = searchBarFg
+                            tint = resolvedSearchFg
                         )
                     }
                 }
@@ -163,7 +180,7 @@ fun AppSearchBar(
                     .fillMaxSize()
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = searchBarFg,
+                    color = resolvedSearchFg,
                     platformStyle = PlatformTextStyle(includeFontPadding = false)
                 ),
                 keyboardOptions = KeyboardOptions(
@@ -185,7 +202,7 @@ fun AppSearchBar(
                             Icon(
                                 imageVector = if (animProgress < 0.35f) Icons.Default.Search else Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back",
-                                tint = searchBarFg,
+                                tint = resolvedSearchFg,
                                 modifier = Modifier.graphicsLayer { rotationZ = iconRotation }
                             )
                         }
@@ -198,7 +215,7 @@ fun AppSearchBar(
                             if (query.text.isEmpty()) {
                                 Text(
                                     text = if (animProgress < 0.35f) placeholderText else tr("Search in The Dialer"),
-                                    color = searchBarPlaceholder,
+                                    color = resolvedPlaceholder,
                                     style = MaterialTheme.typography.bodyLarge.copy(
                                         platformStyle = PlatformTextStyle(includeFontPadding = false)
                                     ),
@@ -210,12 +227,12 @@ fun AppSearchBar(
                         }
                         if (query.text.isNotEmpty() && onClearClick != null) {
                             IconButton(onClick = onClearClick) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = searchBarFg)
+                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = resolvedSearchFg)
                             }
                         }
                         if (onVoiceClick != null) {
                             IconButton(onClick = onVoiceClick) {
-                                Icon(Icons.Default.Mic, contentDescription = "Voice Search", tint = searchBarFg)
+                                Icon(Icons.Default.Mic, contentDescription = "Voice Search", tint = resolvedSearchFg)
                             }
                         }
                     }

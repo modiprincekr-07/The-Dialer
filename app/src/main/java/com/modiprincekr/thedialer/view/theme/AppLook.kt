@@ -24,12 +24,13 @@ import androidx.core.graphics.ColorUtils
 
 /**
  * Top-level App Look selector controlling the visual skin layered over The Dialer.
- * [THE_DIALER] preserves the original UI 100% unchanged; [FROSTED_EYEOS_GLASS] applies an
- * iOS-inspired translucent frosted glass presentation skin while keeping every engine and feature intact.
+ * [THE_DIALER] preserves the original UI 100% unchanged; [FROSTED_EYEOS_GLASS] applies a
+ * clean iOS-inspired Right Dialer / Right Messages / Right Contacts skin with optional
+ * frosted Liquid Glass (strictly opt-in, OFF by default) while keeping every engine and feature intact.
  */
 enum class AppLook(val id: String, val title: String, val subtitle: String) {
     THE_DIALER("the_dialer", "The-Dialer", "Original expressive Material You interface"),
-    FROSTED_EYEOS_GLASS("frosted_eyeos_glass", "Frosted EyeOS Glass", "Translucent frosted glass & iOS-inspired layout");
+    FROSTED_EYEOS_GLASS("frosted_eyeos_glass", "Frosted EyeOS Glass", "Clean iOS-inspired Right Dialer layout with optional Liquid Glass");
 
     companion object {
         fun fromId(id: String?): AppLook =
@@ -43,7 +44,7 @@ enum class EyeOsTabBarSurface(val id: String, val label: String) {
 
     companion object {
         fun fromId(id: String?): EyeOsTabBarSurface =
-            entries.firstOrNull { it.id == id } ?: GLASS
+            entries.firstOrNull { it.id == id } ?: NORMAL
     }
 }
 
@@ -58,18 +59,55 @@ enum class EyeOsTabBarShape(val id: String, val label: String) {
 }
 
 val LocalAppLook = compositionLocalOf { AppLook.THE_DIALER }
-val LocalEyeOsTabBarSurface = compositionLocalOf { EyeOsTabBarSurface.GLASS }
+val LocalEyeOsLiquidGlass = compositionLocalOf { false }
+val LocalEyeOsTabBarSurface = compositionLocalOf { EyeOsTabBarSurface.NORMAL }
 val LocalEyeOsTabBarShape = compositionLocalOf { EyeOsTabBarShape.PILL }
 
 @Composable
 fun isFrostedEyeOsGlass(): Boolean = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
 
+@Composable
+fun isEyeOsLiquidGlass(): Boolean =
+    LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS && LocalEyeOsLiquidGlass.current
+
+@Composable
+fun eyeOsIsDark(colorScheme: ColorScheme = MaterialTheme.colorScheme): Boolean {
+    val bgLum = ColorUtils.calculateLuminance(colorScheme.background.toArgb())
+    val surfLum = ColorUtils.calculateLuminance(colorScheme.surface.toArgb())
+    return bgLum < 0.45 && surfLum < 0.45
+}
+
 object EyeOsColors {
     val CallGreen = Color(0xFF34C759)
     val CallRed = Color(0xFFFF3B30)
     val ActionBlue = Color(0xFF007AFF)
+    val ActionBlueDark = Color(0xFF0A84FF)
     val ActionIndigo = Color(0xFF5856D6)
     val ActionTeal = Color(0xFF32ADE6)
+    val MutedGray = Color(0xFF8E8E93)
+
+    // Solid iOS Light / Dark grouped surface tokens (used when Liquid Glass is OFF)
+    val LightCanvas = Color(0xFFF2F2F7)
+    val LightCard = Color(0xFFFFFFFF)
+    val LightSecondaryFill = Color(0xFFE5E5EA)
+    val LightBarBackground = Color(0xFFF9F9F9)
+    val LightDivider = Color(0xFFC6C6C8)
+    val LightIncomingBubble = Color(0xFFE9E9EB)
+
+    val DarkCanvas = Color(0xFF000000)
+    val DarkCard = Color(0xFF1C1C1E)
+    val DarkSecondaryFill = Color(0xFF2C2C2E)
+    val DarkBarBackground = Color(0xFF121214)
+    val DarkDivider = Color(0xFF38383A)
+    val DarkIncomingBubble = Color(0xFF262629)
+
+    fun canvasColor(isDark: Boolean): Color = if (isDark) DarkCanvas else LightCanvas
+    fun cardColor(isDark: Boolean): Color = if (isDark) DarkCard else LightCard
+    fun secondaryFillColor(isDark: Boolean): Color = if (isDark) DarkSecondaryFill else LightSecondaryFill
+    fun barBackgroundColor(isDark: Boolean): Color = if (isDark) DarkBarBackground else LightBarBackground
+    fun dividerColor(isDark: Boolean): Color = if (isDark) DarkDivider else LightDivider.copy(alpha = 0.65f)
+    fun accentBlue(isDark: Boolean): Color = if (isDark) ActionBlueDark else ActionBlue
+    fun incomingBubbleColor(isDark: Boolean): Color = if (isDark) DarkIncomingBubble else LightIncomingBubble
 }
 
 @Immutable
@@ -77,9 +115,13 @@ data class EyeOsGlassPalette(
     val isDark: Boolean,
     val isPureWhite: Boolean,
     val isAmoledBlack: Boolean,
+    val isLiquidGlass: Boolean,
     val fillBrush: Brush,
     val borderBrush: Brush,
     val containerColor: Color,
+    val canvasColor: Color,
+    val secondaryFillColor: Color,
+    val accentBlue: Color,
     val activeCapsuleColor: Color,
     val dividerColor: Color,
     val subtleWashBrush: Brush
@@ -92,16 +134,25 @@ fun rememberEyeOsGlassPalette(
     tintColor: Color? = null,
     alphaMultiplier: Float = 1f,
     forceDark: Boolean? = null,
+    useLiquidGlass: Boolean = LocalEyeOsLiquidGlass.current,
+    minAlpha: Float = 0f,
+    solidBackgroundColor: Color? = null,
     colorScheme: ColorScheme = MaterialTheme.colorScheme
 ): EyeOsGlassPalette {
-    return remember(colorScheme, overWallpaper, elevated, tintColor, alphaMultiplier, forceDark) {
+    return remember(
+        colorScheme, overWallpaper, elevated, tintColor,
+        alphaMultiplier, forceDark, useLiquidGlass, minAlpha, solidBackgroundColor
+    ) {
         buildEyeOsGlassPalette(
             colorScheme = colorScheme,
             overWallpaper = overWallpaper,
             elevated = elevated,
             tintColor = tintColor,
             alphaMultiplier = alphaMultiplier,
-            forceDark = forceDark
+            forceDark = forceDark,
+            useLiquidGlass = useLiquidGlass,
+            minAlpha = minAlpha,
+            solidBackgroundColor = solidBackgroundColor
         )
     }
 }
@@ -112,7 +163,10 @@ fun buildEyeOsGlassPalette(
     elevated: Boolean = false,
     tintColor: Color? = null,
     alphaMultiplier: Float = 1f,
-    forceDark: Boolean? = null
+    forceDark: Boolean? = null,
+    useLiquidGlass: Boolean = false,
+    minAlpha: Float = 0f,
+    solidBackgroundColor: Color? = null
 ): EyeOsGlassPalette {
     val bgLum = ColorUtils.calculateLuminance(colorScheme.background.toArgb())
     val surfLum = ColorUtils.calculateLuminance(colorScheme.surface.toArgb())
@@ -120,7 +174,39 @@ fun buildEyeOsGlassPalette(
     val isAmoledBlack = (forceDark == null) && isDark && bgLum <= 0.008
     val isPureWhite = !isDark && bgLum >= 0.975 && surfLum >= 0.975
 
+    val canvas = EyeOsColors.canvasColor(isDark)
+    val secFill = EyeOsColors.secondaryFillColor(isDark)
+    val accent = EyeOsColors.accentBlue(isDark)
+
+    if (!useLiquidGlass) {
+        val solidSurface = solidBackgroundColor ?: tintColor?.copy(alpha = 1f) ?: EyeOsColors.cardColor(isDark)
+        val pressedOrElevated = if (elevated && solidBackgroundColor == null && tintColor == null) {
+            if (isDark) EyeOsColors.DarkCard else EyeOsColors.LightCard
+        } else {
+            solidSurface
+        }
+        val hairline = if (isDark) EyeOsColors.DarkDivider else EyeOsColors.LightDivider.copy(alpha = 0.55f)
+        val divider = EyeOsColors.dividerColor(isDark)
+        val activeCap = accent.copy(alpha = if (isDark) 0.18f else 0.12f)
+        return EyeOsGlassPalette(
+            isDark = isDark,
+            isPureWhite = isPureWhite,
+            isAmoledBlack = isAmoledBlack,
+            isLiquidGlass = false,
+            fillBrush = Brush.verticalGradient(colors = listOf(pressedOrElevated, pressedOrElevated)),
+            borderBrush = Brush.verticalGradient(colors = listOf(hairline, hairline)),
+            containerColor = pressedOrElevated,
+            canvasColor = canvas,
+            secondaryFillColor = secFill,
+            accentBlue = accent,
+            activeCapsuleColor = activeCap,
+            dividerColor = divider,
+            subtleWashBrush = Brush.verticalGradient(colors = listOf(canvas, canvas))
+        )
+    }
+
     val mult = alphaMultiplier.coerceIn(0.2f, 1.3f)
+    val clampedMinAlpha = minAlpha.coerceIn(0f, 0.98f)
 
     val topColor: Color
     val midColor: Color
@@ -136,77 +222,78 @@ fun buildEyeOsGlassPalette(
             val base = tintColor ?: lerp(Color(0xFF1A1D26), colorScheme.primary, 0.06f)
             val topAlpha = (if (overWallpaper) (if (elevated) 0.56f else 0.44f) else (if (elevated) 0.78f else 0.68f)) * mult
             val botAlpha = (if (overWallpaper) (if (elevated) 0.40f else 0.30f) else (if (elevated) 0.64f else 0.52f)) * mult
-            topColor = lerp(base, Color(0xFF2B303D), 0.35f).copy(alpha = topAlpha.coerceIn(0f, 0.96f))
-            midColor = base.copy(alpha = ((topAlpha + botAlpha) * 0.5f).coerceIn(0f, 0.94f))
-            bottomColor = lerp(base, Color(0xFF101218), 0.35f).copy(alpha = botAlpha.coerceIn(0f, 0.92f))
+            topColor = lerp(base, Color(0xFF2B303D), 0.35f).copy(alpha = topAlpha.coerceIn(clampedMinAlpha, 0.96f))
+            midColor = base.copy(alpha = ((topAlpha + botAlpha) * 0.5f).coerceIn(clampedMinAlpha, 0.95f))
+            bottomColor = lerp(base, Color(0xFF101218), 0.35f).copy(alpha = botAlpha.coerceIn(clampedMinAlpha, 0.94f))
             borderTop = Color.White.copy(alpha = if (overWallpaper) 0.38f else 0.28f)
             borderMid = Color.White.copy(alpha = 0.10f)
             borderBottom = Color.White.copy(alpha = if (overWallpaper) 0.18f else 0.14f)
             activeCap = Color.White.copy(alpha = 0.15f)
-            divider = Color.White.copy(alpha = 0.11f)
+            divider = EyeOsColors.DarkDivider
         }
         isDark -> {
-            val base = tintColor ?: lerp(colorScheme.surfaceContainerHigh, Color(0xFF242834), 0.45f)
+            val base = tintColor ?: lerp(EyeOsColors.DarkCard, Color(0xFF242834), 0.35f)
             val topAlpha = (if (overWallpaper) (if (elevated) 0.52f else 0.40f) else (if (elevated) 0.74f else 0.62f)) * mult
             val botAlpha = (if (overWallpaper) (if (elevated) 0.36f else 0.28f) else (if (elevated) 0.58f else 0.48f)) * mult
-            topColor = lerp(base, Color.White, 0.10f).copy(alpha = topAlpha.coerceIn(0f, 0.95f))
-            midColor = base.copy(alpha = ((topAlpha + botAlpha) * 0.5f).coerceIn(0f, 0.92f))
-            bottomColor = lerp(base, Color.Black, 0.12f).copy(alpha = botAlpha.coerceIn(0f, 0.90f))
+            topColor = lerp(base, Color.White, 0.08f).copy(alpha = topAlpha.coerceIn(clampedMinAlpha, 0.96f))
+            midColor = base.copy(alpha = ((topAlpha + botAlpha) * 0.5f).coerceIn(clampedMinAlpha, 0.95f))
+            bottomColor = lerp(base, Color.Black, 0.12f).copy(alpha = botAlpha.coerceIn(clampedMinAlpha, 0.94f))
             borderTop = Color.White.copy(alpha = if (overWallpaper) 0.36f else 0.24f)
             borderMid = Color.White.copy(alpha = 0.09f)
             borderBottom = Color.White.copy(alpha = if (overWallpaper) 0.16f else 0.12f)
             activeCap = Color.White.copy(alpha = 0.14f)
-            divider = Color.White.copy(alpha = 0.10f)
+            divider = EyeOsColors.DarkDivider
         }
         isPureWhite -> {
-            // Pure White canvas (#FFFFFF) needs subtle misty frost contrast + crisp edge sheen
             val base = tintColor ?: lerp(Color(0xFFF1F4FA), colorScheme.primaryContainer, 0.14f)
             val topAlpha = (if (overWallpaper) (if (elevated) 0.64f else 0.50f) else (if (elevated) 0.86f else 0.78f)) * mult
             val botAlpha = (if (overWallpaper) (if (elevated) 0.48f else 0.38f) else (if (elevated) 0.72f else 0.66f)) * mult
-            topColor = lerp(base, Color.White, 0.45f).copy(alpha = topAlpha.coerceIn(0f, 0.95f))
-            midColor = base.copy(alpha = ((topAlpha + botAlpha) * 0.5f).coerceIn(0f, 0.93f))
-            bottomColor = lerp(base, Color(0xFFE6EBF5), 0.30f).copy(alpha = botAlpha.coerceIn(0f, 0.90f))
+            topColor = lerp(base, Color.White, 0.45f).copy(alpha = topAlpha.coerceIn(clampedMinAlpha, 0.96f))
+            midColor = base.copy(alpha = ((topAlpha + botAlpha) * 0.5f).coerceIn(clampedMinAlpha, 0.95f))
+            bottomColor = lerp(base, Color(0xFFE6EBF5), 0.30f).copy(alpha = botAlpha.coerceIn(clampedMinAlpha, 0.94f))
             borderTop = Color.White.copy(alpha = 0.95f)
             borderMid = Color(0xFF94A3B8).copy(alpha = if (overWallpaper) 0.22f else 0.24f)
             borderBottom = Color(0xFF64748B).copy(alpha = if (overWallpaper) 0.18f else 0.20f)
-            activeCap = Color.Black.copy(alpha = 0.07f)
-            divider = Color(0xFF64748B).copy(alpha = 0.14f)
+            activeCap = accent.copy(alpha = 0.12f)
+            divider = EyeOsColors.LightDivider.copy(alpha = 0.65f)
         }
         else -> {
-            val base = tintColor ?: lerp(Color.White, colorScheme.primaryContainer, 0.16f)
+            val base = tintColor ?: lerp(Color.White, colorScheme.primaryContainer, 0.14f)
             val topAlpha = (if (overWallpaper) (if (elevated) 0.62f else 0.48f) else (if (elevated) 0.84f else 0.72f)) * mult
             val botAlpha = (if (overWallpaper) (if (elevated) 0.46f else 0.34f) else (if (elevated) 0.68f else 0.56f)) * mult
-            topColor = lerp(base, Color.White, 0.55f).copy(alpha = topAlpha.coerceIn(0f, 0.95f))
-            midColor = base.copy(alpha = ((topAlpha + botAlpha) * 0.5f).coerceIn(0f, 0.92f))
-            bottomColor = lerp(base, colorScheme.surfaceContainerLow, 0.30f).copy(alpha = botAlpha.coerceIn(0f, 0.90f))
+            topColor = lerp(base, Color.White, 0.55f).copy(alpha = topAlpha.coerceIn(clampedMinAlpha, 0.96f))
+            midColor = base.copy(alpha = ((topAlpha + botAlpha) * 0.5f).coerceIn(clampedMinAlpha, 0.95f))
+            bottomColor = lerp(base, colorScheme.surfaceContainerLow, 0.30f).copy(alpha = botAlpha.coerceIn(clampedMinAlpha, 0.94f))
             borderTop = Color.White.copy(alpha = 0.92f)
             borderMid = colorScheme.outlineVariant.copy(alpha = if (overWallpaper) 0.28f else 0.22f)
             borderBottom = Color.Black.copy(alpha = if (overWallpaper) 0.10f else 0.07f)
-            activeCap = lerp(colorScheme.primary, Color.White, 0.72f).copy(alpha = 0.62f)
-            divider = colorScheme.outlineVariant.copy(alpha = 0.32f)
+            activeCap = accent.copy(alpha = 0.14f)
+            divider = EyeOsColors.LightDivider.copy(alpha = 0.65f)
         }
     }
 
     val washTop = when {
-        isAmoledBlack -> Color(0xFF000000)
-        isDark -> lerp(colorScheme.background, colorScheme.primaryContainer, 0.06f)
+        isDark -> Color(0xFF000000)
         isPureWhite -> Color(0xFFFFFFFF)
-        else -> lerp(colorScheme.background, colorScheme.primaryContainer, 0.09f)
+        else -> lerp(EyeOsColors.LightCanvas, colorScheme.primaryContainer, 0.08f)
     }
     val washBottom = when {
-        isAmoledBlack -> Color(0xFF000000)
-        isDark -> colorScheme.background
+        isDark -> Color(0xFF05060A)
         isPureWhite -> Color(0xFFFFFFFF)
-        else -> lerp(colorScheme.surface, colorScheme.surfaceContainerLowest, 0.45f)
+        else -> EyeOsColors.LightCanvas
     }
 
     return EyeOsGlassPalette(
         isDark = isDark,
         isPureWhite = isPureWhite,
         isAmoledBlack = isAmoledBlack,
+        isLiquidGlass = true,
         fillBrush = Brush.verticalGradient(colors = listOf(topColor, midColor, bottomColor)),
         borderBrush = Brush.linearGradient(colors = listOf(borderTop, borderMid, borderBottom)),
         containerColor = midColor,
+        canvasColor = canvas,
+        secondaryFillColor = secFill,
+        accentBlue = accent,
         activeCapsuleColor = activeCap,
         dividerColor = divider,
         subtleWashBrush = Brush.verticalGradient(colors = listOf(washTop, washBottom))
@@ -214,31 +301,44 @@ fun buildEyeOsGlassPalette(
 }
 
 /**
- * Lightweight, high-FPS translucent frosted glass container modifier with specular 1.dp rim.
- * Adapts automatically across Light, White, Dark, and Pure AMOLED Black color modes.
+ * Container modifier for Frosted EyeOS Glass skin.
+ * Renders crisp solid opaque iOS surfaces by default when [useLiquidGlass] is false,
+ * or frosted translucent glass with specular rim when [useLiquidGlass] is explicitly enabled.
  */
 fun Modifier.eyeOsGlassSurface(
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     overWallpaper: Boolean = false,
     elevated: Boolean = false,
     borderWidth: Dp = 1.dp,
     tintColor: Color? = null,
     alphaMultiplier: Float = 1f,
-    forceDark: Boolean? = null
+    forceDark: Boolean? = null,
+    useLiquidGlass: Boolean? = null,
+    minAlpha: Float = 0f,
+    solidColor: Color? = null
 ): Modifier = composed {
+    val resolvedLiquidGlass = useLiquidGlass ?: LocalEyeOsLiquidGlass.current
     val palette = rememberEyeOsGlassPalette(
         overWallpaper = overWallpaper,
         elevated = elevated,
         tintColor = tintColor,
         alphaMultiplier = alphaMultiplier,
-        forceDark = forceDark
+        forceDark = forceDark,
+        useLiquidGlass = resolvedLiquidGlass,
+        minAlpha = minAlpha,
+        solidBackgroundColor = solidColor
     )
+    val effectiveBorderWidth = if (!resolvedLiquidGlass && borderWidth > 0.dp) {
+        minOf(borderWidth, 0.5.dp)
+    } else {
+        borderWidth
+    }
     this
         .clip(shape)
         .background(brush = palette.fillBrush, shape = shape)
         .then(
-            if (borderWidth > 0.dp) {
-                Modifier.border(width = borderWidth, brush = palette.borderBrush, shape = shape)
+            if (effectiveBorderWidth > 0.dp) {
+                Modifier.border(width = effectiveBorderWidth, brush = palette.borderBrush, shape = shape)
             } else {
                 Modifier
             }
@@ -246,7 +346,7 @@ fun Modifier.eyeOsGlassSurface(
 }
 
 /**
- * Translucent frosted pill modifier with specular 1.dp glass highlight border.
+ * Pill modifier for search bars, tab bars, and filter pills.
  */
 fun Modifier.eyeOsGlassPill(
     overWallpaper: Boolean = false,
@@ -254,7 +354,9 @@ fun Modifier.eyeOsGlassPill(
     borderWidth: Dp = 1.dp,
     tintColor: Color? = null,
     alphaMultiplier: Float = 1f,
-    forceDark: Boolean? = null
+    forceDark: Boolean? = null,
+    useLiquidGlass: Boolean? = null,
+    solidColor: Color? = null
 ): Modifier = eyeOsGlassSurface(
     shape = RoundedCornerShape(50),
     overWallpaper = overWallpaper,
@@ -262,11 +364,13 @@ fun Modifier.eyeOsGlassPill(
     borderWidth = borderWidth,
     tintColor = tintColor,
     alphaMultiplier = alphaMultiplier,
-    forceDark = forceDark
+    forceDark = forceDark,
+    useLiquidGlass = useLiquidGlass,
+    solidColor = solidColor
 )
 
 /**
- * Translucent frosted circle modifier for iOS dialpad keys, in-call action controls, and buttons.
+ * Circle modifier for iOS dialpad keys, in-call action controls, and buttons.
  */
 fun Modifier.eyeOsGlassCircle(
     overWallpaper: Boolean = false,
@@ -274,7 +378,9 @@ fun Modifier.eyeOsGlassCircle(
     borderWidth: Dp = 1.dp,
     tintColor: Color? = null,
     alphaMultiplier: Float = 1f,
-    forceDark: Boolean? = null
+    forceDark: Boolean? = null,
+    useLiquidGlass: Boolean? = null,
+    solidColor: Color? = null
 ): Modifier = eyeOsGlassSurface(
     shape = CircleShape,
     overWallpaper = overWallpaper,
@@ -282,12 +388,14 @@ fun Modifier.eyeOsGlassCircle(
     borderWidth = borderWidth,
     tintColor = tintColor,
     alphaMultiplier = alphaMultiplier,
-    forceDark = forceDark
+    forceDark = forceDark,
+    useLiquidGlass = useLiquidGlass,
+    solidColor = solidColor
 )
 
 /**
- * Provides subtle atmospheric canvas depth when [AppLook.FROSTED_EYEOS_GLASS] is active and no
- * custom background wallpaper is present, while staying zero-overhead and pure AMOLED/White faithful.
+ * Provides the clean iOS grouped canvas (#F2F2F7 Light / #000000 Dark when Liquid Glass is OFF)
+ * or subtle atmospheric depth when Liquid Glass is ON, unless a custom wallpaper is active.
  */
 fun Modifier.eyeOsScreenCanvas(
     hasCustomBackground: Boolean = false

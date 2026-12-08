@@ -64,8 +64,10 @@ import com.modiprincekr.thedialer.view.components.SwipeableItemContainer
 import com.modiprincekr.thedialer.controller.util.SwipeActionHelper
 import com.modiprincekr.thedialer.controller.util.deduplicatePhoneNumbers
 import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.modal.data.Contact
@@ -204,16 +206,21 @@ fun AZListContent(
                 grouped.forEach { (initial, contactsForChar) ->
                     // ── Letter header ──────────────────────────────────────────
                     stickyHeader(key = "header_$initial", contentType = "letterHeader") {
+                        val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+                        val isEyeOsDark = eyeOsIsDark()
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
+                                .background(
+                                    if (isEyeOsGlass) EyeOsColors.canvasColor(isEyeOsDark)
+                                    else MaterialTheme.colorScheme.surface
+                                )
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = initial.toString(),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = if (isEyeOsGlass) EyeOsColors.MutedGray else MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(start = 8.dp)
                             )
@@ -226,26 +233,28 @@ fun AZListContent(
                         key = { _, contact -> "${initial}_${contact.id}" },
                         contentType = { _, _ -> "contact" }
                     ) { index, contact ->
+                        val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
                         val isOnly   = contactsForChar.size == 1
                         val isFirst  = index == 0
                         val isLast   = index == contactsForChar.lastIndex
+                        val cardRadius = if (isEyeOsGlass) 16.dp else CARD_RADIUS
+                        val innerRadius = if (isEyeOsGlass) 0.dp else INNER_RADIUS
 
                         val shape = when {
-                            isOnly  -> RoundedCornerShape(CARD_RADIUS)
+                            isOnly  -> RoundedCornerShape(cardRadius)
                             isFirst -> RoundedCornerShape(
-                                topStart = CARD_RADIUS, topEnd = CARD_RADIUS,
-                                bottomStart = INNER_RADIUS, bottomEnd = INNER_RADIUS
+                                topStart = cardRadius, topEnd = cardRadius,
+                                bottomStart = innerRadius, bottomEnd = innerRadius
                             )
                             isLast  -> RoundedCornerShape(
-                                topStart = INNER_RADIUS, topEnd = INNER_RADIUS,
-                                bottomStart = CARD_RADIUS, bottomEnd = CARD_RADIUS
+                                topStart = innerRadius, topEnd = innerRadius,
+                                bottomStart = cardRadius, bottomEnd = cardRadius
                             )
-                            else    -> RoundedCornerShape(INNER_RADIUS)
+                            else    -> RoundedCornerShape(innerRadius)
                         }
 
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             RivoScrollAnimatedItem(delayMs = 0L) {
-                                val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
                                 val eyeOsPalette = rememberEyeOsGlassPalette()
                                 Surface(
                                     shape = shape,
@@ -255,7 +264,7 @@ fun AZListContent(
                                         .then(
                                             if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
                                                 shape = shape,
-                                                borderWidth = 0.75.dp
+                                                borderWidth = 0.dp
                                             ) else Modifier
                                         )
                                 ) {
@@ -270,9 +279,13 @@ fun AZListContent(
                                         )
                                         if (!isLast) {
                                             HorizontalDivider(
-                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                modifier = Modifier.padding(
+                                                    start = if (isEyeOsGlass) 68.dp else 16.dp,
+                                                    end = 16.dp
+                                                ),
                                                 color = if (isEyeOsGlass) eyeOsPalette.dividerColor
-                                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                thickness = 0.5.dp
                                             )
                                         }
                                     }
@@ -293,26 +306,28 @@ fun AZListContent(
                     key = { _, contact -> "sorted_${contact.id}" },
                     contentType = { _, _ -> "contact" }
                 ) { index, contact ->
+                    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
                     val isOnly   = contacts.size == 1
                     val isFirst  = index == 0
                     val isLast   = index == contacts.lastIndex
+                    val cardRadius = if (isEyeOsGlass) 16.dp else CARD_RADIUS
+                    val innerRadius = if (isEyeOsGlass) 0.dp else INNER_RADIUS
 
                     val shape = when {
-                        isOnly  -> RoundedCornerShape(CARD_RADIUS)
+                        isOnly  -> RoundedCornerShape(cardRadius)
                         isFirst -> RoundedCornerShape(
-                            topStart = CARD_RADIUS, topEnd = CARD_RADIUS,
-                            bottomStart = INNER_RADIUS, bottomEnd = INNER_RADIUS
+                            topStart = cardRadius, topEnd = cardRadius,
+                            bottomStart = innerRadius, bottomEnd = innerRadius
                         )
                         isLast  -> RoundedCornerShape(
-                            topStart = INNER_RADIUS, topEnd = INNER_RADIUS,
-                            bottomStart = CARD_RADIUS, bottomEnd = CARD_RADIUS
+                            topStart = innerRadius, topEnd = innerRadius,
+                            bottomStart = cardRadius, bottomEnd = cardRadius
                         )
-                        else    -> RoundedCornerShape(INNER_RADIUS)
+                        else    -> RoundedCornerShape(innerRadius)
                     }
 
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         RivoScrollAnimatedItem(delayMs = 0L) {
-                            val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
                             val eyeOsPalette = rememberEyeOsGlassPalette()
                             Surface(
                                 shape = shape,
@@ -322,7 +337,7 @@ fun AZListContent(
                                     .then(
                                         if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
                                             shape = shape,
-                                            borderWidth = 0.75.dp
+                                            borderWidth = 0.dp
                                         ) else Modifier
                                     )
                             ) {
@@ -337,9 +352,13 @@ fun AZListContent(
                                     )
                                     if (!isLast) {
                                         HorizontalDivider(
-                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            modifier = Modifier.padding(
+                                                start = if (isEyeOsGlass) 68.dp else 16.dp,
+                                                end = 16.dp
+                                            ),
                                             color = if (isEyeOsGlass) eyeOsPalette.dividerColor
-                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                            thickness = 0.5.dp
                                         )
                                     }
                                 }
@@ -979,6 +998,9 @@ fun AlphabetSideBar(
         color = Color.Transparent,
         shape = RoundedCornerShape(12.dp)
     ) {
+        val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+        val isEyeOsDark = eyeOsIsDark()
+        val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
         val activeChar = selectedCharProvider?.invoke() ?: selectedChar
         Column(
             modifier = Modifier.padding(vertical = 8.dp),
@@ -991,15 +1013,19 @@ fun AlphabetSideBar(
                     modifier = Modifier
                         .size(18.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent),
+                        .background(
+                            if (isSelected) (if (isEyeOsGlass) eyeOsAccent else MaterialTheme.colorScheme.primary)
+                            else Color.Transparent
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = char.toString(),
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 10.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                        fontWeight = if (isSelected) FontWeight.Bold else if (isEyeOsGlass) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) (if (isEyeOsGlass) Color.White else MaterialTheme.colorScheme.onPrimary)
+                        else if (isEyeOsGlass) eyeOsAccent
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                     )
                 }

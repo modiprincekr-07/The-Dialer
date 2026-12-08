@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LocationOn
@@ -52,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -111,9 +115,11 @@ import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassCircle
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
 import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import com.ramcosta.composedestinations.annotation.Destination
@@ -176,6 +182,10 @@ fun SmsChatScreen(
     }
 
     var effectiveThreadId by remember(threadId) { mutableStateOf(threadId) }
+    val allChatConversations by smsVM.conversations.collectAsState()
+    val eyeOsUnreadCount = remember(allChatConversations, effectiveThreadId) {
+        allChatConversations.count { (!it.isRead || it.unreadCount > 0) && it.threadId != effectiveThreadId }
+    }
     val messages by smsVM.currentThreadMessages.collectAsState()
     val listState = rememberLazyListState()
 
@@ -772,6 +782,8 @@ fun SmsChatScreen(
         containerColor = Color.Transparent
     ) { _ ->
         val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+        val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+        val isEyeOsDark = eyeOsIsDark()
         val hasChatWallpaper = !customWallpaperUri.isNullOrBlank() || customBgColorInt != null
         Box(
             modifier = Modifier
@@ -829,7 +841,7 @@ fun SmsChatScreen(
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
                     contentPadding = PaddingValues(
-                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp + (if (pinnedMessages.isNotEmpty()) 56.dp else 0.dp),
+                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (isEyeOsGlass) 78.dp else 68.dp) + (if (pinnedMessages.isNotEmpty()) 56.dp else 0.dp),
                         bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 84.dp + (if (attachedUri != null) 64.dp else 0.dp) + (if (pendingCountdown > 0) 52.dp else 0.dp)
                     )
                 ) {
@@ -1019,20 +1031,525 @@ fun SmsChatScreen(
                     )
                 )
             } else {
+                val tm = remember(context) { context.getSystemService(android.content.Context.TELECOM_SERVICE) as? TelecomManager }
+                val accounts = try { tm?.callCapablePhoneAccounts } catch (_: Throwable) { null } ?: emptyList()
+                val hasTwoSims = accounts.size >= 2
+                val account1 = getPhoneAccountForSimSlot(context, accounts, 0)
+                val account2 = getPhoneAccountForSimSlot(context, accounts, 1)
+
+                @Composable
+                fun ChatOverflowMenu() {
+                    RivoDropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        RivoDropdownMenuItem(
+                            text = "Call",
+                            icon = Icons.Default.Call,
+                            iconTint = Color(0xFF4CAF50),
+                            onClick = {
+                                showMenu = false
+                                makeCall(context, address, null)
+                            },
+                            trailingContent = if (hasTwoSims && address.isNotBlank()) {
+                                {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            onClick = {
+                                                showMenu = false
+                                                makeCall(context, address, account1)
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier.size(width = 36.dp, height = 32.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                SimSlotBadge(slot = 0)
+                                            }
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                showMenu = false
+                                                makeCall(context, address, account2)
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier.size(width = 36.dp, height = 32.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                SimSlotBadge(slot = 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else null
+                        )
+                        RivoDropdownMenuItem(
+                            text = "Float",
+                            icon = Icons.Outlined.PictureInPicture,
+                            iconTint = Color(0xFF00ACC1),
+                            onClick = {
+                                showMenu = false
+                                if (!android.provider.Settings.canDrawOverlays(context)) {
+                                    try {
+                                        val intent = android.content.Intent(
+                                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            android.net.Uri.parse("package:${context.packageName}")
+                                        )
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {}
+                                } else {
+                                    FloatingSmsService.start(
+                                        context = context,
+                                        threadId = effectiveThreadId,
+                                        address = address,
+                                        contactName = contactName ?: matchedContact?.name,
+                                        photoUri = resolvedPhotoUri
+                                    )
+                                }
+                            }
+                        )
+                        RivoDropdownMenuItem(
+                            text = if (matchedContact != null) "Contact details" else "Add to contacts",
+                            icon = Icons.Outlined.Person,
+                            iconTint = Color(0xFF2196F3),
+                            onClick = {
+                                showMenu = false
+                                navigator.navigate(
+                                    ContactDetailsScreenDestination(
+                                        phoneNumber = address
+                                    )
+                                )
+                            }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        RivoDropdownMenuItem(
+                            text = if (isPinned) "Unpin chat" else "Pin chat",
+                            icon = Icons.Default.PushPin,
+                            iconTint = Color(0xFFFF9800),
+                            onClick = {
+                                showMenu = false
+                                val next = !isPinned
+                                isPinned = next
+                                prefs.setSmsThreadPinned(effectiveThreadId, next)
+                                Toast.makeText(context, if (next) "Chat pinned" else "Chat unpinned", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        RivoDropdownMenuItem(
+                            text = if (isMuted) "Unmute notifications" else "Mute notifications",
+                            icon = if (isMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                            iconTint = Color(0xFF9C27B0),
+                            onClick = {
+                                showMenu = false
+                                val next = !isMuted
+                                isMuted = next
+                                prefs.setSmsMuted(address, next)
+                                Toast.makeText(context, if (next) "Muted notifications from ${contactName ?: address}" else "Unmuted ${contactName ?: address}", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        RivoDropdownMenuItem(
+                            text = "Mark as unread",
+                            icon = Icons.Outlined.MarkChatUnread,
+                            iconTint = Color(0xFF3F51B5),
+                            onClick = {
+                                showMenu = false
+                                smsVM.markThreadAsUnread(effectiveThreadId)
+                                Toast.makeText(context, "Marked as unread", Toast.LENGTH_SHORT).show()
+                                navigator.navigateUp()
+                            }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        RivoDropdownMenuItem(
+                            text = if (isBlocked) "Unblock number" else "Block number",
+                            icon = if (isBlocked) Icons.Default.RemoveCircleOutline else Icons.Outlined.Block,
+                            iconTint = if (isBlocked) Color(0xFF4CAF50) else Color(0xFFFF5722),
+                            onClick = {
+                                showMenu = false
+                                val next = !isBlocked
+                                isBlocked = next
+                                BlockedNumbersManager.toggle(context, prefs, address)
+                                Toast.makeText(context, if (next) "Blocked ${contactName ?: address}" else "Unblocked ${contactName ?: address}", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        RivoDropdownMenuItem(
+                            text = "Scheduled messages",
+                            icon = Icons.Default.CalendarMonth,
+                            iconTint = Color(0xFF009688),
+                            onClick = {
+                                showMenu = false
+                                navigator.navigate(
+                                    ScheduledMessagesScreenDestination(
+                                        threadId = effectiveThreadId,
+                                        address = address,
+                                        contactName = contactName ?: matchedContact?.name
+                                    )
+                                )
+                            }
+                        )
+                        RivoDropdownMenuItem(
+                            text = "SMS chat customization",
+                            icon = Icons.Outlined.Palette,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            onClick = {
+                                showMenu = false
+                                navigator.navigate(
+                                    SmsChatCustomizationScreenDestination(
+                                        initialAddress = address,
+                                        initialContactName = contactName ?: ""
+                                    )
+                                )
+                            }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        RivoDropdownMenuItem(
+                            text = "Move to Bin",
+                            icon = Icons.Outlined.Delete,
+                            iconTint = MaterialTheme.colorScheme.error,
+                            isDestructive = true,
+                            onClick = {
+                                showMenu = false
+                                showDeleteConfirmDialog = true
+                            }
+                        )
+                    }
+                }
+
+                @Composable
+                fun ChatScheduledBadgeButton() {
+                    if (scheduledMessages.isNotEmpty()) {
+                        val nearestScheduled = remember(scheduledMessages, currentTickerTime) {
+                            scheduledMessages.filter { it.scheduledTime > currentTickerTime }.minByOrNull { it.scheduledTime }
+                                ?: scheduledMessages.minByOrNull { it.scheduledTime }
+                        }
+                        val remainingMs = remember(nearestScheduled, currentTickerTime) {
+                            maxOf(0L, (nearestScheduled?.scheduledTime ?: 0L) - currentTickerTime)
+                        }
+                        val countdownLabel = remember(remainingMs) {
+                            val totalSec = remainingMs / 1000
+                            if (totalSec < 60) "${totalSec}s"
+                            else if (totalSec < 3600) "${totalSec / 60}m"
+                            else "${totalSec / 3600}h"
+                        }
+                        val timerTransition = rememberInfiniteTransition(label = "wavyTimer")
+                        val timerPulse by timerTransition.animateFloat(
+                            initialValue = 0.94f,
+                            targetValue = 1.06f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(1200, easing = FastOutSlowInEasing),
+                                repeatMode = RepeatMode.Reverse
+                            ),
+                            label = "timerPulse"
+                        )
+
+                        Box(contentAlignment = Alignment.Center) {
+                            Surface(
+                                onClick = { showScheduledPopup = true },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f)),
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .graphicsLayer(scaleX = timerPulse, scaleY = timerPulse)
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Schedule,
+                                            contentDescription = "Scheduled Message",
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = countdownLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (showScheduledPopup) {
+                                AlertDialog(
+                                    onDismissRequest = { showScheduledPopup = false },
+                                    confirmButton = {
+                                        TextButton(onClick = { showScheduledPopup = false }) {
+                                            Text("Close")
+                                        }
+                                    },
+                                    title = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Schedule,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.tertiary
+                                            )
+                                            Text(
+                                                text = "Scheduled Messages (${scheduledMessages.size})",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    },
+                                    text = {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            scheduledMessages.forEach { entry ->
+                                                val schedDateStr = remember(entry.scheduledTime) {
+                                                    SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(entry.scheduledTime))
+                                                }
+                                                val entryDiff = maxOf(0L, entry.scheduledTime - System.currentTimeMillis())
+                                                val entryCountdown = if (entryDiff < 60_000) "${entryDiff / 1000}s" else if (entryDiff < 3600_000) "${entryDiff / 60_000}m" else "${entryDiff / 3600_000}h"
+
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Column(modifier = Modifier.padding(10.dp)) {
+                                                        Text(
+                                                            text = entry.body,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Spacer(Modifier.height(4.dp))
+                                                        Text(
+                                                            text = "$schedDateStr (in $entryCountdown)",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.tertiary
+                                                        )
+                                                        Spacer(Modifier.height(8.dp))
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.End,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            FilledTonalButton(
+                                                                onClick = {
+                                                                    ScheduledSmsManager.removeEntry(context, prefs, entry.id)
+                                                                    doSendMessage(entry.body)
+                                                                    ScheduledSmsRepository.version.value++
+                                                                    if (scheduledMessages.size <= 1) {
+                                                                        showScheduledPopup = false
+                                                                    }
+                                                                },
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                                modifier = Modifier.height(30.dp)
+                                                            ) {
+                                                                Text("Send now", style = MaterialTheme.typography.labelSmall)
+                                                            }
+                                                            Spacer(Modifier.width(8.dp))
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    ScheduledSmsManager.removeEntry(context, prefs, entry.id)
+                                                                    ScheduledSmsRepository.version.value++
+                                                                    if (scheduledMessages.size <= 1) {
+                                                                        showScheduledPopup = false
+                                                                    }
+                                                                },
+                                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                                modifier = Modifier.height(30.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Close, contentDescription = "Cancel", modifier = Modifier.size(14.dp))
+                                                                Spacer(Modifier.width(4.dp))
+                                                                Text("Cancel", style = MaterialTheme.typography.labelSmall)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+
+                if (isEyeOsGlass && !useLgTopBar && !useBlurTopBar) {
+                    val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
+                    Surface(
+                        color = if (isEyeOsLiquidGlass) Color.Transparent else EyeOsColors.barBackgroundColor(isEyeOsDark),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isEyeOsLiquidGlass) {
+                                    Modifier.eyeOsGlassSurface(
+                                        shape = RectangleShape,
+                                        overWallpaper = hasChatWallpaper,
+                                        borderWidth = 0.dp,
+                                        useLiquidGlass = true
+                                    )
+                                } else Modifier
+                            )
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { navigator.navigateUp() }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ChevronLeft,
+                                        contentDescription = "Back",
+                                        tint = eyeOsAccent,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                    if (eyeOsUnreadCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(eyeOsAccent)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = eyeOsUnreadCount.toString(),
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                var centerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(horizontal = 88.dp)
+                                        .onGloballyPositioned { centerCoords = it }
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            centerCoords?.let { coords ->
+                                                val center = coords.boundsInRoot().center
+                                                val rootSize = coords.findRootCoordinates().size
+                                                SettingsClickTracker.recordTap(
+                                                    center.x, center.y, rootSize.width.toFloat(), rootSize.height.toFloat()
+                                                )
+                                            }
+                                            navigator.navigate(
+                                                ContactDetailsScreenDestination(
+                                                    contactId = matchedContact?.id,
+                                                    phoneNumber = address
+                                                )
+                                            )
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    ExpressiveAvatar(
+                                        name = contactName ?: address,
+                                        photoUri = resolvedPhotoUri,
+                                        autoColorAvatars = autoColor,
+                                        obeySolidIcons = false,
+                                        shapeKey = customPfpShape,
+                                        size = 38.dp
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = contactName ?: address,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            tint = EyeOsColors.MutedGray,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.align(Alignment.CenterEnd),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ChatScheduledBadgeButton()
+                                    IconButton(
+                                        onClick = { makeCall(context, address, null) },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Call,
+                                            contentDescription = "Call",
+                                            tint = eyeOsAccent,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                    Box {
+                                        IconButton(
+                                            onClick = { showMenu = true },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.MoreHoriz,
+                                                contentDescription = "More",
+                                                tint = eyeOsAccent,
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                        }
+                                        ChatOverflowMenu()
+                                    }
+                                }
+                            }
+                            HorizontalDivider(
+                                color = EyeOsColors.dividerColor(isEyeOsDark),
+                                thickness = 0.5.dp
+                            )
+                        }
+                    }
+                } else {
                 TopAppBar(
                     title = {
                         var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                        val useEyeOsHeaderPill = isEyeOsGlass && !useLgTopBar && !useBlurTopBar
                         Surface(
                             shape = CircleShape,
-                            color = if (useEyeOsHeaderPill) Color.Transparent else topGlassContainerColor,
-                            border = if (useEyeOsHeaderPill || useLgTopBar || useBlurTopBar) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            color = topGlassContainerColor,
+                            border = if (useLgTopBar || useBlurTopBar) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                             modifier = Modifier
                                 .onGloballyPositioned { pillCoords = it }
-                                .then(
-                                    if (useEyeOsHeaderPill) Modifier.eyeOsGlassPill(overWallpaper = hasChatWallpaper, elevated = true)
-                                    else Modifier.chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
-                                )
+                                .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
                                 .clip(CircleShape)
                                 .clickable {
                                     pillCoords?.let { coords ->
@@ -1084,209 +1601,36 @@ fun SmsChatScreen(
                         }
                     },
                     navigationIcon = {
-                        val useEyeOsTopGlass = isEyeOsGlass && !useLgTopBar && !useBlurTopBar
                         FilledIconButton(
                             onClick = { navigator.navigateUp() },
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = if (useEyeOsTopGlass) Color.Transparent else topGlassContainerColor,
-                                contentColor = if (isEyeOsGlass) EyeOsColors.ActionBlue else MaterialTheme.colorScheme.primary
+                                containerColor = topGlassContainerColor,
+                                contentColor = MaterialTheme.colorScheme.primary
                             ),
                             shape = CircleShape,
                             modifier = Modifier
                                 .padding(start = 8.dp)
                                 .size(40.dp)
-                                .then(
-                                    if (useEyeOsTopGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasChatWallpaper, elevated = true)
-                                    else Modifier.chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
-                                )
+                                .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     },
                     actions = {
-                        // Top-Bar Wavy Circular Countdown Timer Button for Scheduled SMS
-                        if (scheduledMessages.isNotEmpty()) {
-                            val nearestScheduled = remember(scheduledMessages, currentTickerTime) {
-                                scheduledMessages.filter { it.scheduledTime > currentTickerTime }.minByOrNull { it.scheduledTime }
-                                    ?: scheduledMessages.minByOrNull { it.scheduledTime }
-                            }
-                            val remainingMs = remember(nearestScheduled, currentTickerTime) {
-                                maxOf(0L, (nearestScheduled?.scheduledTime ?: 0L) - currentTickerTime)
-                            }
-                            val countdownLabel = remember(remainingMs) {
-                                val totalSec = remainingMs / 1000
-                                if (totalSec < 60) "${totalSec}s"
-                                else if (totalSec < 3600) "${totalSec / 60}m"
-                                else "${totalSec / 3600}h"
-                            }
+                        ChatScheduledBadgeButton()
 
-                            // Wavy pulsating animation
-                            val timerTransition = rememberInfiniteTransition(label = "wavyTimer")
-                            val timerPulse by timerTransition.animateFloat(
-                                initialValue = 0.94f,
-                                targetValue = 1.06f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(1200, easing = FastOutSlowInEasing),
-                                    repeatMode = RepeatMode.Reverse
-                                ),
-                                label = "timerPulse"
-                            )
-
-                            Box(contentAlignment = Alignment.Center) {
-                                Surface(
-                                    onClick = { showScheduledPopup = true },
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f)),
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .graphicsLayer(scaleX = timerPulse, scaleY = timerPulse)
-                                ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Schedule,
-                                                contentDescription = "Scheduled Message",
-                                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                            Text(
-                                                text = countdownLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
-
-                                if (showScheduledPopup) {
-                                    AlertDialog(
-                                        onDismissRequest = { showScheduledPopup = false },
-                                        confirmButton = {
-                                            TextButton(onClick = { showScheduledPopup = false }) {
-                                                Text("Close")
-                                            }
-                                        },
-                                        title = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Schedule,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.tertiary
-                                                )
-                                                Text(
-                                                    text = "Scheduled Messages (${scheduledMessages.size})",
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        },
-                                        text = {
-                                            Column(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                scheduledMessages.forEach { entry ->
-                                                    val schedDateStr = remember(entry.scheduledTime) {
-                                                        SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(entry.scheduledTime))
-                                                    }
-                                                    val entryDiff = maxOf(0L, entry.scheduledTime - System.currentTimeMillis())
-                                                    val entryCountdown = if (entryDiff < 60_000) "${entryDiff / 1000}s" else if (entryDiff < 3600_000) "${entryDiff / 60_000}m" else "${entryDiff / 3600_000}h"
-
-                                                    Surface(
-                                                        shape = RoundedCornerShape(12.dp),
-                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                                                        modifier = Modifier.fillMaxWidth()
-                                                    ) {
-                                                        Column(modifier = Modifier.padding(10.dp)) {
-                                                            Text(
-                                                                text = entry.body,
-                                                                style = MaterialTheme.typography.bodyMedium,
-                                                                fontWeight = FontWeight.Medium,
-                                                                color = MaterialTheme.colorScheme.onSurface
-                                                            )
-                                                            Spacer(Modifier.height(4.dp))
-                                                            Text(
-                                                                text = "$schedDateStr (in $entryCountdown)",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.tertiary
-                                                            )
-                                                            Spacer(Modifier.height(8.dp))
-                                                            Row(
-                                                                modifier = Modifier.fillMaxWidth(),
-                                                                horizontalArrangement = Arrangement.End,
-                                                                verticalAlignment = Alignment.CenterVertically
-                                                            ) {
-                                                                FilledTonalButton(
-                                                                    onClick = {
-                                                                        ScheduledSmsManager.removeEntry(context, prefs, entry.id)
-                                                                        doSendMessage(entry.body)
-                                                                        ScheduledSmsRepository.version.value++
-                                                                        if (scheduledMessages.size <= 1) {
-                                                                            showScheduledPopup = false
-                                                                        }
-                                                                    },
-                                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                                    modifier = Modifier.height(30.dp)
-                                                                ) {
-                                                                    Text("Send now", style = MaterialTheme.typography.labelSmall)
-                                                                }
-                                                                Spacer(Modifier.width(8.dp))
-                                                                OutlinedButton(
-                                                                    onClick = {
-                                                                        ScheduledSmsManager.removeEntry(context, prefs, entry.id)
-                                                                        ScheduledSmsRepository.version.value++
-                                                                        if (scheduledMessages.size <= 1) {
-                                                                            showScheduledPopup = false
-                                                                        }
-                                                                    },
-                                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                                    modifier = Modifier.height(30.dp)
-                                                                ) {
-                                                                    Icon(Icons.Default.Close, contentDescription = "Cancel", modifier = Modifier.size(14.dp))
-                                                                    Spacer(Modifier.width(4.dp))
-                                                                    Text("Cancel", style = MaterialTheme.typography.labelSmall)
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(8.dp))
-                        }
-
-                        val useEyeOsTopActionsGlass = isEyeOsGlass && !useLgTopBar && !useBlurTopBar
                         FilledIconButton(
                             onClick = {
                                 makeCall(context, address, null)
                             },
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = if (useEyeOsTopActionsGlass) Color.Transparent else topGlassContainerColor,
-                                contentColor = if (isEyeOsGlass) EyeOsColors.ActionBlue else MaterialTheme.colorScheme.primary
+                                containerColor = topGlassContainerColor,
+                                contentColor = MaterialTheme.colorScheme.primary
                             ),
                             shape = CircleShape,
                             modifier = Modifier
                                 .size(40.dp)
-                                .then(
-                                    if (useEyeOsTopActionsGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasChatWallpaper, elevated = true)
-                                    else Modifier.chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
-                                )
+                                .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
                         ) {
                             Icon(
                                 Icons.Default.Call,
@@ -1298,210 +1642,17 @@ fun SmsChatScreen(
                             FilledIconButton(
                                 onClick = { showMenu = true },
                                 colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = if (useEyeOsTopActionsGlass) Color.Transparent else topGlassContainerColor,
-                                    contentColor = if (isEyeOsGlass) EyeOsColors.ActionBlue else MaterialTheme.colorScheme.primary
+                                    containerColor = topGlassContainerColor,
+                                    contentColor = MaterialTheme.colorScheme.primary
                                 ),
                                 shape = CircleShape,
                                 modifier = Modifier
                                     .size(40.dp)
-                                    .then(
-                                        if (useEyeOsTopActionsGlass) Modifier.eyeOsGlassCircle(overWallpaper = hasChatWallpaper, elevated = true)
-                                        else Modifier.chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
-                                    )
+                                    .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
                             ) {
                                 Icon(Icons.Default.MoreVert, contentDescription = "More")
                             }
-                            val tm = remember(context) { context.getSystemService(android.content.Context.TELECOM_SERVICE) as? TelecomManager }
-                            val accounts = try { tm?.callCapablePhoneAccounts } catch (_: Throwable) { null } ?: emptyList()
-                            val hasTwoSims = accounts.size >= 2
-                            val account1 = getPhoneAccountForSimSlot(context, accounts, 0)
-                            val account2 = getPhoneAccountForSimSlot(context, accounts, 1)
-
-                            RivoDropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false }
-                            ) {
-                                RivoDropdownMenuItem(
-                                    text = "Call",
-                                    icon = Icons.Default.Call,
-                                    iconTint = Color(0xFF4CAF50),
-                                    onClick = {
-                                        showMenu = false
-                                        makeCall(context, address, null)
-                                    },
-                                    trailingContent = if (hasTwoSims && address.isNotBlank()) {
-                                        {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Surface(
-                                                    onClick = {
-                                                        showMenu = false
-                                                        makeCall(context, address, account1)
-                                                    },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    modifier = Modifier.size(width = 36.dp, height = 32.dp)
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        SimSlotBadge(slot = 0)
-                                                    }
-                                                }
-                                                Surface(
-                                                    onClick = {
-                                                        showMenu = false
-                                                        makeCall(context, address, account2)
-                                                    },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    modifier = Modifier.size(width = 36.dp, height = 32.dp)
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        SimSlotBadge(slot = 1)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    } else null
-                                )
-                                RivoDropdownMenuItem(
-                                    text = "Float",
-                                    icon = Icons.Outlined.PictureInPicture,
-                                    iconTint = Color(0xFF00ACC1),
-                                    onClick = {
-                                        showMenu = false
-                                        if (!android.provider.Settings.canDrawOverlays(context)) {
-                                            try {
-                                                val intent = android.content.Intent(
-                                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                    android.net.Uri.parse("package:${context.packageName}")
-                                                )
-                                                context.startActivity(intent)
-                                            } catch (_: Exception) {}
-                                        } else {
-                                            FloatingSmsService.start(
-                                                context = context,
-                                                threadId = effectiveThreadId,
-                                                address = address,
-                                                contactName = contactName ?: matchedContact?.name,
-                                                photoUri = resolvedPhotoUri
-                                            )
-                                        }
-                                    }
-                                )
-                                RivoDropdownMenuItem(
-                                    text = if (matchedContact != null) "Contact details" else "Add to contacts",
-                                    icon = Icons.Outlined.Person,
-                                    iconTint = Color(0xFF2196F3),
-                                    onClick = {
-                                        showMenu = false
-                                        navigator.navigate(
-                                            ContactDetailsScreenDestination(
-                                                phoneNumber = address
-                                            )
-                                        )
-                                    }
-                                )
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-                                RivoDropdownMenuItem(
-                                    text = if (isPinned) "Unpin chat" else "Pin chat",
-                                    icon = Icons.Default.PushPin,
-                                    iconTint = Color(0xFFFF9800),
-                                    onClick = {
-                                        showMenu = false
-                                        val next = !isPinned
-                                        isPinned = next
-                                        prefs.setSmsThreadPinned(effectiveThreadId, next)
-                                        Toast.makeText(context, if (next) "Chat pinned" else "Chat unpinned", Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                                RivoDropdownMenuItem(
-                                    text = if (isMuted) "Unmute notifications" else "Mute notifications",
-                                    icon = if (isMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
-                                    iconTint = Color(0xFF9C27B0),
-                                    onClick = {
-                                        showMenu = false
-                                        val next = !isMuted
-                                        isMuted = next
-                                        prefs.setSmsMuted(address, next)
-                                        Toast.makeText(context, if (next) "Muted notifications from ${contactName ?: address}" else "Unmuted ${contactName ?: address}", Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                                RivoDropdownMenuItem(
-                                    text = "Mark as unread",
-                                    icon = Icons.Outlined.MarkChatUnread,
-                                    iconTint = Color(0xFF3F51B5),
-                                    onClick = {
-                                        showMenu = false
-                                        smsVM.markThreadAsUnread(effectiveThreadId)
-                                        Toast.makeText(context, "Marked as unread", Toast.LENGTH_SHORT).show()
-                                        navigator.navigateUp()
-                                    }
-                                )
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-                                RivoDropdownMenuItem(
-                                    text = if (isBlocked) "Unblock number" else "Block number",
-                                    icon = if (isBlocked) Icons.Default.RemoveCircleOutline else Icons.Outlined.Block,
-                                    iconTint = if (isBlocked) Color(0xFF4CAF50) else Color(0xFFFF5722),
-                                    onClick = {
-                                        showMenu = false
-                                        val next = !isBlocked
-                                        isBlocked = next
-                                        BlockedNumbersManager.toggle(context, prefs, address)
-                                        Toast.makeText(context, if (next) "Blocked ${contactName ?: address}" else "Unblocked ${contactName ?: address}", Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                                RivoDropdownMenuItem(
-                                    text = "Scheduled messages",
-                                    icon = Icons.Default.CalendarMonth,
-                                    iconTint = Color(0xFF009688),
-                                    onClick = {
-                                        showMenu = false
-                                        navigator.navigate(
-                                            ScheduledMessagesScreenDestination(
-                                                threadId = effectiveThreadId,
-                                                address = address,
-                                                contactName = contactName ?: matchedContact?.name
-                                            )
-                                        )
-                                    }
-                                )
-                                RivoDropdownMenuItem(
-                                    text = "SMS chat customization",
-                                    icon = Icons.Outlined.Palette,
-                                    iconTint = MaterialTheme.colorScheme.primary,
-                                    onClick = {
-                                        showMenu = false
-                                        navigator.navigate(
-                                            SmsChatCustomizationScreenDestination(
-                                                initialAddress = address,
-                                                initialContactName = contactName ?: ""
-                                            )
-                                        )
-                                    }
-                                )
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-                                RivoDropdownMenuItem(
-                                    text = "Move to Bin",
-                                    icon = Icons.Outlined.Delete,
-                                    iconTint = MaterialTheme.colorScheme.error,
-                                    isDestructive = true,
-                                    onClick = {
-                                        showMenu = false
-                                        showDeleteConfirmDialog = true
-                                    }
-                                )
-                            }
+                            ChatOverflowMenu()
                         }
                         Spacer(Modifier.width(8.dp))
                     },
@@ -1509,6 +1660,7 @@ fun SmsChatScreen(
                         containerColor = Color.Transparent
                     )
                 )
+                }
             }
         }
 
@@ -1740,25 +1892,336 @@ fun SmsChatScreen(
                 .align(Alignment.CenterHorizontally)
                 .drawSendBurstOverlay(sendBurstController)
         ) {
-            val useEyeOsComposerGlass = isEyeOsGlass && !useLgBottomBar && !useBlurBottomBar
+            val useEyeOsComposer = isEyeOsGlass && !useLgBottomBar && !useBlurBottomBar
+            var showCalendarQuickMenu by remember { mutableStateOf(false) }
+            val canSend = messageText.isNotBlank() || attachedUri != null
+
+            @Composable
+            fun ChatSimSwitcherChip() {
+                if (sortedSims.size >= 2) {
+                    val currentSim = sortedSims.find { it.subscriptionId == selectedSubId } ?: sortedSims.firstOrNull()
+                    val currentSlot = (currentSim?.simSlotIndex ?: 0) + 1
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isEyeOsGlass) EyeOsColors.secondaryFillColor(isEyeOsDark) else MaterialTheme.colorScheme.surfaceVariant,
+                        border = if (isEyeOsGlass) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                val nextSim = sortedSims.firstOrNull { it.subscriptionId != selectedSubId } ?: sortedSims.firstOrNull()
+                                if (nextSim != null) {
+                                    userSelectedSimManually = true
+                                    selectedSubId = nextSim.subscriptionId
+                                    prefs.setInt("last_used_sms_sub_id", nextSim.subscriptionId)
+                                    if (address.isNotBlank()) {
+                                        prefs.setInt("last_used_sms_sub_id_$address", nextSim.subscriptionId)
+                                    }
+                                    performAppHaptic(context, "tick")
+                                }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.SimCard,
+                                contentDescription = "SIM",
+                                tint = if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark) else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "SIM $currentSlot",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            @Composable
+            fun ChatScheduleActionButton() {
+                val schedAccent = if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark) else MaterialTheme.colorScheme.primary
+                Box {
+                    IconButton(
+                        onClick = {
+                            performAppHaptic(context, "tick")
+                            if (messageText.isNotBlank() && scheduledMessages.isNotEmpty()) {
+                                showCalendarQuickMenu = true
+                            } else if (messageText.isNotBlank()) {
+                                showScheduleDialog = true
+                            } else {
+                                navigator.navigate(
+                                    ScheduledMessagesScreenDestination(
+                                        threadId = effectiveThreadId,
+                                        address = address,
+                                        contactName = contactName ?: matchedContact?.name
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        if (scheduledMessages.isNotEmpty()) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(
+                                        containerColor = schedAccent,
+                                        contentColor = Color.White
+                                    ) {
+                                        Text(
+                                            text = scheduledMessages.size.toString(),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Default.CalendarMonth,
+                                    contentDescription = "Scheduled messages (${scheduledMessages.size})",
+                                    tint = schedAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        } else {
+                            Icon(
+                                Icons.Default.CalendarMonth,
+                                contentDescription = "Schedule message",
+                                tint = if (messageText.isNotBlank()) schedAccent else EyeOsColors.MutedGray,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    RivoDropdownMenu(
+                        expanded = showCalendarQuickMenu,
+                        onDismissRequest = { showCalendarQuickMenu = false }
+                    ) {
+                        RivoDropdownMenuItem(
+                            text = "Schedule message",
+                            icon = Icons.Default.Schedule,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            onClick = {
+                                showCalendarQuickMenu = false
+                                showScheduleDialog = true
+                            }
+                        )
+                        RivoDropdownMenuItem(
+                            text = "View scheduled (${scheduledMessages.size})",
+                            icon = Icons.Default.CalendarMonth,
+                            iconTint = Color(0xFF009688),
+                            onClick = {
+                                showCalendarQuickMenu = false
+                                navigator.navigate(
+                                    ScheduledMessagesScreenDestination(
+                                        threadId = effectiveThreadId,
+                                        address = address,
+                                        contactName = contactName ?: matchedContact?.name
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            @Composable
+            fun ChatSendActionButton(isEyeOsStyle: Boolean) {
+                val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
+                Box {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (canSend) {
+                            if (isEyeOsStyle) eyeOsAccent else MaterialTheme.colorScheme.primary
+                        } else {
+                            if (isEyeOsStyle) EyeOsColors.secondaryFillColor(isEyeOsDark)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                        },
+                        modifier = Modifier
+                            .size(if (isEyeOsStyle) 32.dp else 42.dp)
+                            .trackSendBurstTarget(sendBurstController)
+                            .graphicsLayer {
+                                scaleX = sendButtonScale.value
+                                scaleY = sendButtonScale.value
+                            }
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                enabled = canSend,
+                                onClick = { initiateSend() },
+                                onLongClick = {
+                                    if (canSend) {
+                                        showScheduleDialog = true
+                                    }
+                                }
+                            )
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isEyeOsStyle) Icons.Rounded.ArrowUpward else Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Send",
+                                tint = if (canSend) {
+                                    if (isEyeOsStyle) Color.White else MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    if (isEyeOsStyle) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+                                },
+                                modifier = Modifier
+                                    .size(if (isEyeOsStyle) 18.dp else 20.dp)
+                                    .graphicsLayer {
+                                        translationX = sendIconOffset.value * 0.7f
+                                        translationY = sendIconOffset.value * 0.7f
+                                        rotationZ = sendIconRotation.value
+                                    }
+                            )
+                        }
+                    }
+
+                    if (showScheduleDialog) {
+                        TextScheduleDialog(
+                            onDismissRequest = { showScheduleDialog = false },
+                            onSchedule = { timestamp, subId ->
+                                showScheduleDialog = false
+                                scheduleMessageAt(timestamp, subId)
+                            },
+                            selectedSubId = selectedSubId,
+                            sortedSims = sortedSims,
+                            onSubIdSelected = { subId ->
+                                selectedSubId = subId
+                                prefs.setInt("last_used_sms_sub_id", subId)
+                                if (address.isNotBlank()) {
+                                    prefs.setInt("last_used_sms_sub_id_$address", subId)
+                                }
+                            },
+                            onPickCustom = {
+                                showScheduleDialog = false
+                                openDatePicker()
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (useEyeOsComposer) {
+                val pillShape = RoundedCornerShape(22.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Left '+' attachment circle button (iMessage / Right Messages)
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 3.dp)
+                            .size(34.dp)
+                            .then(
+                                if (isEyeOsLiquidGlass) {
+                                    Modifier.eyeOsGlassCircle(
+                                        overWallpaper = hasChatWallpaper,
+                                        useLiquidGlass = true,
+                                        borderWidth = 0.75.dp
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(EyeOsColors.secondaryFillColor(isEyeOsDark))
+                                }
+                            )
+                            .clickable {
+                                performAppHaptic(context, "tick")
+                                showAttachmentSheet = true
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "Add attachment",
+                            tint = EyeOsColors.MutedGray,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    // Rounded iOS Pill Composer ("Text Message" + SIM + Calendar + ↑ Send)
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (isEyeOsLiquidGlass) {
+                                    Modifier.eyeOsGlassSurface(
+                                        shape = pillShape,
+                                        overWallpaper = hasChatWallpaper,
+                                        elevated = true,
+                                        borderWidth = 0.75.dp,
+                                        useLiquidGlass = true
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        shape = pillShape,
+                        color = if (isEyeOsLiquidGlass) Color.Transparent else EyeOsColors.cardColor(isEyeOsDark),
+                        border = if (isEyeOsLiquidGlass) null else BorderStroke(0.5.dp, EyeOsColors.dividerColor(isEyeOsDark)),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            AnimatedTypingBasicTextField(
+                                value = messageText,
+                                onValueChange = {
+                                    messageText = it
+                                    prefs.saveSmsDraft(effectiveThreadId, address, it)
+                                },
+                                modifier = Modifier.weight(1f),
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                maxLines = 5,
+                                sendBurstController = sendBurstController,
+                                decorationBox = { innerTextField ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 9.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (messageText.isEmpty()) {
+                                            Text(
+                                                text = if (attachedUri != null) "Add a caption..." else "Text Message",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = EyeOsColors.MutedGray
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                }
+                            )
+                            ChatSimSwitcherChip()
+                            ChatScheduleActionButton()
+                            ChatSendActionButton(isEyeOsStyle = true)
+                        }
+                    }
+                }
+            } else {
             val composerShape = RoundedCornerShape(28.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .then(
-                        if (useEyeOsComposerGlass) Modifier.eyeOsGlassSurface(
-                            shape = composerShape,
-                            overWallpaper = hasChatWallpaper,
-                            elevated = true
-                        )
-                        else Modifier.chatGlassBackdrop(chatBackdrop, composerShape, useLgBottomBar, useBlurBottomBar, bottomBarLg, bottomBarBlur)
-                    ),
+                    .chatGlassBackdrop(chatBackdrop, composerShape, useLgBottomBar, useBlurBottomBar, bottomBarLg, bottomBarBlur),
                 shape = composerShape,
-                color = if (useEyeOsComposerGlass) Color.Transparent else bottomGlassContainerColor,
+                color = bottomGlassContainerColor,
                 shadowElevation = 0.dp,
-                tonalElevation = if (useEyeOsComposerGlass || useLgBottomBar || useBlurBottomBar) 0.dp else 2.dp
+                tonalElevation = if (useLgBottomBar || useBlurBottomBar) 0.dp else 2.dp
             ) {
                 Row(
                     modifier = Modifier
@@ -1813,203 +2276,11 @@ fun SmsChatScreen(
                         )
                     }
 
-                    if (sortedSims.size >= 2) {
-                        val currentSim = sortedSims.find { it.subscriptionId == selectedSubId } ?: sortedSims.firstOrNull()
-                        val currentSlot = (currentSim?.simSlotIndex ?: 0) + 1
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    val nextSim = sortedSims.firstOrNull { it.subscriptionId != selectedSubId } ?: sortedSims.firstOrNull()
-                                    if (nextSim != null) {
-                                        userSelectedSimManually = true
-                                        selectedSubId = nextSim.subscriptionId
-                                        prefs.setInt("last_used_sms_sub_id", nextSim.subscriptionId)
-                                        if (address.isNotBlank()) {
-                                            prefs.setInt("last_used_sms_sub_id_$address", nextSim.subscriptionId)
-                                        }
-                                        performAppHaptic(context, "tick")
-                                    }
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.SimCard,
-                                    contentDescription = "SIM",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "SIM $currentSlot",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    // Calendar schedule icon beside Send button
-                    var showCalendarQuickMenu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(
-                            onClick = {
-                                performAppHaptic(context, "tick")
-                                if (messageText.isNotBlank() && scheduledMessages.isNotEmpty()) {
-                                    showCalendarQuickMenu = true
-                                } else if (messageText.isNotBlank()) {
-                                    showScheduleDialog = true
-                                } else {
-                                    navigator.navigate(
-                                        ScheduledMessagesScreenDestination(
-                                            threadId = effectiveThreadId,
-                                            address = address,
-                                            contactName = contactName ?: matchedContact?.name
-                                        )
-                                    )
-                                }
-                            },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            if (scheduledMessages.isNotEmpty()) {
-                                BadgedBox(
-                                    badge = {
-                                        Badge(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        ) {
-                                            Text(
-                                                text = scheduledMessages.size.toString(),
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        Icons.Default.CalendarMonth,
-                                        contentDescription = "Scheduled messages (${scheduledMessages.size})",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            } else {
-                                Icon(
-                                    Icons.Default.CalendarMonth,
-                                    contentDescription = "Schedule message",
-                                    tint = if (messageText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        RivoDropdownMenu(
-                            expanded = showCalendarQuickMenu,
-                            onDismissRequest = { showCalendarQuickMenu = false }
-                        ) {
-                            RivoDropdownMenuItem(
-                                text = "Schedule message",
-                                icon = Icons.Default.Schedule,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                onClick = {
-                                    showCalendarQuickMenu = false
-                                    showScheduleDialog = true
-                                }
-                            )
-                            RivoDropdownMenuItem(
-                                text = "View scheduled (${scheduledMessages.size})",
-                                icon = Icons.Default.CalendarMonth,
-                                iconTint = Color(0xFF009688),
-                                onClick = {
-                                    showCalendarQuickMenu = false
-                                    navigator.navigate(
-                                        ScheduledMessagesScreenDestination(
-                                            threadId = effectiveThreadId,
-                                            address = address,
-                                            contactName = contactName ?: matchedContact?.name
-                                        )
-                                    )
-                                }
-                            )
-                        }
-                    }
-
-                    val canSend = messageText.isNotBlank() || attachedUri != null
-                    Box {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (canSend) {
-                                if (isEyeOsGlass) EyeOsColors.ActionBlue else MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-                            },
-                            modifier = Modifier
-                                .size(42.dp)
-                                .trackSendBurstTarget(sendBurstController)
-                                .graphicsLayer {
-                                    scaleX = sendButtonScale.value
-                                    scaleY = sendButtonScale.value
-                                }
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    enabled = canSend,
-                                    onClick = { initiateSend() },
-                                    onLongClick = {
-                                        if (canSend) {
-                                            showScheduleDialog = true
-                                        }
-                                    }
-                                )
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send",
-                                    tint = if (canSend) {
-                                        if (isEyeOsGlass) Color.White else MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
-                                    },
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .graphicsLayer {
-                                            translationX = sendIconOffset.value * 0.7f
-                                            translationY = sendIconOffset.value * 0.7f
-                                            rotationZ = sendIconRotation.value
-                                        }
-                                )
-                            }
-                        }
-
-                        if (showScheduleDialog) {
-                            TextScheduleDialog(
-                                onDismissRequest = { showScheduleDialog = false },
-                                onSchedule = { timestamp, subId ->
-                                    showScheduleDialog = false
-                                    scheduleMessageAt(timestamp, subId)
-                                },
-                                selectedSubId = selectedSubId,
-                                sortedSims = sortedSims,
-                                onSubIdSelected = { subId ->
-                                    selectedSubId = subId
-                                    prefs.setInt("last_used_sms_sub_id", subId)
-                                    if (address.isNotBlank()) {
-                                        prefs.setInt("last_used_sms_sub_id_$address", subId)
-                                    }
-                                },
-                                onPickCustom = {
-                                    showScheduleDialog = false
-                                    openDatePicker()
-                                }
-                            )
-                        }
-                    }
+                    ChatSimSwitcherChip()
+                    ChatScheduleActionButton()
+                    ChatSendActionButton(isEyeOsStyle = false)
                 }
+            }
             }
         }
     }
@@ -2385,13 +2656,19 @@ private fun ChatBubble(
     val typography = MaterialTheme.typography
     val contentColor = LocalContentColor.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val useEyeOsIncomingGlass = isEyeOsGlass && !isOut && incomingCustomColor == null && !isTranslucentBubbles
+    val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+    val isEyeOsDark = eyeOsIsDark()
+    val useEyeOsIncomingBubble = isEyeOsGlass && !isOut && incomingCustomColor == null && !isTranslucentBubbles
     val useEyeOsOutgoingAccent = isEyeOsGlass && isOut && outgoingCustomColor == null && !isTranslucentBubbles
 
     val baseBubbleColor = if (isOut) {
-        outgoingCustomColor ?: if (useEyeOsOutgoingAccent) EyeOsColors.ActionBlue.copy(alpha = 0.90f) else colorScheme.primaryContainer
+        outgoingCustomColor ?: if (useEyeOsOutgoingAccent) {
+            if (isEyeOsLiquidGlass) EyeOsColors.ActionBlue.copy(alpha = 0.90f) else EyeOsColors.ActionBlue
+        } else colorScheme.primaryContainer
     } else {
-        incomingCustomColor ?: colorScheme.surfaceVariant
+        incomingCustomColor ?: if (useEyeOsIncomingBubble) {
+            EyeOsColors.incomingBubbleColor(isEyeOsDark)
+        } else colorScheme.surfaceVariant
     }
     val bubbleColor by animateColorAsState(
         targetValue = if (isSelected) colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
@@ -2408,7 +2685,7 @@ private fun ChatBubble(
         if (lum > 0.55f) Color(0xFF1C1B1F) else Color(0xFFF4EFF4)
     } else if (useEyeOsOutgoingAccent) {
         Color.White
-    } else if (useEyeOsIncomingGlass) {
+    } else if (useEyeOsIncomingBubble) {
         colorScheme.onSurface
     } else {
         if (isOut) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
@@ -2467,26 +2744,68 @@ private fun ChatBubble(
             )
         }
 
-        val bubbleShape = RoundedCornerShape(
-            topStart = 16.dp,
-            topEnd = 16.dp,
-            bottomStart = if (isOut) 16.dp else 4.dp,
-            bottomEnd = if (isOut) 4.dp else 16.dp
-        )
+        val density = LocalDensity.current
+        val cornerPx = with(density) { 18.dp.toPx() }
+        val tailPx = with(density) { 5.dp.toPx() }
+        val bubbleShape: Shape = if (isEyeOsGlass) {
+            remember(isOut, cornerPx, tailPx) {
+                GenericShape { size, _ ->
+                    val w = size.width
+                    val h = size.height
+                    val r = minOf(cornerPx, (w - tailPx) * 0.45f, h * 0.48f).coerceAtLeast(1f)
+                    if (isOut) {
+                        val bodyRight = (w - tailPx).coerceAtLeast(r + 1f)
+                        moveTo(r, 0f)
+                        lineTo(bodyRight - r, 0f)
+                        quadraticTo(bodyRight, 0f, bodyRight, r)
+                        lineTo(bodyRight, (h - r * 0.85f).coerceAtLeast(r))
+                        cubicTo(bodyRight, h - tailPx * 0.35f, bodyRight + tailPx * 0.35f, h - tailPx * 0.10f, w, h)
+                        cubicTo(w - tailPx * 0.55f, h, bodyRight - tailPx * 0.20f, h - tailPx * 0.25f, (bodyRight - r * 0.65f).coerceAtLeast(r), h)
+                        lineTo(r, h)
+                        quadraticTo(0f, h, 0f, h - r)
+                        lineTo(0f, r)
+                        quadraticTo(0f, 0f, r, 0f)
+                        close()
+                    } else {
+                        val bodyLeft = tailPx.coerceAtMost(w - r - 1f)
+                        moveTo(bodyLeft + r, 0f)
+                        lineTo(w - r, 0f)
+                        quadraticTo(w, 0f, w, r)
+                        lineTo(w, h - r)
+                        quadraticTo(w, h, w - r, h)
+                        lineTo((bodyLeft + r * 0.65f).coerceAtMost(w - r), h)
+                        cubicTo(bodyLeft + tailPx * 0.20f, h - tailPx * 0.25f, tailPx * 0.55f, h, 0f, h)
+                        cubicTo(bodyLeft - tailPx * 0.35f, h - tailPx * 0.10f, bodyLeft, h - tailPx * 0.35f, bodyLeft, (h - r * 0.85f).coerceAtLeast(r))
+                        lineTo(bodyLeft, r)
+                        quadraticTo(bodyLeft, 0f, bodyLeft + r, 0f)
+                        close()
+                    }
+                }
+            }
+        } else {
+            RoundedCornerShape(
+                topStart = 16.dp,
+                topEnd = 16.dp,
+                bottomStart = if (isOut) 16.dp else 4.dp,
+                bottomEnd = if (isOut) 4.dp else 16.dp
+            )
+        }
 
+        val useEyeOsGlassBubble = isEyeOsGlass && !isTranslucentBubbles && isEyeOsLiquidGlass
         com.modiprincekr.thedialer.view.components.LiquidGlassPanel(
             modifier = Modifier
                 .widthIn(max = 300.dp)
                 .then(
-                    if (isEyeOsGlass && !isTranslucentBubbles) {
+                    if (useEyeOsGlassBubble) {
                         Modifier.eyeOsGlassSurface(
                             shape = bubbleShape,
                             overWallpaper = true,
                             elevated = isOut,
                             tintColor = if (useEyeOsOutgoingAccent) EyeOsColors.ActionBlue
-                            else if (useEyeOsIncomingGlass) null
+                            else if (useEyeOsIncomingBubble) null
                             else baseBubbleColor,
-                            alphaMultiplier = if (useEyeOsOutgoingAccent) 1.05f else 0.92f
+                            alphaMultiplier = if (useEyeOsOutgoingAccent) 1.05f else 0.92f,
+                            useLiquidGlass = true
                         )
                     } else {
                         Modifier
@@ -2507,14 +2826,21 @@ private fun ChatBubble(
                     }
                 ),
             shape = bubbleShape,
-            tintColor = if (isEyeOsGlass && !isTranslucentBubbles) Color.Transparent else if (isSelected) colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
+            tintColor = if (useEyeOsGlassBubble) Color.Transparent else if (isSelected) colorScheme.primary.copy(alpha = 0.25f) else baseBubbleColor,
             accentColor = if (isOut) (if (isEyeOsGlass) EyeOsColors.ActionBlue else colorScheme.primary) else colorScheme.secondary,
             blurRadius = 0.dp,
             isGlassActive = isTranslucentBubbles,
             isBlurActive = false,
             showSpecularSheen = isTranslucentBubbles
         ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(
+                modifier = Modifier.padding(
+                    start = if (isEyeOsGlass && !isOut) 17.dp else 12.dp,
+                    end = if (isEyeOsGlass && isOut) 17.dp else 12.dp,
+                    top = 8.dp,
+                    bottom = 8.dp
+                )
+            ) {
                 // MMS Image, GIF, Sticker and Audio attachments
                 if (message.isMms && message.parts.isNotEmpty()) {
                     for (part in message.parts.filter { it.isImage && !it.uri.isNullOrBlank() }) {

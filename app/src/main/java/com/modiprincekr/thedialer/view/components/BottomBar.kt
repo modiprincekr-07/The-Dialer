@@ -133,10 +133,9 @@ import com.modiprincekr.thedialer.liquidglass.LocalLiquidGlassBackdrop
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.EyeOsTabBarShape
-import com.modiprincekr.thedialer.view.theme.EyeOsTabBarSurface
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsTabBarShape
-import com.modiprincekr.thedialer.view.theme.LocalEyeOsTabBarSurface
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
@@ -184,12 +183,11 @@ fun BottomBar(navController: NavController) {
 
     val pillNav          = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_PILL_NAV, true) }
     val isEyeOsGlass     = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val eyeOsTabSurface  = LocalEyeOsTabBarSurface.current
+    val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val eyeOsTabShape    = LocalEyeOsTabBarShape.current
-    val isEyeOsFrostedSurface = isEyeOsGlass && eyeOsTabSurface == EyeOsTabBarSurface.GLASS
     val effectivePillNav = if (isEyeOsGlass) (eyeOsTabShape == EyeOsTabBarShape.PILL) else pillNav
-    val eyeOsPalette     = rememberEyeOsGlassPalette(elevated = true)
-    val eyeOsAccentColor = if (eyeOsPalette.isDark) Color(0xFF0A84FF) else EyeOsColors.ActionBlue
+    val eyeOsPalette     = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
+    val eyeOsAccentColor = eyeOsPalette.accentBlue
     val scrollIndication = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SCROLL_INDICATION, true) }
     val iconOnly         = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_ICON_ONLY_NAV, false) }
     val liquidGlass  = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
@@ -200,8 +198,8 @@ fun BottomBar(navController: NavController) {
     val blurBottomNavConfig = remember(settingsState) { prefs.getBlurConfig(PreferenceManager.KEY_BLUR_BOTTOM_NAV) }
     val slideToOpen      = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SLIDE_TO_OPEN, true) }
     val globalBackdrop   = LocalLiquidGlassBackdrop.current
-    val useLgBottomNav   = liquidGlass && lgBottomNav && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && globalBackdrop != null
-    val useBlurBottomNav = blurEffects && blurBottomNav && !useLgBottomNav && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && globalBackdrop != null
+    val useLgBottomNav   = !isEyeOsGlass && liquidGlass && lgBottomNav && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && globalBackdrop != null
+    val useBlurBottomNav = !isEyeOsGlass && blurEffects && blurBottomNav && !useLgBottomNav && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && globalBackdrop != null
     val showFavoritesTab  = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAVORITES,  true) }
     val showCallsTab      = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CALLS,      true) }
     val showContactsTab   = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS,   true) }
@@ -334,7 +332,7 @@ fun BottomBar(navController: NavController) {
     val orderedTabs: List<TabSpec> = remember(
         tabOrder, showFavoritesTab, showCallsTab, showContactsTab, showSmsTab, showGroupsTab, showRecordingsTab, showNotesTab, showAlternateTab, showFakeCallTab, showContactsHiderTab, showDialpadTab,
         isFavoritesSelected, isRecentsSelected, isContactsSelected, isSmsSelected, isGroupsSelected, isRecordingsSelected, isNotesSelected, isAlternateSelected, isFakeCallSelected, isContactsHiderSelected, isDialpadSelected,
-        appLang
+        appLang, isEyeOsGlass
     ) {
         tabOrder.mapNotNull { key ->
             when (key) {
@@ -345,7 +343,8 @@ fun BottomBar(navController: NavController) {
                     onClick = { doHaptic(); navigate(FavoritesScreenDestination.route) }
                 ) else null
                 "calls" -> if (showCallsTab) TabSpec(
-                    key = key, route = RecentScreenDestination.route, label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Calls", appLang),
+                    key = key, route = RecentScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Recents" else "Calls", appLang),
                     selectedIcon = Icons.Filled.History, unselectedIcon = Icons.Outlined.History,
                     selected = isRecentsSelected,
                     onClick = { doHaptic(); navigate(RecentScreenDestination.route) }
@@ -357,7 +356,8 @@ fun BottomBar(navController: NavController) {
                     onClick = { doHaptic(); navigate(ContactScreenDestination.route) }
                 ) else null
                 "sms" -> if (showSmsTab) TabSpec(
-                    key = key, route = SmsScreenDestination.route, label = com.modiprincekr.thedialer.controller.util.AppStrings.get("SMS", appLang),
+                    key = key, route = SmsScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Messages" else "SMS", appLang),
                     selectedIcon = Icons.Filled.Chat, unselectedIcon = Icons.Outlined.Chat,
                     selected = isSmsSelected,
                     onClick = { doHaptic(); navigate(SmsScreenDestination().route) }
@@ -399,7 +399,8 @@ fun BottomBar(navController: NavController) {
                     onClick = { doHaptic(); navigate(ContactsHiderScreenDestination.route) }
                 ) else null
                 "dialpad" -> if (showDialpadTab) TabSpec(
-                    key = key, route = DialPadScreenDestination().route, label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Dialpad", appLang),
+                    key = key, route = DialPadScreenDestination().route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Keypad" else "Dialpad", appLang),
                     selectedIcon = Icons.Filled.Dialpad, unselectedIcon = Icons.Outlined.Dialpad,
                     selected = isDialpadSelected,
                     onClick = {
@@ -433,7 +434,7 @@ fun BottomBar(navController: NavController) {
             val scrollState = rememberScrollState()
 
             // Pre-calculate likely scrollable state to eliminate 1-frame startup flicker
-            val estimatedTabWidth = if (iconOnly) 56.dp else 72.dp
+            val estimatedTabWidth = if (iconOnly) 56.dp else if (isEyeOsGlass) 66.dp else 72.dp
             val estimatedTotalWidth = (orderedTabs.size * estimatedTabWidth.value).dp + 24.dp + ((orderedTabs.size - 1).coerceAtLeast(0) * 4).dp
             val likelyCanScroll = estimatedTotalWidth > maxPillWidth
 
@@ -672,7 +673,7 @@ fun BottomBar(navController: NavController) {
                 val isDynamic = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
                 val usePrimary = isSaturatedActive || !isDynamic
                 val activeNavBg = when {
-                    isEyeOsFrostedSurface -> eyeOsPalette.activeCapsuleColor
+                    isEyeOsGlass -> eyeOsPalette.activeCapsuleColor
                     usePrimary -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.primaryContainer
                 }
@@ -703,7 +704,7 @@ fun BottomBar(navController: NavController) {
                                 }
                             }
                             .horizontalScroll(scrollState, enabled = !isSliding)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = if (isEyeOsGlass) 8.dp else 12.dp, vertical = if (isEyeOsGlass) 6.dp else 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment     = Alignment.CenterVertically
                     ) {
@@ -841,19 +842,19 @@ fun BottomBar(navController: NavController) {
                         )
                         pillContent()
                     }
-                } else if (isEyeOsFrostedSurface) {
+                } else if (isEyeOsLiquidGlass) {
                     Box(
-                        modifier = mainPillModifier.eyeOsGlassPill(elevated = true)
+                        modifier = mainPillModifier.eyeOsGlassPill(elevated = true, useLiquidGlass = true)
                     ) {
                         pillContent()
                     }
                 } else if (isEyeOsGlass) {
                     Surface(
                         shape           = pillShape,
-                        color           = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border          = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                        shadowElevation = 0.dp,
-                        tonalElevation  = 2.dp,
+                        color           = EyeOsColors.barBackgroundColor(eyeOsPalette.isDark),
+                        border          = BorderStroke(0.5.dp, EyeOsColors.dividerColor(eyeOsPalette.isDark)),
+                        shadowElevation = 6.dp,
+                        tonalElevation  = 0.dp,
                         modifier        = mainPillModifier
                     ) { pillContent() }
                 } else {
@@ -1117,7 +1118,7 @@ fun BottomBar(navController: NavController) {
         val isStandardDynamic = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
         val useStandardPrimary = isStandardSaturatedActive || !isStandardDynamic
         val standardActiveNavBg = when {
-            isEyeOsFrostedSurface -> eyeOsPalette.activeCapsuleColor
+            isEyeOsGlass -> if (standardIsSliding) eyeOsPalette.activeCapsuleColor else Color.Transparent
             useStandardPrimary -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.primaryContainer
         }
@@ -1319,18 +1320,19 @@ fun BottomBar(navController: NavController) {
                     )
                     standardBarContent()
                 }
-            } else if (isEyeOsFrostedSurface) {
+            } else if (isEyeOsLiquidGlass) {
                 Box(
                     modifier = standardBarModifier.eyeOsGlassSurface(
                         shape = standardBarShape,
                         elevated = true,
-                        borderWidth = 0.dp
+                        borderWidth = 0.dp,
+                        useLiquidGlass = true
                     )
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(1.dp)
+                            .height(0.5.dp)
                             .align(Alignment.TopCenter)
                             .background(eyeOsPalette.borderBrush)
                     )
@@ -1338,14 +1340,15 @@ fun BottomBar(navController: NavController) {
                 }
             } else if (isEyeOsGlass) {
                 Surface(
-                    color          = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 2.dp,
+                    color          = EyeOsColors.barBackgroundColor(eyeOsPalette.isDark),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                     modifier       = standardBarModifier
                 ) {
                     Column {
                         HorizontalDivider(
-                            thickness = 0.75.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            thickness = 0.5.dp,
+                            color = EyeOsColors.dividerColor(eyeOsPalette.isDark)
                         )
                         standardBarContent()
                     }
@@ -1428,17 +1431,16 @@ private fun AnimatedNavBarItem(
     val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
     val isDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val eyeOsTabSurface = LocalEyeOsTabBarSurface.current
-    val isEyeOsFrosted = isEyeOsGlass && eyeOsTabSurface == EyeOsTabBarSurface.GLASS
-    val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true)
+    val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+    val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val usePrimary = isSaturatedActive || !isDynamic
     val activeNavBg = when {
-        isEyeOsFrosted -> eyeOsPalette.activeCapsuleColor
+        isEyeOsGlass -> if (isSliding) eyeOsPalette.activeCapsuleColor else Color.Transparent
         usePrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeNavFg = when {
-        isEyeOsFrosted -> if (eyeOsPalette.isDark) Color(0xFF0A84FF) else EyeOsColors.ActionBlue
+        isEyeOsGlass -> eyeOsPalette.accentBlue
         isSaturatedActive && isDark -> Color.Black
         usePrimary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -1458,7 +1460,7 @@ private fun AnimatedNavBarItem(
     )
 
     val iconTint by animateColorAsState(
-        targetValue   = if (isCoveredByPill) activeNavFg else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue   = if (isCoveredByPill) activeNavFg else if (isEyeOsGlass) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label         = "${label}IconTint"
     )
@@ -1595,8 +1597,13 @@ private fun AnimatedNavBarItem(
             Spacer(Modifier.height(3.dp))
             Text(
                 text     = label,
-                style    = labelStyle,
-                color    = if (selected || (isSliding && isHovered)) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                style    = if (isEyeOsGlass) labelStyle.copy(fontSize = 10.5.sp, fontWeight = if (selected || (isSliding && isHovered)) FontWeight.SemiBold else FontWeight.Medium) else labelStyle,
+                color    = when {
+                    isEyeOsGlass && (selected || (isSliding && isHovered)) -> eyeOsPalette.accentBlue
+                    isEyeOsGlass -> EyeOsColors.MutedGray
+                    selected || (isSliding && isHovered) -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 1,
                 softWrap = false
             )
@@ -1632,17 +1639,16 @@ private fun PillNavItem(
     val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
     val isDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val eyeOsTabSurface = LocalEyeOsTabBarSurface.current
-    val isEyeOsFrosted = isEyeOsGlass && eyeOsTabSurface == EyeOsTabBarSurface.GLASS
-    val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true)
+    val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+    val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val usePrimary = isSaturatedActive || !isDynamic
     val activeNavBg = when {
-        isEyeOsFrosted -> eyeOsPalette.activeCapsuleColor
+        isEyeOsGlass -> eyeOsPalette.activeCapsuleColor
         usePrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeNavFg = when {
-        isEyeOsFrosted -> if (eyeOsPalette.isDark) Color(0xFF0A84FF) else EyeOsColors.ActionBlue
+        isEyeOsGlass -> eyeOsPalette.accentBlue
         isSaturatedActive && isDark -> Color.Black
         usePrimary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -1665,6 +1671,7 @@ private fun PillNavItem(
     )
     val iconTint by animateColorAsState(
         targetValue   = if (isCoveredByPill) activeNavFg
+                        else if (isEyeOsGlass) EyeOsColors.MutedGray
                         else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label         = "${label}IconTint"
@@ -1798,7 +1805,14 @@ private fun PillNavItem(
             .clip(navShape)
             .background(activeNavBg.copy(alpha = bgAlpha))
             .then(gestureModifier)
-            .padding(horizontal = if (iconOnly) 16.dp else 14.dp, vertical = 10.dp),
+            .padding(
+                horizontal = when {
+                    iconOnly -> 16.dp
+                    isEyeOsGlass -> 11.dp
+                    else -> 14.dp
+                },
+                vertical = if (isEyeOsGlass && !iconOnly) 5.dp else 10.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (iconOnly) {
@@ -1812,6 +1826,36 @@ private fun PillNavItem(
                     contentDescription = label,
                     modifier           = Modifier.size(24.dp),
                     tint               = iconTint
+                )
+            }
+        } else if (isEyeOsGlass) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Crossfade(
+                    targetState   = selected,
+                    animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                    label         = "${label}IconCrossfade"
+                ) { sel ->
+                    Icon(
+                        imageVector        = if (sel) selectedIcon else unselectedIcon,
+                        contentDescription = label,
+                        modifier           = Modifier.size(22.dp),
+                        tint               = iconTint
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text     = label,
+                    style    = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = if (isCoveredByPill) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color    = if (isCoveredByPill) activeNavFg else EyeOsColors.MutedGray,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         } else {
@@ -1913,7 +1957,7 @@ private fun ScrollIndicatorPill(
     )
 
     val isEyeOsFrostedPill = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS &&
-        LocalEyeOsTabBarSurface.current == EyeOsTabBarSurface.GLASS
+        LocalEyeOsLiquidGlass.current
     Surface(
         shape           = indicatorPillShape,
         color           = if (isEyeOsFrostedPill) Color.Transparent

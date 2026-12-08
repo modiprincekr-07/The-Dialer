@@ -9,8 +9,10 @@ import android.provider.ContactsContract
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.ContactPhone
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhoneCallback
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Checkbox
@@ -40,8 +43,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
@@ -782,6 +790,249 @@ fun CallLogTile(
             enabled = !selectionMode,
             shape = RoundedCornerShape(16.dp)
         ) {
+            val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+            if (isEyeOsGlass) {
+                val isEyeOsDark = eyeOsIsDark()
+                val titleText = buildString {
+                    append(displayName)
+                    if (log.count > 1 && !showTotalCallsMade && !log.isMultiCall) append(" (${log.count})")
+                }
+                val supportingText = when {
+                    log.isMergedCall -> {
+                        val num1 = log.number
+                        val num2 = log.secondNumber ?: ""
+                        if (num2.isNotBlank()) "$num1 • $num2" else num1
+                    }
+                    log.isMultiCall -> {
+                        val num1 = log.number
+                        val num2 = log.secondNumber ?: ""
+                        if (num2.isNotBlank()) "1 active, 1 on hold • $num1 & $num2" else "1 active, 1 on hold"
+                    }
+                    log.isWhatsApp -> {
+                        val realNumber = when {
+                            log.number.isNotBlank() && log.number.any { it.isDigit() } && !log.number.contains("@") && !log.number.equals(displayName, ignoreCase = true) -> log.number
+                            effectiveContact != null && effectiveContact.phoneNumbers.isNotEmpty() -> effectiveContact.phoneNumbers.first()
+                            else -> null
+                        }
+                        when {
+                            realNumber != null -> if (log.isVideo) "Video Call • $realNumber" else realNumber
+                            log.isVideo -> "Video Call"
+                            else -> "Voice Call"
+                        }
+                    }
+                    showNumberOnSupportingLine -> log.number
+                    else -> null
+                }
+                val durationSuffix = when {
+                    isBlocked -> if (log.duration > 0) "${log.duration}s" else null
+                    isMissed -> if (showMissedCallDuration && log.duration > 0) "${log.duration}s" else null
+                    showTalkTime -> formatDuration(log.duration)
+                    else -> null
+                }
+                val callTypeLabel = when {
+                    log.isMergedCall -> "Conference"
+                    log.isMultiCall -> "Multi-call"
+                    log.type == CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
+                    log.type == CallLog.Calls.INCOMING_TYPE || log.type == 7 -> "Incoming"
+                    log.type == CallLog.Calls.MISSED_TYPE || log.type == 5 -> "Missed"
+                    log.type == CallLog.Calls.BLOCKED_TYPE -> "Blocked"
+                    else -> "Call"
+                }
+                val subtitleFinal = buildString {
+                    append(supportingText?.takeIf { it.isNotBlank() } ?: callTypeLabel)
+                    if (!durationSuffix.isNullOrBlank()) {
+                        append(" • ")
+                        append(durationSuffix)
+                    }
+                }
+                val callDirIcon = when {
+                    log.isMergedCall -> Icons.Default.CallMerge
+                    log.isMultiCall -> Icons.Default.PhonePaused
+                    log.isWhatsApp && log.isVideo -> Icons.Default.Videocam
+                    log.type == CallLog.Calls.OUTGOING_TYPE -> Icons.AutoMirrored.Filled.CallMade
+                    log.type == CallLog.Calls.INCOMING_TYPE || log.type == 7 -> Icons.AutoMirrored.Filled.CallReceived
+                    log.type == CallLog.Calls.MISSED_TYPE || log.type == 5 -> Icons.AutoMirrored.Filled.CallMissed
+                    log.type == CallLog.Calls.BLOCKED_TYPE -> Icons.Default.Block
+                    else -> Icons.Default.Call
+                }
+                val timeDisplay = if (groupCallsByLatest) {
+                    val dText = formatCallLogDate(log.date)
+                    val tText = formatTimeOnly(log.date, use24HourTime)
+                    if (dText.equals("Today", ignoreCase = true)) tText else "$dText $tText"
+                } else {
+                    formatTimeOnly(log.date, use24HourTime)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = {
+                                if (selectionMode) onSelectToggle?.invoke(log)
+                                else if (log.isMultiCall && !log.secondNumber.isNullOrBlank()) {
+                                    showMultiCallPicker = true
+                                } else onTileClick(log)
+                            },
+                            onLongClick = {
+                                if (selectionMode) onSelectToggle?.invoke(log)
+                                else showMenu = true
+                            }
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showAvatars) {
+                        if ((log.isMultiCall && !log.secondNumber.isNullOrBlank()) || (isWhatsAppGroup && waGroupParts.size >= 2)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .then(
+                                        if (onAvatarClick != null) {
+                                            Modifier.clickable {
+                                                if (log.isMultiCall && !log.secondNumber.isNullOrBlank()) {
+                                                    showMultiCallPicker = true
+                                                } else {
+                                                    onAvatarClick(log.copy(contactId = matchedContact?.id ?: log.contactId, photoUri = resolvedPhotoUri))
+                                                }
+                                            }
+                                        } else Modifier
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isWhatsAppGroup && waGroupParts.size >= 2) {
+                                    DualSplitAvatar(
+                                        name1 = c1?.name ?: p1Name,
+                                        number1 = c1?.phoneNumbers?.firstOrNull() ?: p1Name,
+                                        photoUri1 = c1?.photoUri,
+                                        name2 = c2?.name ?: p2Name,
+                                        number2 = c2?.phoneNumbers?.firstOrNull() ?: p2Name,
+                                        photoUri2 = c2?.photoUri,
+                                        size = 42.dp
+                                    )
+                                } else {
+                                    val p1 = (if (isContact) resolvedContactName else log.name)?.ifBlank { null } ?: log.number
+                                    val p2 = log.secondName?.ifBlank { null } ?: log.secondNumber ?: ""
+                                    DualSplitAvatar(
+                                        name1 = p1,
+                                        number1 = log.number,
+                                        photoUri1 = resolvedPhotoUri,
+                                        name2 = p2,
+                                        number2 = log.secondNumber ?: "",
+                                        photoUri2 = log.secondPhotoUri,
+                                        size = 42.dp
+                                    )
+                                }
+                            }
+                        } else {
+                            RivoAvatar(
+                                name = avatarSourceName,
+                                photoUri = resolvedPhotoUri,
+                                forcePersonIcon = !isContact && !log.isMultiCall && !isAlt && !log.isWhatsApp,
+                                obeySolidIcons = false,
+                                size = 42.dp,
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .then(
+                                        if (onAvatarClick != null) {
+                                            Modifier.clickable {
+                                                onAvatarClick(log.copy(contactId = matchedContact?.id ?: log.contactId, photoUri = resolvedPhotoUri))
+                                            }
+                                        } else Modifier
+                                    )
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (!log.isWhatsApp && !showNumberOnSupportingLine && simBadge != null) {
+                                simBadge()
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = titleText,
+                                color = if (isMissed || isBlocked) EyeOsColors.CallRed else MaterialTheme.colorScheme.onSurface,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (altBadge != null) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                altBadge()
+                            }
+                            if (totalCallsBadge != null) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                totalCallsBadge()
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = callDirIcon,
+                                contentDescription = null,
+                                tint = if (isMissed || isBlocked) EyeOsColors.CallRed else EyeOsColors.MutedGray,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            if (log.isWhatsApp && whatsAppBadge != null) {
+                                whatsAppBadge()
+                            } else if (showNumberOnSupportingLine && simBadge != null) {
+                                simBadge()
+                                Spacer(modifier = Modifier.width(5.dp))
+                            }
+                            Text(
+                                text = subtitleFinal,
+                                color = EyeOsColors.MutedGray,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = timeDisplay,
+                            color = EyeOsColors.MutedGray,
+                            fontSize = 14.sp,
+                            maxLines = 1
+                        )
+                        if (navigator != null) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        if (log.isMultiCall && !log.secondNumber.isNullOrBlank()) {
+                                            showMultiCallPicker = true
+                                        } else {
+                                            navigator.navigate(
+                                                ContactDetailsScreenDestination(
+                                                    contactId = matchedContact?.id ?: log.contactId ?: "null",
+                                                    phoneNumber = log.number
+                                                )
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = "Contact info",
+                                    tint = EyeOsColors.accentBlue(isEyeOsDark),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
             RivoListItem(
                 headline = buildString {
                     append(displayName)
@@ -912,6 +1163,7 @@ fun CallLogTile(
                     } else onTileClick(log)
                 }
             )
+            }
         }
 
         if (showMenu) {

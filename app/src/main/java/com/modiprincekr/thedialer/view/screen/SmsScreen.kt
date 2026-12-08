@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import com.modiprincekr.thedialer.view.theme.scrollMotionBlur
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.SpeakerNotes
@@ -65,8 +67,10 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
 import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import android.telecom.TelecomManager
@@ -330,12 +334,14 @@ fun SmsScreen(
         }
     }
 
-    // Selection mode (Quik multi-select action mode)
+    // Selection mode (Quik multi-select action mode + EyeOS Edit toggle)
     val selectedThreadIds = remember { mutableStateListOf<Long>() }
-    val isSelectionMode = selectedThreadIds.isNotEmpty()
+    var manualEditMode by remember { mutableStateOf(false) }
+    val isSelectionMode = selectedThreadIds.isNotEmpty() || manualEditMode
 
     BackHandler(enabled = isSelectionMode) {
         selectedThreadIds.clear()
+        manualEditMode = false
     }
 
     val cleanSharedText = remember(initialSharedText) {
@@ -390,7 +396,10 @@ fun SmsScreen(
     }
 
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+    val isEyeOsDark = eyeOsIsDark()
     val eyeOsPalette = rememberEyeOsGlassPalette()
+    val isLandscapeConfig = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
     Scaffold(
         topBar = {
@@ -409,7 +418,7 @@ fun SmsScreen(
                     TopAppBar(
                         title = {
                             Text(
-                                text = "${selectedThreadIds.size} selected",
+                                text = if (selectedThreadIds.isEmpty()) "Select messages" else "${selectedThreadIds.size} selected",
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
@@ -417,7 +426,10 @@ fun SmsScreen(
                             )
                         },
                         navigationIcon = {
-                            IconButton(onClick = { selectedThreadIds.clear() }) {
+                            IconButton(onClick = {
+                                selectedThreadIds.clear()
+                                manualEditMode = false
+                            }) {
                                 Icon(Icons.Default.Close, contentDescription = "Cancel")
                             }
                         },
@@ -446,6 +458,7 @@ fun SmsScreen(
                                             smsVM.markThreadAsRead(tid)
                                         }
                                         selectedThreadIds.clear()
+                                        manualEditMode = false
                                     }
                                 )
                                 SelectionActionButton(
@@ -475,6 +488,7 @@ fun SmsScreen(
                                                 FloatingSmsService.start(context, itemsToFloat)
                                             }
                                             selectedThreadIds.clear()
+                                            manualEditMode = false
                                         }
                                     }
                                 )
@@ -483,7 +497,7 @@ fun SmsScreen(
                                     label = "Block",
                                     tint = MaterialTheme.colorScheme.error,
                                     onClick = {
-                                        showBlockMultipleDialog = true
+                                        if (selectedThreadIds.isNotEmpty()) showBlockMultipleDialog = true
                                     }
                                 )
                                 SelectionActionButton(
@@ -491,16 +505,318 @@ fun SmsScreen(
                                     label = "Delete",
                                     tint = MaterialTheme.colorScheme.error,
                                     onClick = {
-                                        showDeleteMultipleDialog = true
+                                        if (selectedThreadIds.isNotEmpty()) showDeleteMultipleDialog = true
                                     }
                                 )
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            containerColor = if (isEyeOsGlass) EyeOsColors.barBackgroundColor(isEyeOsDark) else MaterialTheme.colorScheme.surfaceContainerHigh
                         )
                     )
                 } else {
+                    var showTopMenu by remember { mutableStateOf(false) }
+                    @Composable
+                    fun SmsHeaderOverflowMenu(includeMarkAllRead: Boolean) {
+                        RivoDropdownMenu(
+                            expanded = showTopMenu,
+                            onDismissRequest = { showTopMenu = false }
+                        ) {
+                            if (includeMarkAllRead) {
+                                RivoDropdownMenuItem(
+                                    text = "Mark all as read",
+                                    icon = Icons.Outlined.DoneAll,
+                                    iconTint = EyeOsColors.accentBlue(isEyeOsDark),
+                                    onClick = {
+                                        showTopMenu = false
+                                        conversations.filter { !it.isRead }.forEach { conv ->
+                                            smsVM.markThreadAsRead(conv.threadId)
+                                        }
+                                    }
+                                )
+                            }
+                            RivoDropdownMenuItem(
+                                text = "Drafts",
+                                icon = Icons.Outlined.EditNote,
+                                iconTint = Color(0xFFFF9800),
+                                onClick = {
+                                    showTopMenu = false
+                                    navigator.navigate(SmsDraftsScreenDestination)
+                                }
+                            )
+                            RivoDropdownMenuItem(
+                                text = "Scheduled",
+                                icon = Icons.Default.Schedule,
+                                iconTint = Color(0xFF00ACC1),
+                                onClick = {
+                                    showTopMenu = false
+                                    navigator.navigate(ScheduledMessagesScreenDestination())
+                                }
+                            )
+                            RivoDropdownMenuItem(
+                                text = "Archive",
+                                icon = Icons.Outlined.Archive,
+                                iconTint = Color(0xFF673AB7),
+                                onClick = {
+                                    showTopMenu = false
+                                    navigator.navigate(SmsArchiveListScreenDestination)
+                                }
+                            )
+                            RivoDropdownMenuItem(
+                                text = "Trash",
+                                icon = Icons.Outlined.Delete,
+                                iconTint = MaterialTheme.colorScheme.error,
+                                onClick = {
+                                    showTopMenu = false
+                                    navigator.navigate(SmsTrashListScreenDestination)
+                                }
+                            )
+                            RivoDropdownMenuItem(
+                                text = "Bin (30 days)",
+                                icon = Icons.Outlined.DeleteOutline,
+                                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = {
+                                    showTopMenu = false
+                                    navigator.navigate(SmsBinScreenDestination())
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            )
+                            RivoDropdownMenuItem(
+                                text = "SMS Settings",
+                                icon = Icons.Outlined.Settings,
+                                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = {
+                                    showTopMenu = false
+                                    com.modiprincekr.thedialer.view.theme.SettingsClickTracker.recordNormalized(0.92f, 0.06f)
+                                    navigator.navigate(SmsSettingsScreenDestination())
+                                }
+                            )
+                        }
+                    }
+
+                    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+                    val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
+                    val isDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
+                    val usePrimary = isSaturatedActive || !isDynamic
+
+                    if (isEyeOsGlass) {
+                        val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
+                        val eyeOsSearchFill = EyeOsColors.secondaryFillColor(isEyeOsDark)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(bottom = 4.dp)
+                        ) {
+                            // Clean iOS Top Action Row: Edit on left, More + Compose on right
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Edit",
+                                    color = eyeOsAccent,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { manualEditMode = true }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Box {
+                                        IconButton(onClick = { showTopMenu = true }) {
+                                            Box {
+                                                Icon(
+                                                    Icons.Default.MoreHoriz,
+                                                    contentDescription = "More options",
+                                                    tint = eyeOsAccent
+                                                )
+                                                if (hasArchivedUnread) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .size(8.dp)
+                                                            .background(eyeOsAccent, CircleShape)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        SmsHeaderOverflowMenu(includeMarkAllRead = true)
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                                com.modiprincekr.thedialer.view.components.performAppHaptic(
+                                                    context,
+                                                    prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                                    prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                                )
+                                            }
+                                            com.modiprincekr.thedialer.view.theme.SettingsClickTracker.recordNormalized(0.92f, 0.06f)
+                                            com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageClosing = false
+                                            com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpening = true
+                                            com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpen = true
+                                            navigator.navigate(NewMessageScreenDestination(initialText = null))
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Edit,
+                                            contentDescription = "New Message",
+                                            tint = eyeOsAccent
+                                        )
+                                    }
+                                }
+                            }
+
+                            // iOS Large Title: Messages
+                            Text(
+                                text = "Messages",
+                                fontSize = 32.sp,
+                                lineHeight = 36.sp,
+                                letterSpacing = (-0.6).sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+
+                            // Rounded iOS Search Bar bound directly to SmsViewModel.searchQuery
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .height(38.dp)
+                                    .then(
+                                        if (isEyeOsLiquidGlass) {
+                                            Modifier.eyeOsGlassPill(
+                                                useLiquidGlass = true,
+                                                borderWidth = 0.75.dp
+                                            )
+                                        } else {
+                                            Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(eyeOsSearchFill)
+                                        }
+                                    )
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Search,
+                                    contentDescription = "Search",
+                                    tint = EyeOsColors.MutedGray,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Search",
+                                            color = EyeOsColors.MutedGray,
+                                            fontSize = 15.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = searchQuery,
+                                        onValueChange = { smsVM.searchQuery.value = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 15.sp
+                                        ),
+                                        cursorBrush = SolidColor(eyeOsAccent),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (searchQuery.isNotEmpty()) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Clear search",
+                                        tint = EyeOsColors.MutedGray,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clickable { smsVM.searchQuery.value = "" }
+                                    )
+                                }
+                            }
+
+                            // Compact iOS Category Pills
+                            LazyRow(
+                                state = chipRowState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val filterOptions = visibleCategories.map { it.id to it.name }
+                                itemsIndexed(filterOptions, key = { _, it -> it.first }) { index, (key, label) ->
+                                    val isSelected = selectedFilter == key
+                                    Box(
+                                        modifier = Modifier
+                                            .height(28.dp)
+                                            .then(
+                                                when {
+                                                    isSelected -> Modifier
+                                                        .clip(CircleShape)
+                                                        .background(eyeOsAccent)
+                                                    isEyeOsLiquidGlass -> Modifier.eyeOsGlassPill(
+                                                        useLiquidGlass = true,
+                                                        borderWidth = 0.75.dp
+                                                    )
+                                                    else -> Modifier
+                                                        .clip(CircleShape)
+                                                        .background(EyeOsColors.cardColor(isEyeOsDark))
+                                                }
+                                            )
+                                            .clickable {
+                                                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                                if (selectedFilter == key) {
+                                                    coroutineScope.launch { listStates[key]?.animateScrollToItem(0) }
+                                                } else {
+                                                    selectedFilter = key
+                                                    prefs.setString(PreferenceManager.KEY_SMS_SELECTED_FILTER, key)
+                                                    com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                                                        context,
+                                                        com.modiprincekr.thedialer.view.components.RippleTrigger.SECTION_CHANGE,
+                                                        prefs
+                                                    )
+                                                    coroutineScope.launch {
+                                                        listStates.getOrPut(key) { LazyListState() }.scrollToItem(0)
+                                                    }
+                                                }
+                                                coroutineScope.launch { chipRowState.animateScrollToItem(index) }
+                                            }
+                                            .padding(horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                     Column {
                         TopBar(navController = navController, navigator = navigator)
                         // Quik Header with Settings shortcut
@@ -513,14 +829,7 @@ fun SmsScreen(
                         ) {
                             Text(
                                 text = "Messages",
-                                style = if (isEyeOsGlass) {
-                                    MaterialTheme.typography.headlineMedium.copy(
-                                        fontSize = 30.sp,
-                                        letterSpacing = (-0.5).sp
-                                    )
-                                } else {
-                                    MaterialTheme.typography.titleLarge
-                                },
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -538,7 +847,6 @@ fun SmsScreen(
                                     )
                                 }
                                 // 3-dot Menu (Drafts, Scheduled, Archive, Trash, Bin, SMS Settings)
-                                var showTopMenu by remember { mutableStateOf(false) }
                                 Box {
                                     IconButton(onClick = { showTopMenu = true }) {
                                         Box {
@@ -557,79 +865,12 @@ fun SmsScreen(
                                             }
                                         }
                                     }
-                                    RivoDropdownMenu(
-                                        expanded = showTopMenu,
-                                        onDismissRequest = { showTopMenu = false }
-                                    ) {
-                                        RivoDropdownMenuItem(
-                                            text = "Drafts",
-                                            icon = Icons.Outlined.EditNote,
-                                            iconTint = Color(0xFFFF9800),
-                                            onClick = {
-                                                showTopMenu = false
-                                                navigator.navigate(SmsDraftsScreenDestination)
-                                            }
-                                        )
-                                        RivoDropdownMenuItem(
-                                            text = "Scheduled",
-                                            icon = Icons.Default.Schedule,
-                                            iconTint = Color(0xFF00ACC1),
-                                            onClick = {
-                                                showTopMenu = false
-                                                navigator.navigate(ScheduledMessagesScreenDestination())
-                                            }
-                                        )
-                                        RivoDropdownMenuItem(
-                                            text = "Archive",
-                                            icon = Icons.Outlined.Archive,
-                                            iconTint = Color(0xFF673AB7),
-                                            onClick = {
-                                                showTopMenu = false
-                                                navigator.navigate(SmsArchiveListScreenDestination)
-                                            }
-                                        )
-                                        RivoDropdownMenuItem(
-                                            text = "Trash",
-                                            icon = Icons.Outlined.Delete,
-                                            iconTint = MaterialTheme.colorScheme.error,
-                                            onClick = {
-                                                showTopMenu = false
-                                                navigator.navigate(SmsTrashListScreenDestination)
-                                            }
-                                        )
-                                        RivoDropdownMenuItem(
-                                            text = "Bin (30 days)",
-                                            icon = Icons.Outlined.DeleteOutline,
-                                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            onClick = {
-                                                showTopMenu = false
-                                                navigator.navigate(SmsBinScreenDestination())
-                                            }
-                                        )
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                                        )
-                                        RivoDropdownMenuItem(
-                                            text = "SMS Settings",
-                                            icon = Icons.Outlined.Settings,
-                                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            onClick = {
-                                                showTopMenu = false
-                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.recordNormalized(0.92f, 0.06f)
-                                                navigator.navigate(SmsSettingsScreenDestination())
-                                            }
-                                        )
-                                    }
+                                    SmsHeaderOverflowMenu(includeMarkAllRead = false)
                                 }
                             }
                         }
 
                         // Filter Pills: All, Favourites, Contacts, Unknown, OTP
-                        val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
-                        val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
-                        val isDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
-                        val usePrimary = isSaturatedActive || !isDynamic
                         LazyRow(
                             state = chipRowState,
                             modifier = Modifier
@@ -670,28 +911,25 @@ fun SmsScreen(
                                     label = { Text(label, style = MaterialTheme.typography.labelMedium) },
                                     shape = RoundedCornerShape(50.dp),
                                     border = null,
-                                    modifier = if (isEyeOsGlass && !isSelected) Modifier.eyeOsGlassPill() else Modifier,
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = if (isEyeOsGlass) EyeOsColors.ActionBlue
-                                        else if (usePrimary) MaterialTheme.colorScheme.primary
+                                        selectedContainerColor = if (usePrimary) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = if (isEyeOsGlass) Color.White
-                                        else if (usePrimary) MaterialTheme.colorScheme.onPrimary
+                                        selectedLabelColor = if (usePrimary) MaterialTheme.colorScheme.onPrimary
                                         else MaterialTheme.colorScheme.onPrimaryContainer,
-                                        containerColor = if (isEyeOsGlass) Color.Transparent
-                                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
                                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 )
                             }
                         }
                     }
+                    }
                 }
             }
         },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = !isSelectionMode && isSmsEnabled,
+                visible = (!isEyeOsGlass || isLandscapeConfig) && !isSelectionMode && isSmsEnabled,
                 enter = fadeIn(androidx.compose.animation.core.tween(400)) + scaleIn(androidx.compose.animation.core.tween(400), initialScale = 0.8f),
                 exit = fadeOut(androidx.compose.animation.core.tween(400)) + scaleOut(androidx.compose.animation.core.tween(400), targetScale = 0.8f)
             ) {
@@ -1068,7 +1306,7 @@ fun SmsScreen(
                         ) { index, item ->
                             val isFirst = index == 0
                             val isLast = index == starredMessages.size - 1
-                            val cornerRadius = 28.dp
+                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
                             val topStart = if (isFirst) cornerRadius else 0.dp
                             val topEnd = if (isFirst) cornerRadius else 0.dp
                             val bottomStart = if (isLast) cornerRadius else 0.dp
@@ -1108,7 +1346,7 @@ fun SmsScreen(
                                             .then(
                                                 if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
                                                     shape = itemShape,
-                                                    borderWidth = 0.75.dp
+                                                    borderWidth = 0.dp
                                                 ) else Modifier
                                             )
                                             .onGloballyPositioned { starredCoords = it }
@@ -1132,8 +1370,11 @@ fun SmsScreen(
                                         Column {
                                             if (!isFirst) {
                                                 HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                    modifier = Modifier.padding(
+                                                        start = if (isEyeOsGlass) 74.dp else 16.dp,
+                                                        end = 16.dp
+                                                    ),
+                                                    color = if (isEyeOsGlass) eyeOsPalette.dividerColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                                     thickness = 0.5.dp
                                                 )
                                             }
@@ -1288,7 +1529,7 @@ fun SmsScreen(
                         ) { index, entry ->
                             val isFirst = index == 0
                             val isLast = index == allScheduled.size - 1
-                            val cornerRadius = 28.dp
+                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
                             val itemShape = RoundedCornerShape(
                                 topStart = if (isFirst) cornerRadius else 0.dp,
                                 topEnd = if (isFirst) cornerRadius else 0.dp,
@@ -1330,7 +1571,7 @@ fun SmsScreen(
                                             .then(
                                                 if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
                                                     shape = itemShape,
-                                                    borderWidth = 0.75.dp
+                                                    borderWidth = 0.dp
                                                 ) else Modifier
                                             )
                                             .clickable {
@@ -1552,7 +1793,7 @@ fun SmsScreen(
                         ) { index, conv ->
                             val isFirst = index == 0
                             val isLast = index == pinnedConvs.size - 1
-                            val cornerRadius = 28.dp
+                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
                             val topStart = if (isFirst) cornerRadius else 0.dp
                             val topEnd = if (isFirst) cornerRadius else 0.dp
                             val bottomStart = if (isLast) cornerRadius else 0.dp
@@ -1586,14 +1827,17 @@ fun SmsScreen(
                                             .then(
                                                 if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
                                                     shape = itemShape,
-                                                    borderWidth = 0.75.dp
+                                                    borderWidth = 0.dp
                                                 ) else Modifier
                                             )
                                     ) {
                                         Column {
                                             if (!isFirst) {
                                                 HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                                    modifier = Modifier.padding(
+                                                        start = if (isEyeOsGlass) 74.dp else 16.dp,
+                                                        end = 16.dp
+                                                    ),
                                                     color = if (isEyeOsGlass) eyeOsPalette.dividerColor
                                                     else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                                     thickness = 0.5.dp
@@ -1852,7 +2096,7 @@ fun SmsScreen(
                         ) { index, conv ->
                             val isFirst = index == 0
                             val isLast = index == unreadSectionConvs.size - 1
-                            val cornerRadius = 28.dp
+                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
                             val itemShape = RoundedCornerShape(
                                 topStart = if (isFirst) cornerRadius else 0.dp,
                                 topEnd = if (isFirst) cornerRadius else 0.dp,
@@ -1881,14 +2125,17 @@ fun SmsScreen(
                                             .then(
                                                 if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
                                                     shape = itemShape,
-                                                    borderWidth = 0.75.dp
+                                                    borderWidth = 0.dp
                                                 ) else Modifier
                                             )
                                     ) {
                                         Column {
                                             if (!isFirst) {
                                                 HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                                    modifier = Modifier.padding(
+                                                        start = if (isEyeOsGlass) 74.dp else 16.dp,
+                                                        end = 16.dp
+                                                    ),
                                                     color = if (isEyeOsGlass) eyeOsPalette.dividerColor
                                                     else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                                     thickness = 0.5.dp
@@ -2029,7 +2276,7 @@ fun SmsScreen(
                         ) { index, conv ->
                             val isFirst = index == 0
                             val isLast = index == convsInGroup.size - 1
-                            val cornerRadius = 28.dp
+                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
                             val topStart = if (isFirst) cornerRadius else 0.dp
                             val topEnd = if (isFirst) cornerRadius else 0.dp
                             val bottomStart = if (isLast) cornerRadius else 0.dp
@@ -2063,14 +2310,17 @@ fun SmsScreen(
                                             .then(
                                                 if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
                                                     shape = itemShape,
-                                                    borderWidth = 0.75.dp
+                                                    borderWidth = 0.dp
                                                 ) else Modifier
                                             )
                                     ) {
                                         Column {
                                             if (!isFirst) {
                                                 HorizontalDivider(
-                                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                                    modifier = Modifier.padding(
+                                                        start = if (isEyeOsGlass) 74.dp else 16.dp,
+                                                        end = 16.dp
+                                                    ),
                                                     color = if (isEyeOsGlass) eyeOsPalette.dividerColor
                                                     else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                                     thickness = 0.5.dp
@@ -2387,6 +2637,7 @@ fun SmsScreen(
                     onClick = {
                         val toDelete = selectedThreadIds.toList()
                         selectedThreadIds.clear()
+                        manualEditMode = false
                         showDeleteMultipleDialog = false
                         if (moveToTrash) {
                             locallyHiddenThreads.addAll(toDelete)
@@ -2459,6 +2710,7 @@ fun SmsScreen(
                             }
                         }
                         selectedThreadIds.clear()
+                        manualEditMode = false
                         showBlockMultipleDialog = false
                         Toast.makeText(context, "Blocked selected conversations", Toast.LENGTH_SHORT).show()
                     },
@@ -2528,12 +2780,15 @@ internal fun ConversationItemRow(
 ) {
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isEyeOsDark = eyeOsIsDark()
+    val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
     val draft = remember(conversation.threadId, conversation.address, settingsVer) {
         prefs.getSmsDraft(conversation.threadId, conversation.address)
     }
     val targetBgColor = when {
         isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-        !conversation.isRead -> MaterialTheme.colorScheme.surfaceContainerHigh
+        !isEyeOsGlass && !conversation.isRead -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> Color.Transparent
     }
     val animatedBgColor by androidx.compose.animation.animateColorAsState(
@@ -2579,7 +2834,12 @@ internal fun ConversationItemRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(
+                    start = if (isEyeOsGlass) 8.dp else 14.dp,
+                    end = 14.dp,
+                    top = 12.dp,
+                    bottom = 12.dp
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AnimatedVisibility(
@@ -2594,6 +2854,22 @@ internal fun ConversationItemRow(
                     onCheckedChange = { onClick() },
                     modifier = Modifier.padding(end = 8.dp)
                 )
+            }
+
+            if (isEyeOsGlass) {
+                Box(
+                    modifier = Modifier.width(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!conversation.isRead) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(eyeOsAccent)
+                        )
+                    }
+                }
             }
 
             if (showAvatar) {
@@ -2663,12 +2939,22 @@ internal fun ConversationItemRow(
                     if (timeStr.isNotBlank()) {
                         Spacer(Modifier.width(8.dp))
 
-                        Text(
-                            text = timeStr,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (!conversation.isRead) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            fontWeight = if (!conversation.isRead) FontWeight.Bold else FontWeight.Normal
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = timeStr,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isEyeOsGlass) EyeOsColors.MutedGray else if (!conversation.isRead) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                fontWeight = if (!isEyeOsGlass && !conversation.isRead) FontWeight.Bold else FontWeight.Normal
+                            )
+                            if (isEyeOsGlass) {
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = EyeOsColors.MutedGray.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -2680,7 +2966,7 @@ internal fun ConversationItemRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (draft.isNotBlank()) {
-                        val primaryColor = MaterialTheme.colorScheme.primary
+                        val primaryColor = if (isEyeOsGlass) eyeOsAccent else MaterialTheme.colorScheme.primary
                         val draftAnnotated = remember(draft, primaryColor) {
                             buildAnnotatedString {
                                 withStyle(SpanStyle(color = primaryColor, fontWeight = FontWeight.SemiBold)) {
@@ -2692,8 +2978,8 @@ internal fun ConversationItemRow(
                         Text(
                             text = draftAnnotated,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            color = if (isEyeOsGlass) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (isEyeOsGlass) 2 else 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
@@ -2701,15 +2987,15 @@ internal fun ConversationItemRow(
                         Text(
                             text = conversation.snippet.ifBlank { "No message text" },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (!conversation.isRead) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (!conversation.isRead) FontWeight.Medium else FontWeight.Normal,
-                            maxLines = 1,
+                            color = if (isEyeOsGlass) EyeOsColors.MutedGray else if (!conversation.isRead) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (!isEyeOsGlass && !conversation.isRead) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = if (isEyeOsGlass) 2 else 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    if (!conversation.isRead) {
+                    if (!isEyeOsGlass && !conversation.isRead) {
                         Spacer(Modifier.width(8.dp))
                         Surface(
                             shape = CircleShape,

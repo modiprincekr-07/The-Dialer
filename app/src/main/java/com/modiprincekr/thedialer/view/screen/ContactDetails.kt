@@ -106,9 +106,11 @@ import com.modiprincekr.thedialer.controller.util.NoteManager
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassCircle
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
 import com.modiprincekr.thedialer.controller.util.QrCodeUtils
 import com.modiprincekr.thedialer.controller.util.makeCall
@@ -1361,8 +1363,11 @@ fun ContactDetailsScreen(
 
     com.modiprincekr.thedialer.view.theme.ExpandingScreenContainer(onClose = { navigator.navigateUp() }) { closeWithAnimation ->
         val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+        val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+        val isEyeOsDark = eyeOsIsDark()
         val hasContactBackdrop = hasCustomPageBg || hasCustomHeader || !contactMediaPath.isNullOrBlank()
         val isHeaderWallpaperOnly = hasCustomHeader && headerBgType == "wallpaper" && !hasCustomPageBg
+        val eyeOsCanvas = EyeOsColors.canvasColor(isEyeOsDark)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1376,7 +1381,7 @@ fun ContactDetailsScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = 340.dp)
-                        .background(MaterialTheme.colorScheme.surface)
+                        .background(if (isEyeOsGlass) eyeOsCanvas else MaterialTheme.colorScheme.surface)
                 )
             }
             if (hasCustomPageBg) {
@@ -1444,7 +1449,16 @@ fun ContactDetailsScreen(
                             contentScale = ContentScale.Crop
                         )
                     }
-                    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, MaterialTheme.colorScheme.surface))))
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    if (isEyeOsGlass) eyeOsCanvas else MaterialTheme.colorScheme.surface
+                                )
+                            )
+                        )
+                    )
                 }
             }
 
@@ -1693,6 +1707,21 @@ fun ContactDetailsScreen(
                                 MaterialTheme.colorScheme.onSurface
                             }
                             Text(text = displayName, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = contactNameColor)
+                            if (isEyeOsGlass) {
+                                val headerNumber = (contactDefaultNumber ?: contactPhoneNumbers.firstOrNull() ?: displayPhone).takeIf { it != "Unknown" && it.isNotBlank() }
+                                if (headerNumber != null && headerNumber != displayName) {
+                                    val phoneEntry = contact?.phones?.firstOrNull { it.number == headerNumber || numbersLikelyMatch(it.number, headerNumber) }
+                                    val typeLabel = if (phoneEntry != null) getPhoneTypeLabel(phoneEntry.type, phoneEntry.label).lowercase() else "mobile"
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "$typeLabel • $headerNumber",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (hasCustomBg) contactNameColor.copy(alpha = 0.80f) else EyeOsColors.MutedGray,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1852,140 +1881,130 @@ fun ContactDetailsScreen(
                                     }
                                 }
                                 if (isEyeOsGlass) {
-                                    val tileShape = RoundedCornerShape(18.dp)
+                                    val tileShape = RoundedCornerShape(14.dp)
                                     val targetPhone = (contactDefaultNumber ?: contactPhoneNumbers.firstOrNull() ?: displayPhone).takeIf { it != "Unknown" }
                                     val firstEmail = contact?.emails?.firstOrNull()
                                     val overWall = hasCustomPageBg || hasCustomBg
-                                    val eyeOsAccent = EyeOsColors.ActionBlue
+                                    val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
+                                    val tileSurfaceMod: Modifier = if (isEyeOsLiquidGlass) {
+                                        Modifier.eyeOsGlassSurface(
+                                            shape = tileShape,
+                                            overWallpaper = overWall,
+                                            elevated = true,
+                                            borderWidth = 0.75.dp,
+                                            useLiquidGlass = true
+                                        )
+                                    } else {
+                                        Modifier
+                                            .clip(tileShape)
+                                            .background(
+                                                if (overWall) EyeOsColors.cardColor(isEyeOsDark).copy(alpha = 0.88f)
+                                                else EyeOsColors.cardColor(isEyeOsDark)
+                                            )
+                                    }
+
+                                    @Composable
+                                    fun EyeOsActionTile(
+                                        icon: androidx.compose.ui.graphics.vector.ImageVector,
+                                        label: String,
+                                        enabled: Boolean = true,
+                                        contentColor: Color = if (enabled) eyeOsAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        clickModifier: Modifier
+                                    ) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(64.dp)
+                                                .alpha(if (enabled) 1f else 0.45f)
+                                                .then(tileSurfaceMod)
+                                                .then(clickModifier),
+                                            shape = tileShape,
+                                            color = Color.Transparent,
+                                            contentColor = contentColor
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                                verticalArrangement = Arrangement.Center,
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Icon(icon, contentDescription = label, modifier = Modifier.size(21.dp))
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        // Message tile
                                         Box(modifier = Modifier.weight(1f)) {
-                                            Surface(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(68.dp)
-                                                    .eyeOsGlassSurface(shape = tileShape, overWallpaper = overWall, elevated = true)
-                                                    .combinedClickable(
-                                                        onClick = { chooseTextApp("sms") },
-                                                        onLongClick = { showTextLongPressMenu = true }
-                                                    ),
-                                                shape = tileShape,
-                                                color = Color.Transparent,
-                                                contentColor = eyeOsAccent
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                                                    verticalArrangement = Arrangement.Center,
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    Icon(Icons.AutoMirrored.Filled.Message, contentDescription = "Message", modifier = Modifier.size(22.dp))
-                                                    Spacer(Modifier.height(4.dp))
-                                                    Text("Message", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                }
-                                            }
+                                            EyeOsActionTile(
+                                                icon = Icons.AutoMirrored.Filled.Message,
+                                                label = "message",
+                                                clickModifier = Modifier.combinedClickable(
+                                                    onClick = { chooseTextApp("sms") },
+                                                    onLongClick = { showTextLongPressMenu = true }
+                                                )
+                                            )
                                             renderTextLongPressMenu()
                                         }
-                                        // Call tile
                                         Box(modifier = Modifier.weight(1f)) {
-                                            Surface(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(68.dp)
-                                                    .eyeOsGlassSurface(shape = tileShape, overWallpaper = overWall, elevated = true)
-                                                    .combinedClickable(
-                                                        onClick = triggerCallAction,
-                                                        onLongClick = { showCallLongPressMenu = true }
-                                                    ),
-                                                shape = tileShape,
-                                                color = Color.Transparent,
-                                                contentColor = eyeOsAccent
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                                                    verticalArrangement = Arrangement.Center,
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    Icon(Icons.Default.Call, contentDescription = "Call", modifier = Modifier.size(22.dp))
-                                                    Spacer(Modifier.height(4.dp))
-                                                    Text("Call", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                }
-                                            }
+                                            EyeOsActionTile(
+                                                icon = Icons.Default.Call,
+                                                label = "call",
+                                                clickModifier = Modifier.combinedClickable(
+                                                    onClick = triggerCallAction,
+                                                    onLongClick = { showCallLongPressMenu = true }
+                                                )
+                                            )
                                             renderCallLongPressMenu()
                                         }
-                                        // Video tile
                                         Box(modifier = Modifier.weight(1f)) {
                                             val videoAvailable = !targetPhone.isNullOrBlank()
-                                            Surface(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(68.dp)
-                                                    .alpha(if (videoAvailable) 1f else 0.45f)
-                                                    .eyeOsGlassSurface(shape = tileShape, overWallpaper = overWall, elevated = true)
-                                                    .clickable(enabled = videoAvailable) {
-                                                        val num = targetPhone ?: return@clickable
-                                                        if (whatsAppInstalled) {
-                                                            com.modiprincekr.thedialer.controller.util.launchDirectWhatsAppVideoCall(context, num)
-                                                        } else {
-                                                            val videoIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(num)}")).apply {
-                                                                putExtra(TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE, android.telecom.VideoProfile.STATE_BIDIRECTIONAL)
-                                                            }
-                                                            val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
-                                                            runCatching {
-                                                                if (hasPerm) context.startActivity(videoIntent)
-                                                                else context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(num)}")))
-                                                            }
+                                            EyeOsActionTile(
+                                                icon = Icons.Default.Videocam,
+                                                label = "video",
+                                                enabled = videoAvailable,
+                                                clickModifier = Modifier.clickable(enabled = videoAvailable) {
+                                                    val num = targetPhone ?: return@clickable
+                                                    if (whatsAppInstalled) {
+                                                        com.modiprincekr.thedialer.controller.util.launchDirectWhatsAppVideoCall(context, num)
+                                                    } else {
+                                                        val videoIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(num)}")).apply {
+                                                            putExtra(TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE, android.telecom.VideoProfile.STATE_BIDIRECTIONAL)
                                                         }
-                                                    },
-                                                shape = tileShape,
-                                                color = Color.Transparent,
-                                                contentColor = eyeOsAccent
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                                                    verticalArrangement = Arrangement.Center,
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    Icon(Icons.Default.Videocam, contentDescription = "Video", modifier = Modifier.size(22.dp))
-                                                    Spacer(Modifier.height(4.dp))
-                                                    Text("Video", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+                                                        runCatching {
+                                                            if (hasPerm) context.startActivity(videoIntent)
+                                                            else context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(num)}")))
+                                                        }
+                                                    }
                                                 }
-                                            }
+                                            )
                                         }
-                                        // Mail tile
                                         Box(modifier = Modifier.weight(1f)) {
                                             val mailAvailable = !firstEmail.isNullOrBlank()
-                                            Surface(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(68.dp)
-                                                    .alpha(if (mailAvailable) 1f else 0.45f)
-                                                    .eyeOsGlassSurface(shape = tileShape, overWallpaper = overWall, elevated = true)
-                                                    .clickable {
-                                                        if (!firstEmail.isNullOrBlank()) {
-                                                            runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$firstEmail"))) }
-                                                        } else {
-                                                            android.widget.Toast.makeText(context, "No email saved for this contact", android.widget.Toast.LENGTH_SHORT).show()
-                                                        }
-                                                    },
-                                                shape = tileShape,
-                                                color = Color.Transparent,
-                                                contentColor = if (mailAvailable) eyeOsAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                                                    verticalArrangement = Arrangement.Center,
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    Icon(Icons.Default.Email, contentDescription = "Mail", modifier = Modifier.size(22.dp))
-                                                    Spacer(Modifier.height(4.dp))
-                                                    Text("Mail", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            EyeOsActionTile(
+                                                icon = Icons.Default.Email,
+                                                label = "mail",
+                                                enabled = mailAvailable,
+                                                clickModifier = Modifier.clickable {
+                                                    if (!firstEmail.isNullOrBlank()) {
+                                                        runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$firstEmail"))) }
+                                                    } else {
+                                                        android.widget.Toast.makeText(context, "No email saved for this contact", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }
                                                 }
-                                            }
+                                            )
                                         }
                                     }
                                 } else {
@@ -2082,7 +2101,11 @@ fun ContactDetailsScreen(
                                                 }
                                             )
                                             if (index < contactPhoneNumbers.size - 1 || contact.emails.isNotEmpty() || contact.addresses.isNotEmpty()) {
-                                                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                                HorizontalDivider(
+                                                    Modifier.padding(horizontal = 16.dp),
+                                                    color = if (isEyeOsGlass) EyeOsColors.dividerColor(isEyeOsDark) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                                    thickness = if (isEyeOsGlass) 0.5.dp else 1.dp
+                                                )
                                             }
                                         }
                                         contact.emails.forEachIndexed { index, email ->
@@ -2098,7 +2121,11 @@ fun ContactDetailsScreen(
                                                 }
                                             )
                                             if (index < contact.emails.size - 1 || contact.addresses.isNotEmpty()) {
-                                                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                                HorizontalDivider(
+                                                    Modifier.padding(horizontal = 16.dp),
+                                                    color = if (isEyeOsGlass) EyeOsColors.dividerColor(isEyeOsDark) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                                    thickness = if (isEyeOsGlass) 0.5.dp else 1.dp
+                                                )
                                             }
                                         }
                                         contact.addresses.forEachIndexed { index, address ->
@@ -2834,6 +2861,8 @@ fun ContactDetailsScreen(
                                     title = "Description (Synced Notes)",
                                     icon = Icons.Default.Description,
                                     containerColor = cardBg,
+                                    frostedGlass = isEyeOsGlass,
+                                    overWallpaper = hasContactBackdrop,
                                     trailingContent = {
                                         if (contact != null) {
                                             Box {

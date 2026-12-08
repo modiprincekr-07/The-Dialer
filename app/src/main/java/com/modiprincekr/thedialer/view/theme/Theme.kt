@@ -570,7 +570,8 @@ fun Rivo4Theme(
 
     val materialThemeStyle = prefs.getMaterialTheme()
     val appLook = remember(settingsState) { AppLook.fromId(prefs.getAppLook()) }
-    val eyeOsTabBarSurface = remember(settingsState) { EyeOsTabBarSurface.fromId(prefs.getEyeOsTabBarSurface()) }
+    val eyeOsLiquidGlass = remember(settingsState) { prefs.isEyeOsLiquidGlassEnabled() }
+    val eyeOsTabBarSurface = if (eyeOsLiquidGlass) EyeOsTabBarSurface.GLASS else EyeOsTabBarSurface.NORMAL
     val eyeOsTabBarShape = remember(settingsState) { EyeOsTabBarShape.fromId(prefs.getEyeOsTabBarShape()) }
 
     CompositionLocalProvider(
@@ -578,6 +579,7 @@ fun Rivo4Theme(
         LocalCardCornerRadius provides cornerRadius.dp,
         LocalMaterialThemeStyle provides materialThemeStyle,
         LocalAppLook provides appLook,
+        LocalEyeOsLiquidGlass provides eyeOsLiquidGlass,
         LocalEyeOsTabBarSurface provides eyeOsTabBarSurface,
         LocalEyeOsTabBarShape provides eyeOsTabBarShape,
         com.modiprincekr.thedialer.controller.util.LocalAppLanguage provides appLanguage

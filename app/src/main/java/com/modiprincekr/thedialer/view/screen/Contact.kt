@@ -3,8 +3,11 @@ package com.modiprincekr.thedialer.view.screen
 import android.Manifest
 import com.modiprincekr.thedialer.view.theme.TabTransitionStyle
 import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
 import android.content.Intent
 import android.provider.ContactsContract
@@ -201,6 +204,7 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
             },
         topBar = { TopBar(navController, navigator) },
         floatingActionButton = {
+            if (!isEyeOsGlass || isLandscape) {
             val settingsVer by prefs_ui.settingsChanged.collectAsState()
             val liquidGlass = remember(settingsVer) { prefs_ui.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
             val lgContactsFab = remember(settingsVer) { prefs_ui.getBoolean(PreferenceManager.KEY_LG_CONTACTS_FAB, true) }
@@ -215,8 +219,8 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
             val fabBg = if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
             val fabFg = if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
             val fabShape = RoundedCornerShape(17.dp)
-            val useLiquidGlass = liquidGlass && lgContactsFab && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val useBlur = blurEffects && blurContactsFab && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val useLiquidGlass = !isEyeOsGlass && liquidGlass && lgContactsFab && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val useBlur = !isEyeOsGlass && blurEffects && blurContactsFab && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val baseModifier = Modifier
                 .scale(fabScale)
                 .then(
@@ -306,6 +310,7 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
                     ),
                     modifier = baseModifier
                 ) { Icon(Icons.Default.PersonAdd, "Add Contact") }
+            }
             }
         },
         containerColor = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
@@ -492,9 +497,36 @@ fun ContactContent(
                 }
             }
 
+            val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+            val isEyeOsDark = eyeOsIsDark()
+            val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+
             // ── 1. Contact Groups Section Composable ─────────
             val groupsContent: @Composable () -> Unit = {
                 if (visibleContactGroups.isNotEmpty()) {
+                    @Composable
+                    fun EyeOsGroupChip(label: String, isSelected: Boolean, onClick: () -> Unit) {
+                        val accent = EyeOsColors.accentBlue(isEyeOsDark)
+                        Surface(
+                            onClick = onClick,
+                            shape = RoundedCornerShape(50),
+                            color = when {
+                                isSelected -> accent
+                                isEyeOsLiquidGlass -> Color.Transparent
+                                else -> EyeOsColors.cardColor(isEyeOsDark)
+                            },
+                            modifier = if (!isSelected && isEyeOsLiquidGlass) Modifier.eyeOsGlassPill(useLiquidGlass = true, borderWidth = 0.75.dp) else Modifier
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+
                     androidx.compose.foundation.lazy.LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -506,69 +538,104 @@ fun ContactContent(
                     ) {
                         // "All" group chip
                         item(key = "group_all") {
-                            FilterChip(
-                                selected = selectedGroupId == null,
-                                onClick = { contactsVM.clearFilters() },
-                                label = { Text("All") },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.People,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                shape = RoundedCornerShape(20.dp)
-                            )
+                            if (isEyeOsGlass) {
+                                EyeOsGroupChip(
+                                    label = "All",
+                                    isSelected = selectedGroupId == null,
+                                    onClick = { contactsVM.clearFilters() }
+                                )
+                            } else {
+                                FilterChip(
+                                    selected = selectedGroupId == null,
+                                    onClick = { contactsVM.clearFilters() },
+                                    label = { Text("All") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.People,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                            }
                         }
 
                         // Contact groups in user-ordered sequence
                         items(visibleContactGroups, key = { it.id }) { grp ->
                             val isSelected = selectedGroupId == grp.id
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    if (isSelected) contactsVM.clearFilters()
-                                    else contactsVM.setGroupFilter(grp.id)
-                                },
-                                label = { Text(grp.name) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.People,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                shape = RoundedCornerShape(20.dp)
-                            )
+                            if (isEyeOsGlass) {
+                                EyeOsGroupChip(
+                                    label = grp.name,
+                                    isSelected = isSelected,
+                                    onClick = {
+                                        if (isSelected) contactsVM.clearFilters()
+                                        else contactsVM.setGroupFilter(grp.id)
+                                    }
+                                )
+                            } else {
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        if (isSelected) contactsVM.clearFilters()
+                                        else contactsVM.setGroupFilter(grp.id)
+                                    },
+                                    label = { Text(grp.name) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.People,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                            }
                         }
 
                         // "Ungrouped" group chip
                         item(key = "group_ungrouped") {
                             val isSelected = selectedGroupId == ContactsViewModel.GROUP_ID_UNGROUPED
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    if (isSelected) contactsVM.clearFilters()
-                                    else contactsVM.setGroupFilter(ContactsViewModel.GROUP_ID_UNGROUPED)
-                                },
-                                label = { Text("Ungrouped") },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.People,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                shape = RoundedCornerShape(20.dp)
-                            )
+                            if (isEyeOsGlass) {
+                                EyeOsGroupChip(
+                                    label = "Ungrouped",
+                                    isSelected = isSelected,
+                                    onClick = {
+                                        if (isSelected) contactsVM.clearFilters()
+                                        else contactsVM.setGroupFilter(ContactsViewModel.GROUP_ID_UNGROUPED)
+                                    }
+                                )
+                            } else {
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        if (isSelected) contactsVM.clearFilters()
+                                        else contactsVM.setGroupFilter(ContactsViewModel.GROUP_ID_UNGROUPED)
+                                    },
+                                    label = { Text("Ungrouped") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.People,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
             // ── 2. Contacts to Display Button Composable ─────────
-            val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
             val displayButtonContent: @Composable () -> Unit = {
+                val eyeOsPillBg = when {
+                    selectedAccountKey != null -> EyeOsColors.accentBlue(isEyeOsDark)
+                    isEyeOsLiquidGlass -> Color.Transparent
+                    else -> EyeOsColors.cardColor(isEyeOsDark)
+                }
+                val eyeOsPillFg = if (selectedAccountKey != null) Color.White else MaterialTheme.colorScheme.onSurface
                 Row(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -580,54 +647,49 @@ fun ContactContent(
                     Surface(
                         onClick = { showAccountSheet = true },
                         shape = RoundedCornerShape(20.dp),
-                        color = if (isEyeOsGlass) Color.Transparent else if (selectedAccountKey != null)
+                        color = if (isEyeOsGlass) eyeOsPillBg else if (selectedAccountKey != null)
                             MaterialTheme.colorScheme.secondaryContainer
                         else
                             activePillBg,
-                        modifier = if (isEyeOsGlass) Modifier.eyeOsGlassPill() else Modifier
+                        modifier = if (isEyeOsGlass && isEyeOsLiquidGlass && selectedAccountKey == null) Modifier.eyeOsGlassPill(useLiquidGlass = true, borderWidth = 0.75.dp) else Modifier
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            val pillFg = if (isEyeOsGlass) {
+                                eyeOsPillFg
+                            } else if (selectedAccountKey != null) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                activePillFg
+                            }
                             if (isLoadingContacts) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(14.dp),
                                     strokeWidth = 2.dp,
-                                    color = if (selectedAccountKey != null)
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    else
-                                        activePillFg
+                                    color = pillFg
                                 )
                             } else {
                                 Icon(
                                     Icons.Default.Person,
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp),
-                                    tint = if (selectedAccountKey != null)
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    else
-                                        activePillFg
+                                    tint = if (isEyeOsGlass && selectedAccountKey == null) EyeOsColors.accentBlue(isEyeOsDark) else pillFg
                                 )
                             }
                             Text(
                                 text = contactsCountText,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (selectedAccountKey != null)
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                else
-                                    activePillFg
+                                color = pillFg
                             )
                             Icon(
                                 Icons.Default.ArrowDropDown,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
-                                tint = if (selectedAccountKey != null)
-                                    MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                                else
-                                    activePillFg.copy(alpha = 0.7f)
+                                tint = pillFg.copy(alpha = 0.7f)
                             )
                         }
                     }

@@ -1,7 +1,9 @@
 package com.modiprincekr.thedialer.view.components
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
+import android.provider.ContactsContract
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -29,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
@@ -54,8 +57,11 @@ import androidx.lifecycle.Lifecycle
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.tr
 import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.ramcosta.composedestinations.generated.destinations.SearchScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SettingsScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -78,7 +84,8 @@ import com.modiprincekr.thedialer.view.theme.SettingsClickTracker
 fun SearchBarPill(
     navigator: DestinationsNavigator,
     modifier: Modifier = Modifier,
-    isExpanded: Boolean = SettingsClickTracker.isSearchOpening
+    isExpanded: Boolean = SettingsClickTracker.isSearchOpening,
+    placeholderText: String = tr("Search in The Dialer")
 ) {
     val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
@@ -151,6 +158,7 @@ fun SearchBarPill(
             scaleY = searchBounceScale.value
         },
         isEditable = false,
+        placeholderText = placeholderText,
         onSearchBarClick = {
             if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                 performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
@@ -242,18 +250,53 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (isEyeOsGlass && eyeOsTitle != null) {
-                    Text(
-                        text = eyeOsTitle,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = 30.sp,
-                            letterSpacing = (-0.5).sp
-                        ),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp, top = 2.dp)
-                    )
+                    val isEyeOsDark = eyeOsIsDark()
+                    val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 4.dp, end = 2.dp, bottom = 8.dp, top = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = eyeOsTitle,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 32.sp,
+                                letterSpacing = (-0.6).sp
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isContactsTab) {
+                            IconButton(
+                                onClick = {
+                                    if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                        performAppHaptic(
+                                            context,
+                                            prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                            prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                        )
+                                    }
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
+                                        context.startActivity(intent)
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add Contact",
+                                    tint = EyeOsColors.accentBlue(isEyeOsDark),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    }
                 }
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -262,7 +305,12 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Search bar
-                        SearchBarPill(navigator = navigator, isExpanded = isSearchRunning, modifier = Modifier.weight(1f))
+                        SearchBarPill(
+                            navigator = navigator,
+                            isExpanded = isSearchRunning,
+                            placeholderText = if (isEyeOsGlass) tr("Search") else tr("Search in The Dialer"),
+                            modifier = Modifier.weight(1f)
+                        )
 
                         // Spacer placeholder preserving identical SearchBarPill width and alignment
                         Spacer(modifier = Modifier.size(52.dp))
@@ -361,7 +409,11 @@ fun SettingsIconButton(
     val shouldAnimateSettings = iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
     val rotationAngleProvider = LocalPfpRotationAngle.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val useGlassSettingsBtn = isEyeOsGlass && !(isSaturatedActive && isBackgroundTarget)
+    val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+    val isEyeOsDark = eyeOsIsDark()
+    val useEyeOsBtn = isEyeOsGlass && !(isSaturatedActive && isBackgroundTarget)
+    val useGlassSettingsBtn = useEyeOsBtn && isEyeOsLiquidGlass
+    val resolvedEyeOsBtnBg = if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
 
     var iconCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
@@ -414,7 +466,11 @@ fun SettingsIconButton(
                 else Modifier
             ),
         shape = settingsShape,
-        color = if (useGlassSettingsBtn) Color.Transparent else settingsBgColor,
+        color = when {
+            useGlassSettingsBtn -> Color.Transparent
+            useEyeOsBtn -> resolvedEyeOsBtnBg
+            else -> settingsBgColor
+        },
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
         interactionSource = settingsSource
@@ -423,7 +479,7 @@ fun SettingsIconButton(
             Icon(
                 imageVector = Icons.Default.Tune,
                 contentDescription = "Settings",
-                tint = if (useGlassSettingsBtn) MaterialTheme.colorScheme.onSurface else settingsFgColor,
+                tint = if (useEyeOsBtn) MaterialTheme.colorScheme.onSurface else settingsFgColor,
                 modifier = Modifier
                     .size(safeIconSize)
                     .then(if (shouldAnimateSettings) Modifier.graphicsLayer {

@@ -135,14 +135,15 @@ object BackupManager {
     fun isAppLookKey(key: String): Boolean {
         return key == PreferenceManager.KEY_APP_LOOK ||
                 key == PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE ||
-                key == PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE
+                key == PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE ||
+                key == PreferenceManager.KEY_EYEOS_LIQUID_GLASS
     }
 
     private fun sanitizeAppLookValue(key: String, raw: String): String = when (key) {
         PreferenceManager.KEY_APP_LOOK ->
             if (raw == PreferenceManager.APP_LOOK_FROSTED_EYEOS_GLASS) raw else PreferenceManager.APP_LOOK_THE_DIALER
         PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE ->
-            if (raw == PreferenceManager.EYEOS_TAB_SURFACE_NORMAL) raw else PreferenceManager.EYEOS_TAB_SURFACE_GLASS
+            if (raw == PreferenceManager.EYEOS_TAB_SURFACE_GLASS) raw else PreferenceManager.EYEOS_TAB_SURFACE_NORMAL
         PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE ->
             if (raw == PreferenceManager.EYEOS_TAB_SHAPE_NORMAL) raw else PreferenceManager.EYEOS_TAB_SHAPE_PILL
         else -> raw
@@ -1550,10 +1551,15 @@ object BackupManager {
             meta.put(PreferenceManager.KEY_APP_LOOK, "string")
         }
         if (predicate(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE) && !json.has(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE)) {
-            val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, PreferenceManager.EYEOS_TAB_SURFACE_GLASS)
-                ?: PreferenceManager.EYEOS_TAB_SURFACE_GLASS
+            val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, PreferenceManager.EYEOS_TAB_SURFACE_NORMAL)
+                ?: PreferenceManager.EYEOS_TAB_SURFACE_NORMAL
             json.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, sanitizeAppLookValue(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, v))
             meta.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, "string")
+        }
+        if (predicate(PreferenceManager.KEY_EYEOS_LIQUID_GLASS) && !json.has(PreferenceManager.KEY_EYEOS_LIQUID_GLASS)) {
+            val v = prefs.getBoolean(PreferenceManager.KEY_EYEOS_LIQUID_GLASS, false)
+            json.put(PreferenceManager.KEY_EYEOS_LIQUID_GLASS, v)
+            meta.put(PreferenceManager.KEY_EYEOS_LIQUID_GLASS, "boolean")
         }
         if (predicate(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE) && !json.has(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE)) {
             val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, PreferenceManager.EYEOS_TAB_SHAPE_PILL)

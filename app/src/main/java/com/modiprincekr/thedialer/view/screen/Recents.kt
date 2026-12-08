@@ -21,9 +21,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.modiprincekr.thedialer.view.theme.scrollMotionBlur
 import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassCircle
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
 import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import androidx.compose.foundation.border
@@ -463,14 +467,15 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             val lgRecentsConfig = remember(settingsVer) { prefs.getLiquidGlassConfig(PreferenceManager.KEY_LG_RECENTS_FAB) }
             val blurRecentsConfig = remember(settingsVer) { prefs.getBlurConfig(PreferenceManager.KEY_BLUR_RECENTS_FAB) }
             val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+            val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
             val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
             val isDynamic = remember(settingsVer) { prefs.getBoolean(com.modiprincekr.thedialer.controller.util.PreferenceManager.KEY_DYNAMIC_COLORS, true) }
             val usePrimary = isSaturatedActive || !isDynamic
-            val fabBg = if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
-            val fabFg = if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
-            val fabShape = RoundedCornerShape(17.dp)
-            val useLiquidGlass = liquidGlass && lgRecentsFab && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val useBlur = blurEffects && blurRecentsFab && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val fabBg = if (isEyeOsGlass) EyeOsColors.CallGreen else if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
+            val fabFg = if (isEyeOsGlass) Color.White else if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
+            val fabShape = if (isEyeOsGlass) CircleShape else RoundedCornerShape(17.dp)
+            val useLiquidGlass = !isEyeOsGlass && liquidGlass && lgRecentsFab && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val useBlur = !isEyeOsGlass && blurEffects && blurRecentsFab && !useLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val onOpenDialpad: () -> Unit = {
                 try {
                     performAppHaptic(
@@ -556,6 +561,24 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         ),
                     ) { Icon(Icons.Default.Dialpad, "Dialpad") }
                 }
+            } else if (isEyeOsGlass && isEyeOsLiquidGlass) {
+                FloatingActionButton(
+                    onClick = onOpenDialpad,
+                    containerColor = Color.Transparent,
+                    contentColor = fabFg,
+                    shape = fabShape,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 0.dp,
+                        pressedElevation = 0.dp,
+                        focusedElevation = 0.dp,
+                        hoveredElevation = 0.dp
+                    ),
+                    modifier = baseModifier.eyeOsGlassCircle(
+                        tintColor = EyeOsColors.CallGreen,
+                        elevated = true,
+                        useLiquidGlass = true
+                    )
+                ) { Icon(Icons.Default.Dialpad, "Dialpad") }
             } else {
                 FloatingActionButton(
                     onClick = onOpenDialpad,
@@ -563,10 +586,10 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     contentColor = fabFg,
                     shape = fabShape,
                     elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = dialpadFabElevation,
-                        pressedElevation = dialpadFabElevation,
-                        focusedElevation = dialpadFabElevation,
-                        hoveredElevation = dialpadFabElevation
+                        defaultElevation = if (isEyeOsGlass) 4.dp else dialpadFabElevation,
+                        pressedElevation = if (isEyeOsGlass) 6.dp else dialpadFabElevation,
+                        focusedElevation = if (isEyeOsGlass) 4.dp else dialpadFabElevation,
+                        hoveredElevation = if (isEyeOsGlass) 4.dp else dialpadFabElevation
                     ),
                     modifier = baseModifier
                 ) { Icon(Icons.Default.Dialpad, "Dialpad") }
@@ -739,7 +762,13 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
                 val pivotX = ((fabCenter?.x ?: (screenWidthPx * 0.88f)) / screenWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
                 val pivotY = ((fabCenter?.y ?: (screenHeightPx * 0.92f)) / screenHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-
+                val isEyeOsDarkDialpad = eyeOsIsDark()
+                val dialpadSheetBg = when {
+                    hasDialpadCustomBg -> Color.Transparent
+                    isEyeOsGlass -> EyeOsColors.canvasColor(isEyeOsDarkDialpad)
+                    isLight -> Color(0xFFFFFFFF)
+                    else -> MaterialTheme.colorScheme.surface
+                }
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
@@ -756,8 +785,8 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         bottomStart = 0.dp,
                         bottomEnd = 0.dp
                     ),
-                    color = if (hasDialpadCustomBg) Color.Transparent else if (isLight) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.surface,
-                    tonalElevation = if (hasDialpadCustomBg || isLight) 0.dp else 4.dp
+                    color = dialpadSheetBg,
+                    tonalElevation = if (hasDialpadCustomBg || isLight || isEyeOsGlass) 0.dp else 4.dp
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (hasDialpadCustomBg) {
@@ -786,7 +815,14 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(if (!hasDialpadCustomBg && isLight) Color(0xFFFFFFFF) else Color.Transparent)
+                            .background(
+                                when {
+                                    hasDialpadCustomBg -> Color.Transparent
+                                    isEyeOsGlass -> EyeOsColors.canvasColor(isEyeOsDarkDialpad)
+                                    isLight -> Color(0xFFFFFFFF)
+                                    else -> Color.Transparent
+                                }
+                            )
                             .statusBarsPadding()
                             .navigationBarsPadding()
                     ) {
@@ -1512,7 +1548,7 @@ fun CallLogFullContent(
                 // In portrait, render stat cards and pills above the list (sticky)
                 // In landscape, they go inside the LazyColumn so they scroll with content
                 if (!isLandscape) {
-                    if (showCallOverviewCard && visibleStatCards.isNotEmpty()) {
+                    if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty()) {
                         LazyRow(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1534,6 +1570,32 @@ fun CallLogFullContent(
                         )
                     }
 
+                    if (isEyeOsGlass) {
+                        EyeOsRecentsFilterBar(
+                            visibleCategories = visibleCategories,
+                            selectedCategoryId = selectedCategoryId,
+                            showAllGroupMenu = showAllGroupMenuPortrait,
+                            onDismissAllGroupMenu = { showAllGroupMenuPortrait = false },
+                            groupCallsByLatest = groupCallsByLatest,
+                            prefs = prefs,
+                            context = context,
+                            onSelectCategory = { catId ->
+                                previousFilterIndex = visibleCategories.indexOfFirst { it.id == selectedCategoryId }
+                                viewModel.setCategoryId(catId)
+                                com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                                    context,
+                                    com.modiprincekr.thedialer.view.components.RippleTrigger.SECTION_CHANGE,
+                                    prefs
+                                )
+                            },
+                            onAllLongClick = {
+                                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                    performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
+                                }
+                                showAllGroupMenuPortrait = true
+                            }
+                        )
+                    } else {
                     // ── Filter pills ──────────────────────────────────────────────
                     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
                     val isSaturatedActive = remember(settingsVersion, isDark) { prefs.isSaturatedForTheme(isDark) }
@@ -1572,10 +1634,9 @@ fun CallLogFullContent(
                             Box {
                                 Surface(
                                     shape = RoundedCornerShape(50.dp),
-                                    color = if (isEyeOsGlass && !isSelected) Color.Transparent else containerColor,
+                                    color = containerColor,
                                     modifier = Modifier
                                         .scale(scale)
-                                        .then(if (isEyeOsGlass && !isSelected) Modifier.eyeOsGlassPill() else Modifier)
                                         .clip(RoundedCornerShape(50.dp))
                                         .combinedClickable(
                                             onClick = {
@@ -1612,51 +1673,17 @@ fun CallLogFullContent(
                                 }
 
                                 if (cat.id == "all") {
-                                    DropdownMenu(
+                                    CallGroupingDropdownMenu(
                                         expanded = showAllGroupMenuPortrait,
-                                        onDismissRequest = { showAllGroupMenuPortrait = false },
-                                        shape = RoundedCornerShape(16.dp)
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Grouped based on date") },
-                                            onClick = {
-                                                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                                                    performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
-                                                }
-                                                prefs.setBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, false)
-                                                prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, false)
-                                                showAllGroupMenuPortrait = false
-                                            },
-                                            leadingIcon = {
-                                                if (!groupCallsByLatest) {
-                                                    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                                } else {
-                                                    Spacer(modifier = Modifier.size(24.dp))
-                                                }
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Grouped based on number") },
-                                            onClick = {
-                                                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                                                    performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
-                                                }
-                                                prefs.setBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, true)
-                                                prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, true)
-                                                showAllGroupMenuPortrait = false
-                                            },
-                                            leadingIcon = {
-                                                if (groupCallsByLatest) {
-                                                    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                                } else {
-                                                    Spacer(modifier = Modifier.size(24.dp))
-                                                }
-                                            }
-                                        )
-                                    }
+                                        onDismiss = { showAllGroupMenuPortrait = false },
+                                        groupCallsByLatest = groupCallsByLatest,
+                                        prefs = prefs,
+                                        context = context
+                                    )
                                 }
                             }
                         }
+                    }
                     }
                 }
 
@@ -1727,7 +1754,7 @@ fun CallLogFullContent(
                                         .padding(horizontal = 16.dp, vertical = 8.dp)
                                 )
                             }
-                            if (showCallOverviewCard && visibleStatCards.isNotEmpty()) {
+                            if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty()) {
                                 item(key = "stat_cards", contentType = "statCards") {
                                     LazyRow(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -1752,6 +1779,32 @@ fun CallLogFullContent(
                                 }
                             }
                             item(key = "filter_pills", contentType = "filterPills") {
+                                if (isEyeOsGlass) {
+                                    EyeOsRecentsFilterBar(
+                                        visibleCategories = visibleCategories,
+                                        selectedCategoryId = selectedCategoryId,
+                                        showAllGroupMenu = showAllGroupMenuLandscape,
+                                        onDismissAllGroupMenu = { showAllGroupMenuLandscape = false },
+                                        groupCallsByLatest = groupCallsByLatest,
+                                        prefs = prefs,
+                                        context = context,
+                                        onSelectCategory = { catId ->
+                                            previousFilterIndex = visibleCategories.indexOfFirst { it.id == selectedCategoryId }
+                                            viewModel.setCategoryId(catId)
+                                            com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
+                                                context,
+                                                com.modiprincekr.thedialer.view.components.RippleTrigger.SECTION_CHANGE,
+                                                prefs
+                                            )
+                                        },
+                                        onAllLongClick = {
+                                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                                performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
+                                            }
+                                            showAllGroupMenuLandscape = true
+                                        }
+                                    )
+                                } else {
                                 val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
                                 val isSaturatedActive = remember(settingsVersion, isDark) { prefs.isSaturatedForTheme(isDark) }
                                 val isDynamic = remember(settingsVersion) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
@@ -1789,10 +1842,9 @@ fun CallLogFullContent(
                                         Box {
                                             Surface(
                                                 shape = RoundedCornerShape(50.dp),
-                                                color = if (isEyeOsGlass && !isSelected) Color.Transparent else containerColor,
+                                                color = containerColor,
                                                 modifier = Modifier
                                                     .scale(scale)
-                                                    .then(if (isEyeOsGlass && !isSelected) Modifier.eyeOsGlassPill() else Modifier)
                                                     .clip(RoundedCornerShape(50.dp))
                                                     .combinedClickable(
                                                         onClick = {
@@ -1829,51 +1881,17 @@ fun CallLogFullContent(
                                             }
 
                                             if (cat.id == "all") {
-                                                DropdownMenu(
+                                                CallGroupingDropdownMenu(
                                                     expanded = showAllGroupMenuLandscape,
-                                                    onDismissRequest = { showAllGroupMenuLandscape = false },
-                                                    shape = RoundedCornerShape(16.dp)
-                                                ) {
-                                                    DropdownMenuItem(
-                                                        text = { Text("Grouped based on date") },
-                                                        onClick = {
-                                                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                                                                performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
-                                                            }
-                                                            prefs.setBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, false)
-                                                            prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, false)
-                                                            showAllGroupMenuLandscape = false
-                                                        },
-                                                        leadingIcon = {
-                                                            if (!groupCallsByLatest) {
-                                                                Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                                            } else {
-                                                                Spacer(modifier = Modifier.size(24.dp))
-                                                            }
-                                                        }
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text("Grouped based on number") },
-                                                        onClick = {
-                                                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                                                                performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
-                                                            }
-                                                            prefs.setBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, true)
-                                                            prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, true)
-                                                            showAllGroupMenuLandscape = false
-                                                        },
-                                                        leadingIcon = {
-                                                            if (groupCallsByLatest) {
-                                                                Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                                            } else {
-                                                                Spacer(modifier = Modifier.size(24.dp))
-                                                            }
-                                                        }
-                                                    )
-                                                }
+                                                    onDismiss = { showAllGroupMenuLandscape = false },
+                                                    groupCallsByLatest = groupCallsByLatest,
+                                                    prefs = prefs,
+                                                    context = context
+                                                )
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
                         }
@@ -1900,7 +1918,7 @@ fun CallLogFullContent(
                             ) { index, lg ->
                                 val isFirst = index == 0
                                 val isLast = index == logsInGroup.size - 1
-                                val cornerRadius = 28.dp
+                                val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
                                 val topStart = if (isFirst) cornerRadius else 0.dp
                                 val topEnd = if (isFirst) cornerRadius else 0.dp
                                 val bottomStart = if (isLast) cornerRadius else 0.dp
@@ -1921,14 +1939,17 @@ fun CallLogFullContent(
                                                 .then(
                                                     if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
                                                         shape = logRowShape,
-                                                        borderWidth = 0.75.dp
+                                                        borderWidth = 0.dp
                                                     ) else Modifier
                                                 )
                                         ) {
                                             Column {
                                                 if (!isFirst) {
                                                     HorizontalDivider(
-                                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                                        modifier = Modifier.padding(
+                                                            start = if (isEyeOsGlass) 68.dp else 16.dp,
+                                                            end = 16.dp
+                                                        ),
                                                         color = if (isEyeOsGlass) eyeOsPalette.dividerColor
                                                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                                         thickness = 0.5.dp
@@ -2086,6 +2107,208 @@ private fun AnimatedStatCard(
                 badgeContentColor = badgeContentColor,
                 modifier = Modifier.fillMaxSize()
             )
+        }
+    }
+}
+
+@Composable
+private fun CallGroupingDropdownMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    groupCallsByLatest: Boolean,
+    prefs: PreferenceManager,
+    context: Context
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        DropdownMenuItem(
+            text = { Text("Grouped based on date") },
+            onClick = {
+                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                    performAppHaptic(
+                        context,
+                        prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                        prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                    )
+                }
+                prefs.setBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, false)
+                prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, false)
+                onDismiss()
+            },
+            leadingIcon = {
+                if (!groupCallsByLatest) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                } else {
+                    Spacer(modifier = Modifier.size(24.dp))
+                }
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Grouped based on number") },
+            onClick = {
+                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                    performAppHaptic(
+                        context,
+                        prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                        prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                    )
+                }
+                prefs.setBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, true)
+                prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, true)
+                onDismiss()
+            },
+            leadingIcon = {
+                if (groupCallsByLatest) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                } else {
+                    Spacer(modifier = Modifier.size(24.dp))
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Clean Right Dialer header bar: iOS segmented control (All | Missed) followed by compact
+ * secondary filter pills (Unknown, Incoming, Outgoing, WhatsApp, custom categories).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EyeOsRecentsFilterBar(
+    visibleCategories: List<com.modiprincekr.thedialer.controller.util.CallCategoryItem>,
+    selectedCategoryId: String,
+    showAllGroupMenu: Boolean,
+    onDismissAllGroupMenu: () -> Unit,
+    groupCallsByLatest: Boolean,
+    prefs: PreferenceManager,
+    context: Context,
+    onSelectCategory: (String) -> Unit,
+    onAllLongClick: () -> Unit
+) {
+    val isDark = eyeOsIsDark()
+    val isLiquidGlass = LocalEyeOsLiquidGlass.current
+    val primarySegments = remember(visibleCategories) {
+        visibleCategories.filter { it.id == "all" || it.id == "missed" }
+    }
+    val secondaryCategories = remember(visibleCategories) {
+        visibleCategories.filterNot { it.id == "all" || it.id == "missed" }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (primarySegments.isNotEmpty()) {
+            val trackBg = if (isLiquidGlass) Color.Transparent else EyeOsColors.secondaryFillColor(isDark)
+            val selectedPillBg = if (isDark) Color(0xFF3A3A3C) else Color.White
+
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 48.dp)
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .then(
+                        if (isLiquidGlass) {
+                            Modifier.eyeOsGlassSurface(
+                                shape = RoundedCornerShape(10.dp),
+                                useLiquidGlass = true
+                            )
+                        } else {
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(trackBg)
+                        }
+                    )
+                    .padding(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                primarySegments.forEach { cat ->
+                    val isSelected = selectedCategoryId == cat.id
+                    val pillColor by animateColorAsState(
+                        targetValue = if (isSelected) selectedPillBg else Color.Transparent,
+                        animationSpec = tween(160),
+                        label = "segPillBg"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(pillColor)
+                            .combinedClickable(
+                                onClick = { onSelectCategory(cat.id) },
+                                onLongClick = if (cat.id == "all") onAllLongClick else null
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = com.modiprincekr.thedialer.controller.util.tr(cat.name),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (cat.id == "all") {
+                            CallGroupingDropdownMenu(
+                                expanded = showAllGroupMenu,
+                                onDismiss = onDismissAllGroupMenu,
+                                groupCallsByLatest = groupCallsByLatest,
+                                prefs = prefs,
+                                context = context
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (secondaryCategories.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(secondaryCategories, key = { it.id }) { cat ->
+                    val isSelected = selectedCategoryId == cat.id
+                    val selectedColor = EyeOsColors.accentBlue(isDark)
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .then(
+                                when {
+                                    isSelected -> Modifier
+                                        .clip(CircleShape)
+                                        .background(selectedColor)
+                                    isLiquidGlass -> Modifier.eyeOsGlassPill(
+                                        useLiquidGlass = true,
+                                        borderWidth = 0.75.dp
+                                    )
+                                    else -> Modifier
+                                        .clip(CircleShape)
+                                        .background(EyeOsColors.cardColor(isDark))
+                                }
+                            )
+                            .clickable { onSelectCategory(cat.id) }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = com.modiprincekr.thedialer.controller.util.tr(cat.name),
+                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }

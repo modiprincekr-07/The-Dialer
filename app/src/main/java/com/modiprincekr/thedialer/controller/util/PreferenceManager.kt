@@ -1012,10 +1012,16 @@ class PreferenceManager(context: Context) {
         setString(KEY_APP_LOOK, look)
 
     fun getEyeOsTabBarSurface(): String =
-        getString(KEY_EYEOS_TAB_BAR_SURFACE, EYEOS_TAB_SURFACE_GLASS) ?: EYEOS_TAB_SURFACE_GLASS
+        getString(KEY_EYEOS_TAB_BAR_SURFACE, EYEOS_TAB_SURFACE_NORMAL) ?: EYEOS_TAB_SURFACE_NORMAL
 
     fun setEyeOsTabBarSurface(surface: String) =
         setString(KEY_EYEOS_TAB_BAR_SURFACE, surface)
+
+    fun isEyeOsLiquidGlassEnabled(): Boolean =
+        getBoolean(KEY_EYEOS_LIQUID_GLASS, false)
+
+    fun setEyeOsLiquidGlassEnabled(enabled: Boolean) =
+        setBoolean(KEY_EYEOS_LIQUID_GLASS, enabled)
 
     fun getEyeOsTabBarShape(): String =
         getString(KEY_EYEOS_TAB_BAR_SHAPE, EYEOS_TAB_SHAPE_PILL) ?: EYEOS_TAB_SHAPE_PILL
@@ -2054,6 +2060,8 @@ class PreferenceManager(context: Context) {
         const val KEY_EYEOS_TAB_BAR_SURFACE    = "eyeos_tab_bar_surface"
         const val EYEOS_TAB_SURFACE_GLASS      = "glass"
         const val EYEOS_TAB_SURFACE_NORMAL     = "normal"
+
+        const val KEY_EYEOS_LIQUID_GLASS       = "eyeos_liquid_glass"
 
         const val KEY_EYEOS_TAB_BAR_SHAPE      = "eyeos_tab_bar_shape"
         const val EYEOS_TAB_SHAPE_PILL         = "pill"

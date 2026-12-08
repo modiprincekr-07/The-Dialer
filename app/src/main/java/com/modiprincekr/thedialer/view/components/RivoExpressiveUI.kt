@@ -53,7 +53,12 @@ import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.AnimatedVisibility
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -397,7 +402,14 @@ fun RivoExpressiveCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isExpressive = isMaterialExpressive()
-    val resolvedShape = shape ?: RoundedCornerShape(if (isExpressive) 28.dp else LocalCardCornerRadius.current)
+    val isEyeOsLiquidGlass = LocalEyeOsLiquidGlass.current
+    val resolvedShape = shape ?: RoundedCornerShape(
+        when {
+            frostedGlass -> 16.dp
+            isExpressive -> 28.dp
+            else -> LocalCardCornerRadius.current
+        }
+    )
     val resolvedContainerColor = if (frostedGlass) {
         Color.Transparent
     } else {
@@ -411,7 +423,9 @@ fun RivoExpressiveCard(
                     Modifier.eyeOsGlassSurface(
                         shape = resolvedShape,
                         overWallpaper = overWallpaper,
-                        tintColor = containerColor?.takeIf { it != Color.Transparent }
+                        borderWidth = if (isEyeOsLiquidGlass) 0.75.dp else 0.dp,
+                        tintColor = containerColor?.takeIf { it != Color.Transparent },
+                        useLiquidGlass = isEyeOsLiquidGlass
                     )
                 } else {
                     Modifier
@@ -426,6 +440,7 @@ fun RivoExpressiveCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (title != null || icon != null || trailingContent != null) {
+                val cardHeaderColor = if (frostedGlass) EyeOsColors.MutedGray else MaterialTheme.colorScheme.primary
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
@@ -433,7 +448,7 @@ fun RivoExpressiveCard(
                     if (icon != null) {
                         Icon(
                             icon, null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = cardHeaderColor,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -442,8 +457,8 @@ fun RivoExpressiveCard(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
+                            color = cardHeaderColor,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     if (trailingContent != null) {
@@ -475,14 +490,15 @@ fun rivoHeadingColor(): Color {
 
 @Composable
 fun RivoSectionHeader(title: String, modifier: Modifier = Modifier) {
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     Text(
         text = title,
-        style = MaterialTheme.typography.labelLarge,
-        color = rivoHeadingColor(),
-        fontWeight = FontWeight.Bold,
+        style = if (isEyeOsGlass) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
+        color = if (isEyeOsGlass) MaterialTheme.colorScheme.onSurface else rivoHeadingColor(),
+        fontWeight = if (isEyeOsGlass) FontWeight.SemiBold else FontWeight.Bold,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .padding(horizontal = 20.dp, vertical = if (isEyeOsGlass) 6.dp else 4.dp)
     )
 }
 
