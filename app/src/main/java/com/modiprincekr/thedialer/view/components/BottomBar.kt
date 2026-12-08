@@ -1,6 +1,8 @@
 package com.modiprincekr.thedialer.view.components
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.Crossfade
