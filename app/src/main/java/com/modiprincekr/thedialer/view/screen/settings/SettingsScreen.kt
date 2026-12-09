@@ -727,7 +727,12 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    val isMaterialExpressiveLook = com.modiprincekr.thedialer.view.theme.LocalAppLook.current == com.modiprincekr.thedialer.view.theme.AppLook.MATERIAL_EXPRESSIVE
+    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(listState)
     // ── Screen ────────────────────────────────────────────────────────────────
+    CompositionLocalProvider(
+        com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
+    ) {
     com.modiprincekr.thedialer.view.theme.ExpandingScreenContainer(onClose = { navigator.navigateUp() }) { closeWithAnimation ->
         com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
             modifier = Modifier.settingsMotionBlur(),
@@ -912,7 +917,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                     ) { index, entry ->
                         Surface(
                             modifier = Modifier.fillMaxWidth().wpTurnstileItem(index),
-                            shape = groupedRowShape(index, filteredSettingsResults.size),
+                            shape = if (isMaterialExpressiveLook) RoundedCornerShape(18.dp) else groupedRowShape(index, filteredSettingsResults.size),
                             color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
                             Column {
@@ -934,13 +939,16 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                         }
                                     }
                                 )
-                                if (index < filteredSettingsResults.size - 1) {
+                                if (!isMaterialExpressiveLook && index < filteredSettingsResults.size - 1) {
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                     )
                                 }
                             }
+                        }
+                        if (isMaterialExpressiveLook && index < filteredSettingsResults.size - 1) {
+                            Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
                 }
@@ -1484,6 +1492,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
             item { Spacer(modifier = Modifier.height(80.dp)) }
         }
         }
+    }
     }
     }
 }

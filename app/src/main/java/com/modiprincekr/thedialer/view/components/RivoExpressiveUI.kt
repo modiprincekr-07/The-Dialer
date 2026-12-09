@@ -402,10 +402,12 @@ fun RivoExpressiveCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isExpressive = isMaterialExpressive()
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isEyeOsLiquidGlass = LocalEyeOsLiquidGlass.current
     val resolvedShape = shape ?: RoundedCornerShape(
         when {
             frostedGlass -> 16.dp
+            isMaterialExpressiveLook -> 18.dp
             isExpressive -> 28.dp
             else -> LocalCardCornerRadius.current
         }
@@ -413,7 +415,7 @@ fun RivoExpressiveCard(
     val resolvedContainerColor = if (frostedGlass) {
         Color.Transparent
     } else {
-        containerColor ?: if (isExpressive) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor ?: MaterialTheme.colorScheme.surfaceContainerLow
     }
     Card(
         modifier = modifier
@@ -887,6 +889,7 @@ fun RivoIconBox(
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
     val isExpressive = isMaterialExpressive()
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val solidIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
     val iconShape = remember(settingsVer) { prefs.getIconShape() }
     val iconAnimate = remember(settingsVer) { prefs.getIconShapeAnimate() }
@@ -925,11 +928,13 @@ fun RivoIconBox(
     }
 
     val cornerRadius = (size.value * (14f / 44f)).dp
-    val defaultShape = if (isExpressive) {
-        val baseColor = iconContainerColor ?: MaterialTheme.colorScheme.primary
-        featureShape(baseColor).toShape()
-    } else {
-        RoundedCornerShape(cornerRadius)
+    val defaultShape = when {
+        isMaterialExpressiveLook -> CircleShape
+        isExpressive -> {
+            val baseColor = iconContainerColor ?: MaterialTheme.colorScheme.primary
+            featureShape(baseColor).toShape()
+        }
+        else -> RoundedCornerShape(cornerRadius)
     }
     val effectiveShapeKey = remember(iconShape, icon.name) {
         IconShapeRegistry.resolveShapeKey(iconShape, icon.name)
@@ -938,7 +943,7 @@ fun RivoIconBox(
     val shouldAnimate = iconAnimate && IconShapeRegistry.isExpressive(effectiveShapeKey)
     val rotationAngleProvider = LocalPfpRotationAngle.current
 
-    val finalBgColor = if (isExpressive && !solidIcons) {
+    val finalBgColor = if ((isExpressive || isMaterialExpressiveLook) && !solidIcons) {
         val baseColor = iconContainerColor ?: MaterialTheme.colorScheme.primary
         val adjusted = adjustIconColorForTheme(baseColor, isDark)
         adjusted.copy(alpha = if (isDark) 0.22f else 0.16f)
@@ -946,14 +951,15 @@ fun RivoIconBox(
         bgColor
     }
 
-    val finalFgColor = if (isExpressive && !solidIcons) {
+    val finalFgColor = if ((isExpressive || isMaterialExpressiveLook) && !solidIcons) {
         val baseColor = iconContainerColor ?: MaterialTheme.colorScheme.primary
         adjustIconColorForTheme(baseColor, isDark)
     } else {
         fgColor
     }
 
-    val effectiveBoxSize = size * iconBgShapeScale
+    val targetBoxSize = if (isMaterialExpressiveLook && size == 44.dp) 40.dp else size
+    val effectiveBoxSize = targetBoxSize * iconBgShapeScale
     val effectiveIconSize = iconSize * iconSizeScale
 
     Surface(

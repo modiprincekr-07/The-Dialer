@@ -234,14 +234,19 @@ fun AZListContent(
                         contentType = { _, _ -> "contact" }
                     ) { index, contact ->
                         val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+                        val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
                         val isOnly   = contactsForChar.size == 1
                         val isFirst  = index == 0
                         val isLast   = index == contactsForChar.lastIndex
-                        val cardRadius = if (isEyeOsGlass) 16.dp else CARD_RADIUS
+                        val cardRadius = when {
+                            isMaterialExpressiveLook -> 18.dp
+                            isEyeOsGlass -> 16.dp
+                            else -> CARD_RADIUS
+                        }
                         val innerRadius = if (isEyeOsGlass) 0.dp else INNER_RADIUS
 
                         val shape = when {
-                            isOnly  -> RoundedCornerShape(cardRadius)
+                            isMaterialExpressiveLook || isOnly -> RoundedCornerShape(cardRadius)
                             isFirst -> RoundedCornerShape(
                                 topStart = cardRadius, topEnd = cardRadius,
                                 bottomStart = innerRadius, bottomEnd = innerRadius
@@ -277,7 +282,7 @@ fun AZListContent(
                                             onSelectMode = { onSelectMode(contact) },
                                             onSelectToggle = { onSelectToggle(contact) }
                                         )
-                                        if (!isLast) {
+                                        if (!isLast && !isMaterialExpressiveLook) {
                                             HorizontalDivider(
                                                 modifier = Modifier.padding(
                                                     start = if (isEyeOsGlass) 68.dp else 16.dp,
@@ -293,9 +298,11 @@ fun AZListContent(
                             }
                         }
 
-                        // Gap between letter groups
+                        // Gap between letter groups (and 4.dp stacked card gap in Material Expressive)
                         if (isLast) {
                             Spacer(modifier = Modifier.height(12.dp))
+                        } else if (isMaterialExpressiveLook) {
+                            Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
                 }
@@ -307,14 +314,19 @@ fun AZListContent(
                     contentType = { _, _ -> "contact" }
                 ) { index, contact ->
                     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+                    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
                     val isOnly   = contacts.size == 1
                     val isFirst  = index == 0
                     val isLast   = index == contacts.lastIndex
-                    val cardRadius = if (isEyeOsGlass) 16.dp else CARD_RADIUS
+                    val cardRadius = when {
+                        isMaterialExpressiveLook -> 18.dp
+                        isEyeOsGlass -> 16.dp
+                        else -> CARD_RADIUS
+                    }
                     val innerRadius = if (isEyeOsGlass) 0.dp else INNER_RADIUS
 
                     val shape = when {
-                        isOnly  -> RoundedCornerShape(cardRadius)
+                        isMaterialExpressiveLook || isOnly -> RoundedCornerShape(cardRadius)
                         isFirst -> RoundedCornerShape(
                             topStart = cardRadius, topEnd = cardRadius,
                             bottomStart = innerRadius, bottomEnd = innerRadius
@@ -350,7 +362,7 @@ fun AZListContent(
                                         onSelectMode = { onSelectMode(contact) },
                                         onSelectToggle = { onSelectToggle(contact) }
                                     )
-                                    if (!isLast) {
+                                    if (!isLast && !isMaterialExpressiveLook) {
                                         HorizontalDivider(
                                             modifier = Modifier.padding(
                                                 start = if (isEyeOsGlass) 68.dp else 16.dp,
@@ -368,6 +380,8 @@ fun AZListContent(
 
                     if (isLast) {
                         Spacer(modifier = Modifier.height(12.dp))
+                    } else if (isMaterialExpressiveLook) {
+                        Spacer(modifier = Modifier.height(4.dp))
                     }
                 }
             }
@@ -601,7 +615,7 @@ fun ContactListItem(
             onSwipeLeft = { handleSwipeAction(leftSwipeKey) },
             onSwipeRight = { handleSwipeAction(rightSwipeKey) },
             enabled = !selectionMode,
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) 18.dp else 16.dp)
         ) {
             Row(
                 modifier = Modifier

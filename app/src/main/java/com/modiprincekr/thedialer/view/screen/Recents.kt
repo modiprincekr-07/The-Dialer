@@ -401,8 +401,13 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
     }
 
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(listState)
     val hasCustomRecentsBg = dialpadBgType == "wallpaper"
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas(hasCustomBackground = hasCustomRecentsBg)) {
+    CompositionLocalProvider(
+        com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
+    ) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -458,6 +463,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             },
         topBar = { TopBar(navController, navigator) },
         floatingActionButton = {
+            if (!(isMaterialExpressiveLook && !isLandscape)) {
             val recentsBlurState = rememberElementLiquidBlurState(
                 lgKey = PreferenceManager.KEY_LG_RECENTS_FAB,
                 blurKey = PreferenceManager.KEY_BLUR_RECENTS_FAB,
@@ -576,6 +582,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     modifier = baseModifier
                 ) { Icon(Icons.Default.Dialpad, "Dialpad") }
             }
+            }
         },
         containerColor = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0)
@@ -686,6 +693,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 }
             }
         }
+    }
 
         val p = dialpadProgress.value
         val isWallpaperActive = p > 0.05f && dialpadBgType == "wallpaper"
@@ -711,7 +719,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(20f)
-                        .background(Color.Black.copy(alpha = 0.45f * p))
+                        .background(Color.Black.copy(alpha = (if (isMaterialExpressiveLook) 0.55f else 0.45f) * p))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -748,6 +756,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     isLight -> Color(0xFFFFFFFF)
                     else -> MaterialTheme.colorScheme.surface
                 }
+                val sheetTopRadius = if (isMaterialExpressiveLook) 32.dp else 28.dp
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
@@ -759,8 +768,8 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                             this.alpha = ((p - 0.03f) / 0.97f).coerceIn(0f, 1f)
                         },
                     shape = RoundedCornerShape(
-                        topStart = if (p < 0.96f) 28.dp else 0.dp,
-                        topEnd = if (p < 0.96f) 28.dp else 0.dp,
+                        topStart = if (p < 0.96f || isMaterialExpressiveLook) sheetTopRadius else 0.dp,
+                        topEnd = if (p < 0.96f || isMaterialExpressiveLook) sheetTopRadius else 0.dp,
                         bottomStart = 0.dp,
                         bottomEnd = 0.dp
                     ),
@@ -1913,11 +1922,16 @@ fun CallLogFullContent(
                             ) { index, lg ->
                                 val isFirst = index == 0
                                 val isLast = index == logsInGroup.size - 1
-                                val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
-                                val topStart = if (isFirst) cornerRadius else 0.dp
-                                val topEnd = if (isFirst) cornerRadius else 0.dp
-                                val bottomStart = if (isLast) cornerRadius else 0.dp
-                                val bottomEnd = if (isLast) cornerRadius else 0.dp
+                                val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+                                val cornerRadius = when {
+                                    isMaterialExpressiveLook -> 18.dp
+                                    isEyeOsGlass -> 16.dp
+                                    else -> 28.dp
+                                }
+                                val topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
+                                val topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
+                                val bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
+                                val bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
                                 RivoScrollAnimatedItem(delayMs = 0L, enabled = callLogDisplayConfig.isScrollAnimEnabled) {
                                     val logRowShape = RoundedCornerShape(
                                         topStart = topStart,
@@ -1939,7 +1953,7 @@ fun CallLogFullContent(
                                                 )
                                         ) {
                                             Column {
-                                                if (!isFirst) {
+                                                if (!isFirst && !isMaterialExpressiveLook) {
                                                     HorizontalDivider(
                                                         modifier = Modifier.padding(
                                                             start = if (isEyeOsGlass) 68.dp else 16.dp,
@@ -2032,6 +2046,7 @@ fun CallLogFullContent(
                                     }
                                 }
                                 if (isLast) Spacer(modifier = Modifier.height(12.dp))
+                                else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
                             }
                         }
                     }

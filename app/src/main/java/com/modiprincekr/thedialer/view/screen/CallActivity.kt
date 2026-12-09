@@ -1015,12 +1015,50 @@ private fun CallAvatar(
         config.pfpShowForNoPfp && config.hasCustomPfp && config.pfpFile != null
     }
 
-    RotatingPfpShapeContainer(
-        shapeKey = effectiveShapeKey,
-        shape = avatarShape,
-        animateRotation = (config.animatePfpShape || animateShapeRotation) && isNonCircular,
-        modifier = modifier.size(avatarSize)
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    Box(
+        modifier = modifier.size(avatarSize),
+        contentAlignment = Alignment.Center
     ) {
+        if (isMaterialExpressiveLook && avatarSize <= 220.dp) {
+            val auraTransition = rememberInfiniteTransition(label = "expressiveCallerAura")
+            val auraScale by auraTransition.animateFloat(
+                initialValue = 1.04f,
+                targetValue = 1.13f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "auraScale"
+            )
+            val auraRotation by auraTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 18000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "auraRotation"
+            )
+            val auraColor = if (hasCustomBg) Color.White.copy(alpha = 0.22f) else callerAvatarBg.copy(alpha = 0.26f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = auraScale
+                        scaleY = auraScale
+                        rotationZ = auraRotation
+                    }
+                    .clip(PetalMaterialShapes.Cookie9Sided.toShape())
+                    .background(auraColor)
+            )
+        }
+        RotatingPfpShapeContainer(
+            shapeKey = effectiveShapeKey,
+            shape = avatarShape,
+            animateRotation = (config.animatePfpShape || animateShapeRotation) && isNonCircular,
+            modifier = Modifier.fillMaxSize()
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1205,6 +1243,7 @@ private fun CallAvatar(
         if (overlayContent != null) {
             overlayContent()
         }
+    }
     }
     }
 }
@@ -3529,7 +3568,7 @@ fun ExpressiveCallScreen(
                             baseAvatarSize + (screenWidthDp - baseAvatarSize) * ((pfpFraction - 0.50f) / 0.50f)
                         }
                         val callAvatarIconSize = (callAvatarSize * 0.48f).coerceAtLeast(16.dp)
-                        val baseCallNameStyle = if (isIncomingRinging)
+                        val baseCallNameStyle = if (isIncomingRinging || LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE)
                             MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold)
                         else
                             MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Medium)
@@ -3753,7 +3792,13 @@ fun ExpressiveCallScreen(
                                 val endRadius by animateDpAsState(if (endPressed) 16.dp else 32.dp, spring(stiffness = Spring.StiffnessMedium), label = "endRadius")
 
                                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    val isCircleHangup = hangupWidthFraction <= 0.1f
+                                    val isMaterialExpressiveCall = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+                                    val isCircleHangup = !isMaterialExpressiveCall && hangupWidthFraction <= 0.1f
+                                    val resolvedHangupWidth = if (isMaterialExpressiveCall) {
+                                        maxOf(hangupWidthFraction, 0.80f).coerceIn(0.1f, 1.0f)
+                                    } else {
+                                        hangupWidthFraction.coerceIn(0.1f, 1.0f)
+                                    }
                                     Surface(
                                         onClick = {
                                             CallService.cancelAutoRedial()
@@ -3766,10 +3811,12 @@ fun ExpressiveCallScreen(
                                             .size(76.dp)
                                             .scale(if (endPressed) 0.96f else 1f)
                                         else Modifier
-                                            .fillMaxWidth(hangupWidthFraction.coerceIn(0.1f, 1.0f))
-                                            .height(76.dp)
+                                            .fillMaxWidth(resolvedHangupWidth)
+                                            .height(if (isMaterialExpressiveCall) 72.dp else 76.dp)
                                             .scale(if (endPressed) 0.96f else 1f),
-                                        shape = if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS) {
+                                        shape = if (isMaterialExpressiveCall) {
+                                            CircleShape
+                                        } else if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS) {
                                             if (isCircleHangup) CircleShape else CircleShape
                                         } else if (isMaterialExpressive()) {
                                             if (isCircleHangup) PetalMaterialShapes.Sunny.toShape()
@@ -4764,10 +4811,17 @@ fun AnimatedCallButton(
     val btnSize = (68.dp * sizeScale)
     val iconSize = (26.dp * sizeScale)
     val isExpressive = isMaterialExpressive()
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val radius by animateDpAsState(if (isPressed) 16.dp * sizeScale else 32.dp * sizeScale, spring(stiffness = Spring.StiffnessMedium), label = "btnRadius")
+    val radius by animateDpAsState(
+        if (isPressed) 16.dp * sizeScale else if (isMaterialExpressiveLook) 24.dp * sizeScale else 32.dp * sizeScale,
+        spring(stiffness = Spring.StiffnessMedium),
+        label = "btnRadius"
+    )
 
-    val buttonShape = if (isEyeOsGlass && !isExpressive) {
+    val buttonShape = if (isMaterialExpressiveLook) {
+        RoundedCornerShape(radius)
+    } else if (isEyeOsGlass && !isExpressive) {
         CircleShape
     } else if (isExpressive) {
         val shapeHolder = when (label.lowercase().trim()) {
@@ -4803,8 +4857,11 @@ fun AnimatedCallButton(
             Surface(
                 onClick = onClick,
                 modifier = Modifier
-                    .size(btnSize)
-                    .scale(if (isPressed) (if (isExpressive) 0.88f else 0.9f) else 1f)
+                    .then(
+                        if (isMaterialExpressiveLook) Modifier.size(width = (86.dp * sizeScale), height = (62.dp * sizeScale))
+                        else Modifier.size(btnSize)
+                    )
+                    .scale(if (isPressed) (if (isExpressive || isMaterialExpressiveLook) 0.90f else 0.9f) else 1f)
                     .then(
                         if (useEyeOsFrostedInactive) Modifier.eyeOsGlassSurface(
                             shape = buttonShape,
@@ -5024,8 +5081,9 @@ fun NewSwipeToAnswer(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Message quick-reply pill
+            // Message / Quick reply pill
             val isEyeOsSwipeGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+            val isMaterialExpressiveSwipe = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
             val isEyeOsSwipeLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
             Surface(
                 onClick = onMessage,
@@ -5033,16 +5091,25 @@ fun NewSwipeToAnswer(
                 color = if (isEyeOsSwipeGlass) Color.Transparent else bgColor,
                 modifier = Modifier
                     .height(45.dp)
-                    .width(if (showMuteButton) 130.dp else 140.dp)
+                    .then(
+                        if (isMaterialExpressiveSwipe) Modifier.widthIn(min = if (showMuteButton) 140.dp else 156.dp)
+                        else Modifier.width(if (showMuteButton) 130.dp else 140.dp)
+                    )
                     .then(if (isEyeOsSwipeGlass) Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsSwipeLabelBright) else Modifier)
             ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = if (isMaterialExpressiveSwipe) 18.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(Icons.Default.ChatBubble, null, tint = labelColor, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(com.modiprincekr.thedialer.controller.util.tr("Message"), color = labelColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        com.modiprincekr.thedialer.controller.util.tr(if (isMaterialExpressiveSwipe) "Quick reply" else "Message"),
+                        color = labelColor,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 

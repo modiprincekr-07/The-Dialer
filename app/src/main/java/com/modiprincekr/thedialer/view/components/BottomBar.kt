@@ -51,6 +51,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dialpad
@@ -184,10 +185,11 @@ fun BottomBar(navController: NavController) {
     val settingsState by prefs.settingsChanged.collectAsState()
 
     val pillNav          = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_PILL_NAV, true) }
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isEyeOsGlass     = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val eyeOsTabShape    = LocalEyeOsTabBarShape.current
-    val effectivePillNav = if (isEyeOsGlass) (eyeOsTabShape == EyeOsTabBarShape.PILL) else pillNav
+    val effectivePillNav = if (isMaterialExpressiveLook) true else if (isEyeOsGlass) (eyeOsTabShape == EyeOsTabBarShape.PILL) else pillNav
     val eyeOsPalette     = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val eyeOsAccentColor = MaterialTheme.colorScheme.primary
     val scrollIndication = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SCROLL_INDICATION, true) }
@@ -429,8 +431,9 @@ fun BottomBar(navController: NavController) {
             val pillShape = RoundedCornerShape(percent = 50)
 
             val screenWidth = configuration.screenWidthDp.dp
-            val horizontalGap = 24.dp
-            val maxPillWidth = (screenWidth - (horizontalGap * 2)).coerceAtLeast(100.dp)
+            val horizontalGap = if (isMaterialExpressiveLook) 16.dp else 24.dp
+            val dialpadFabReserve = if (isMaterialExpressiveLook) 66.dp else 0.dp
+            val maxPillWidth = (screenWidth - (horizontalGap * 2) - dialpadFabReserve).coerceAtLeast(100.dp)
 
             val scrollState = rememberScrollState()
 
@@ -688,7 +691,7 @@ fun BottomBar(navController: NavController) {
                             }
                             .drawBehind {
                                 if (slideToOpen && boundsReady && selectedRect != null && animPillWidth > 0f && highlightPillProgress > 0.005f) {
-                                    val cornerRadiusPx = if (isExpressive) 18.dp.toPx() else (calcHeight / 2f)
+                                    val cornerRadiusPx = if (isMaterialExpressiveLook) (calcHeight / 2f) else if (isExpressive) 18.dp.toPx() else (calcHeight / 2f)
                                     val scale = 0.85f + 0.15f * highlightPillProgress
                                     val scaledW = animPillWidth * scale
                                     val currentH = if (isSliding) calcHeight else targetHeight
@@ -798,56 +801,108 @@ fun BottomBar(navController: NavController) {
                     )
                     .widthIn(max = maxPillWidth)
 
-                if (useLgBottomNav) {
-                    Surface(
-                        shape           = pillShape,
-                        color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
-                        shadowElevation = 0.dp,
-                        tonalElevation  = 0.dp,
-                        modifier        = mainPillModifier.applyElementLiquidBlur(
-                            state = bottomNavBlurState,
-                            shape = pillShape,
-                            shadow = null
-                        )
-                    ) { pillContent() }
-                } else if (useBlurBottomNav) {
-                    Box(
-                        modifier = mainPillModifier.applyElementLiquidBlur(
-                            state = bottomNavBlurState,
-                            shape = pillShape,
-                            shadow = null
-                        )
-                    ) {
+                val dockPill: @Composable (Modifier) -> Unit = { dockModifier ->
+                    if (useLgBottomNav) {
+                        Surface(
+                            shape           = pillShape,
+                            color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
+                            shadowElevation = 0.dp,
+                            tonalElevation  = 0.dp,
+                            modifier        = dockModifier.applyElementLiquidBlur(
+                                state = bottomNavBlurState,
+                                shape = pillShape,
+                                shadow = null
+                            )
+                        ) { pillContent() }
+                    } else if (useBlurBottomNav) {
                         Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f), pillShape)
-                        )
-                        pillContent()
+                            modifier = dockModifier.applyElementLiquidBlur(
+                                state = bottomNavBlurState,
+                                shape = pillShape,
+                                shadow = null
+                            )
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f), pillShape)
+                            )
+                            pillContent()
+                        }
+                    } else if (isEyeOsLiquidGlass) {
+                        Box(
+                            modifier = dockModifier.eyeOsGlassPill(elevated = true, useLiquidGlass = true)
+                        ) {
+                            pillContent()
+                        }
+                    } else if (isEyeOsGlass) {
+                        Surface(
+                            shape           = pillShape,
+                            color           = EyeOsColors.barBackgroundColor(eyeOsPalette.isDark),
+                            border          = BorderStroke(0.5.dp, EyeOsColors.dividerColor(eyeOsPalette.isDark)),
+                            shadowElevation = 6.dp,
+                            tonalElevation  = 0.dp,
+                            modifier        = dockModifier
+                        ) { pillContent() }
+                    } else {
+                        Surface(
+                            shape           = pillShape,
+                            color           = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shadowElevation = if (isMaterialExpressiveLook) 4.dp else 0.dp,
+                            tonalElevation  = if (isMaterialExpressiveLook) 3.dp else 2.dp,
+                            modifier        = dockModifier
+                        ) { pillContent() }
                     }
-                } else if (isEyeOsLiquidGlass) {
-                    Box(
-                        modifier = mainPillModifier.eyeOsGlassPill(elevated = true, useLiquidGlass = true)
+                }
+
+                if (isMaterialExpressiveLook) {
+                    val fabInteractionSource = remember { MutableInteractionSource() }
+                    val fabPressed by fabInteractionSource.collectIsPressedAsState()
+                    val fabPressScale by animateFloatAsState(
+                        targetValue = if (fabPressed) 0.92f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.65f,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "expressiveDialpadFabScale"
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        pillContent()
+                        dockPill(mainPillModifier.weight(1f, fill = false))
+                        Surface(
+                            onClick = {
+                                doHaptic()
+                                navController.navigate(DialPadScreenDestination().route) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            shadowElevation = 6.dp,
+                            tonalElevation = 3.dp,
+                            interactionSource = fabInteractionSource,
+                            modifier = Modifier
+                                .size(56.dp)
+                                .graphicsLayer {
+                                    scaleX = fabPressScale
+                                    scaleY = fabPressScale
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Dialpad,
+                                    contentDescription = "Dialpad",
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
                     }
-                } else if (isEyeOsGlass) {
-                    Surface(
-                        shape           = pillShape,
-                        color           = EyeOsColors.barBackgroundColor(eyeOsPalette.isDark),
-                        border          = BorderStroke(0.5.dp, EyeOsColors.dividerColor(eyeOsPalette.isDark)),
-                        shadowElevation = 6.dp,
-                        tonalElevation  = 0.dp,
-                        modifier        = mainPillModifier
-                    ) { pillContent() }
                 } else {
-                    Surface(
-                        shape           = pillShape,
-                        color           = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shadowElevation = 0.dp,
-                        tonalElevation  = 2.dp,
-                        modifier        = mainPillModifier
-                    ) { pillContent() }
+                    dockPill(mainPillModifier)
                 }
 
                 Box(
@@ -1430,8 +1485,9 @@ private fun AnimatedNavBarItem(
         label         = "${label}IconTint"
     )
 
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isExpressive = com.modiprincekr.thedialer.view.theme.isMaterialExpressive()
-    val indicatorShape = if (isExpressive && (selected || isHovered)) {
+    val indicatorShape = if (!isMaterialExpressiveLook && isExpressive && (selected || isHovered)) {
         RoundedCornerShape(16.dp)
     } else {
         RoundedCornerShape(50.dp)

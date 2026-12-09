@@ -269,7 +269,12 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
     val pillNav = remember { prefs.getBoolean(PreferenceManager.KEY_PILL_NAV, true) }
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(gridState)
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
+    CompositionLocalProvider(
+        com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
+    ) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -365,7 +370,7 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
                 ScrollHapticsGridEffect(gridState = gridState)
                 val gridColumns = if (favoritesInList) GridCells.Fixed(1) else GridCells.Adaptive(minSize = 100.dp)
                 val contentPadding = if (favoritesInList) PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp) else PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 100.dp)
-                val verticalSpacing = if (favoritesInList) 8.dp else 12.dp
+                val verticalSpacing = if (favoritesInList) (if (isMaterialExpressiveLook) 4.dp else 8.dp) else 12.dp
                 val horizontalSpacing = if (favoritesInList) 0.dp else 12.dp
 
                 LazyVerticalGrid(
@@ -490,6 +495,7 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
                 } // end Column
             } // end inner Box
         }
+    }
     // Selection bar at screen root level (outside Scaffold)
     Box(
         modifier = Modifier

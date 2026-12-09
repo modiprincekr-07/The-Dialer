@@ -788,7 +788,7 @@ fun CallLogTile(
             onSwipeLeft = { handleSwipeAction(leftSwipeKey) },
             onSwipeRight = { handleSwipeAction(rightSwipeKey) },
             enabled = !selectionMode,
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) 18.dp else 16.dp)
         ) {
             val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
             if (isEyeOsGlass) {

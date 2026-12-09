@@ -570,6 +570,7 @@ fun Rivo4Theme(
 
     val materialThemeStyle = prefs.getMaterialTheme()
     val appLook = remember(settingsState) { AppLook.fromId(prefs.getAppLook()) }
+    val appBarMode = remember(settingsState) { AppBarMode.fromId(prefs.getAppBarMode()) }
     val eyeOsLiquidGlass = false
     val eyeOsTabBarSurface = EyeOsTabBarSurface.NORMAL
     val eyeOsTabBarShape = remember(settingsState) { EyeOsTabBarShape.fromId(prefs.getEyeOsTabBarShape()) }
@@ -579,6 +580,7 @@ fun Rivo4Theme(
         LocalCardCornerRadius provides cornerRadius.dp,
         LocalMaterialThemeStyle provides materialThemeStyle,
         LocalAppLook provides appLook,
+        LocalAppBarMode provides appBarMode,
         LocalEyeOsLiquidGlass provides eyeOsLiquidGlass,
         LocalEyeOsTabBarSurface provides eyeOsTabBarSurface,
         LocalEyeOsTabBarShape provides eyeOsTabBarShape,

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -168,20 +170,32 @@ private fun AppLookLivePreviewCard(
     appLook: AppLook
 ) {
     val isEyeOsLook = appLook == AppLook.FROSTED_EYEOS_GLASS
+    val isMaterialExpressive = appLook == AppLook.MATERIAL_EXPRESSIVE
     val isDark = eyeOsIsDark()
     var previewSelectedTab by remember { mutableIntStateOf(0) }
     var activeDigit by remember { mutableStateOf("2") }
 
-    val backdropBrush = if (isEyeOsLook) {
-        val solidBg = EyeOsColors.canvasColor(isDark)
-        Brush.verticalGradient(colors = listOf(solidBg, solidBg))
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.surfaceContainerLow,
-                MaterialTheme.colorScheme.surfaceContainer
+    val backdropBrush = when {
+        isEyeOsLook -> {
+            val solidBg = EyeOsColors.canvasColor(isDark)
+            Brush.verticalGradient(colors = listOf(solidBg, solidBg))
+        }
+        isMaterialExpressive -> {
+            Brush.verticalGradient(
+                colors = listOf(
+                    MaterialTheme.colorScheme.surface,
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                )
             )
-        )
+        }
+        else -> {
+            Brush.verticalGradient(
+                colors = listOf(
+                    MaterialTheme.colorScheme.surfaceContainerLow,
+                    MaterialTheme.colorScheme.surfaceContainer
+                )
+            )
+        }
     }
 
     val themeAccent = MaterialTheme.colorScheme.primary
@@ -208,76 +222,138 @@ private fun AppLookLivePreviewCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isEyeOsLook) "Recents" else "Material You",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = when {
+                            isEyeOsLook -> "Recents"
+                            isMaterialExpressive -> "Recents"
+                            else -> "Material You"
+                        },
+                        style = if (isMaterialExpressive) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Surface(
                         shape = CircleShape,
-                        color = themeAccent.copy(alpha = 0.14f)
+                        color = if (isMaterialExpressive) MaterialTheme.colorScheme.primaryContainer else themeAccent.copy(alpha = 0.14f)
                     ) {
                         Text(
-                            text = if (isEyeOsLook) "EyeOS UI" else "Default",
+                            text = when {
+                                isEyeOsLook -> "EyeOS UI"
+                                isMaterialExpressive -> "Expressive"
+                                else -> "Default"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = themeAccent,
+                            color = if (isMaterialExpressive) MaterialTheme.colorScheme.onPrimaryContainer else themeAccent,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
 
                 // Mini contact row showcasing user's live PFP shape & rotation
-                val rowMod = if (isEyeOsLook) {
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(EyeOsColors.cardColor(isDark))
-                        .border(0.5.dp, EyeOsColors.dividerColor(isDark), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                }
-                Row(
-                    modifier = rowMod,
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ExpressiveAvatar(
-                        name = "Alex Morgan",
-                        size = 40.dp,
-                        pfpScreen = "contacts"
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Alex Morgan",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Mobile • Preserves PFP shape & motion",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isEyeOsLook) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                val rowMod = when {
+                    isEyeOsLook -> {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(EyeOsColors.cardColor(isDark))
+                            .border(0.5.dp, EyeOsColors.dividerColor(isDark), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
                     }
-                    Icon(
-                        imageVector = Icons.Default.Call,
-                        contentDescription = null,
-                        tint = if (isEyeOsLook) EyeOsColors.CallGreen else themeAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    isMaterialExpressive -> {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    }
+                    else -> {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = rowMod,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ExpressiveAvatar(
+                            name = "Alex Morgan",
+                            size = 40.dp,
+                            pfpScreen = "contacts"
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Alex Morgan",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Mobile • Preserves PFP shape & motion",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isEyeOsLook) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isMaterialExpressive) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Call,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Call,
+                                contentDescription = null,
+                                tint = if (isEyeOsLook) EyeOsColors.CallGreen else themeAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (isMaterialExpressive) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ExpressiveAvatar(
+                                name = "Samira Patel",
+                                size = 34.dp,
+                                pfpScreen = "contacts"
+                            )
+                            Text(
+                                text = "Samira Patel • Stacked tonal card",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
 
-                // Mini dialpad preview row + iOS Call circle
+                // Mini dialpad preview row + Call pill/circle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -285,16 +361,22 @@ private fun AppLookLivePreviewCard(
                 ) {
                     listOf("1" to "", "2" to "ABC", "3" to "DEF").forEach { (digit, letters) ->
                         val isPressed = activeDigit == digit
-                        val keyMod = if (isEyeOsLook) {
-                            Modifier
+                        val keyMod = when {
+                            isEyeOsLook -> Modifier
                                 .size(50.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (isPressed) EyeOsColors.secondaryFillColor(isDark).copy(alpha = 0.72f)
                                     else EyeOsColors.secondaryFillColor(isDark)
                                 )
-                        } else {
-                            Modifier
+                            isMaterialExpressive -> Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isPressed) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                                )
+                            else -> Modifier
                                 .size(50.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(
@@ -311,7 +393,7 @@ private fun AppLookLivePreviewCard(
                                     text = digit,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = if (isMaterialExpressive && isPressed) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                 )
                                 if (letters.isNotEmpty()) {
                                     Text(
@@ -328,7 +410,11 @@ private fun AppLookLivePreviewCard(
 
                     // Call button preview
                     Surface(
-                        shape = if (isEyeOsLook) CircleShape else RoundedCornerShape(16.dp),
+                        shape = when {
+                            isEyeOsLook -> CircleShape
+                            isMaterialExpressive -> RoundedCornerShape(50)
+                            else -> RoundedCornerShape(16.dp)
+                        },
                         color = if (isEyeOsLook) EyeOsColors.CallGreen else themeAccent,
                         modifier = if (isEyeOsLook) Modifier.size(50.dp) else Modifier.size(width = 62.dp, height = 46.dp)
                     ) {
@@ -344,91 +430,155 @@ private fun AppLookLivePreviewCard(
                 }
 
                 // Mini Bottom Tab Bar Preview
-                val barShape = CircleShape
-                val barModifier = if (isEyeOsLook) {
-                    Modifier
-                        .fillMaxWidth(0.92f)
-                        .clip(barShape)
-                        .background(EyeOsColors.barBackgroundColor(isDark))
-                        .border(0.5.dp, EyeOsColors.dividerColor(isDark), barShape)
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                }
-
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (isMaterialExpressive) {
                     Row(
-                        modifier = barModifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val previewTabs = listOf(
-                            Triple(0, if (isEyeOsLook) "Recents" else "Calls", Icons.Default.History),
-                            Triple(1, "Contacts", Icons.Default.Person),
-                            Triple(2, if (isEyeOsLook) "Keypad" else "Dialpad", Icons.Default.Dialpad)
-                        )
-                        previewTabs.forEach { (idx, label, icon) ->
-                            val selected = previewSelectedTab == idx
-                            val capColor = when {
-                                !selected -> Color.Transparent
-                                isEyeOsLook -> themeAccent.copy(alpha = 0.14f)
-                                else -> MaterialTheme.colorScheme.secondaryContainer
-                            }
-                            val fgColor = when {
-                                selected && isEyeOsLook -> themeAccent
-                                isEyeOsLook -> EyeOsColors.MutedGray
-                                selected -> MaterialTheme.colorScheme.onSecondaryContainer
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            if (isEyeOsLook) {
-                                Column(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(capColor)
-                                        .clickable { previewSelectedTab = idx }
-                                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = label,
-                                        tint = fgColor,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = label,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = fgColor,
-                                        maxLines = 1
-                                    )
-                                }
-                            } else {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 6.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(
+                                Triple(0, "Recents", Icons.Default.History),
+                                Triple(1, "Contacts", Icons.Default.Person),
+                                Triple(2, "Messages", Icons.Default.Call)
+                            ).forEach { (idx, label, icon) ->
+                                val selected = previewSelectedTab == idx
                                 Row(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(capColor)
+                                        .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                                         .clickable { previewSelectedTab = idx }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
                                         imageVector = icon,
                                         contentDescription = label,
-                                        tint = fgColor,
-                                        modifier = Modifier.size(15.dp)
+                                        tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = fgColor,
+                                        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
+                                }
+                            }
+                        }
+                        // Detached Expressive Dialpad FAB
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Dialpad,
+                                    contentDescription = "Dialpad",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val barShape = CircleShape
+                    val barModifier = if (isEyeOsLook) {
+                        Modifier
+                            .fillMaxWidth(0.92f)
+                            .clip(barShape)
+                            .background(EyeOsColors.barBackgroundColor(isDark))
+                            .border(0.5.dp, EyeOsColors.dividerColor(isDark), barShape)
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    }
+
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Row(
+                            modifier = barModifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val previewTabs = listOf(
+                                Triple(0, if (isEyeOsLook) "Recents" else "Calls", Icons.Default.History),
+                                Triple(1, "Contacts", Icons.Default.Person),
+                                Triple(2, if (isEyeOsLook) "Keypad" else "Dialpad", Icons.Default.Dialpad)
+                            )
+                            previewTabs.forEach { (idx, label, icon) ->
+                                val selected = previewSelectedTab == idx
+                                val capColor = when {
+                                    !selected -> Color.Transparent
+                                    isEyeOsLook -> themeAccent.copy(alpha = 0.14f)
+                                    else -> MaterialTheme.colorScheme.secondaryContainer
+                                }
+                                val fgColor = when {
+                                    selected && isEyeOsLook -> themeAccent
+                                    isEyeOsLook -> EyeOsColors.MutedGray
+                                    selected -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                if (isEyeOsLook) {
+                                    Column(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(capColor)
+                                            .clickable { previewSelectedTab = idx }
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = label,
+                                            tint = fgColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = label,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = fgColor,
+                                            maxLines = 1
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(capColor)
+                                            .clickable { previewSelectedTab = idx }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = label,
+                                            tint = fgColor,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = fgColor,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -485,7 +635,11 @@ private fun AppLookOptionCard(
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             FeatureIcon(
-                icon = if (isEyeOsLook) Icons.Outlined.AutoAwesome else Icons.Outlined.Palette,
+                icon = when (look) {
+                    AppLook.FROSTED_EYEOS_GLASS -> Icons.Outlined.AutoAwesome
+                    AppLook.MATERIAL_EXPRESSIVE -> Icons.Outlined.Style
+                    else -> Icons.Outlined.Palette
+                },
                 tint = MaterialTheme.colorScheme.primary,
                 size = 46.dp,
                 iconSize = 23.dp

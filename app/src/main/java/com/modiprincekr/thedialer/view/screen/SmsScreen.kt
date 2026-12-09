@@ -396,11 +396,17 @@ fun SmsScreen(
     }
 
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
     val eyeOsPalette = rememberEyeOsGlassPalette()
     val isLandscapeConfig = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val activeSmsListState = listStates.getOrPut(selectedFilter) { LazyListState() }
+    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(activeSmsListState)
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
+    CompositionLocalProvider(
+        com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
+    ) {
     Scaffold(
         topBar = {
             AnimatedContent(
@@ -819,64 +825,70 @@ fun SmsScreen(
                     } else {
                     Column {
                         TopBar(navController = navController, navigator = navigator)
-                        // Quik Header with Settings shortcut
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Messages",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                // Mark all as read
-                                IconButton(onClick = {
-                                    conversations.filter { !it.isRead }.forEach { conv ->
-                                        smsVM.markThreadAsRead(conv.threadId)
+                        // Quik Header with Settings shortcut (hidden duplicate title under ExpressiveCollapsibleHeader)
+                        if (!isMaterialExpressiveLook) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Messages",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    // Mark all as read
+                                    IconButton(onClick = {
+                                        conversations.filter { !it.isRead }.forEach { conv ->
+                                            smsVM.markThreadAsRead(conv.threadId)
+                                        }
+                                    }) {
+                                        Icon(
+                                            Icons.Outlined.DoneAll,
+                                            contentDescription = "Mark all as read",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                }) {
-                                    Icon(
-                                        Icons.Outlined.DoneAll,
-                                        contentDescription = "Mark all as read",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                // 3-dot Menu (Drafts, Scheduled, Archive, Trash, Bin, SMS Settings)
-                                Box {
-                                    IconButton(onClick = { showTopMenu = true }) {
-                                        Box {
-                                            Icon(
-                                                Icons.Default.MoreVert,
-                                                contentDescription = "More options",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            if (hasArchivedUnread) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .size(8.dp)
-                                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                    // 3-dot Menu (Drafts, Scheduled, Archive, Trash, Bin, SMS Settings)
+                                    Box {
+                                        IconButton(onClick = { showTopMenu = true }) {
+                                            Box {
+                                                Icon(
+                                                    Icons.Default.MoreVert,
+                                                    contentDescription = "More options",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
+                                                if (hasArchivedUnread) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .size(8.dp)
+                                                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                                    )
+                                                }
                                             }
                                         }
+                                        SmsHeaderOverflowMenu(includeMarkAllRead = false)
                                     }
-                                    SmsHeaderOverflowMenu(includeMarkAllRead = false)
                                 }
                             }
                         }
 
-                        // Filter Pills: All, Favourites, Contacts, Unknown, OTP
+                        // Filter Pills + compact actions in Material Expressive
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                         LazyRow(
                             state = chipRowState,
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .padding(vertical = 2.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = if (isMaterialExpressiveLook) 8.dp else 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val filterOptions = visibleCategories.map { it.id to it.name }
@@ -921,6 +933,56 @@ fun SmsScreen(
                                     )
                                 )
                             }
+                        }
+                        if (isMaterialExpressiveLook) {
+                            Row(
+                                modifier = Modifier.padding(end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                com.modiprincekr.thedialer.view.components.ExpressiveTonalIconButton(
+                                    onClick = {
+                                        conversations.filter { !it.isRead }.forEach { conv ->
+                                            smsVM.markThreadAsRead(conv.threadId)
+                                        }
+                                    },
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    size = 36.dp
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.DoneAll,
+                                        contentDescription = "Mark all as read",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Box {
+                                    com.modiprincekr.thedialer.view.components.ExpressiveTonalIconButton(
+                                        onClick = { showTopMenu = true },
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        size = 36.dp
+                                    ) {
+                                        Box {
+                                            Icon(
+                                                Icons.Default.MoreVert,
+                                                contentDescription = "More options",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            if (hasArchivedUnread) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(7.dp)
+                                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    SmsHeaderOverflowMenu(includeMarkAllRead = false)
+                                }
+                            }
+                        }
                         }
                     }
                     }
@@ -1306,11 +1368,11 @@ fun SmsScreen(
                         ) { index, item ->
                             val isFirst = index == 0
                             val isLast = index == starredMessages.size - 1
-                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
-                            val topStart = if (isFirst) cornerRadius else 0.dp
-                            val topEnd = if (isFirst) cornerRadius else 0.dp
-                            val bottomStart = if (isLast) cornerRadius else 0.dp
-                            val bottomEnd = if (isLast) cornerRadius else 0.dp
+                            val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
+                            val topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
+                            val topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
+                            val bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
+                            val bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
                             val itemShape = RoundedCornerShape(
                                 topStart = topStart,
                                 topEnd = topEnd,
@@ -1479,6 +1541,7 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
                 } else if (currentFilter == "scheduled") {
@@ -1529,12 +1592,12 @@ fun SmsScreen(
                         ) { index, entry ->
                             val isFirst = index == 0
                             val isLast = index == allScheduled.size - 1
-                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
+                            val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
                             val itemShape = RoundedCornerShape(
-                                topStart = if (isFirst) cornerRadius else 0.dp,
-                                topEnd = if (isFirst) cornerRadius else 0.dp,
-                                bottomStart = if (isLast) cornerRadius else 0.dp,
-                                bottomEnd = if (isLast) cornerRadius else 0.dp
+                                topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp,
+                                topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp,
+                                bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp,
+                                bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
                             )
                             val resolvedContact = remember(entry.address, allContacts) {
                                 allContacts.firstOrNull { c ->
@@ -1682,7 +1745,7 @@ fun SmsScreen(
                                             }
                                         }
                                     }
-                                    if (!isLast) {
+                                    if (!isLast && !isMaterialExpressiveLook) {
                                         HorizontalDivider(
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
@@ -1694,6 +1757,7 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
                 } else {
@@ -1793,11 +1857,11 @@ fun SmsScreen(
                         ) { index, conv ->
                             val isFirst = index == 0
                             val isLast = index == pinnedConvs.size - 1
-                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
-                            val topStart = if (isFirst) cornerRadius else 0.dp
-                            val topEnd = if (isFirst) cornerRadius else 0.dp
-                            val bottomStart = if (isLast) cornerRadius else 0.dp
-                            val bottomEnd = if (isLast) cornerRadius else 0.dp
+                            val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
+                            val topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
+                            val topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
+                            val bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
+                            val bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
                             val itemShape = RoundedCornerShape(
                                 topStart = topStart,
                                 topEnd = topEnd,
@@ -1832,7 +1896,7 @@ fun SmsScreen(
                                             )
                                     ) {
                                         Column {
-                                            if (!isFirst) {
+                                            if (!isFirst && !isMaterialExpressiveLook) {
                                                 HorizontalDivider(
                                                     modifier = Modifier.padding(
                                                         start = if (isEyeOsGlass) 74.dp else 16.dp,
@@ -2070,6 +2134,7 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
 
@@ -2096,12 +2161,12 @@ fun SmsScreen(
                         ) { index, conv ->
                             val isFirst = index == 0
                             val isLast = index == unreadSectionConvs.size - 1
-                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
+                            val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
                             val itemShape = RoundedCornerShape(
-                                topStart = if (isFirst) cornerRadius else 0.dp,
-                                topEnd = if (isFirst) cornerRadius else 0.dp,
-                                bottomStart = if (isLast) cornerRadius else 0.dp,
-                                bottomEnd = if (isLast) cornerRadius else 0.dp
+                                topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp,
+                                topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp,
+                                bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp,
+                                bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
                             )
                             val isSelected = selectedThreadIds.contains(conv.threadId)
                             val isMuted = prefs.isSmsMuted(conv.address)
@@ -2130,7 +2195,7 @@ fun SmsScreen(
                                             )
                                     ) {
                                         Column {
-                                            if (!isFirst) {
+                                            if (!isFirst && !isMaterialExpressiveLook) {
                                                 HorizontalDivider(
                                                     modifier = Modifier.padding(
                                                         start = if (isEyeOsGlass) 74.dp else 16.dp,
@@ -2248,6 +2313,7 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
 
@@ -2276,11 +2342,11 @@ fun SmsScreen(
                         ) { index, conv ->
                             val isFirst = index == 0
                             val isLast = index == convsInGroup.size - 1
-                            val cornerRadius = if (isEyeOsGlass) 16.dp else 28.dp
-                            val topStart = if (isFirst) cornerRadius else 0.dp
-                            val topEnd = if (isFirst) cornerRadius else 0.dp
-                            val bottomStart = if (isLast) cornerRadius else 0.dp
-                            val bottomEnd = if (isLast) cornerRadius else 0.dp
+                            val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
+                            val topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
+                            val topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
+                            val bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
+                            val bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
                             val itemShape = RoundedCornerShape(
                                 topStart = topStart,
                                 topEnd = topEnd,
@@ -2315,7 +2381,7 @@ fun SmsScreen(
                                             )
                                     ) {
                                         Column {
-                                            if (!isFirst) {
+                                            if (!isFirst && !isMaterialExpressiveLook) {
                                                 HorizontalDivider(
                                                     modifier = Modifier.padding(
                                                         start = if (isEyeOsGlass) 74.dp else 16.dp,
@@ -2553,12 +2619,14 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
                 }
             }
             }
         }
+    }
     }
     }
 

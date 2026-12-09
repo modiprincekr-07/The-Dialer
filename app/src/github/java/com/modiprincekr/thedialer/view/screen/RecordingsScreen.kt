@@ -177,6 +177,8 @@ fun RecordingsScreen(
                 )
             }
             else -> {
+                val isMaterialExpressiveLook = com.modiprincekr.thedialer.view.theme.LocalAppLook.current == com.modiprincekr.thedialer.view.theme.AppLook.MATERIAL_EXPRESSIVE
+                val isOneHandedMode = com.modiprincekr.thedialer.view.theme.LocalAppBarMode.current == com.modiprincekr.thedialer.view.theme.AppBarMode.ONE_HANDED
                 Box(modifier = Modifier.fillMaxSize()) {
                     HomeScreen(
                         appVersion = appVersion,
@@ -206,10 +208,13 @@ fun RecordingsScreen(
                             {
                                 SettingsIconButton(
                                     navigator = navigator,
-                                    modifier = Modifier.padding(end = 8.dp)
+                                    containerSizeOverride = if (isMaterialExpressiveLook) 40.dp else null,
+                                    modifier = if (isMaterialExpressiveLook) Modifier else Modifier.padding(end = 8.dp)
                                 )
                             }
                         },
+                        isMaterialExpressive = isMaterialExpressiveLook,
+                        isOneHanded = isOneHandedMode,
                         onOpenContactInfo = onOpenContactInfo
                     )
 

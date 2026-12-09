@@ -88,6 +88,7 @@ import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
+import com.modiprincekr.thedialer.view.theme.AppBarMode
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
@@ -267,6 +268,9 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var motionBlurAnimation by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_MOTION_BLUR_ANIMATION, false)) }
     val liquidGlass = remember(rateReviewToggleSettingsVersion) { prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) }
     val blurEffects = remember(rateReviewToggleSettingsVersion) { prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) }
+    var appBarModeId by remember(rateReviewToggleSettingsVersion) { mutableStateOf(prefs.getAppBarMode()) }
+    val activeAppBarMode = remember(appBarModeId) { AppBarMode.fromId(appBarModeId) }
+    var showAppModeSheet by remember { mutableStateOf(false) }
 
     // App Name preset picker
     var showAppNameDialog by remember { mutableStateOf(false) }
@@ -1763,6 +1767,18 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         }
                                     }
                                 }
+                                Spacer(Modifier.height(12.dp))
+                                RivoExpressiveCard {
+                                    RivoListItem(
+                                        headline = "App Mode",
+                                        supporting = activeAppBarMode.title,
+                                        leadingIcon = Icons.Outlined.ViewAgenda,
+                                        iconContainerColor = ColorIndigo,
+                                        trailingIcon = Icons.Default.ChevronRight,
+                                        modifier = Modifier.settingsSearchHighlight("app_bar_mode", highlightedKey) { highlightedKey = null },
+                                        onClick = { showAppModeSheet = true }
+                                    )
+                                }
                             } else {
                             RivoExpressiveCard {
                                 val statusText = when {
@@ -2172,6 +2188,19 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                         }
                                     }
                                 }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                                RivoListItem(
+                                    headline = "App Mode",
+                                    supporting = activeAppBarMode.title,
+                                    leadingIcon = Icons.Outlined.ViewAgenda,
+                                    iconContainerColor = ColorIndigo,
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("app_bar_mode", highlightedKey) { highlightedKey = null },
+                                    onClick = { showAppModeSheet = true }
+                                )
 
                             }
                             }
@@ -2658,6 +2687,85 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                         triggerRestartPrompt(scope, snackbarHostState, context)
                     }
                 )
+            }
+
+            if (showAppModeSheet) {
+                val appModeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { showAppModeSheet = false },
+                    sheetState = appModeSheetState,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Choose app mode",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Select how the app bar behaves",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+
+                        AppBarMode.entries.forEach { mode ->
+                            val isSelected = activeAppBarMode == mode
+                            Surface(
+                                onClick = {
+                                    appBarModeId = mode.id
+                                    prefs.setAppBarMode(mode.id)
+                                    showAppModeSheet = false
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = mode.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = mode.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = {
+                                            appBarModeId = mode.id
+                                            prefs.setAppBarMode(mode.id)
+                                            showAppModeSheet = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
         }

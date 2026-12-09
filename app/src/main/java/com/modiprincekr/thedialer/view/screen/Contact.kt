@@ -166,8 +166,13 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val contactBackdrop = rememberLayerBackdrop()
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(listState)
 
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
+    CompositionLocalProvider(
+        com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
+    ) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -209,7 +214,7 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
             }
         },
         floatingActionButton = {
-            if (!isEyeOsGlass || isLandscape) {
+            if ((!isEyeOsGlass && !isMaterialExpressiveLook) || isLandscape) {
             val contactsBlurState = rememberElementLiquidBlurState(
                 lgKey = PreferenceManager.KEY_LG_CONTACTS_FAB,
                 blurKey = PreferenceManager.KEY_BLUR_CONTACTS_FAB,
@@ -326,6 +331,7 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
                 isLandscape = isLandscape
             )
         }
+    }
     }
     // Selection bar — screen-root overlay (same style as Recents)
     Box(modifier = Modifier.fillMaxWidth().align(Alignment.TopStart).zIndex(10f)) {

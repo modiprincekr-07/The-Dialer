@@ -134,14 +134,20 @@ object BackupManager {
 
     fun isAppLookKey(key: String): Boolean {
         return key == PreferenceManager.KEY_APP_LOOK ||
+                key == PreferenceManager.KEY_APP_BAR_MODE ||
                 key == PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE ||
                 key == PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE ||
                 key == PreferenceManager.KEY_EYEOS_LIQUID_GLASS
     }
 
     private fun sanitizeAppLookValue(key: String, raw: String): String = when (key) {
-        PreferenceManager.KEY_APP_LOOK ->
-            if (raw == PreferenceManager.APP_LOOK_FROSTED_EYEOS_GLASS) raw else PreferenceManager.APP_LOOK_THE_DIALER
+        PreferenceManager.KEY_APP_LOOK -> when (raw) {
+            PreferenceManager.APP_LOOK_FROSTED_EYEOS_GLASS,
+            PreferenceManager.APP_LOOK_MATERIAL_EXPRESSIVE -> raw
+            else -> PreferenceManager.APP_LOOK_THE_DIALER
+        }
+        PreferenceManager.KEY_APP_BAR_MODE ->
+            if (raw == PreferenceManager.APP_BAR_MODE_COMPACT) raw else PreferenceManager.APP_BAR_MODE_ONE_HANDED
         PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE ->
             if (raw == PreferenceManager.EYEOS_TAB_SURFACE_GLASS) raw else PreferenceManager.EYEOS_TAB_SURFACE_NORMAL
         PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE ->
@@ -1549,6 +1555,12 @@ object BackupManager {
                 ?: PreferenceManager.APP_LOOK_THE_DIALER
             json.put(PreferenceManager.KEY_APP_LOOK, sanitizeAppLookValue(PreferenceManager.KEY_APP_LOOK, v))
             meta.put(PreferenceManager.KEY_APP_LOOK, "string")
+        }
+        if (predicate(PreferenceManager.KEY_APP_BAR_MODE) && !json.has(PreferenceManager.KEY_APP_BAR_MODE)) {
+            val v = prefs.getString(PreferenceManager.KEY_APP_BAR_MODE, PreferenceManager.APP_BAR_MODE_ONE_HANDED)
+                ?: PreferenceManager.APP_BAR_MODE_ONE_HANDED
+            json.put(PreferenceManager.KEY_APP_BAR_MODE, sanitizeAppLookValue(PreferenceManager.KEY_APP_BAR_MODE, v))
+            meta.put(PreferenceManager.KEY_APP_BAR_MODE, "string")
         }
         if (predicate(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE) && !json.has(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE)) {
             val v = prefs.getString(PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE, PreferenceManager.EYEOS_TAB_SURFACE_NORMAL)

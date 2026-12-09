@@ -243,10 +243,16 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
     }
 
     val coroutineScope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(listState)
 
     val pillNav = remember { prefs.getBoolean(PreferenceManager.KEY_PILL_NAV, true) }
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     Box(modifier = Modifier.fillMaxSize()) {
+    CompositionLocalProvider(
+        com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
+    ) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -325,7 +331,6 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
                     )
                 }
             } else {
-                val listState = rememberLazyListState()
                 ScrollHapticsEffect(listState = listState)
                 val listHeaderOffset = if (isLandscape) 1 else 0
                 LaunchedEffect(matchedNote) {
@@ -338,7 +343,7 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 100.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isMaterialExpressiveLook) 4.dp else 10.dp)
                 ) {
                     if (isLandscape && !isSearchResultView) {
                         item(key = "search_bar_pill", contentType = "searchBar") {
@@ -355,7 +360,7 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
                         RivoScrollAnimatedItem {
                             SwipeableItemContainer(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(if (isMaterialExpressiveLook) 18.dp else 20.dp),
                                 enabled = !selectionMode,
                                 leftAction = leftSwipeAction,
                                 rightAction = rightSwipeAction,
@@ -441,6 +446,7 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
             }
         } // end inner Box
     } // end Scaffold
+    } // end CompositionLocalProvider
 
     // Selection bar at screen root level (outside Scaffold — overlays TopAppBar)
     Box(
@@ -614,7 +620,7 @@ fun NoteCard(note: NoteEntry, photoUri: String? = null, isSelected: Boolean = fa
                     }
                 }
             },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) 18.dp else 20.dp),
         color = cardBgColor
     ) {
         Row(

@@ -1540,13 +1540,14 @@ fun SmsChatScreen(
                         }
                     }
                 } else {
+                val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
                 TopAppBar(
                     title = {
                         var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                         Surface(
                             shape = CircleShape,
                             color = topGlassContainerColor,
-                            border = if (useLgTopBar || useBlurTopBar) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            border = if (useLgTopBar || useBlurTopBar || isMaterialExpressiveLook) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                             modifier = Modifier
                                 .onGloballyPositioned { pillCoords = it }
                                 .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)

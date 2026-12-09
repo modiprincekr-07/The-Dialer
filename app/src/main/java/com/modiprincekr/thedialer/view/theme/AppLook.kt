@@ -30,11 +30,22 @@ import androidx.core.graphics.ColorUtils
  */
 enum class AppLook(val id: String, val title: String, val subtitle: String) {
     THE_DIALER("the_dialer", "The-Dialer", "Original expressive Material You interface"),
-    FROSTED_EYEOS_GLASS("frosted_eyeos_glass", "EyeOS UI", "Clean iOS-inspired Right Dialer layout");
+    FROSTED_EYEOS_GLASS("frosted_eyeos_glass", "EyeOS UI", "Clean iOS-inspired Right Dialer layout"),
+    MATERIAL_EXPRESSIVE("material_expressive", "Material Expressive", "DialX-inspired expressive M3 cards, collapsible headers & spring motion");
 
     companion object {
         fun fromId(id: String?): AppLook =
             entries.firstOrNull { it.id == id } ?: THE_DIALER
+    }
+}
+
+enum class AppBarMode(val id: String, val title: String, val subtitle: String) {
+    ONE_HANDED("one_handed", "One-handed", "Collapsible headers for better reachability"),
+    COMPACT("compact", "Compact", "Standard headers, maximised screen content");
+
+    companion object {
+        fun fromId(id: String?): AppBarMode =
+            entries.firstOrNull { it.id == id } ?: ONE_HANDED
     }
 }
 
@@ -59,12 +70,16 @@ enum class EyeOsTabBarShape(val id: String, val label: String) {
 }
 
 val LocalAppLook = compositionLocalOf { AppLook.THE_DIALER }
+val LocalAppBarMode = compositionLocalOf { AppBarMode.ONE_HANDED }
 val LocalEyeOsLiquidGlass = compositionLocalOf { false }
 val LocalEyeOsTabBarSurface = compositionLocalOf { EyeOsTabBarSurface.NORMAL }
 val LocalEyeOsTabBarShape = compositionLocalOf { EyeOsTabBarShape.PILL }
 
 @Composable
 fun isFrostedEyeOsGlass(): Boolean = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+
+@Composable
+fun isMaterialExpressiveLook(): Boolean = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
 
 @Composable
 fun isEyeOsLiquidGlass(): Boolean =

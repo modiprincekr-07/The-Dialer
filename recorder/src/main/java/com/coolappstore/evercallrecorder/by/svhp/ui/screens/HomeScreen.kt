@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -71,6 +72,8 @@ fun HomeScreen(
     everDialerSettingsButton: (@Composable () -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
     onOpenContactInfo: ((com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit)? = null,
+    isMaterialExpressive: Boolean = false,
+    isOneHanded: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val vm: HomeViewModel = viewModel()
@@ -157,6 +160,16 @@ fun HomeScreen(
         rot
     } else 0f
 
+    val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val localDensity = LocalDensity.current
+    val collapseRangePx = remember(localDensity) { with(localDensity) { 80.dp.toPx() }.coerceAtLeast(1f) }
+    val rawCollapseFraction by remember(homeListState, collapseRangePx) {
+        derivedStateOf {
+            if (homeListState.firstVisibleItemIndex > 0) 1f
+            else (homeListState.firstVisibleItemScrollOffset / collapseRangePx).coerceIn(0f, 1f)
+        }
+    }
+
     CompositionLocalProvider(
         com.coolappstore.evercallrecorder.by.svhp.ui.common.LocalRecorderPfpRotationAngle provides pfpRotationAngle,
         com.coolappstore.evercallrecorder.by.svhp.ui.common.LocalRecorderPfpShapeKey provides pfpShapeKey,
@@ -165,6 +178,104 @@ fun HomeScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
+            if (isMaterialExpressive) {
+                val effectiveCollapse by animateFloatAsState(
+                    targetValue = if (!isOneHanded) 1f else rawCollapseFraction,
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
+                    label = "recorderCollapse"
+                )
+                val headerHeight = lerp(144.dp, 64.dp, effectiveCollapse)
+                val expandedAlpha = (1f - effectiveCollapse * 1.75f).coerceIn(0f, 1f)
+                val collapsedAlpha = if (!isOneHanded) 1f else ((effectiveCollapse - 0.42f) / 0.48f).coerceIn(0f, 1f)
+                Surface(
+                    modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = if (!isOneHanded) 0.96f else (effectiveCollapse * 0.96f).coerceIn(0f, 0.96f)),
+                    shadowElevation = 0.dp
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().height(headerHeight).padding(horizontal = 16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(64.dp).align(Alignment.TopStart),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onBackClick != null && !isSelectionMode) {
+                                Surface(
+                                    onClick = onBackClick,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            Text(
+                                text = "Call Recorder",
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .graphicsLayer {
+                                        alpha = collapsedAlpha
+                                        translationY = (1f - collapsedAlpha) * 14f
+                                    }
+                            )
+                            AnimatedVisibility(visible = !isSelectionMode, enter = fadeIn(), exit = fadeOut()) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (!isLandscape && onBackClick == null) {
+                                        if (everDialerSettingsButton != null) {
+                                            everDialerSettingsButton()
+                                        } else {
+                                            Surface(
+                                                onClick = onEverDialerSettingsClick,
+                                                modifier = Modifier.size(40.dp),
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(Icons.Default.Tune, contentDescription = "The Dialer Settings", modifier = Modifier.size(20.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = onSettingsClick,
+                                        modifier = Modifier.size(40.dp),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Outlined.Settings, contentDescription = "Settings", modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (isOneHanded && expandedAlpha > 0.01f) {
+                            Text(
+                                text = "Call Recorder",
+                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = 4.dp, bottom = 14.dp)
+                                    .graphicsLayer {
+                                        alpha = expandedAlpha
+                                        val s = 1f - (effectiveCollapse * 0.22f)
+                                        scaleX = s
+                                        scaleY = s
+                                        translationY = -effectiveCollapse * 36f
+                                    }
+                            )
+                        }
+                    }
+                }
+            } else {
             TopAppBar(
                 title = { Text("Call Recorder", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
@@ -211,8 +322,9 @@ fun HomeScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
             )
+            }
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = if (isMaterialExpressive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background
     ) { innerPadding ->
 
         val grouped: Map<String, List<com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem>> = remember(recordings) {
@@ -220,7 +332,6 @@ fun HomeScreen(
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
             com.coolappstore.evercallrecorder.by.svhp.ui.common.ScrollHapticsEffect(listState = homeListState)
             LazyColumn(
                 state = homeListState,
@@ -270,6 +381,7 @@ fun HomeScreen(
                                     searchQuery = query,
                                     isSelectionMode = isSelectionMode,
                                     selectedUris = selectedUris,
+                                    isMaterialExpressive = isMaterialExpressive,
                                     onFavouriteToggle = { vm.toggleFavourite(it) },
                                     onRecordingClick  = { recording -> onRecordingClick(recording, query) },
                                     onToggleSelect    = { vm.toggleSelection(it.uri) },
@@ -560,9 +672,42 @@ private fun RecordingGroupCard(
     onFavouriteToggle: (com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit,
     onRecordingClick:  (com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit,
     onToggleSelect:    (com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit,
+    isMaterialExpressive: Boolean = false,
     onOpenContactInfo: ((com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    if (isMaterialExpressive) {
+        Column(
+            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            items.forEach { item ->
+                val itemShape = RoundedCornerShape(18.dp)
+                Surface(
+                    shape = itemShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    RecordingRow(
+                        item = item,
+                        searchQuery = searchQuery,
+                        isSelectionMode = isSelectionMode,
+                        isSelected = item.uri in selectedUris,
+                        shape = itemShape,
+                        onFavouriteToggle = { onFavouriteToggle(item) },
+                        onClick = {
+                            if (isSelectionMode) onToggleSelect(item)
+                            else onRecordingClick(item)
+                        },
+                        onEnterSelectionMode = { onToggleSelect(item) },
+                        onOpenContactInfo = onOpenContactInfo
+                    )
+                }
+            }
+        }
+        return
+    }
     Card(
         modifier  = modifier.fillMaxWidth().padding(horizontal = 16.dp),
         shape     = RoundedCornerShape(20.dp),

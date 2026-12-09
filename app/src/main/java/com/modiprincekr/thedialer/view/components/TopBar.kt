@@ -27,8 +27,14 @@ import com.modiprincekr.thedialer.liquidglass.effects.colorControls
 import com.modiprincekr.thedialer.liquidglass.effects.lens
 import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -57,8 +63,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.tr
+import com.modiprincekr.thedialer.view.theme.AppBarMode
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppBarMode
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
@@ -179,6 +187,235 @@ fun SearchBarPill(
     )
 }
 
+val LocalExpressiveCollapseFraction = compositionLocalOf { 0f }
+
+@Composable
+fun rememberExpressiveCollapseFraction(
+    listState: LazyListState,
+    collapseRangeDp: Dp = 80.dp
+): Float {
+    val density = LocalDensity.current
+    val rangePx = remember(density, collapseRangeDp) {
+        with(density) { collapseRangeDp.toPx() }.coerceAtLeast(1f)
+    }
+    val rawFraction by remember(listState, rangePx) {
+        derivedStateOf {
+            when {
+                listState.firstVisibleItemIndex > 0 -> 1f
+                else -> (listState.firstVisibleItemScrollOffset / rangePx).coerceIn(0f, 1f)
+            }
+        }
+    }
+    return rawFraction
+}
+
+@Composable
+fun rememberExpressiveCollapseFraction(
+    gridState: LazyGridState,
+    collapseRangeDp: Dp = 80.dp
+): Float {
+    val density = LocalDensity.current
+    val rangePx = remember(density, collapseRangeDp) {
+        with(density) { collapseRangeDp.toPx() }.coerceAtLeast(1f)
+    }
+    val rawFraction by remember(gridState, rangePx) {
+        derivedStateOf {
+            when {
+                gridState.firstVisibleItemIndex > 0 -> 1f
+                else -> (gridState.firstVisibleItemScrollOffset / rangePx).coerceIn(0f, 1f)
+            }
+        }
+    }
+    return rawFraction
+}
+
+@Composable
+fun rememberExpressiveCollapseFraction(
+    scrollState: ScrollState,
+    collapseRangeDp: Dp = 80.dp
+): Float {
+    val density = LocalDensity.current
+    val rangePx = remember(density, collapseRangeDp) {
+        with(density) { collapseRangeDp.toPx() }.coerceAtLeast(1f)
+    }
+    val rawFraction by remember(scrollState, rangePx) {
+        derivedStateOf {
+            (scrollState.value / rangePx).coerceIn(0f, 1f)
+        }
+    }
+    return rawFraction
+}
+
+@Composable
+fun ExpressiveTonalIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    size: Dp = 40.dp,
+    content: @Composable () -> Unit
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        label = "expressiveBtnScale"
+    )
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            },
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        interactionSource = source
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+@Composable
+fun ExpressiveCollapsibleHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    collapseFraction: Float = LocalExpressiveCollapseFraction.current,
+    appBarMode: AppBarMode = LocalAppBarMode.current,
+    onBackClick: (() -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    titleContent: (@Composable () -> Unit)? = null
+) {
+    val isCompact = appBarMode == AppBarMode.COMPACT
+    val effectiveCollapse by animateFloatAsState(
+        targetValue = if (isCompact) 1f else collapseFraction.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
+        label = "expressiveHeaderCollapse"
+    )
+    val headerHeight = lerp(144.dp, 64.dp, effectiveCollapse)
+    val expandedAlpha = (1f - effectiveCollapse * 1.75f).coerceIn(0f, 1f)
+    val collapsedAlpha = if (isCompact) 1f else ((effectiveCollapse - 0.42f) / 0.48f).coerceIn(0f, 1f)
+    val containerColor = MaterialTheme.colorScheme.surface.copy(
+        alpha = if (isCompact) 0.96f else (effectiveCollapse * 0.96f).coerceIn(0f, 0.96f)
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars),
+        color = containerColor,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(headerHeight)
+                .padding(horizontal = 16.dp)
+        ) {
+            // Compact top bar row (always pinned at top 64.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .align(Alignment.TopStart),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onBackClick != null) {
+                    ExpressiveTonalIconButton(
+                        onClick = onBackClick,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            alpha = collapsedAlpha
+                            translationY = (1f - collapsedAlpha) * 14f
+                        },
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (titleContent != null && title.isBlank()) {
+                        titleContent()
+                    } else {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.3).sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (actions != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        content = actions
+                    )
+                }
+            }
+
+            // Expanded One-handed title in lower reachability zone
+            if (!isCompact && expandedAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomStart)
+                        .padding(start = 4.dp, end = 4.dp, bottom = 14.dp)
+                        .graphicsLayer {
+                            alpha = expandedAlpha
+                            val scale = 1f - (effectiveCollapse * 0.22f)
+                            scaleX = scale
+                            scaleY = scale
+                            translationY = -effectiveCollapse * 36f
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
+                ) {
+                    if (titleContent != null && title.isBlank()) {
+                        titleContent()
+                    } else {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineLarge.copy(
+                                fontSize = 32.sp,
+                                lineHeight = 38.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.6).sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
     val context = LocalContext.current
@@ -212,8 +449,9 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
     val isSettingsRunning = currentRoute.contains("settings", ignoreCase = true) || SettingsClickTracker.isSettingsOpening
     val isSearchRunning = currentRoute.contains("search", ignoreCase = true) || SettingsClickTracker.isSearchOpening
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val eyeOsTitleKey = remember(currentRoute, isEyeOsGlass) {
-        if (!isEyeOsGlass) null
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val eyeOsTitleKey = remember(currentRoute, isEyeOsGlass, isMaterialExpressiveLook) {
+        if (!isEyeOsGlass && !isMaterialExpressiveLook) null
         else when {
             currentRoute.startsWith("recent_screen", ignoreCase = true) -> "Recents"
             currentRoute.startsWith("contact_screen", ignoreCase = true) -> "Contacts"
@@ -221,6 +459,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
             currentRoute.startsWith("groups_screen", ignoreCase = true) -> "Groups"
             currentRoute.startsWith("recordings_screen", ignoreCase = true) -> "Recordings"
             currentRoute.startsWith("notes_screen", ignoreCase = true) -> "Notes"
+            currentRoute.startsWith("sms_screen", ignoreCase = true) -> "Messages"
             else -> null
         }
     }
@@ -232,6 +471,70 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
             SettingsClickTracker.triggerSettingsCloseBounce()
         }
         prevRoute = currentRoute
+    }
+
+    if (isMaterialExpressiveLook && eyeOsTitle != null) {
+        val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
+        ExpressiveCollapsibleHeader(
+            title = eyeOsTitle,
+            modifier = Modifier
+                .zIndex(if (isSettingsRunning) 1000f else 1f)
+                .alpha(alpha),
+            actions = {
+                ExpressiveTonalIconButton(
+                    onClick = {
+                        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                            performAppHaptic(
+                                context,
+                                prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                            )
+                        }
+                        SettingsClickTracker.isSearchOpening = true
+                        navigator.navigate(SearchScreenDestination())
+                    },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = tr("Search"),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (isContactsTab) {
+                    ExpressiveTonalIconButton(
+                        onClick = {
+                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                performAppHaptic(
+                                    context,
+                                    prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                    prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                )
+                            }
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
+                                context.startActivity(intent)
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Contact",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                SettingsIconButton(
+                    navigator = navigator,
+                    isExpanded = isSettingsRunning,
+                    containerSizeOverride = 40.dp
+                )
+            }
+        )
+        return
     }
 
     Surface(
@@ -394,7 +697,8 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
 fun SettingsIconButton(
     navigator: DestinationsNavigator,
     modifier: Modifier = Modifier,
-    isExpanded: Boolean = SettingsClickTracker.isSettingsOpening
+    isExpanded: Boolean = SettingsClickTracker.isSettingsOpening,
+    containerSizeOverride: Dp? = null
 ) {
     val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
@@ -460,8 +764,8 @@ fun SettingsIconButton(
     val iconAnimate = remember(settingsVer) { prefs.getIconShapeAnimate() }
     val iconSizeScale = remember(settingsVer) { prefs.getIconSizeScale() }
     val iconBgShapeScale = remember(settingsVer) { prefs.getIconBgShapeScale() }
-    val safeContainerSize = (50.dp * iconBgShapeScale).coerceIn(40.dp, 56.dp)
-    val safeIconSize = (22.dp * iconSizeScale).coerceIn(16.dp, 28.dp)
+    val safeContainerSize = containerSizeOverride ?: (50.dp * iconBgShapeScale).coerceIn(40.dp, 56.dp)
+    val safeIconSize = if (containerSizeOverride != null) 20.dp else (22.dp * iconSizeScale).coerceIn(16.dp, 28.dp)
     val settingsShapeKey = remember(iconShape) {
         IconShapeRegistry.resolveShapeKey(iconShape, "top_bar_settings")
     }
@@ -802,6 +1106,21 @@ fun SettingsPillTopAppBar(
     actions: @Composable (RowScope.() -> Unit)? = null,
     endActions: @Composable (RowScope.() -> Unit)? = null
 ) {
+    if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) {
+        ExpressiveCollapsibleHeader(
+            title = "",
+            modifier = modifier,
+            onBackClick = onBackClick,
+            actions = if (actions != null || endActions != null) {
+                {
+                    actions?.invoke(this)
+                    endActions?.invoke(this)
+                }
+            } else null,
+            titleContent = title
+        )
+        return
+    }
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
@@ -1025,6 +1344,20 @@ fun SettingsPillTopAppBar(
     actions: @Composable (RowScope.() -> Unit)? = null,
     endActions: @Composable (RowScope.() -> Unit)? = null
 ) {
+    if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) {
+        ExpressiveCollapsibleHeader(
+            title = title,
+            modifier = modifier,
+            onBackClick = onBackClick,
+            actions = if (actions != null || endActions != null) {
+                {
+                    actions?.invoke(this)
+                    endActions?.invoke(this)
+                }
+            } else null
+        )
+        return
+    }
     SettingsPillTopAppBar(
         title = {
             Text(

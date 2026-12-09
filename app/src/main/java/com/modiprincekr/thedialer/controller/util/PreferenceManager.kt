@@ -1011,6 +1011,12 @@ class PreferenceManager(context: Context) {
     fun setAppLook(look: String) =
         setString(KEY_APP_LOOK, look)
 
+    fun getAppBarMode(): String =
+        getString(KEY_APP_BAR_MODE, APP_BAR_MODE_ONE_HANDED) ?: APP_BAR_MODE_ONE_HANDED
+
+    fun setAppBarMode(mode: String) =
+        setString(KEY_APP_BAR_MODE, mode)
+
     fun getEyeOsTabBarSurface(): String =
         getString(KEY_EYEOS_TAB_BAR_SURFACE, EYEOS_TAB_SURFACE_NORMAL) ?: EYEOS_TAB_SURFACE_NORMAL
 
@@ -2056,6 +2062,11 @@ class PreferenceManager(context: Context) {
         const val KEY_APP_LOOK                 = "app_look"
         const val APP_LOOK_THE_DIALER          = "the_dialer"
         const val APP_LOOK_FROSTED_EYEOS_GLASS = "frosted_eyeos_glass"
+        const val APP_LOOK_MATERIAL_EXPRESSIVE = "material_expressive"
+
+        const val KEY_APP_BAR_MODE             = "app_bar_mode"
+        const val APP_BAR_MODE_ONE_HANDED      = "one_handed"
+        const val APP_BAR_MODE_COMPACT         = "compact"
 
         const val KEY_EYEOS_TAB_BAR_SURFACE    = "eyeos_tab_bar_surface"
         const val EYEOS_TAB_SURFACE_GLASS      = "glass"
