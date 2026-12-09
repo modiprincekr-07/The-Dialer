@@ -27,8 +27,16 @@ data class ReleaseInfo(
     val publishedAt: String? = null
 )
 
-private fun parseReleaseJson(json: JSONObject): ReleaseInfo {
-    val tag = json.optString("tag_name", "")
+sealed class LatestReleaseResult {
+    data class Available(val release: ReleaseInfo) : LatestReleaseResult()
+    object NoReleases : LatestReleaseResult()
+    object Error : LatestReleaseResult()
+}
+
+private fun parseReleaseJson(json: JSONObject): ReleaseInfo? {
+    if (json.optBoolean("draft", false)) return null
+    val tag = json.optString("tag_name", "").trimStart('v', 'V').trim()
+    if (tag.isBlank()) return null
     val assets = json.optJSONArray("assets")
     var apkUrl: String? = null
     if (assets != null) {
@@ -43,27 +51,44 @@ private fun parseReleaseJson(json: JSONObject): ReleaseInfo {
     val notes = json.optString("body", "").trim().ifBlank { null }
     val publishedAt = json.optString("published_at", "").ifBlank { null }
     return ReleaseInfo(
-        tagName = tag.trimStart('v', 'V'),
+        tagName = tag,
         apkUrl = apkUrl,
         releaseNotes = notes,
         publishedAt = publishedAt
     )
 }
 
-suspend fun fetchLatestRelease(apiUrl: String): ReleaseInfo? = withContext(Dispatchers.IO) {
+suspend fun fetchLatestReleaseResult(apiUrl: String): LatestReleaseResult = withContext(Dispatchers.IO) {
+    var connection: HttpURLConnection? = null
     try {
-        val connection = URL(apiUrl).openConnection() as HttpURLConnection
-        connection.apply {
+        connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "The-Dialer")
             connectTimeout = 10_000
             readTimeout = 10_000
         }
-        if (connection.responseCode != 200) return@withContext null
-        val body = connection.inputStream.bufferedReader().readText()
-        parseReleaseJson(JSONObject(body))
-    } catch (_: Exception) { null }
+        when (connection.responseCode) {
+            200 -> {
+                val body = connection.inputStream.bufferedReader().readText()
+                val release = parseReleaseJson(JSONObject(body))
+                if (release != null) LatestReleaseResult.Available(release) else LatestReleaseResult.NoReleases
+            }
+            404 -> LatestReleaseResult.NoReleases
+            else -> LatestReleaseResult.Error
+        }
+    } catch (_: Exception) {
+        LatestReleaseResult.Error
+    } finally {
+        connection?.disconnect()
+    }
 }
+
+suspend fun fetchLatestRelease(apiUrl: String): ReleaseInfo? =
+    when (val result = fetchLatestReleaseResult(apiUrl)) {
+        is LatestReleaseResult.Available -> result.release
+        LatestReleaseResult.NoReleases, LatestReleaseResult.Error -> null
+    }
 
 /**
  * Fetches the release whose tag matches [version] (with or without a leading "v")
@@ -71,30 +96,43 @@ suspend fun fetchLatestRelease(apiUrl: String): ReleaseInfo? = withContext(Dispa
  * currently-installed version, so the user can compare it against the latest.
  */
 suspend fun fetchReleaseForVersion(apiListUrl: String, version: String): ReleaseInfo? = withContext(Dispatchers.IO) {
+    var connection: HttpURLConnection? = null
     try {
-        val connection = URL(apiListUrl).openConnection() as HttpURLConnection
-        connection.apply {
+        connection = (URL(apiListUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "The-Dialer")
             connectTimeout = 10_000
             readTimeout = 10_000
         }
         if (connection.responseCode != 200) return@withContext null
         val body = connection.inputStream.bufferedReader().readText()
         val array = org.json.JSONArray(body)
-        val target = version.trimStart('v', 'V')
+        val target = version.trimStart('v', 'V').trim()
+        if (target.isBlank()) return@withContext null
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
-            val tag = obj.optString("tag_name", "").trimStart('v', 'V')
+            val tag = obj.optString("tag_name", "").trimStart('v', 'V').trim()
             if (tag == target) return@withContext parseReleaseJson(obj)
         }
         null
-    } catch (_: Exception) { null }
+    } catch (_: Exception) {
+        null
+    } finally {
+        connection?.disconnect()
+    }
 }
 
 fun isNewerVersion(latest: String, current: String): Boolean {
-    fun parts(v: String) = v.split(".").mapNotNull { it.toIntOrNull() }
-    val l = parts(latest); val c = parts(current)
+    val cleanLatest = latest.trimStart('v', 'V').trim()
+    if (cleanLatest.isBlank()) return false
+    fun parts(v: String) = v.trimStart('v', 'V')
+        .trim()
+        .substringBefore('-')
+        .split(".")
+        .mapNotNull { it.toIntOrNull() }
+    val l = parts(cleanLatest); val c = parts(current)
+    if (l.isEmpty()) return false
     val len = maxOf(l.size, c.size)
     for (i in 0 until len) {
         val lp = l.getOrElse(i) { 0 }; val cp = c.getOrElse(i) { 0 }
@@ -103,7 +141,7 @@ fun isNewerVersion(latest: String, current: String): Boolean {
     return false
 }
 
-private const val APK_FILE_NAME = "EverDialer_update.apk"
+private const val APK_FILE_NAME = "TheDialer_update.apk"
 
 /** Public Downloads folder — visible in Files/Downloads app. */
 fun getApkDestinationFile(): File =

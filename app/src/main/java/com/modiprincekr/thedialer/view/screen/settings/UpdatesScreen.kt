@@ -69,10 +69,11 @@ import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.APP_VERSION
 import com.modiprincekr.thedialer.GITHUB_API_RELEASES
 import com.modiprincekr.thedialer.GITHUB_API_RELEASES_LIST
+import com.modiprincekr.thedialer.controller.util.LatestReleaseResult
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.ReleaseInfo
 import com.modiprincekr.thedialer.controller.util.enqueueApkDownload
-import com.modiprincekr.thedialer.controller.util.fetchLatestRelease
+import com.modiprincekr.thedialer.controller.util.fetchLatestReleaseResult
 import com.modiprincekr.thedialer.controller.util.fetchReleaseForVersion
 import com.modiprincekr.thedialer.controller.util.getApkDestinationFile
 import com.modiprincekr.thedialer.controller.util.installApkAndScheduleDelete
@@ -165,11 +166,13 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
         triggerHaptic()
         scope.launch {
             checkState = CheckState.Checking
-            val release = fetchLatestRelease(GITHUB_API_RELEASES)
-            checkState = when {
-                release == null -> CheckState.Failed
-                isNewerVersion(release.tagName, APP_VERSION) -> CheckState.Done(release, true)
-                else -> CheckState.Done(release, false)
+            checkState = when (val result = fetchLatestReleaseResult(GITHUB_API_RELEASES)) {
+                is LatestReleaseResult.Available -> {
+                    val release = result.release
+                    CheckState.Done(release, isNewerVersion(release.tagName, APP_VERSION))
+                }
+                LatestReleaseResult.NoReleases -> CheckState.Done(latest = null, isNewer = false)
+                LatestReleaseResult.Error -> CheckState.Failed
             }
         }
     }
@@ -599,7 +602,7 @@ private fun ExpressiveUpdateHeroCard(checkState: CheckState) {
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "EVER DIALER",
+                    text = "THE DIALER",
                     style = MaterialTheme.typography.labelSmall,
                     color = tagColor,
                     fontWeight = FontWeight.Bold,

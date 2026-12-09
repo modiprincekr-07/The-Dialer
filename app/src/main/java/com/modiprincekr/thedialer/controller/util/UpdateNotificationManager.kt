@@ -127,7 +127,7 @@ object UpdateNotificationManager {
                 "App Updates",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Notifications for new Ever Dialer versions and updates"
+                description = "Notifications for new The Dialer versions and updates"
                 setShowBadge(true)
             }
             nm.createNotificationChannel(channel)
