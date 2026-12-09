@@ -1,6 +1,8 @@
 package com.modiprincekr.thedialer.view.screen
 
 import android.content.Intent
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.TabTransitionStyle
 import android.net.Uri
 import androidx.activity.compose.BackHandler

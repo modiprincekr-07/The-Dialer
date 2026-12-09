@@ -3418,7 +3418,7 @@ fun DialPadContent(
                                             val sideCircleSize = minOf(keyWidth, callH)
                                             val expressiveCallPillW = if (isMaterialExpressiveLook && !isGridButtons && !isCustomButtons) {
                                                 maxOf(sideCircleSize * 1.65f, 118.dp)
-                                                    .coerceAtMost((availableRowWidth - sideCircleSize * 2 - effectiveKeySpacingH * 2).coerceAtLeast(sideCircleSize))
+                                                    .coerceAtMost((availableRowWidth.dp - sideCircleSize * 2 - effectiveKeySpacingH * 2).coerceAtLeast(sideCircleSize))
                                             } else null
                                             Row(
                                                 modifier = Modifier
