@@ -322,6 +322,7 @@ val settingsRoutes = setOf(
     "phone_app_icon_name_screen",
     "sms_app_icon_name_screen",
     "contacts_app_icon_name_screen",
+    "onboarding_guide_screen",
     "custom_font_screen",
     "dialpad_settings_screen",
     "dialpad_customisation_screen",

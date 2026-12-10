@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBars
@@ -76,7 +77,7 @@ import com.modiprincekr.thedialer.controller.util.getApkDestinationFile
 import com.modiprincekr.thedialer.controller.util.installApkAndScheduleDelete
 import com.modiprincekr.thedialer.controller.util.isNewerVersion
 import com.modiprincekr.thedialer.view.screen.CallActivity
-import com.modiprincekr.thedialer.view.components.Android14WelcomeDialog
+import com.modiprincekr.thedialer.view.screen.OnboardingSetupScreen
 import com.modiprincekr.thedialer.view.components.TelegramJoinDialog
 import com.modiprincekr.thedialer.view.components.FullScreenIntentDialog
 import com.modiprincekr.thedialer.view.components.BottomBar
@@ -232,10 +233,14 @@ class MainActivity : FragmentActivity() {
         val isFirstLaunch = !prefs.getBoolean(PreferenceManager.KEY_FIRST_LAUNCH_DONE, false)
         val needsWelcome = !DefaultDialerManager.isDefaultDialer(this) && (isFirstLaunch || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 
-        if (!hasBasicPermissions) {
-            requestRequiredPermissions()
-        } else if (!DefaultDialerManager.isDefaultDialer(this) && !needsWelcome) {
-            requestDefaultDialer()
+        val hasCompletedSetup = prefs.hasCompletedSetup()
+
+        if (hasCompletedSetup) {
+            if (!hasBasicPermissions) {
+                requestRequiredPermissions()
+            } else if (!DefaultDialerManager.isDefaultDialer(this) && !needsWelcome) {
+                requestDefaultDialer()
+            }
         }
 
         // Auto refresh system wallpaper if enabled
@@ -341,51 +346,20 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                val isFirstLaunch = remember {
-                    !prefs.getBoolean(PreferenceManager.KEY_FIRST_LAUNCH_DONE, false)
-                }
-                val needsWelcomeDialog = remember {
-                    !DefaultDialerManager.isDefaultDialer(this@MainActivity) &&
-                    (isFirstLaunch || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-                }
-
-                // ── First Launch / Android 14 Welcome Dialog ─────────────────
-                var showWelcomeDialog by remember { mutableStateOf(false) }
+                // ── First Launch 7-Page Onboarding & Setup ─────────────────
+                var showOnboarding by remember { mutableStateOf(!prefs.hasCompletedSetup()) }
                 var showTelegramDialog by remember { mutableStateOf(false) }
                 var showFullScreenIntentDialog by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) {
-                    if (needsWelcomeDialog) {
-                        kotlinx.coroutines.delay(400)
-                        showWelcomeDialog = true
-                    } else if (!prefs.getBoolean(PreferenceManager.KEY_TELEGRAM_SHOWN, false)) {
-                        // Welcome already done but Telegram dialog not yet shown — show it
-                        kotlinx.coroutines.delay(800)
-                        showTelegramDialog = true
-                    } else if (needsFullScreenIntentPermission()) {
-                        kotlinx.coroutines.delay(800)
-                        showFullScreenIntentDialog = true
-                    }
-                }
-
-                if (showWelcomeDialog) {
-                    Android14WelcomeDialog(
-                        onAppInfo = {
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", packageName, null)
-                            }
-                            startActivity(intent)
-                        },
-                        onContinue = {
-                            prefs.setBoolean(PreferenceManager.KEY_FIRST_LAUNCH_DONE, true)
-                            showWelcomeDialog = false
-                            requestDefaultDialer()
-                            if (!prefs.getBoolean(PreferenceManager.KEY_TELEGRAM_SHOWN, false)) {
-                                showTelegramDialog = true
-                            } else if (needsFullScreenIntentPermission()) {
-                                showFullScreenIntentDialog = true
-                            }
+                    if (!showOnboarding) {
+                        if (!prefs.getBoolean(PreferenceManager.KEY_TELEGRAM_SHOWN, false)) {
+                            kotlinx.coroutines.delay(800)
+                            showTelegramDialog = true
+                        } else if (needsFullScreenIntentPermission()) {
+                            kotlinx.coroutines.delay(800)
+                            showFullScreenIntentDialog = true
                         }
-                    )
+                    }
                 }
 
                 // On subsequent launches, requestDefaultDialer is called in onCreate
@@ -550,7 +524,7 @@ class MainActivity : FragmentActivity() {
                 val hasOngoingCall = isCallActive && callSession?.state != android.telecom.Call.STATE_RINGING
 
                 // ── Donate Popup Dialog (shows on update or 4th launch; if in call, waits until call ends) ──
-                if (showDonateDialog && !isCallActive && !showWelcomeDialog && !showTelegramDialog && !showFullScreenIntentDialog) {
+                if (showDonateDialog && !isCallActive && !showOnboarding && !showTelegramDialog && !showFullScreenIntentDialog) {
                     com.modiprincekr.thedialer.view.components.DonateDialog(
                         onDonate = {
                             prefs.setBoolean(PreferenceManager.KEY_DONATE_POPUP_SHOWN_INSTALL, true)
@@ -1063,6 +1037,30 @@ class MainActivity : FragmentActivity() {
                                 }
                             )
                         }
+                    }
+
+                    AnimatedVisibility(
+                        visible = showOnboarding,
+                        enter = fadeIn(tween(260)),
+                        exit = fadeOut(tween(340)),
+                        modifier = Modifier.fillMaxSize().zIndex(50f)
+                    ) {
+                        OnboardingSetupScreen(
+                            isReplay = false,
+                            onComplete = {
+                                prefs.setCompletedSetup(true)
+                                showOnboarding = false
+                                try {
+                                    GlobalContext.get().getOrNull<com.modiprincekr.thedialer.controller.ContactsViewModel>()?.fetchContacts()
+                                    callLogViewModel.refreshLogs()
+                                } catch (_: Throwable) {}
+                                if (!prefs.getBoolean(PreferenceManager.KEY_TELEGRAM_SHOWN, false)) {
+                                    showTelegramDialog = true
+                                } else if (needsFullScreenIntentPermission()) {
+                                    showFullScreenIntentDialog = true
+                                }
+                            }
+                        )
                     }
                 } // end outer Box
                 } // end LiquidRippleContainer

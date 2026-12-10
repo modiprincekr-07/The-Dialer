@@ -139,6 +139,14 @@ object AppFeatures {
 
     fun syncCallRecordingComponentGuard(context: Context) {}
 
+    fun isCallRecordingEnabled(context: Context): Boolean = false
+    fun setCallRecordingEnabled(context: Context, enabled: Boolean) {}
+    fun isShizukuInstalled(context: Context): Boolean = false
+    fun isShizukuRunning(): Boolean = false
+    fun hasShizukuPermission(context: Context): Boolean = false
+    fun requestShizukuPermission(context: Context): Boolean = false
+    fun openShizukuApp(context: Context): Boolean = false
+
     fun isRecordingNotificationsEnabled(context: Context): Boolean = false
     fun setRecordingNotificationsEnabled(context: Context, enabled: Boolean) {}
     fun isPostRecordingNotificationEnabled(context: Context): Boolean = false

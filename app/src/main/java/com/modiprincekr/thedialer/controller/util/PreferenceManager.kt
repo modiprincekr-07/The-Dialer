@@ -292,6 +292,9 @@ class PreferenceManager(context: Context) {
         setBoolean(KEY_AUTH_AUTO_ENTER, enabled)
     }
 
+    fun hasCompletedSetup(): Boolean = getBoolean(KEY_FIRST_LAUNCH_DONE, false)
+    fun setCompletedSetup(completed: Boolean) = setBoolean(KEY_FIRST_LAUNCH_DONE, completed)
+
     fun isLockOutgoingCalls(): Boolean = getBoolean(KEY_BIOMETRICS_OUTGOING_CALL_LOCK, false)
     fun setLockOutgoingCalls(enable: Boolean) = setBoolean(KEY_BIOMETRICS_OUTGOING_CALL_LOCK, enable)
 

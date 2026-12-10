@@ -52,11 +52,11 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Ripple Animation Overhaul:** 1.0x–5.0x speed range, instant live reactivity & 9 isolated triggers")
-            appendLine("- **Directional Scroll Flip:** HWUI-safe 3D tilt & fade entrance across Recents, Contacts, SMS & Settings")
-            appendLine("- **SMS Chat Liquid Glass:** Unified shader glass pills matching Bottom Bar & Dialpad FAB + SIM badges")
-            appendLine("- **WhatsApp Call Bubble:** True 56.dp circular bubble with Playback+Mic Video recording & instant permission sync")
-            appendLine("- **Expressive Personalization:** 7 Icon Shapes + sizing, dedicated 32-shape PFP Gallery, Hardware Button call shortcuts & Auto-Enter Auth")
+            appendLine("- **The Dialer v15.1 Onboarding & Setup:** New 7-page full-screen aesthetic onboarding & setup flow with fluid gradient motion")
+            appendLine("- **Tactile Setup Controls:** Blockit-inspired Pull-the-Lever ratchet & Slide-to-Start spring pill with haptic detents")
+            appendLine("- **Streamlined Permissions & Roles:** Dedicated runtime permissions, optional Default SMS role, Call Recording & Shizuku setup, and Android 14+ Restricted Settings guide")
+            appendLine("- **Contacts & View Contact Polish:** Niagara-inspired Snakey alphabet scrubber, unified App Icon & Name section, and compact View Contact layout")
+            appendLine("- **Expressive Personalization & Glass:** 7 Icon Shapes + sizing, 32-shape PFP Gallery, Liquid Glass & Blur effects, and Hardware Button shortcuts")
         }.trim()
     }
 }

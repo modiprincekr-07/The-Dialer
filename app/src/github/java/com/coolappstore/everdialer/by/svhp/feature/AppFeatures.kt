@@ -204,6 +204,49 @@ object AppFeatures {
         } catch (_: Throwable) {}
     }
 
+    fun isCallRecordingEnabled(context: Context): Boolean =
+        runCatching { AppPreferences(context).isCallRecordingEnabled() }.getOrDefault(false)
+
+    fun setCallRecordingEnabled(context: Context, enabled: Boolean) {
+        runCatching {
+            val appPrefs = AppPreferences(context)
+            if (enabled) {
+                appPrefs.setDisclaimerAccepted(true)
+            }
+            appPrefs.setCallRecordingEnabled(enabled)
+        }
+    }
+
+    fun isShizukuInstalled(context: Context): Boolean =
+        runCatching { ShizukuConnectionManager.getPackageName(context) != null }.getOrDefault(false)
+
+    fun isShizukuRunning(): Boolean =
+        runCatching { ShizukuConnectionManager.isAvailable() }.getOrDefault(false)
+
+    fun hasShizukuPermission(context: Context): Boolean =
+        runCatching { ShizukuConnectionManager.hasPermission(context) }.getOrDefault(false)
+
+    fun requestShizukuPermission(context: Context): Boolean {
+        if (!isShizukuRunning()) return false
+        return runCatching {
+            if (!ShizukuConnectionManager.hasPermission(context)) {
+                ShizukuConnectionManager.requestPermission()
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openShizukuApp(context: Context): Boolean {
+        val pkg = runCatching { ShizukuConnectionManager.getPackageName(context) }.getOrNull() ?: return false
+        return runCatching {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } ?: return false
+            context.startActivity(launchIntent)
+            true
+        }.getOrDefault(false)
+    }
+
     // Recorder notifications preferences
     fun isRecordingNotificationsEnabled(context: Context): Boolean = AppPreferences(context).isRecordingNotificationsEnabled()
     fun setRecordingNotificationsEnabled(context: Context, enabled: Boolean) = AppPreferences(context).setRecordingNotificationsEnabled(enabled)

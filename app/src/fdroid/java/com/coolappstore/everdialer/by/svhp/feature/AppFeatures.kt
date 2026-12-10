@@ -140,6 +140,49 @@ object AppFeatures {
 
     fun syncCallRecordingComponentGuard(context: Context) {}
 
+    fun isCallRecordingEnabled(context: Context): Boolean = false
+    fun setCallRecordingEnabled(context: Context, enabled: Boolean) {}
+
+    fun isShizukuInstalled(context: Context): Boolean =
+        runCatching {
+            context.packageManager.getPermissionInfo(rikka.shizuku.ShizukuProvider.PERMISSION, 0) != null
+        }.getOrDefault(false)
+
+    fun isShizukuRunning(): Boolean =
+        runCatching { rikka.shizuku.Shizuku.pingBinder() }.getOrDefault(false)
+
+    fun hasShizukuPermission(context: Context): Boolean =
+        runCatching {
+            if (isShizukuRunning()) {
+                rikka.shizuku.Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
+            } else {
+                context.checkSelfPermission(rikka.shizuku.ShizukuProvider.PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+        }.getOrDefault(false)
+
+    fun requestShizukuPermission(context: Context): Boolean {
+        if (!isShizukuRunning()) return false
+        return runCatching {
+            if (!hasShizukuPermission(context)) {
+                rikka.shizuku.Shizuku.requestPermission(204846)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openShizukuApp(context: Context): Boolean {
+        val pkg = runCatching {
+            context.packageManager.getPermissionInfo(rikka.shizuku.ShizukuProvider.PERMISSION, 0)?.packageName
+        }.getOrNull() ?: return false
+        return runCatching {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } ?: return false
+            context.startActivity(launchIntent)
+            true
+        }.getOrDefault(false)
+    }
+
     fun isRecordingNotificationsEnabled(context: Context): Boolean = false
     fun setRecordingNotificationsEnabled(context: Context, enabled: Boolean) {}
     fun isPostRecordingNotificationEnabled(context: Context): Boolean = false

@@ -89,6 +89,7 @@ import com.modiprincekr.thedialer.view.components.SettingsSearchEntryPoint
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.generated.destinations.OnboardingGuideScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -393,6 +394,18 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 )
                             }
                         }
+                    }
+
+                    RivoExpressiveCard {
+                        RivoListItem(
+                            headline = "Welcome & Setup Guide",
+                            supporting = "Replay the 7-page onboarding, permissions & Shizuku setup",
+                            leadingIcon = Icons.Outlined.VerifiedUser,
+                            iconContainerColor = ColorBlue,
+                            trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                            modifier = Modifier.settingsSearchHighlight("welcome_setup_guide", highlightedKey) { highlightedKey = null },
+                            onClick = { navigator.navigate(OnboardingGuideScreenDestination) }
+                        )
                     }
 
                     RivoExpressiveCard {
