@@ -236,6 +236,16 @@ object AppFeatures {
         }.getOrDefault(false)
     }
 
+    fun observeShizukuPermissionResult(onResult: (Boolean) -> Unit): () -> Unit {
+        val listener = rikka.shizuku.Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+            onResult(grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        }
+        runCatching { rikka.shizuku.Shizuku.addRequestPermissionResultListener(listener) }
+        return {
+            runCatching { rikka.shizuku.Shizuku.removeRequestPermissionResultListener(listener) }
+        }
+    }
+
     fun openShizukuApp(context: Context): Boolean {
         val pkg = runCatching { ShizukuConnectionManager.getPackageName(context) }.getOrNull() ?: return false
         return runCatching {

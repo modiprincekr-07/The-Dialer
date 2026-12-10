@@ -154,6 +154,8 @@ object AppFeatures {
 
     fun requestShizukuPermission(context: Context): Boolean = false
 
+    fun observeShizukuPermissionResult(onResult: (Boolean) -> Unit): () -> Unit = {}
+
     fun openShizukuApp(context: Context): Boolean {
         val pkg = runCatching {
             context.packageManager.getPermissionInfo("moe.shizuku.manager.permission.API_V23", 0)?.packageName

@@ -145,6 +145,7 @@ object AppFeatures {
     fun isShizukuRunning(): Boolean = false
     fun hasShizukuPermission(context: Context): Boolean = false
     fun requestShizukuPermission(context: Context): Boolean = false
+    fun observeShizukuPermissionResult(onResult: (Boolean) -> Unit): () -> Unit = {}
     fun openShizukuApp(context: Context): Boolean = false
 
     fun isRecordingNotificationsEnabled(context: Context): Boolean = false

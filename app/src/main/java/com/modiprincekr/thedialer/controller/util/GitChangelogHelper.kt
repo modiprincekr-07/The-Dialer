@@ -52,11 +52,10 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Interactive Expressive Gear Onboarding:** Minimal Material You background gear across all 7 startup pages synced live with lever & slider motion")
-            appendLine("- **Fixed Tactile Pull-Lever Mechanics:** Standardized larger 68dp × 232dp lever with crisp ratchet haptic ticks & reliable page progression")
-            appendLine("- **Single Default Launcher Icon:** Fresh installs keep only The Dialer icon in your app drawer, with an in-onboarding \"Add SMS icon to app drawer\" toggle on Page 5")
-            appendLine("- **Fake Call FAB Clearance Fix:** Elevated the expandable Fake Call FAB cleanly above the floating bottom navigation bar")
-            appendLine("- **Previous v15.1 Highlights:** 7-page aesthetic setup flow, DialX/Blockit controls, Snakey alphabet scrubber & compact View Contact")
+            appendLine("- **Blockit-Inspired Ultra-Minimal Onboarding:** Architectural flat canvas, 1.5dp hairline expressive gear & hairline-separated setup rows")
+            appendLine("- **True Hardware Mechanical Haptics:** Hardware-level CLOCK_TICK, CONFIRM & KEYBOARD_TAP haptics paired with Vibrator VibrationEffect ratchets")
+            appendLine("- **Reordered Android 14+ & Shizuku Flow:** Restricted Settings guide placed before Default Apps plus live Shizuku permission authorization listener")
+            appendLine("- **Previous v15.2 Highlights:** Interactive background gear sync, fixed pull-lever mechanics, single default launcher icon & Fake Call FAB clearance")
         }.trim()
     }
 }
