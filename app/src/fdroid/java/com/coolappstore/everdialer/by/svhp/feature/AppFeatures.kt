@@ -145,34 +145,18 @@ object AppFeatures {
 
     fun isShizukuInstalled(context: Context): Boolean =
         runCatching {
-            context.packageManager.getPermissionInfo(rikka.shizuku.ShizukuProvider.PERMISSION, 0) != null
+            context.packageManager.getPermissionInfo("moe.shizuku.manager.permission.API_V23", 0) != null
         }.getOrDefault(false)
 
-    fun isShizukuRunning(): Boolean =
-        runCatching { rikka.shizuku.Shizuku.pingBinder() }.getOrDefault(false)
+    fun isShizukuRunning(): Boolean = false
 
-    fun hasShizukuPermission(context: Context): Boolean =
-        runCatching {
-            if (isShizukuRunning()) {
-                rikka.shizuku.Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
-            } else {
-                context.checkSelfPermission(rikka.shizuku.ShizukuProvider.PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            }
-        }.getOrDefault(false)
+    fun hasShizukuPermission(context: Context): Boolean = false
 
-    fun requestShizukuPermission(context: Context): Boolean {
-        if (!isShizukuRunning()) return false
-        return runCatching {
-            if (!hasShizukuPermission(context)) {
-                rikka.shizuku.Shizuku.requestPermission(204846)
-            }
-            true
-        }.getOrDefault(false)
-    }
+    fun requestShizukuPermission(context: Context): Boolean = false
 
     fun openShizukuApp(context: Context): Boolean {
         val pkg = runCatching {
-            context.packageManager.getPermissionInfo(rikka.shizuku.ShizukuProvider.PERMISSION, 0)?.packageName
+            context.packageManager.getPermissionInfo("moe.shizuku.manager.permission.API_V23", 0)?.packageName
         }.getOrNull() ?: return false
         return runCatching {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
