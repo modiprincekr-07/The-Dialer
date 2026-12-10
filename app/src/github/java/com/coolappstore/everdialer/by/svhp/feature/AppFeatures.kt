@@ -237,12 +237,29 @@ object AppFeatures {
     }
 
     fun observeShizukuPermissionResult(onResult: (Boolean) -> Unit): () -> Unit {
-        val listener = rikka.shizuku.Shizuku.OnRequestPermissionResultListener { _, grantResult ->
-            onResult(grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED)
-        }
-        runCatching { rikka.shizuku.Shizuku.addRequestPermissionResultListener(listener) }
+        val holder = runCatching {
+            val shizukuCls = Class.forName("rikka.shizuku.Shizuku")
+            val listenerCls = Class.forName("rikka.shizuku.Shizuku\$OnRequestPermissionResultListener")
+            val proxy = java.lang.reflect.Proxy.newProxyInstance(
+                listenerCls.classLoader,
+                arrayOf(listenerCls)
+            ) { _, method, args ->
+                if (method.name == "onRequestPermissionResult" && args != null && args.size >= 2) {
+                    val grantResult = args[1] as? Int ?: -1
+                    onResult(grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                }
+                null
+            }
+            shizukuCls.getMethod("addRequestPermissionResultListener", listenerCls).invoke(null, proxy)
+            Triple(shizukuCls, listenerCls, proxy)
+        }.getOrNull()
         return {
-            runCatching { rikka.shizuku.Shizuku.removeRequestPermissionResultListener(listener) }
+            if (holder != null) {
+                runCatching {
+                    holder.first.getMethod("removeRequestPermissionResultListener", holder.second)
+                        .invoke(null, holder.third)
+                }
+            }
         }
     }
 
