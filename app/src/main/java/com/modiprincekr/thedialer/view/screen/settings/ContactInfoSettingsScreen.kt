@@ -1,11 +1,6 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -16,10 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.FilterNone
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Panorama
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.*
@@ -58,12 +50,10 @@ import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.generated.destinations.ContactsAppIconScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
 private val ColorPurple = Color(0xFF9C27B0)
-private val ColorIndigo = Color(0xFF3F51B5)
 
 private data class ContactInfoElementOption(
     val key: String,
@@ -99,24 +89,6 @@ fun ContactInfoSettingsScreen(
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
     var highlightedKey by remember { mutableStateOf(highlightKey) }
-
-    var contactsLauncherIconEnabled by remember(settingsVer) {
-        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false))
-    }
-    var contactsLauncherAppName by remember(settingsVer) {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts")
-    }
-    var contactsLauncherAppIcon by remember(settingsVer) {
-        mutableStateOf(
-            normalizeContactsAppIconKey(
-                prefs.getString(
-                    PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON,
-                    DEFAULT_CONTACTS_APP_ICON_KEY
-                )
-            )
-        )
-    }
-    var showContactsAppNameDialog by remember { mutableStateOf(false) }
 
     var hideDuplicateNumbersInContact by remember {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_HIDE_DUPLICATE_NUMBERS_IN_CONTACT, true))
@@ -505,99 +477,7 @@ fun ContactInfoSettingsScreen(
             RivoAnimatedSection(delayMs = 40L) {
                 SwipeActionConfigSection(sectionKey = "contacts")
             }
-
-            RivoAnimatedSection(delayMs = 50L) {
-                Column {
-                    Text(
-                        text = "App Drawer Shortcut",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = rivoHeadingColor(),
-                        modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
-                    )
-                    RivoExpressiveCard {
-                        RivoSwitchListItem(
-                            headline = "Contacts app icon in App Drawer",
-                            supporting = "Show a dedicated icon in your app drawer to launch Contacts directly",
-                            leadingIcon = Icons.Outlined.Apps,
-                            iconContainerColor = ColorIndigo,
-                            checked = contactsLauncherIconEnabled,
-                            modifier = Modifier.settingsSearchHighlight("contacts_app_icon", highlightedKey) { highlightedKey = null },
-                            onCheckedChange = { enabled ->
-                                val normalizedIcon = normalizeContactsAppIconKey(contactsLauncherAppIcon)
-                                contactsLauncherAppIcon = normalizedIcon
-                                if (enabled && prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, null) != normalizedIcon) {
-                                    prefs.setString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, normalizedIcon)
-                                }
-                                contactsLauncherIconEnabled = enabled
-                                prefs.setBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, enabled)
-                                updateContactsLauncherAlias(context, enabled, contactsLauncherAppName, normalizedIcon)
-                            }
-                        )
-
-                        AnimatedVisibility(
-                            visible = contactsLauncherIconEnabled,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            Column {
-                                CardDivider()
-                                RivoListItem(
-                                    headline = "App name",
-                                    supporting = contactsLauncherAppName,
-                                    leadingIcon = Icons.Outlined.Badge,
-                                    iconContainerColor = Color(0xFF009688),
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    onClick = { showContactsAppNameDialog = true }
-                                )
-                                CardDivider()
-                                val contactsIconLabel = getContactsAppIconDisplayName(contactsLauncherAppIcon)
-                                RivoListItem(
-                                    headline = "App icon",
-                                    supporting = contactsIconLabel,
-                                    leadingIcon = Icons.Outlined.Palette,
-                                    iconContainerColor = ColorPurple,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    onClick = { navigator.navigate(ContactsAppIconScreenDestination) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
-    }
-
-    if (showContactsAppNameDialog) {
-        val nameOptions = listOf("Contacts", "Ever Contacts", "People")
-        AlertDialog(
-            onDismissRequest = { showContactsAppNameDialog = false },
-            title = { Text("Contacts App Name", fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    nameOptions.forEach { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    contactsLauncherAppName = option
-                                    prefs.setString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, option)
-                                    updateContactsLauncherAlias(context, contactsLauncherIconEnabled, option, contactsLauncherAppIcon)
-                                    showContactsAppNameDialog = false
-                                }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = contactsLauncherAppName == option, onClick = null)
-                            Spacer(Modifier.width(10.dp))
-                            Text(option, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showContactsAppNameDialog = false }) { Text("Close") }
-            }
-        )
     }
 
     // ── Custom Header Options Popup ──

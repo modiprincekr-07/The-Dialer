@@ -14,6 +14,9 @@ import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettin
 import com.ramcosta.composedestinations.generated.destinations.FavouritesSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NotesSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NavigationSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.PhoneAppIconNameScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SmsAppIconNameScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ContactsAppIconNameScreenDestination
 import com.modiprincekr.thedialer.view.theme.AppFontHelper
 import android.app.Activity
 import android.net.Uri
@@ -272,11 +275,35 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     val activeAppBarMode = remember(appBarModeId) { AppBarMode.fromId(appBarModeId) }
     var showAppModeSheet by remember { mutableStateOf(false) }
 
-    // App Name preset picker
-    var showAppNameDialog by remember { mutableStateOf(false) }
-    val appNamePresets = remember { buildAppNamePresets(context) }
-    var selectedAppNameKey by remember {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_APP_NAME_PRESET, "default") ?: "default")
+    // App Icon & Name live summaries
+    val phoneAppNameLabel = remember(rateReviewToggleSettingsVersion) {
+        val nameKey = prefs.getString(PreferenceManager.KEY_APP_NAME_PRESET, "default") ?: "default"
+        buildAppNamePresets(context).firstOrNull { it.key == nameKey }?.label ?: "The-Dialer (Default)"
+    }
+    val phoneAppIconLabel = remember(rateReviewToggleSettingsVersion) {
+        resolveSelectedAppIconEntry(context, prefs).label
+    }
+    val smsLauncherIconEnabled = remember(rateReviewToggleSettingsVersion) {
+        prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, true)
+    }
+    val smsAppName = remember(rateReviewToggleSettingsVersion) {
+        prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
+    }
+    val smsAppIconLabel = remember(rateReviewToggleSettingsVersion) {
+        getSmsAppIconDisplayName(
+            prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, DEFAULT_SMS_APP_ICON_KEY)
+        )
+    }
+    val contactsLauncherIconEnabled = remember(rateReviewToggleSettingsVersion) {
+        prefs.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false)
+    }
+    val contactsAppName = remember(rateReviewToggleSettingsVersion) {
+        prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts"
+    }
+    val contactsAppIconLabel = remember(rateReviewToggleSettingsVersion) {
+        getContactsAppIconDisplayName(
+            prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, DEFAULT_CONTACTS_APP_ICON_KEY)
+        )
     }
 
 
@@ -2466,132 +2493,56 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                         }
                     }
 
-                // ── App ─────────────────────────────────────────
-                    Column {
+                // ── App Icon & Name ─────────────────────────────────────────
+                    Column(
+                        modifier = Modifier.settingsSearchHighlight("app_icon_and_name", highlightedKey) { highlightedKey = null }
+                    ) {
                         Text(
-                            "App",
+                            "App Icon & Name",
                             style = MaterialTheme.typography.labelLarge,
                             color = rivoHeadingColor(),
                             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                         )
                         RivoExpressiveCard {
                             RivoListItem(
-                                headline = "App Icon (Change)",
-                                supporting = "Choose the app icon displayed on your home screen",
-                                leadingIcon = Icons.Outlined.Apps,
-                                iconContainerColor = ColorIndigo,
-                                modifier = Modifier.settingsSearchHighlight("app_icon_link", highlightedKey) { highlightedKey = null },
-                                onClick = {
-                                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.AppIconScreenDestination)
-                                }
+                                headline = "Phone",
+                                supporting = "$phoneAppNameLabel · $phoneAppIconLabel",
+                                leadingIcon = Icons.Outlined.Phone,
+                                iconContainerColor = ColorBlue,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("app_icon_name_phone", highlightedKey) { highlightedKey = null },
+                                onClick = { navigator.navigate(PhoneAppIconNameScreenDestination()) }
                             )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        RivoExpressiveCard {
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
                             RivoListItem(
-                                headline = "App Name (Change)",
-                                supporting = "Currently: " + (appNamePresets.firstOrNull { it.key == selectedAppNameKey }?.label ?: "The-Dialer (Default)"),
-                                leadingIcon = Icons.Outlined.Badge,
+                                headline = "SMS",
+                                supporting = if (smsLauncherIconEnabled) "$smsAppName · $smsAppIconLabel" else "Hidden from app drawer",
+                                leadingIcon = Icons.Outlined.Sms,
                                 iconContainerColor = ColorTeal,
-                                modifier = Modifier.settingsSearchHighlight("app_name_link", highlightedKey) { highlightedKey = null },
-                                onClick = { showAppNameDialog = true }
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("app_icon_name_sms", highlightedKey) { highlightedKey = null },
+                                onClick = { navigator.navigate(SmsAppIconNameScreenDestination()) }
+                            )
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                            RivoListItem(
+                                headline = "Contacts",
+                                supporting = if (contactsLauncherIconEnabled) "$contactsAppName · $contactsAppIconLabel" else "Hidden from app drawer",
+                                leadingIcon = Icons.Outlined.Contacts,
+                                iconContainerColor = ColorPurple,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("app_icon_name_contacts", highlightedKey) { highlightedKey = null },
+                                onClick = { navigator.navigate(ContactsAppIconNameScreenDestination()) }
                             )
                         }
                     }
 
                 Spacer(modifier = Modifier.height(100.dp))
-            }
-
-            if (showAppNameDialog) {
-                Dialog(onDismissRequest = { showAppNameDialog = false }) {
-                    Surface(
-                        shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 6.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp)
-                        ) {
-                            Text(
-                                text = "App Name",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                appNamePresets.forEach { entry ->
-                                    val isSelected = selectedAppNameKey == entry.key
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerLow
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 3.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .clickable {
-                                                selectedAppNameKey = entry.key
-                                                prefs.setString(PreferenceManager.KEY_APP_NAME_PRESET, entry.key)
-                                                applyAppNamePreset(context, prefs, entry)
-                                                showAppNameDialog = false
-                                            }
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                                        ) {
-                                            RadioButton(
-                                                selected = isSelected,
-                                                onClick = null,
-                                                colors = RadioButtonDefaults.colors(
-                                                    selectedColor = MaterialTheme.colorScheme.primary,
-                                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Text(
-                                                text = entry.label,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                                                else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(
-                                    onClick = { showAppNameDialog = false },
-                                    colors = ButtonDefaults.textButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.primary
-                                    )
-                                ) {
-                                    Text("Cancel", fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             if (showSolidIconsLightDialog) {
