@@ -10,7 +10,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -20,13 +19,14 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Wallpaper
@@ -64,17 +65,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -82,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -92,6 +99,9 @@ import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.controller.util.DefaultDialerManager
 import com.modiprincekr.thedialer.controller.util.DefaultSmsManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.screen.settings.DEFAULT_SMS_APP_ICON_KEY
+import com.modiprincekr.thedialer.view.screen.settings.normalizeSmsAppIconKey
+import com.modiprincekr.thedialer.view.screen.settings.updateSmsLauncherAliasFull
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
@@ -101,9 +111,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tanh
 
 private const val ONBOARDING_PAGE_COUNT = 7
 
@@ -134,6 +147,15 @@ fun OnboardingSetupScreen(
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val pagerState = rememberPagerState(pageCount = { ONBOARDING_PAGE_COUNT })
+    val settingsVer by prefs.settingsChanged.collectAsState()
+
+    // Hoisted interaction progress (0f..1f) from active lever (Pages 1-6) or slider (Page 7)
+    var interactionProgress by remember { mutableFloatStateOf(0f) }
+
+    // Container & Page 1 hero measurement for dead-center background expressive gear alignment
+    var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    var page1HeroCenterInRoot by remember { mutableStateOf(Offset.Zero) }
 
     // Permission states (Page 4)
     var callLogsAllowed by remember { mutableStateOf(hasCallLogPermissions(context)) }
@@ -146,10 +168,21 @@ fun OnboardingSetupScreen(
     var notificationsChoice by remember { mutableStateOf(if (notificationsAllowed) SetupChoiceState.ALLOWED else SetupChoiceState.UNSET) }
     var phoneChoice by remember { mutableStateOf(if (phoneStateAllowed) SetupChoiceState.ALLOWED else SetupChoiceState.UNSET) }
 
-    // Default Role states (Page 5)
+    // Default Role & SMS App Drawer states (Page 5)
     var isDefaultDialer by remember { mutableStateOf(DefaultDialerManager.isDefaultDialer(context)) }
     var isDefaultSms by remember { mutableStateOf(DefaultSmsManager.isDefaultSms(context)) }
     var smsSkipped by remember { mutableStateOf(false) }
+    val smsLauncherIconEnabled = remember(settingsVer) {
+        prefs.isSmsLauncherIconEnabled()
+    }
+    val smsAppName = remember(settingsVer) {
+        prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
+    }
+    val smsAppIcon = remember(settingsVer) {
+        normalizeSmsAppIconKey(
+            prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, DEFAULT_SMS_APP_ICON_KEY)
+        )
+    }
 
     // Call Recording & Shizuku states (Page 6)
     var recordAudioAllowed by remember { mutableStateOf(hasRecordAudioPermission(context)) }
@@ -204,6 +237,10 @@ fun OnboardingSetupScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        interactionProgress = 0f
     }
 
     // Poll briefly after requesting Shizuku permission since Shizuku uses its own callback/dialog
@@ -295,12 +332,30 @@ fun OnboardingSetupScreen(
         onComplete()
     }
 
+    val page1HeroCenterLocal = remember(page1HeroCenterInRoot, rootOriginInRoot) {
+        if (page1HeroCenterInRoot == Offset.Zero) Offset.Zero
+        else page1HeroCenterInRoot - rootOriginInRoot
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
+            .onGloballyPositioned { coords ->
+                rootOriginInRoot = coords.positionInRoot()
+                rootSize = coords.size
+            }
     ) {
-        FluidGradientBlobsBackground(pageProgress = pagerState.currentPage / (ONBOARDING_PAGE_COUNT - 1f))
+        FluidGradientBlobsBackground(
+            pageProgress = pagerState.currentPage / (ONBOARDING_PAGE_COUNT - 1f)
+        )
+
+        ExpressiveBackgroundGear(
+            currentPage = pagerState.currentPage,
+            interactionProgress = interactionProgress,
+            rootSize = rootSize,
+            page1HeroCenterLocal = page1HeroCenterLocal
+        )
 
         Column(
             modifier = Modifier
@@ -308,11 +363,11 @@ fun OnboardingSetupScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Top bar: 1..7 animated pill dots + Skip (on intro pages 1..3) / Close (on replay)
+            // Top bar: 1..7 animated pill dots (Skip removed across all pages; Close shown only on replay)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.align(Alignment.CenterStart),
@@ -348,37 +403,18 @@ fun OnboardingSetupScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    AnimatedVisibility(
-                        visible = pagerState.currentPage < 3,
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(150))
+                if (isReplay) {
+                    IconButton(
+                        onClick = onComplete,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(36.dp)
                     ) {
-                        TextButton(
-                            onClick = {
-                                scope.launch { pagerState.animateScrollToPage(3) }
-                            }
-                        ) {
-                            Text(
-                                text = "Skip",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                    if (isReplay) {
-                        IconButton(onClick = onComplete, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close setup guide",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close setup guide",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -391,7 +427,11 @@ fun OnboardingSetupScreen(
                     .fillMaxWidth()
             ) { pageIndex ->
                 when (pageIndex) {
-                    0 -> IntroShowcasePage()
+                    0 -> IntroShowcasePage(
+                        onHeroCenterPositioned = { centerInRoot ->
+                            page1HeroCenterInRoot = centerInRoot
+                        }
+                    )
                     1 -> VisualCraftPage()
                     2 -> CommunicationHubPage()
                     3 -> EssentialPermissionsPage(
@@ -468,6 +508,7 @@ fun OnboardingSetupScreen(
                         isDefaultDialer = isDefaultDialer,
                         isDefaultSms = isDefaultSms,
                         smsSkipped = smsSkipped,
+                        smsLauncherIconEnabled = smsLauncherIconEnabled,
                         onSetDefaultPhone = {
                             DefaultDialerManager.requestDefaultDialer(dialerRoleLauncher, context)
                         },
@@ -477,6 +518,14 @@ fun OnboardingSetupScreen(
                         },
                         onSkipSms = {
                             smsSkipped = true
+                        },
+                        onToggleSmsLauncherIcon = { enabled ->
+                            val normalizedIcon = normalizeSmsAppIconKey(smsAppIcon)
+                            if (enabled && prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, null) != normalizedIcon) {
+                                prefs.setString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, normalizedIcon)
+                            }
+                            prefs.setSmsLauncherIconEnabled(enabled)
+                            updateSmsLauncherAliasFull(context, enabled, smsAppName, normalizedIcon)
                         }
                     )
                     5 -> CallRecordingShizukuPage(
@@ -539,67 +588,62 @@ fun OnboardingSetupScreen(
                                 }
                                 context.startActivity(intent)
                             }
-                        }
+                        },
+                        onSliderProgressChanged = { progress ->
+                            interactionProgress = progress
+                        },
+                        onComplete = finishOnboarding
                     )
                 }
             }
+        }
 
-            // Bottom Tactile Control Area:
-            // Pages 1-6 -> TactilePullLever on bottom-right
-            // Page 7 -> TactileSlideToStartPill full width
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
-            ) {
-                AnimatedContent(
-                    targetState = pagerState.currentPage == ONBOARDING_PAGE_COUNT - 1,
-                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
-                    label = "onboardingBottomControl"
-                ) { isLastPage ->
-                    if (isLastPage) {
-                        TactileSlideToStartPill(
-                            onCompleted = finishOnboarding,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(bottom = 8.dp, end = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "STEP ${pagerState.currentPage + 1} OF $ONBOARDING_PAGE_COUNT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    letterSpacing = 1.4.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = if (pagerState.currentPage < 3) "Pull down the lever to continue"
-                                    else "Configure above, then pull the lever",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            TactilePullLever(
-                                onTriggered = {
-                                    val nextPage = (pagerState.currentPage + 1).coerceAtMost(ONBOARDING_PAGE_COUNT - 1)
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(nextPage)
-                                    }
-                                }
-                            )
-                        }
-                    }
+        // Standardized bottom-left step label + bottom-right TactilePullLever across Pages 1-6
+        AnimatedVisibility(
+            visible = pagerState.currentPage < ONBOARDING_PAGE_COUNT - 1,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 24.dp, end = 96.dp, bottom = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = "STEP ${pagerState.currentPage + 1} OF $ONBOARDING_PAGE_COUNT",
+                        style = MaterialTheme.typography.labelSmall,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = if (pagerState.currentPage < 3) "Pull down the lever to continue"
+                        else "Configure above, then pull the lever",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
+
+                TactilePullLever(
+                    onProgressChanged = { progress ->
+                        interactionProgress = progress
+                    },
+                    onTriggered = {
+                        val nextPage = (pagerState.currentPage + 1).coerceAtMost(ONBOARDING_PAGE_COUNT - 1)
+                        scope.launch {
+                            pagerState.animateScrollToPage(nextPage)
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 20.dp)
+                )
             }
         }
     }
@@ -643,7 +687,7 @@ private fun FluidGradientBlobsBackground(pageProgress: Float) {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(primary.copy(alpha = 0.22f), Color.Transparent),
+                colors = listOf(primary.copy(alpha = 0.20f), Color.Transparent),
                 center = c1,
                 radius = w * 0.85f
             ),
@@ -657,7 +701,7 @@ private fun FluidGradientBlobsBackground(pageProgress: Float) {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(tertiary.copy(alpha = 0.18f), Color.Transparent),
+                colors = listOf(tertiary.copy(alpha = 0.16f), Color.Transparent),
                 center = c2,
                 radius = w * 0.78f
             ),
@@ -671,7 +715,7 @@ private fun FluidGradientBlobsBackground(pageProgress: Float) {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(secondaryContainer.copy(alpha = 0.34f), Color.Transparent),
+                colors = listOf(secondaryContainer.copy(alpha = 0.30f), Color.Transparent),
                 center = c3,
                 radius = w * 0.80f
             ),
@@ -681,21 +725,176 @@ private fun FluidGradientBlobsBackground(pageProgress: Float) {
     }
 }
 
-// ─── Blockit-Inspired Tactile Pull Lever (Pages 1–6) ──────────────────────────
+// ─── Material You Expressive Background Gear (All 7 Pages, Live Synced) ──────
+
+@Composable
+private fun ExpressiveBackgroundGear(
+    currentPage: Int,
+    interactionProgress: Float,
+    rootSize: IntSize,
+    page1HeroCenterLocal: Offset
+) {
+    val infinite = rememberInfiniteTransition(label = "expressiveBgGear")
+    val continuousAmbientAngle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(36000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "gearAmbientRotation"
+    )
+
+    val w = rootSize.width.toFloat()
+    val h = rootSize.height.toFloat()
+
+    val page1FallbackCenter = Offset(w * 0.5f, h * 0.34f)
+    val page1Center = if (page1HeroCenterLocal != Offset.Zero) page1HeroCenterLocal else page1FallbackCenter
+
+    val targetCenter = if (w <= 0f || h <= 0f) {
+        Offset.Zero
+    } else {
+        when (currentPage) {
+            0 -> page1Center
+            1, 2 -> Offset(w * 0.5f, h * 0.31f)
+            else -> Offset(w * 0.78f, h * 0.27f)
+        }
+    }
+
+    val animatedCenter by animateOffsetAsState(
+        targetValue = targetCenter,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "gearCenter"
+    )
+
+    val minDim = min(w, h)
+    val targetOuterRadius = if (minDim <= 0f) {
+        0f
+    } else when (currentPage) {
+        0 -> minDim * 0.38f
+        1, 2 -> minDim * 0.39f
+        else -> minDim * 0.44f
+    }
+
+    val animatedRadius by animateFloatAsState(
+        targetValue = targetOuterRadius,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "gearRadius"
+    )
+
+    val gearAlpha by animateFloatAsState(
+        targetValue = if (currentPage <= 2) 1f else 0.78f,
+        animationSpec = tween(260),
+        label = "gearAlpha"
+    )
+
+    val primary = MaterialTheme.colorScheme.primary
+    val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
+    val rotation = continuousAmbientAngle + interactionProgress * 120f
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        if (w <= 0f || h <= 0f || animatedRadius <= 8f) return@Canvas
+        val center = if (animatedCenter == Offset.Zero) targetCenter else animatedCenter
+        val outerR = animatedRadius
+        val innerHoleR = outerR * 0.37f
+
+        val gearPath = buildExpressiveGearPath(
+            cx = center.x,
+            cy = center.y,
+            outerRadius = outerR,
+            innerHoleRadius = innerHoleR,
+            teeth = 12
+        )
+
+        rotate(degrees = rotation, pivot = center) {
+            drawPath(
+                path = gearPath,
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primary.copy(alpha = 0.11f * gearAlpha),
+                        surfaceVariant.copy(alpha = 0.30f * gearAlpha),
+                        primary.copy(alpha = 0.06f * gearAlpha)
+                    ),
+                    center = center,
+                    radius = outerR
+                )
+            )
+            drawPath(
+                path = gearPath,
+                color = primary.copy(alpha = 0.14f * gearAlpha),
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+            drawCircle(
+                color = surfaceVariant.copy(alpha = 0.24f * gearAlpha),
+                radius = outerR * 0.49f,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+    }
+}
+
+private fun buildExpressiveGearPath(
+    cx: Float,
+    cy: Float,
+    outerRadius: Float,
+    innerHoleRadius: Float,
+    teeth: Int
+): Path {
+    val path = Path().apply {
+        fillType = PathFillType.EvenOdd
+    }
+    val baseRadius = outerRadius * 0.84f
+    val toothAmplitude = outerRadius * 0.145f
+    val tanhNorm = tanh(2.6)
+    val steps = 360
+
+    for (i in 0..steps) {
+        val angle = (i.toDouble() / steps) * (2.0 * PI)
+        val cogWave = (tanh(2.6 * cos(teeth * angle)) / tanhNorm).toFloat()
+        val r = baseRadius + toothAmplitude * cogWave
+        val x = cx + r * cos(angle).toFloat()
+        val y = cy + r * sin(angle).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+
+    path.addOval(
+        Rect(
+            left = cx - innerHoleRadius,
+            top = cy - innerHoleRadius,
+            right = cx + innerHoleRadius,
+            bottom = cy + innerHoleRadius
+        )
+    )
+    return path
+}
+
+// ─── Blockit-Inspired Standardized Tactile Pull Lever (Pages 1–6) ─────────────
 
 @Composable
 private fun TactilePullLever(
+    onProgressChanged: (Float) -> Unit,
     onTriggered: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
+    val triggerScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    val trackWidth = 54.dp
-    val trackHeight = 132.dp
-    val handleSize = 44.dp
-    val innerPad = 5.dp
+    val currentOnTriggered by rememberUpdatedState(onTriggered)
+    val currentOnProgressChanged by rememberUpdatedState(onProgressChanged)
+
+    val trackWidth = 68.dp
+    val trackHeight = 232.dp
+    val innerPad = 6.dp
+    val handleSize = 56.dp
     val maxTravelPx = remember(density) {
         with(density) { (trackHeight - handleSize - innerPad * 2).toPx().coerceAtLeast(1f) }
     }
@@ -707,64 +906,75 @@ private fun TactilePullLever(
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
 
+    LaunchedEffect(offsetY.value, maxTravelPx) {
+        currentOnProgressChanged((offsetY.value / maxTravelPx).coerceIn(0f, 1f))
+    }
+
     fun fireTriggerWithSpringBack() {
         if (isTriggering) return
         isTriggering = true
-        scope.launch {
-            offsetY.animateTo(
-                targetValue = maxTravelPx,
-                animationSpec = spring(stiffness = Spring.StiffnessHigh)
-            )
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            onTriggered()
-            delay(80)
-            offsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
+        triggerScope.launch {
+            try {
+                offsetY.animateTo(
+                    targetValue = maxTravelPx,
+                    animationSpec = spring(stiffness = Spring.StiffnessHigh)
                 )
-            )
-            isTriggering = false
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnTriggered()
+                offsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            } finally {
+                if (offsetY.value > 0.5f) {
+                    offsetY.snapTo(0f)
+                }
+                isTriggering = false
+            }
         }
     }
 
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    Column(
+        modifier = modifier.width(trackWidth),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "PULL\nTHE\nLEVER",
+            text = "PULL\nLEVER",
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
             lineHeight = 12.sp,
             letterSpacing = 1.1.sp,
             fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.End,
+            textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
                 .clickable { fireTriggerWithSpringBack() }
-                .padding(horizontal = 4.dp, vertical = 6.dp)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
         )
 
         Box(
             modifier = Modifier
                 .width(trackWidth)
                 .height(trackHeight)
-                .clip(RoundedCornerShape(27.dp))
+                .clip(RoundedCornerShape(34.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
-                .border(1.dp, outlineColor.copy(alpha = 0.45f), RoundedCornerShape(27.dp))
+                .border(1.2.dp, outlineColor.copy(alpha = 0.48f), RoundedCornerShape(34.dp))
                 .pointerInput(maxTravelPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (isTriggering) return@awaitEachGesture
                         down.consume()
+
                         var totalDrag = 0f
+                        var accumulatedAbsDy = 0f
                         var lastDetent = 0
                         var fired = false
-                        var moved = false
+
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -776,69 +986,86 @@ private fun TactilePullLever(
                                     break
                                 }
                                 val dy = change.position.y - change.previousPosition.y
-                                if (kotlin.math.abs(dy) > 1f) moved = true
+                                accumulatedAbsDy += abs(dy)
                                 totalDrag = (totalDrag + dy).coerceIn(0f, maxTravelPx)
-                                scope.launch { offsetY.snapTo(totalDrag) }
+                                triggerScope.launch { offsetY.snapTo(totalDrag) }
 
                                 val progress = (totalDrag / maxTravelPx).coerceIn(0f, 1f)
-                                val detent = (progress * 5f).toInt().coerceIn(0, 5)
+                                val detent = (progress * 6f).toInt().coerceIn(0, 6)
                                 if (detent != lastDetent) {
                                     lastDetent = detent
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
-                                if (progress >= 0.88f && !fired) {
-                                    fired = true
-                                    fireTriggerWithSpringBack()
-                                }
+
                                 change.consume()
+
+                                if (progress >= 0.78f && !fired) {
+                                    fired = true
+                                    break
+                                }
                             }
                         } finally {
-                            if (!fired) {
-                                val progress = (offsetY.value / maxTravelPx).coerceIn(0f, 1f)
-                                if (!moved || progress >= 0.72f) {
-                                    fireTriggerWithSpringBack()
-                                } else {
-                                    scope.launch {
-                                        offsetY.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMedium
-                                            )
+                            val progress = (totalDrag / maxTravelPx).coerceIn(0f, 1f)
+                            val wasTap = accumulatedAbsDy < 8f
+                            if (fired || wasTap || progress >= 0.65f) {
+                                fireTriggerWithSpringBack()
+                            } else {
+                                triggerScope.launch {
+                                    offsetY.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium
                                         )
-                                    }
+                                    )
                                 }
                             }
                         }
                     }
                 }
         ) {
-            // Mechanical ribbed grooves & detent tick dots
+            // Clear horizontal detent tick lines & glowing center dots inside the 68x232 track
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val centerX = size.width / 2f
-                val ribCount = 11
-                val topMargin = 22.dp.toPx()
-                val bottomMargin = 22.dp.toPx()
+                val topMargin = 32.dp.toPx()
+                val bottomMargin = 32.dp.toPx()
                 val span = (size.height - topMargin - bottomMargin).coerceAtLeast(1f)
+                val currentProgress = (offsetY.value / maxTravelPx).coerceIn(0f, 1f)
+
+                val ribCount = 15
                 for (i in 0 until ribCount) {
                     val y = topMargin + (i.toFloat() / (ribCount - 1)) * span
                     drawLine(
-                        color = outlineColor.copy(alpha = 0.25f),
-                        start = Offset(11.dp.toPx(), y),
-                        end = Offset(size.width - 11.dp.toPx(), y),
+                        color = outlineColor.copy(alpha = 0.22f),
+                        start = Offset(14.dp.toPx(), y),
+                        end = Offset(size.width - 14.dp.toPx(), y),
                         strokeWidth = 1.dp.toPx()
                     )
                 }
 
-                val currentProgress = (offsetY.value / maxTravelPx).coerceIn(0f, 1f)
-                val dotCount = 5
-                for (i in 0 until dotCount) {
-                    val frac = i.toFloat() / (dotCount - 1)
+                val detentTicks = 7
+                for (i in 0 until detentTicks) {
+                    val frac = i.toFloat() / (detentTicks - 1)
                     val y = topMargin + frac * span
-                    val lit = currentProgress >= frac * 0.9f
+                    val lit = currentProgress >= frac - 0.04f
+                    val tickColor = if (lit) primary else outlineColor.copy(alpha = 0.55f)
+                    val tickWidth = if (lit) 2.dp.toPx() else 1.4.dp.toPx()
+
+                    drawLine(
+                        color = tickColor.copy(alpha = if (lit) 0.9f else 0.45f),
+                        start = Offset(8.dp.toPx(), y),
+                        end = Offset(18.dp.toPx(), y),
+                        strokeWidth = tickWidth
+                    )
+                    drawLine(
+                        color = tickColor.copy(alpha = if (lit) 0.9f else 0.45f),
+                        start = Offset(size.width - 18.dp.toPx(), y),
+                        end = Offset(size.width - 8.dp.toPx(), y),
+                        strokeWidth = tickWidth
+                    )
                     drawCircle(
-                        color = if (lit) primary else outlineColor.copy(alpha = 0.5f),
-                        radius = if (lit) 3.dp.toPx() else 2.2.dp.toPx(),
+                        color = tickColor,
+                        radius = if (lit) 3.4.dp.toPx() else 2.2.dp.toPx(),
                         center = Offset(centerX, y)
                     )
                 }
@@ -846,7 +1073,7 @@ private fun TactilePullLever(
 
             // Textured draggable handle
             Surface(
-                shape = RoundedCornerShape(15.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = primary,
                 shadowElevation = 6.dp,
                 modifier = Modifier
@@ -862,17 +1089,25 @@ private fun TactilePullLever(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(18.dp)
-                            .height(2.dp)
+                            .width(22.dp)
+                            .height(2.5.dp)
                             .clip(RoundedCornerShape(50))
                             .background(onPrimary.copy(alpha = 0.55f))
                     )
                     Spacer(Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(14.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(onPrimary.copy(alpha = 0.40f))
+                    )
+                    Spacer(Modifier.height(4.dp))
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = "Pull lever down",
                         tint = onPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -884,12 +1119,16 @@ private fun TactilePullLever(
 
 @Composable
 private fun TactileSlideToStartPill(
+    onProgressChanged: (Float) -> Unit,
     onCompleted: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+
+    val currentOnProgressChanged by rememberUpdatedState(onProgressChanged)
+    val currentOnCompleted by rememberUpdatedState(onCompleted)
 
     val trackHeight = 64.dp
     val handleSize = 52.dp
@@ -905,6 +1144,10 @@ private fun TactileSlideToStartPill(
     val primary = MaterialTheme.colorScheme.primary
     val onPrimary = MaterialTheme.colorScheme.onPrimary
 
+    LaunchedEffect(offsetX.value, maxTravelPx) {
+        currentOnProgressChanged((offsetX.value / maxTravelPx).coerceIn(0f, 1f))
+    }
+
     Box(
         modifier = modifier
             .height(trackHeight)
@@ -919,7 +1162,6 @@ private fun TactileSlideToStartPill(
                     down.consume()
                     var dragX = offsetX.value
                     var lastTick = 0
-                    var completed = false
                     var moved = false
                     try {
                         while (true) {
@@ -932,12 +1174,12 @@ private fun TactileSlideToStartPill(
                                 break
                             }
                             val dx = change.position.x - change.previousPosition.x
-                            if (kotlin.math.abs(dx) > 1f) moved = true
+                            if (abs(dx) > 1f) moved = true
                             dragX = (dragX + dx).coerceIn(0f, maxTravelPx)
                             scope.launch { offsetX.snapTo(dragX) }
 
                             val p = (dragX / maxTravelPx).coerceIn(0f, 1f)
-                            val tick = (p * 5f).toInt().coerceIn(0, 5)
+                            val tick = (p * 6f).toInt().coerceIn(0, 6)
                             if (tick != lastTick) {
                                 lastTick = tick
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -945,9 +1187,8 @@ private fun TactileSlideToStartPill(
                             change.consume()
                         }
                     } finally {
-                        val p = (offsetX.value / maxTravelPx).coerceIn(0f, 1f)
-                        if (p >= 0.80f && !completed) {
-                            completed = true
+                        val p = (dragX / maxTravelPx).coerceIn(0f, 1f)
+                        if (p >= 0.80f && !isDone) {
                             isDone = true
                             scope.launch {
                                 offsetX.animateTo(
@@ -955,12 +1196,11 @@ private fun TactileSlideToStartPill(
                                     animationSpec = spring(stiffness = Spring.StiffnessMedium)
                                 )
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onCompleted()
+                                currentOnCompleted()
                             }
-                        } else {
+                        } else if (!isDone) {
                             scope.launch {
                                 if (!moved && offsetX.value < 4f) {
-                                    // Gentle tactile nudge hint when tapped instead of dragged
                                     offsetX.animateTo(
                                         targetValue = (maxTravelPx * 0.14f),
                                         animationSpec = spring(stiffness = Spring.StiffnessMedium)
@@ -979,7 +1219,6 @@ private fun TactileSlideToStartPill(
                 }
             }
     ) {
-        // Progressive trail fill
         Box(
             modifier = Modifier
                 .fillMaxHeight()
@@ -994,7 +1233,6 @@ private fun TactileSlideToStartPill(
                 )
         )
 
-        // Centered SLIDE TO START label
         Text(
             text = "SLIDE TO START",
             style = MaterialTheme.typography.labelLarge,
@@ -1004,7 +1242,6 @@ private fun TactileSlideToStartPill(
             modifier = Modifier.align(Alignment.Center)
         )
 
-        // Draggable squircle handle on the left
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = primary,
@@ -1030,7 +1267,9 @@ private fun TactileSlideToStartPill(
 // ─── Page 1 (DX-01): App Showcase ─────────────────────────────────────────────
 
 @Composable
-private fun IntroShowcasePage() {
+private fun IntroShowcasePage(
+    onHeroCenterPositioned: (Offset) -> Unit
+) {
     val infinite = rememberInfiniteTransition(label = "page1Hero")
     val cookieRotation by infinite.animateFloat(
         initialValue = 0f,
@@ -1066,112 +1305,135 @@ private fun IntroShowcasePage() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .padding(start = 24.dp, end = 16.dp, bottom = 70.dp),
+        horizontalAlignment = Alignment.Start
     ) {
+        // Upper hero centered over the background expressive gear
         Box(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .height(240.dp),
+                .padding(end = 8.dp)
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInRoot()
+                    onHeroCenterPositioned(
+                        Offset(
+                            pos.x + coords.size.width / 2f,
+                            pos.y + coords.size.height / 2f
+                        )
+                    )
+                },
             contentAlignment = Alignment.Center
         ) {
-            // Left Dialpad badge
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 18.dp)
-                    .graphicsLayer { translationY = floatOffset }
-                    .size(60.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Dialpad,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-
-            // Right Contacts badge
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 18.dp)
-                    .graphicsLayer { translationY = -floatOffset }
-                    .size(60.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Contacts,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-
-            // Center Scalloped Cookie Emblem
             Box(
                 modifier = Modifier
-                    .size(148.dp)
-                    .graphicsLayer {
-                        scaleX = breatheScale
-                        scaleY = breatheScale
-                    },
+                    .fillMaxWidth()
+                    .height(220.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(
+                // Left Dialpad badge
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { rotationZ = cookieRotation }
+                        .align(Alignment.CenterStart)
+                        .padding(start = 18.dp)
+                        .graphicsLayer { translationY = floatOffset }
+                        .size(60.dp)
                 ) {
-                    val path = buildScallopedCookiePath(
-                        cx = size.width / 2f,
-                        cy = size.height / 2f,
-                        baseRadius = size.minDimension * 0.44f,
-                        lobeAmplitude = size.minDimension * 0.055f,
-                        lobes = 10
-                    )
-                    drawPath(path = path, color = primary)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Dialpad,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
-                Icon(
-                    imageVector = Icons.Default.Call,
-                    contentDescription = null,
-                    tint = onPrimary,
-                    modifier = Modifier.size(54.dp)
-                )
+
+                // Right Contacts badge
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 18.dp)
+                        .graphicsLayer { translationY = -floatOffset }
+                        .size(60.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Contacts,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+
+                // Center Scalloped Cookie Emblem
+                Box(
+                    modifier = Modifier
+                        .size(148.dp)
+                        .graphicsLayer {
+                            scaleX = breatheScale
+                            scaleY = breatheScale
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { rotationZ = cookieRotation }
+                    ) {
+                        val path = buildScallopedCookiePath(
+                            cx = size.width / 2f,
+                            cy = size.height / 2f,
+                            baseRadius = size.minDimension * 0.44f,
+                            lobeAmplitude = size.minDimension * 0.055f,
+                            lobes = 10
+                        )
+                        drawPath(path = path, color = primary)
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Call,
+                        contentDescription = null,
+                        tint = onPrimary,
+                        modifier = Modifier.size(54.dp)
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(28.dp))
+        // Left-aligned typography in the lower-left area with end = 84.dp clearance from the lever
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 84.dp, bottom = 12.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Text(
+                text = "Your calls, beautifully reimagined",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Start,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
-        Text(
-            text = "Your calls, beautifully reimagined",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+            Spacer(Modifier.height(10.dp))
 
-        Spacer(Modifier.height(12.dp))
-
-        Text(
-            text = "A smart, privacy-first dialler crafted with fluid animations, custom skins, and complete control.",
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            lineHeight = 24.sp
-        )
+            Text(
+                text = "A smart, privacy-first dialler crafted with fluid animations, custom skins, and complete control.",
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Start,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 23.sp
+            )
+        }
     }
 }
 
@@ -1193,17 +1455,16 @@ private fun VisualCraftPage() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp),
+            .padding(start = 28.dp, end = 28.dp, bottom = 264.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(240.dp),
+                .height(210.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Left fanned card
             FannedThemePreviewCard(
                 icon = Icons.Outlined.Wallpaper,
                 label = "Canvas",
@@ -1222,7 +1483,6 @@ private fun VisualCraftPage() {
                     }
             )
 
-            // Right fanned card
             FannedThemePreviewCard(
                 icon = Icons.Outlined.AutoAwesome,
                 label = "Glass",
@@ -1241,7 +1501,6 @@ private fun VisualCraftPage() {
                     }
             )
 
-            // Center hero fanned card
             FannedThemePreviewCard(
                 icon = Icons.Outlined.Palette,
                 label = "Skins",
@@ -1261,7 +1520,7 @@ private fun VisualCraftPage() {
             )
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(22.dp))
 
         Text(
             text = "Make every call feel premium",
@@ -1271,14 +1530,14 @@ private fun VisualCraftPage() {
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         Text(
             text = "Dynamic contact backgrounds, custom PFP shapes, Liquid Glass & Blur, and expressive skins tailored to you.",
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            lineHeight = 24.sp
+            lineHeight = 23.sp
         )
     }
 }
@@ -1296,7 +1555,7 @@ private fun FannedThemePreviewCard(
         shape = RoundedCornerShape(26.dp),
         color = Color.Transparent,
         shadowElevation = if (elevated) 10.dp else 4.dp,
-        modifier = modifier.size(width = 114.dp, height = 156.dp)
+        modifier = modifier.size(width = 110.dp, height = 148.dp)
     ) {
         Box(
             modifier = Modifier
@@ -1310,7 +1569,7 @@ private fun FannedThemePreviewCard(
                 tint = contentColor,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(36.dp)
+                    .size(34.dp)
             )
             Text(
                 text = label,
@@ -1341,23 +1600,22 @@ private fun CommunicationHubPage() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp),
+            .padding(start = 28.dp, end = 28.dp, bottom = 264.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(248.dp),
+                .height(220.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Minimal Smartphone Outline Frame
             Surface(
-                shape = RoundedCornerShape(30.dp),
+                shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f),
                 border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                 shadowElevation = 6.dp,
-                modifier = Modifier.size(width = 128.dp, height = 216.dp)
+                modifier = Modifier.size(width = 122.dp, height = 198.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -1376,14 +1634,14 @@ private fun CommunicationHubPage() {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(54.dp)
+                        modifier = Modifier.size(52.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Call,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
@@ -1403,14 +1661,13 @@ private fun CommunicationHubPage() {
                 }
             }
 
-            // Orbiting circular badges: Contacts, Call History, SMS, Keypad
             OrbitingHubBadge(
                 icon = Icons.Default.Contacts,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 26.dp, top = 26.dp)
+                    .padding(start = 24.dp, top = 20.dp)
                     .graphicsLayer { translationY = orbitFloat }
             )
             OrbitingHubBadge(
@@ -1419,7 +1676,7 @@ private fun CommunicationHubPage() {
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(end = 26.dp, top = 26.dp)
+                    .padding(end = 24.dp, top = 20.dp)
                     .graphicsLayer { translationY = -orbitFloat }
             )
             OrbitingHubBadge(
@@ -1428,7 +1685,7 @@ private fun CommunicationHubPage() {
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 26.dp, bottom = 26.dp)
+                    .padding(start = 24.dp, bottom = 20.dp)
                     .graphicsLayer { translationY = -orbitFloat }
             )
             OrbitingHubBadge(
@@ -1437,12 +1694,12 @@ private fun CommunicationHubPage() {
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 26.dp, bottom = 26.dp)
+                    .padding(end = 24.dp, bottom = 20.dp)
                     .graphicsLayer { translationY = orbitFloat }
             )
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(22.dp))
 
         Text(
             text = "Everything you need, right at your fingertips",
@@ -1452,14 +1709,14 @@ private fun CommunicationHubPage() {
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         Text(
             text = "Manage contacts, browse call history, send scheduled SMS, and record calls effortlessly.",
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            lineHeight = 24.sp
+            lineHeight = 23.sp
         )
     }
 }
@@ -1475,7 +1732,7 @@ private fun OrbitingHubBadge(
         shape = CircleShape,
         color = containerColor,
         shadowElevation = 6.dp,
-        modifier = modifier.size(54.dp)
+        modifier = modifier.size(52.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -1509,7 +1766,7 @@ private fun EssentialPermissionsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 276.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
@@ -1699,25 +1956,26 @@ private fun PermissionChoiceCard(
     }
 }
 
-// ─── Page 5 (DX-04): Default Phone & Optional SMS App ─────────────────────────
+// ─── Page 5 (DX-04): Default Phone & Optional SMS App + SMS Drawer Toggle ─────
 
 @Composable
 private fun DefaultRolesPage(
     isDefaultDialer: Boolean,
     isDefaultSms: Boolean,
     smsSkipped: Boolean,
+    smsLauncherIconEnabled: Boolean,
     onSetDefaultPhone: () -> Unit,
     onSetDefaultSms: () -> Unit,
-    onSkipSms: () -> Unit
+    onSkipSms: () -> Unit,
+    onToggleSmsLauncherIcon: (Boolean) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 276.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Scalloped phone emblem + capability highlights
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -1756,7 +2014,6 @@ private fun DefaultRolesPage(
             )
         }
 
-        // Clean capability cards
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CapabilityRow(icon = Icons.Default.Call, text = "Make and receive calls")
             CapabilityRow(icon = Icons.Default.Contacts, text = "Manage contacts seamlessly")
@@ -1900,6 +2157,59 @@ private fun DefaultRolesPage(
                 }
             }
         }
+
+        // Add SMS icon to app drawer toggle directly below Default SMS option
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+            border = BorderStroke(
+                width = if (smsLauncherIconEnabled) 1.5.dp else 1.dp,
+                color = if (smsLauncherIconEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .clickable { onToggleSmsLauncherIcon(!smsLauncherIconEnabled) }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Apps,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Add SMS icon to app drawer",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Show a dedicated icon in your app drawer to launch SMS directly",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = smsLauncherIconEnabled,
+                    onCheckedChange = onToggleSmsLauncherIcon
+                )
+            }
+        }
     }
 }
 
@@ -1951,7 +2261,7 @@ private fun CallRecordingShizukuPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 276.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
@@ -2001,11 +2311,13 @@ private fun CallRecordingShizukuPage(
     }
 }
 
-// ─── Page 7: Android 14+ Restricted Settings & Slide to Start ─────────────────
+// ─── Page 7: Android 14+ Restricted Settings & Raised Slide-to-Start ──────────
 
 @Composable
 private fun RestrictedSettingsPage(
-    onOpenAppInfo: () -> Unit
+    onOpenAppInfo: () -> Unit,
+    onSliderProgressChanged: (Float) -> Unit,
+    onComplete: () -> Unit
 ) {
     val steps = remember {
         listOf(
@@ -2020,7 +2332,7 @@ private fun RestrictedSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
@@ -2045,7 +2357,7 @@ private fun RestrictedSettingsPage(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -2085,6 +2397,14 @@ private fun RestrictedSettingsPage(
             Spacer(Modifier.width(8.dp))
             Text("Open App Info", fontWeight = FontWeight.SemiBold)
         }
+
+        Spacer(Modifier.height(10.dp))
+
+        TactileSlideToStartPill(
+            onProgressChanged = onSliderProgressChanged,
+            onCompleted = onComplete,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

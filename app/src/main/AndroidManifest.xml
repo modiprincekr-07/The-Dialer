@@ -608,7 +608,7 @@
             android:label="Ever SMS"
             android:icon="@mipmap/ic_launcher_sms_custom_5"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_5_round"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

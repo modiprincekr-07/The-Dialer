@@ -223,7 +223,7 @@ fun SmsAppIconNameScreen(
     var highlightedKey by remember { mutableStateOf(highlightKey) }
 
     val smsLauncherIconEnabled = remember(settingsVer) {
-        prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, true)
+        prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, false)
     }
     val smsAppName = remember(settingsVer) {
         prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"

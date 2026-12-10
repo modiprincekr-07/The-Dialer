@@ -284,7 +284,7 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
         resolveSelectedAppIconEntry(context, prefs).label
     }
     val smsLauncherIconEnabled = remember(rateReviewToggleSettingsVersion) {
-        prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, true)
+        prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, false)
     }
     val smsAppName = remember(rateReviewToggleSettingsVersion) {
         prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"

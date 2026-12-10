@@ -131,7 +131,13 @@ fun FakeCallScreen(navigator: DestinationsNavigator) {
             )
         },
         floatingActionButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 96.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 // Mini menu
                 AnimatedVisibility(
                     visible = fabExpanded,
@@ -237,7 +243,7 @@ fun FakeCallScreen(navigator: DestinationsNavigator) {
                             }
                         )
                     }
-                    item { Spacer(Modifier.height(80.dp)) }
+                    item { Spacer(Modifier.height(140.dp)) }
                 }
             }
 

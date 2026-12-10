@@ -288,7 +288,7 @@ fun SmsAppIconScreen(navigator: DestinationsNavigator) {
             selectedKey = entry.key
             prefs.setString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, entry.key)
             val smsLauncherIconEnabled =
-                prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, true)
+                prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, false)
             val smsAppName =
                 prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
             updateSmsLauncherAliasFull(context, smsLauncherIconEnabled, smsAppName, entry.key)

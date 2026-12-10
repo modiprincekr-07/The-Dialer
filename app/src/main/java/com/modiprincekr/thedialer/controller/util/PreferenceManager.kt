@@ -1470,6 +1470,9 @@ class PreferenceManager(context: Context) {
     fun setContactsLauncherSelectedAppIcon(iconKey: String) =
         setString(KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, iconKey)
 
+    fun isSmsLauncherIconEnabled(): Boolean = getBoolean(KEY_SMS_LAUNCHER_ICON_ENABLED, false)
+    fun setSmsLauncherIconEnabled(enabled: Boolean) = setBoolean(KEY_SMS_LAUNCHER_ICON_ENABLED, enabled)
+
     fun getIconShapeAnimate(): Boolean = getBoolean(KEY_ICON_SHAPE_ANIMATE, false)
     fun setIconShapeAnimate(animate: Boolean) = setBoolean(KEY_ICON_SHAPE_ANIMATE, animate)
 
