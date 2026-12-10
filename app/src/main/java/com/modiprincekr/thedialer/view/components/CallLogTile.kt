@@ -304,6 +304,7 @@ fun CallLogTileSimple(
 
     RivoListItem(
         headline = if (count > 1) "$baseHeadline ($count)" else baseHeadline,
+        compact = LocalCompactDetailsDensity.current,
         headlineEndContent = if (count > 1) {
             {
                 Surface(

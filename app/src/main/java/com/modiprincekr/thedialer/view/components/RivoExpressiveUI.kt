@@ -388,6 +388,7 @@ fun RivoAnimatedSection(
 // ─── Card ──────────────────────────────────────────────────────────────────────
 
 val LocalCardCornerRadius = compositionLocalOf { 28.dp }
+val LocalCompactDetailsDensity = compositionLocalOf { false }
 
 @Composable
 fun RivoExpressiveCard(
@@ -404,10 +405,12 @@ fun RivoExpressiveCard(
     val isExpressive = isMaterialExpressive()
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isEyeOsLiquidGlass = LocalEyeOsLiquidGlass.current
+    val isCompactDensity = LocalCompactDetailsDensity.current && !frostedGlass && !isMaterialExpressiveLook
     val resolvedShape = shape ?: RoundedCornerShape(
         when {
             frostedGlass -> 16.dp
             isMaterialExpressiveLook -> 18.dp
+            isCompactDensity -> 18.dp
             isExpressive -> 28.dp
             else -> LocalCardCornerRadius.current
         }
@@ -438,27 +441,36 @@ fun RivoExpressiveCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(
+                horizontal = if (isCompactDensity) 14.dp else 16.dp,
+                vertical = if (isCompactDensity) 10.dp else 16.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactDensity) 6.dp else 12.dp)
         ) {
             if (title != null || icon != null || trailingContent != null) {
                 val cardHeaderColor = if (frostedGlass) EyeOsColors.MutedGray else MaterialTheme.colorScheme.primary
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (isCompactDensity) 2.dp else 4.dp,
+                            vertical = if (isCompactDensity) 0.dp else 4.dp
+                        )
                 ) {
                     if (icon != null) {
                         Icon(
                             icon, null,
                             tint = cardHeaderColor,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompactDensity) 16.dp else 18.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(if (isCompactDensity) 6.dp else 8.dp))
                     }
                     if (title != null) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = if (isCompactDensity) MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp)
+                            else MaterialTheme.typography.labelMedium,
                             color = cardHeaderColor,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -526,7 +538,8 @@ fun RivoExpressiveButton(
     size: Dp = 64.dp,
     iconSize: Dp = 24.dp,
     modifier: Modifier = Modifier,
-    iconBitmap: androidx.compose.ui.graphics.ImageBitmap? = null
+    iconBitmap: androidx.compose.ui.graphics.ImageBitmap? = null,
+    labelSpacing: Dp = if (LocalCompactDetailsDensity.current) 4.dp else 8.dp
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -571,7 +584,7 @@ fun RivoExpressiveButton(
             }
         }
         if (label != null) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(labelSpacing))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
@@ -1061,6 +1074,7 @@ fun RivoListItem(
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
     val isInteractive = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    val isCompactDensity = LocalCompactDetailsDensity.current
     var lastClickTime by remember { mutableLongStateOf(0L) }
     val itemCornerRadius = if (isExpressive) 20.dp else (LocalCardCornerRadius.current.value.coerceAtLeast(0f) * (16f / 28f)).dp
 
@@ -1115,7 +1129,10 @@ fun RivoListItem(
                             }
                     } else Modifier
                 )
-                .padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 14.dp),
+                .padding(
+                    horizontal = if (isCompactDensity) 8.dp else 12.dp,
+                    vertical = if (isCompactDensity) (if (compact) 5.dp else 6.dp) else (if (compact) 6.dp else 14.dp)
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (customAvatar != null) {
@@ -1163,9 +1180,11 @@ fun RivoListItem(
             } else if (leadingIcon != null) {
                 RivoIconBox(
                     icon = leadingIcon,
-                    iconContainerColor = iconContainerColor
+                    iconContainerColor = iconContainerColor,
+                    size = if (isCompactDensity) 36.dp else 44.dp,
+                    iconSize = if (isCompactDensity) 18.dp else 24.dp
                 )
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(if (isCompactDensity) 12.dp else 16.dp))
             }
 
             val displayHeadline = com.modiprincekr.thedialer.controller.util.tr(headline)

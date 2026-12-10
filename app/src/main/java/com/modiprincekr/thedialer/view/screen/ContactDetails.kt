@@ -390,7 +390,6 @@ fun ContactDetailsScreen(
     val showEvents = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_SHOW_EVENTS, true) }
     val showRecentActivity = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_SHOW_RECENT_ACTIVITY, true) }
     val showChooseSim = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_SHOW_CHOOSE_SIM, true) }
-    val showCallingBackgrounds = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_SHOW_CALLING_BACKGROUNDS, true) }
     val showRingtone = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_SHOW_RINGTONE, true) }
     val showChooseDefaultNumber = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_SHOW_CHOOSE_DEFAULT_NUMBER, true) }
     val showSavedIn = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_SHOW_SAVED_IN, true) }
@@ -1396,6 +1395,7 @@ fun ContactDetailsScreen(
 
     com.modiprincekr.thedialer.view.theme.ExpandingScreenContainer(onClose = { navigator.navigateUp() }) { closeWithAnimation ->
         val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+        val isDefaultCompactLook = LocalAppLook.current == AppLook.THE_DIALER
         val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
         val isEyeOsDark = eyeOsIsDark()
         val hasContactBackdrop = hasCustomPageBg || hasCustomHeader || !contactMediaPath.isNullOrBlank()
@@ -1650,12 +1650,13 @@ fun ContactDetailsScreen(
                 "$typeLabel • $headerNumber"
             } else null
 
+            CompositionLocalProvider(LocalCompactDetailsDensity provides isDefaultCompactLook) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isDefaultCompactLook) 8.dp else 12.dp)
             ) {
                 item(key = "telegram_hero_spacer") {
                     val pfpHitInteraction = remember { MutableInteractionSource() }
@@ -1965,14 +1966,17 @@ fun ContactDetailsScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        .padding(
+                                            horizontal = if (isDefaultCompactLook) 4.dp else 8.dp,
+                                            vertical = if (isDefaultCompactLook) 6.dp else 0.dp
+                                        ),
+                                    horizontalArrangement = Arrangement.spacedBy(if (isDefaultCompactLook) 10.dp else 12.dp)
                                 ) {
                                     Box(modifier = Modifier.weight(1f)) {
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(64.dp)
+                                                .height(if (isDefaultCompactLook) 44.dp else 64.dp)
                                                 .clip(RoundedCornerShape(50))
                                                 .combinedClickable(
                                                     onClick = triggerCallAction,
@@ -1989,9 +1993,17 @@ fun ContactDetailsScreen(
                                                 horizontalArrangement = Arrangement.Center,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Icons.Default.Call, contentDescription = "Call", modifier = Modifier.size(26.dp))
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                                Text("Call", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+                                                Icon(
+                                                    Icons.Default.Call,
+                                                    contentDescription = "Call",
+                                                    modifier = Modifier.size(if (isDefaultCompactLook) 20.dp else 26.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(if (isDefaultCompactLook) 8.dp else 10.dp))
+                                                Text(
+                                                    "Call",
+                                                    style = if (isDefaultCompactLook) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Medium
+                                                )
                                             }
                                         }
 
@@ -2001,7 +2013,7 @@ fun ContactDetailsScreen(
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(64.dp)
+                                                .height(if (isDefaultCompactLook) 44.dp else 64.dp)
                                                 .clip(RoundedCornerShape(50))
                                                 .combinedClickable(
                                                     onClick = {
@@ -2020,9 +2032,17 @@ fun ContactDetailsScreen(
                                                 horizontalArrangement = Arrangement.Center,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Icons.AutoMirrored.Filled.Message, contentDescription = "Text", modifier = Modifier.size(26.dp))
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                                Text("Text", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+                                                Icon(
+                                                    Icons.AutoMirrored.Filled.Message,
+                                                    contentDescription = "Text",
+                                                    modifier = Modifier.size(if (isDefaultCompactLook) 20.dp else 26.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(if (isDefaultCompactLook) 8.dp else 10.dp))
+                                                Text(
+                                                    "Text",
+                                                    style = if (isDefaultCompactLook) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Medium
+                                                )
                                             }
                                         }
 
@@ -2613,9 +2633,19 @@ fun ContactDetailsScreen(
                                     // opened straight from search/details had no way to reach them otherwise.
                                     // Visibility follows Settings → Appearance → Context Menu Elements (Contacts).
                                     if (contact != null && contactInfoActionKeys.isNotEmpty()) {
-                                        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        val actionBtnSize = if (isDefaultCompactLook) 40.dp else 52.dp
+                                        val actionIconSize = if (isDefaultCompactLook) 18.dp else 20.dp
+                                        HorizontalDivider(
+                                            Modifier.padding(
+                                                horizontal = if (isDefaultCompactLook) 8.dp else 16.dp,
+                                                vertical = if (isDefaultCompactLook) 2.dp else 4.dp
+                                            ),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                        )
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = if (isDefaultCompactLook) 4.dp else 8.dp),
                                             horizontalArrangement = Arrangement.SpaceEvenly
                                         ) {
                                             contactInfoActionKeys.forEach { key ->
@@ -2625,8 +2655,8 @@ fun ContactDetailsScreen(
                                                         label = "Copy",
                                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                         contentColor = MaterialTheme.colorScheme.onSurface,
-                                                        size = 52.dp,
-                                                        iconSize = 20.dp,
+                                                        size = actionBtnSize,
+                                                        iconSize = actionIconSize,
                                                         onClick = {
                                                             val number = contact.phoneNumbers.firstOrNull() ?: displayPhone
                                                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -2639,8 +2669,8 @@ fun ContactDetailsScreen(
                                                         label = "Share",
                                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                         contentColor = MaterialTheme.colorScheme.onSurface,
-                                                        size = 52.dp,
-                                                        iconSize = 20.dp,
+                                                        size = actionBtnSize,
+                                                        iconSize = actionIconSize,
                                                         onClick = {
                                                             val numbersToShare = if (contactPhoneNumbers.isNotEmpty()) contactPhoneNumbers else contact.phoneNumbers
                                                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -2655,8 +2685,8 @@ fun ContactDetailsScreen(
                                                         label = "Move",
                                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                         contentColor = MaterialTheme.colorScheme.onSurface,
-                                                        size = 52.dp,
-                                                        iconSize = 20.dp,
+                                                        size = actionBtnSize,
+                                                        iconSize = actionIconSize,
                                                         onClick = { showMoveDialog = true }
                                                     )
                                                     "delete_contact" -> RivoExpressiveButton(
@@ -2664,8 +2694,8 @@ fun ContactDetailsScreen(
                                                         label = "Delete",
                                                         containerColor = if (isSaturatedActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.errorContainer,
                                                         contentColor = if (isSaturatedActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onErrorContainer,
-                                                        size = 52.dp,
-                                                        iconSize = 20.dp,
+                                                        size = actionBtnSize,
+                                                        iconSize = actionIconSize,
                                                         onClick = { showDeleteConfirm = true }
                                                     )
                                                 }
@@ -2685,19 +2715,22 @@ fun ContactDetailsScreen(
                                 RivoExpressiveCard(title = "Social", icon = Icons.Default.Share, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
                                     val socialScrollState = rememberScrollState()
                                     val isScrollable = socialScrollState.maxValue > 0
+                                    val socialBtnSize = if (isDefaultCompactLook) 46.dp else 56.dp
+                                    val socialIconSize = if (isDefaultCompactLook) 20.dp else 22.dp
+                                    val socialMinWidth = if (isDefaultCompactLook) 64.dp else 76.dp
                                     Box(modifier = Modifier.fillMaxWidth()) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .horizontalScroll(socialScrollState)
-                                                .padding(vertical = 4.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                .padding(vertical = if (isDefaultCompactLook) 2.dp else 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(if (isDefaultCompactLook) 10.dp else 12.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             if (whatsAppInstalled) {
                                                 RivoExpressiveButton(
-                                                    modifier = Modifier.widthIn(min = 76.dp),
-                                                    icon = Icons.Default.Chat, iconBitmap = whatsAppIcon, label = "WhatsApp", size = 56.dp, iconSize = 22.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
+                                                    modifier = Modifier.widthIn(min = socialMinWidth),
+                                                    icon = Icons.Default.Chat, iconBitmap = whatsAppIcon, label = "WhatsApp", size = socialBtnSize, iconSize = socialIconSize, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
                                                         if (displayPhone == "Unknown") return@RivoExpressiveButton
                                                         chooseSocialApp("whatsapp")
                                                     }
@@ -2705,8 +2738,8 @@ fun ContactDetailsScreen(
                                             }
                                             if (whatsAppBusinessInstalled) {
                                                 RivoExpressiveButton(
-                                                    modifier = Modifier.widthIn(min = 76.dp),
-                                                    icon = Icons.Default.Chat, iconBitmap = whatsAppBusinessIcon, label = "WA Business", size = 56.dp, iconSize = 22.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
+                                                    modifier = Modifier.widthIn(min = socialMinWidth),
+                                                    icon = Icons.Default.Chat, iconBitmap = whatsAppBusinessIcon, label = "WA Business", size = socialBtnSize, iconSize = socialIconSize, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
                                                         if (displayPhone == "Unknown") return@RivoExpressiveButton
                                                         chooseSocialApp("whatsapp_business")
                                                     }
@@ -2714,8 +2747,8 @@ fun ContactDetailsScreen(
                                             }
                                             if (telegramInstalled) {
                                                 RivoExpressiveButton(
-                                                    modifier = Modifier.widthIn(min = 76.dp),
-                                                    icon = Icons.Default.Send, iconBitmap = telegramIcon, label = telegramLabel, size = 56.dp, iconSize = 22.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
+                                                    modifier = Modifier.widthIn(min = socialMinWidth),
+                                                    icon = Icons.Default.Send, iconBitmap = telegramIcon, label = telegramLabel, size = socialBtnSize, iconSize = socialIconSize, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
                                                         if (displayPhone == "Unknown") return@RivoExpressiveButton
                                                         chooseSocialApp("telegram")
                                                     }
@@ -2723,8 +2756,8 @@ fun ContactDetailsScreen(
                                             }
                                             if (meetInstalled) {
                                                 RivoExpressiveButton(
-                                                    modifier = Modifier.widthIn(min = 76.dp),
-                                                    icon = Icons.Default.VideoCall, iconBitmap = meetIcon, label = "Meet", size = 56.dp, iconSize = 22.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
+                                                    modifier = Modifier.widthIn(min = socialMinWidth),
+                                                    icon = Icons.Default.VideoCall, iconBitmap = meetIcon, label = "Meet", size = socialBtnSize, iconSize = socialIconSize, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
                                                         if (displayPhone == "Unknown") return@RivoExpressiveButton
                                                         chooseSocialApp("googlemeet")
                                                     }
@@ -2732,8 +2765,8 @@ fun ContactDetailsScreen(
                                             }
                                             if (truecallerInstalled) {
                                                 RivoExpressiveButton(
-                                                    modifier = Modifier.widthIn(min = 76.dp),
-                                                    icon = Icons.Default.Search, iconBitmap = truecallerIcon, label = "Truecaller", size = 56.dp, iconSize = 22.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
+                                                    modifier = Modifier.widthIn(min = socialMinWidth),
+                                                    icon = Icons.Default.Search, iconBitmap = truecallerIcon, label = "Truecaller", size = socialBtnSize, iconSize = socialIconSize, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, onClick = {
                                                         if (displayPhone == "Unknown") return@RivoExpressiveButton
                                                         chooseSocialApp("truecaller")
                                                     }
@@ -2937,10 +2970,14 @@ fun ContactDetailsScreen(
                                                 )
                                             }
 
+                                            val compactBtnMod = if (isDefaultCompactLook) Modifier.fillMaxWidth().heightIn(min = 34.dp) else Modifier.fillMaxWidth()
+                                            val compactBtnPad = if (isDefaultCompactLook) PaddingValues(horizontal = 12.dp, vertical = 4.dp) else ButtonDefaults.TextButtonContentPadding
+
                                             if (hasMoreThan5Lines) {
                                                 TextButton(
                                                     onClick = { isExpanded = !isExpanded },
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    modifier = compactBtnMod,
+                                                    contentPadding = compactBtnPad
                                                 ) {
                                                     Icon(
                                                         if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -2959,7 +2996,8 @@ fun ContactDetailsScreen(
                                                         editingInitialDescription = item.text
                                                         showDescriptionEditor = true
                                                     },
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    modifier = compactBtnMod,
+                                                    contentPadding = compactBtnPad
                                                 ) {
                                                     Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(6.dp))
@@ -2994,7 +3032,8 @@ fun ContactDetailsScreen(
                                                         editingInitialDescription = ""
                                                         showDescriptionEditor = true
                                                     },
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    modifier = if (isDefaultCompactLook) Modifier.fillMaxWidth().heightIn(min = 34.dp) else Modifier.fillMaxWidth(),
+                                                    contentPadding = if (isDefaultCompactLook) PaddingValues(horizontal = 12.dp, vertical = 4.dp) else ButtonDefaults.TextButtonContentPadding
                                                 ) {
                                                     Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(6.dp))
@@ -3018,7 +3057,8 @@ fun ContactDetailsScreen(
                                                     editingInitialDescription = ""
                                                     showDescriptionEditor = true
                                                 },
-                                                modifier = Modifier.fillMaxWidth()
+                                                modifier = if (isDefaultCompactLook) Modifier.fillMaxWidth().heightIn(min = 34.dp) else Modifier.fillMaxWidth(),
+                                                contentPadding = if (isDefaultCompactLook) PaddingValues(horizontal = 12.dp, vertical = 4.dp) else ButtonDefaults.TextButtonContentPadding
                                             ) {
                                                 Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(6.dp))
@@ -3074,10 +3114,13 @@ fun ContactDetailsScreen(
                                                 }
                                             )
                                         }
+                                        val noteBtnMod = if (isDefaultCompactLook) Modifier.fillMaxWidth().heightIn(min = 34.dp) else Modifier.fillMaxWidth()
+                                        val noteBtnPad = if (isDefaultCompactLook) PaddingValues(horizontal = 12.dp, vertical = 4.dp) else ButtonDefaults.TextButtonContentPadding
                                         if (hasNoteMoreThan5Lines) {
                                             TextButton(
                                                 onClick = { isNoteExpanded = !isNoteExpanded },
-                                                modifier = Modifier.fillMaxWidth()
+                                                modifier = noteBtnMod,
+                                                contentPadding = noteBtnPad
                                             ) {
                                                 Icon(
                                                     if (isNoteExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -3088,11 +3131,12 @@ fun ContactDetailsScreen(
                                                 Text(if (isNoteExpanded) "Show less" else "Show more")
                                             }
                                         }
-                                        HorizontalDivider(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        HorizontalDivider(Modifier.padding(horizontal = 4.dp, vertical = if (isDefaultCompactLook) 2.dp else 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                     }
                                     TextButton(
                                         onClick = { showNoteEditor = true },
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = if (isDefaultCompactLook) Modifier.fillMaxWidth().heightIn(min = 34.dp) else Modifier.fillMaxWidth(),
+                                        contentPadding = if (isDefaultCompactLook) PaddingValues(horizontal = 12.dp, vertical = 4.dp) else ButtonDefaults.TextButtonContentPadding
                                     ) {
                                         Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
@@ -3213,7 +3257,11 @@ fun ContactDetailsScreen(
                                             }
                                         }
                                         if (contactLogs.size > 3) {
-                                            TextButton(onClick = { navController.navigate("call_log_detail_screen?contactId=${contactId ?: "null"}&phoneNumber=${phoneNumber ?: "null"}") }, modifier = Modifier.fillMaxWidth()) {
+                                            TextButton(
+                                                onClick = { navController.navigate("call_log_detail_screen?contactId=${contactId ?: "null"}&phoneNumber=${phoneNumber ?: "null"}") },
+                                                modifier = if (isDefaultCompactLook) Modifier.fillMaxWidth().heightIn(min = 34.dp) else Modifier.fillMaxWidth(),
+                                                contentPadding = if (isDefaultCompactLook) PaddingValues(horizontal = 12.dp, vertical = 4.dp) else ButtonDefaults.TextButtonContentPadding
+                                            ) {
                                                 Text("Show full history")
                                             }
                                         }
@@ -3243,41 +3291,8 @@ fun ContactDetailsScreen(
                         }
                     }
 
-                    // Calling Backgrounds — per-contact override for incoming and ongoing call screens
-                    "calling_backgrounds" -> {
-                        if (showCallingBackgrounds) {
-                            item {
-                                val incomingContactBgType = remember(settingsVer, contactSimKey) {
-                                    prefs.getString("contact_${contactSimKey}_incoming_bg_type", null)
-                                }
-                                val ongoingContactBgType = remember(settingsVer, contactSimKey) {
-                                    prefs.getString("contact_${contactSimKey}_ongoing_bg_type", null)
-                                }
-                                val incomingContactPfpType = remember(settingsVer, contactSimKey) {
-                                    prefs.getString("contact_${contactSimKey}_incoming_custom_pfp_type", null)
-                                }
-                                val ongoingContactPfpType = remember(settingsVer, contactSimKey) {
-                                    prefs.getString("contact_${contactSimKey}_ongoing_custom_pfp_type", null)
-                                }
-                                val isCustomized = (incomingContactBgType != null && incomingContactBgType != "none" && incomingContactBgType != "default") ||
-                                    (ongoingContactBgType != null && ongoingContactBgType != "none" && ongoingContactBgType != "default") ||
-                                    (incomingContactPfpType != null && incomingContactPfpType != "none" && incomingContactPfpType != "default") ||
-                                    (ongoingContactPfpType != null && ongoingContactPfpType != "none" && ongoingContactPfpType != "default") ||
-                                    (contactMediaPath != null)
-                                val customSupporting = if (contactMediaPath != null) "Custom media background configured" else if (isCustomized) "Custom background & PFP configured" else "According to Settings (Default)"
-
-                                RivoExpressiveCard(title = "Background And Contact PFP Customisation", icon = Icons.Default.Wallpaper, containerColor = cardBg, frostedGlass = isEyeOsGlass, overWallpaper = hasContactBackdrop) {
-                                    RivoListItem(
-                                        headline = "Background And Contact PFP Customisation",
-                                        supporting = customSupporting,
-                                        leadingIcon = Icons.Default.Wallpaper,
-                                        trailingIcon = Icons.Default.ChevronRight,
-                                        onClick = { showBackgroundPfpChoiceDialog = true }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    // Calling Backgrounds — moved into the expandable 3-dot pill; hidden from scrollable list
+                    "calling_backgrounds" -> Unit
 
                     // Ringtone — per-contact custom ringtone, defaulting to the system ringtone.
                     // Only meaningful for a saved contact (writes to ContactsContract by contact id).
@@ -3361,6 +3376,7 @@ fun ContactDetailsScreen(
             }
             item { Spacer(modifier = Modifier.height(100.dp)) }
         }
+        }
 
         // Universal 3-stage Telegram-style elastic PFP hero & magnetic tuck header (all App Look skins)
         TelegramContactHeader(
@@ -3387,12 +3403,10 @@ fun ContactDetailsScreen(
             hasCustomBg = hasCustomBg,
             isCustomBgBright = isCustomBgBright,
             isSaturatedActive = isSaturatedActive,
-            hasCustomMedia = contactMediaPath != null,
             showTopActionMenu = showTopActionMenu,
             onBackClick = { closeWithAnimation() },
             onToggleActionMenu = { showTopActionMenu = !showTopActionMenu },
             onPfpPositioned = { origin -> pfpTransformOrigin = origin },
-            onMediaButtonClick = { showBackgroundPfpChoiceDialog = true },
             topActionMenuContent = {
                 AnimatedVisibility(
                     visible = showTopActionMenu,
@@ -3405,7 +3419,7 @@ fun ContactDetailsScreen(
                         tonalElevation = if (isEyeOsGlass) 0.dp else 6.dp,
                         shadowElevation = if (isEyeOsGlass) 0.dp else 8.dp,
                         modifier = Modifier
-                            .padding(end = 8.dp)
+                            .padding(end = 6.dp)
                             .then(
                                 if (isEyeOsGlass) Modifier.eyeOsGlassPill(
                                     overWallpaper = hasCustomBg,
@@ -3417,57 +3431,107 @@ fun ContactDetailsScreen(
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(onClick = {
-                                showTopActionMenu = false
-                                if (shortcutNumbers.isEmpty()) {
-                                    android.widget.Toast.makeText(context, "No phone number to add", android.widget.Toast.LENGTH_SHORT).show()
-                                } else if (shortcutNumbers.size > 1) {
-                                    showShortcutNumberPicker = true
-                                } else {
-                                    pendingShortcutNumber = shortcutNumbers.first()
-                                    showShortcutActionPicker = true
-                                }
-                            }) { Icon(Icons.Default.AddToHomeScreen, "Add to Home Screen") }
-                            IconButton(onClick = {
-                                showTopActionMenu = false
-                                showQrDialog = true
-                            }) { Icon(Icons.Outlined.QrCode2, "QR Code") }
+                            IconButton(
+                                onClick = {
+                                    showTopActionMenu = false
+                                    showBackgroundPfpChoiceDialog = true
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Wallpaper,
+                                    contentDescription = "Background and contact PFP customization",
+                                    tint = if (contactMediaPath != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    showTopActionMenu = false
+                                    if (shortcutNumbers.isEmpty()) {
+                                        android.widget.Toast.makeText(context, "No phone number to add", android.widget.Toast.LENGTH_SHORT).show()
+                                    } else if (shortcutNumbers.size > 1) {
+                                        showShortcutNumberPicker = true
+                                    } else {
+                                        pendingShortcutNumber = shortcutNumbers.first()
+                                        showShortcutActionPicker = true
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Default.AddToHomeScreen, "Add to Home Screen", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    showTopActionMenu = false
+                                    showQrDialog = true
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Outlined.QrCode2, "QR Code", modifier = Modifier.size(20.dp))
+                            }
                             if (contact != null) {
-                                IconButton(onClick = {
-                                    showTopActionMenu = false
-                                    contactsViewModel.toggleFavorite(contact)
-                                }) {
-                                    Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (isFavorite) Color.Red else LocalContentColor.current)
+                                IconButton(
+                                    onClick = {
+                                        showTopActionMenu = false
+                                        contactsViewModel.toggleFavorite(contact)
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                        "Favorite",
+                                        tint = if (isFavorite) Color.Red else LocalContentColor.current,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                                IconButton(onClick = {
-                                    showTopActionMenu = false
-                                    showBlockConfirm = true
-                                }) {
+                                IconButton(
+                                    onClick = {
+                                        showTopActionMenu = false
+                                        showBlockConfirm = true
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
                                     Icon(
                                         if (isContactBlocked) Icons.Default.Block else Icons.Outlined.Block,
                                         contentDescription = if (isContactBlocked) "Unblock" else "Block",
-                                        tint = if (isContactBlocked) MaterialTheme.colorScheme.error else LocalContentColor.current
+                                        tint = if (isContactBlocked) MaterialTheme.colorScheme.error else LocalContentColor.current,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                IconButton(onClick = {
-                                    showTopActionMenu = false
-                                    navigator.navigate(ContactEditScreenDestination(contactId = contact.id))
-                                }) { Icon(Icons.Default.Edit, "Edit") }
+                                IconButton(
+                                    onClick = {
+                                        showTopActionMenu = false
+                                        navigator.navigate(ContactEditScreenDestination(contactId = contact.id))
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.Default.Edit, "Edit", modifier = Modifier.size(20.dp))
+                                }
                             } else if (phoneNumber != null && phoneNumber != "Unknown") {
-                                IconButton(onClick = {
-                                    showTopActionMenu = false
-                                    showBlockConfirm = true
-                                }) {
+                                IconButton(
+                                    onClick = {
+                                        showTopActionMenu = false
+                                        showBlockConfirm = true
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
                                     Icon(
                                         if (isContactBlocked) Icons.Default.Block else Icons.Outlined.Block,
                                         contentDescription = if (isContactBlocked) "Unblock" else "Block",
-                                        tint = if (isContactBlocked) MaterialTheme.colorScheme.error else LocalContentColor.current
+                                        tint = if (isContactBlocked) MaterialTheme.colorScheme.error else LocalContentColor.current,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                IconButton(onClick = {
-                                    showTopActionMenu = false
-                                    showAddContactChoiceDialog = true
-                                }) { Icon(Icons.Default.PersonAdd, "Add Contact") }
+                                IconButton(
+                                    onClick = {
+                                        showTopActionMenu = false
+                                        showAddContactChoiceDialog = true
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.Default.PersonAdd, "Add Contact", modifier = Modifier.size(20.dp))
+                                }
                             }
                         }
                     }
@@ -3529,12 +3593,10 @@ private fun TelegramContactHeader(
     hasCustomBg: Boolean,
     isCustomBgBright: Boolean,
     isSaturatedActive: Boolean,
-    hasCustomMedia: Boolean,
     showTopActionMenu: Boolean,
     onBackClick: () -> Unit,
     onToggleActionMenu: () -> Unit,
     onPfpPositioned: (TransformOrigin) -> Unit,
-    onMediaButtonClick: () -> Unit,
     topActionMenuContent: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
@@ -3847,37 +3909,6 @@ private fun TelegramContactHeader(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
-
-        // ── Compact Media/Wallpaper Quick-Edit Button on Hero Edge ───────────────
-        val mediaBtnAlpha = titleFade * (1f - (expandProgress / 0.25f).coerceIn(0f, 1f))
-        if (mediaBtnAlpha > 0.05f) {
-            Surface(
-                onClick = onMediaButtonClick,
-                enabled = mediaBtnAlpha > 0.45f,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                tonalElevation = 4.dp,
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .zIndex(6f)
-                    .padding(top = restingPfpTopDp + restingPfpSizeDp - 32.dp, end = 20.dp)
-                    .size(34.dp)
-                    .graphicsLayer {
-                        alpha = mediaBtnAlpha
-                        translationY = -rawScrollPx * 0.68f
-                    }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Wallpaper,
-                        contentDescription = "Change GIF Background",
-                        tint = if (hasCustomMedia) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
