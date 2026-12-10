@@ -129,7 +129,8 @@ fun SwipeActionConfigSection(
     sectionKey: String,
     title: String? = null,
     modifier: Modifier = Modifier,
-    onShowFavoritesInListClick: (() -> Unit)? = null
+    onShowFavoritesInListClick: (() -> Unit)? = null,
+    extraContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
@@ -234,6 +235,8 @@ fun SwipeActionConfigSection(
                     activeDialogDirection = "right"
                 }
             )
+
+            extraContent?.invoke(this)
         }
     }
 

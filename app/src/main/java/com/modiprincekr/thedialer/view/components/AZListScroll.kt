@@ -44,12 +44,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.exp
+import kotlin.math.roundToInt
 import com.modiprincekr.thedialer.controller.util.WHATSAPP_PACKAGES
 import com.modiprincekr.thedialer.controller.util.isAnyPackageInstalled
 import com.modiprincekr.thedialer.controller.util.isTelegramInstalled
@@ -98,7 +104,9 @@ fun AZListScroll(
     onSelectedContactsChange: (Set<String>) -> Unit = {},
     topContent: (@Composable () -> Unit)? = null,
     isAlphabetical: Boolean = true,
-    isAlphabeticalReversed: Boolean = false
+    isAlphabeticalReversed: Boolean = false,
+    alphabetScrollbarEnabled: Boolean = true,
+    alphabetScrollbarStyle: String = PreferenceManager.ALPHABET_SCROLLBAR_STYLE_NORMAL
 ) {
     AZListContent(
         contacts = contacts,
@@ -110,6 +118,8 @@ fun AZListScroll(
         topContent = topContent,
         isAlphabetical = isAlphabetical,
         isAlphabeticalReversed = isAlphabeticalReversed,
+        alphabetScrollbarEnabled = alphabetScrollbarEnabled,
+        alphabetScrollbarStyle = alphabetScrollbarStyle,
         onSelectMode = { contact ->
             onSelectionModeChange(true)
             onSelectedContactsChange(setOf(contact.id))
@@ -135,7 +145,9 @@ fun AZListContent(
     onSelectToggle: (Contact) -> Unit = {},
     topContent: (@Composable () -> Unit)? = null,
     isAlphabetical: Boolean = true,
-    isAlphabeticalReversed: Boolean = false
+    isAlphabeticalReversed: Boolean = false,
+    alphabetScrollbarEnabled: Boolean = true,
+    alphabetScrollbarStyle: String = PreferenceManager.ALPHABET_SCROLLBAR_STYLE_NORMAL
 ) {
     val grouped = remember(contacts, isAlphabeticalReversed) {
         val mainGroups = contacts.groupBy {
@@ -174,7 +186,67 @@ fun AZListContent(
     }
 
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     var draggingChar by remember { mutableStateOf<Char?>(null) }
+
+    val useSnakeyMode = isAlphabetical &&
+        alphabetScrollbarEnabled &&
+        alphabetScrollbarStyle == PreferenceManager.ALPHABET_SCROLLBAR_STYLE_SNAKEY
+
+    var isSnakeyScrubbing by remember { mutableStateOf(false) }
+    var snakeyActiveLetter by remember { mutableStateOf<Char?>(null) }
+    var snakeyPendingAnchorLetter by remember { mutableStateOf<Char?>(null) }
+    var snakeyTouchY by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(useSnakeyMode) {
+        if (!useSnakeyMode) {
+            isSnakeyScrubbing = false
+            snakeyActiveLetter = null
+            snakeyPendingAnchorLetter = null
+        }
+    }
+
+    val snakeyIndexLetters = remember(contacts, isAlphabeticalReversed) {
+        buildSnakeyIndexLetters(contacts, isAlphabeticalReversed)
+    }
+
+    val isSnakeyFilterActive = useSnakeyMode && isSnakeyScrubbing && snakeyActiveLetter != null
+    val snakeyFilteredContacts = remember(contacts, isSnakeyFilterActive, snakeyActiveLetter) {
+        if (!isSnakeyFilterActive || snakeyActiveLetter == null) {
+            emptyList()
+        } else {
+            filterContactsForSnakeyLetter(contacts, snakeyActiveLetter!!)
+        }
+    }
+
+    val displayGrouped = remember(grouped, isSnakeyFilterActive, snakeyActiveLetter, snakeyFilteredContacts) {
+        if (isSnakeyFilterActive && snakeyActiveLetter != null) {
+            linkedMapOf(snakeyActiveLetter!! to snakeyFilteredContacts)
+        } else {
+            grouped
+        }
+    }
+
+    LaunchedEffect(isSnakeyFilterActive, snakeyActiveLetter, topContentOffset) {
+        if (isSnakeyFilterActive && snakeyActiveLetter != null) {
+            listState.scrollToItem(topContentOffset)
+        }
+    }
+
+    LaunchedEffect(isSnakeyScrubbing, snakeyPendingAnchorLetter, alphabetIndices, grouped, topContentOffset, isAlphabeticalReversed) {
+        val released = snakeyPendingAnchorLetter
+        if (!isSnakeyScrubbing && released != null) {
+            val targetIdx = resolveSnakeyReleaseAnchorIndex(
+                releasedLetter = released,
+                alphabetIndices = alphabetIndices,
+                grouped = grouped,
+                topContentOffset = topContentOffset,
+                isAlphabeticalReversed = isAlphabeticalReversed
+            )
+            listState.scrollToItem(targetIdx)
+            snakeyPendingAnchorLetter = null
+        }
+    }
 
     val scrollingChar by remember(alphabetIndices) {
         derivedStateOf {
@@ -203,9 +275,12 @@ fun AZListContent(
                 }
             }
             if (isAlphabetical) {
-                grouped.forEach { (initial, contactsForChar) ->
+                displayGrouped.forEach { (initial, contactsForChar) ->
                     // ── Letter header ──────────────────────────────────────────
-                    stickyHeader(key = "header_$initial", contentType = "letterHeader") {
+                    stickyHeader(
+                        key = if (isSnakeyFilterActive) "snakey_header_$initial" else "header_$initial",
+                        contentType = "letterHeader"
+                    ) {
                         val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
                         val isEyeOsDark = eyeOsIsDark()
                         Box(
@@ -227,10 +302,29 @@ fun AZListContent(
                         }
                     }
 
+                    if (isSnakeyFilterActive && contactsForChar.isEmpty()) {
+                        item(key = "snakey_empty_$initial", contentType = "snakeyEmpty") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No contacts matching \"$initial\"",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
                     // ── One lazy item per contact for smooth scrolling ─────────
                     itemsIndexed(
                         items = contactsForChar,
-                        key = { _, contact -> "${initial}_${contact.id}" },
+                        key = { _, contact ->
+                            if (isSnakeyFilterActive) "snakey_${initial}_${contact.id}"
+                            else "${initial}_${contact.id}"
+                        },
                         contentType = { _, _ -> "contact" }
                     ) { index, contact ->
                         val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
@@ -304,6 +398,7 @@ fun AZListContent(
                         } else if (isMaterialExpressiveLook) {
                             Spacer(modifier = Modifier.height(4.dp))
                         }
+                    }
                     }
                 }
             } else {
@@ -388,36 +483,62 @@ fun AZListContent(
         }
         }
 
-        if (isAlphabetical) {
-            AlphabetSideBar(
-                alphabet = alphabetIndices.keys.toList(),
-                selectedCharProvider = { draggingChar ?: scrollingChar },
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp),
-                onLetterSelected = { char ->
-                    draggingChar = char
-                    val index = alphabetIndices[char] ?: return@AlphabetSideBar
-                    scope.launch { listState.scrollToItem(index) }
-                },
-                onDragEnd = { draggingChar = null }
-            )
-
-            if (draggingChar != null) {
-                Surface(
+        if (isAlphabetical && alphabetScrollbarEnabled) {
+            if (useSnakeyMode) {
+                SnakeyAlphabetScrubber(
+                    letters = snakeyIndexLetters,
+                    activeLetter = snakeyActiveLetter,
+                    isScrubbing = isSnakeyScrubbing,
+                    touchY = snakeyTouchY,
+                    onScrubStart = { isSnakeyScrubbing = true },
+                    onScrubMove = { y, char ->
+                        snakeyTouchY = y
+                        if (snakeyActiveLetter != char) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        snakeyActiveLetter = char
+                    },
+                    onScrubEnd = {
+                        val released = snakeyActiveLetter
+                        snakeyPendingAnchorLetter = released
+                        isSnakeyScrubbing = false
+                        snakeyActiveLetter = null
+                    },
                     modifier = Modifier
-                        .size(100.dp)
-                        .align(Alignment.Center),
-                    shape = RoundedCornerShape(40.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shadowElevation = 8.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = draggingChar.toString(),
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp, top = 8.dp, bottom = 8.dp)
+                )
+            } else {
+                AlphabetSideBar(
+                    alphabet = alphabetIndices.keys.toList(),
+                    selectedCharProvider = { draggingChar ?: scrollingChar },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp),
+                    onLetterSelected = { char ->
+                        draggingChar = char
+                        val index = alphabetIndices[char] ?: return@AlphabetSideBar
+                        scope.launch { listState.scrollToItem(index) }
+                    },
+                    onDragEnd = { draggingChar = null }
+                )
+
+                if (draggingChar != null) {
+                    Surface(
+                        modifier = Modifier
+                            .size(100.dp)
+                            .align(Alignment.Center),
+                        shape = RoundedCornerShape(40.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shadowElevation = 8.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = draggingChar.toString(),
+                                style = MaterialTheme.typography.displayLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 }
             }
@@ -1042,6 +1163,304 @@ fun AlphabetSideBar(
                         else if (isEyeOsGlass) eyeOsAccent
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                     )
+                }
+            }
+        }
+    }
+}
+
+private val SNAKEY_WHITESPACE_REGEX = Regex("\\s+")
+
+private fun buildSnakeyIndexLetters(
+    contacts: List<Contact>,
+    isAlphabeticalReversed: Boolean
+): List<Char> {
+    val result = mutableListOf<Char>()
+    if (contacts.any { it.isFavorite }) {
+        result.add('★')
+    }
+    val latin = if (isAlphabeticalReversed) ('Z' downTo 'A').toList() else ('A'..'Z').toList()
+    result.addAll(latin)
+
+    val nonLatinInitials = contacts.mapNotNull { contact ->
+        contact.name.trimStart().firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() && it !in 'A'..'Z' }
+    }.distinct()
+    result.addAll(if (isAlphabeticalReversed) nonLatinInitials.sortedDescending() else nonLatinInitials.sorted())
+
+    val hasNonLetter = contacts.any { contact ->
+        val first = contact.name.trimStart().firstOrNull()
+        first == null || !first.isLetter()
+    }
+    if (hasNonLetter) {
+        result.add('#')
+    }
+    return result
+}
+
+private fun filterContactsForSnakeyLetter(
+    contacts: List<Contact>,
+    letter: Char
+): List<Contact> {
+    if (letter == '★') {
+        return contacts
+            .filter { it.isFavorite }
+            .sortedBy { it.name.ifBlank { it.phoneNumbers.firstOrNull().orEmpty() }.lowercase() }
+    }
+    if (letter == '#') {
+        return contacts
+            .filter { contact ->
+                val displayName = contact.name.ifBlank { contact.phoneNumbers.firstOrNull().orEmpty() }
+                val first = displayName.trimStart().firstOrNull()
+                first == null || !first.isLetter()
+            }
+            .sortedBy { it.name.ifBlank { it.phoneNumbers.firstOrNull().orEmpty() }.lowercase() }
+    }
+
+    val targetUpper = letter.uppercaseChar()
+    val tiered = contacts.mapNotNull { contact ->
+        val displayName = contact.name.ifBlank { contact.phoneNumbers.firstOrNull().orEmpty() }
+        val words = displayName.trim().split(SNAKEY_WHITESPACE_REGEX).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return@mapNotNull null
+
+        val tier = when {
+            words.first().firstOrNull()?.uppercaseChar() == targetUpper -> 1
+            words.size >= 3 && words.subList(1, words.lastIndex).any {
+                it.firstOrNull()?.uppercaseChar() == targetUpper
+            } -> 2
+            words.size >= 2 && words.last().firstOrNull()?.uppercaseChar() == targetUpper -> 3
+            else -> null
+        } ?: return@mapNotNull null
+
+        tier to contact
+    }
+
+    return tiered
+        .sortedWith(
+            compareBy<Pair<Int, Contact>>(
+                { it.first },
+                { it.second.name.ifBlank { it.second.phoneNumbers.firstOrNull().orEmpty() }.lowercase() }
+            )
+        )
+        .map { it.second }
+}
+
+private fun resolveSnakeyReleaseAnchorIndex(
+    releasedLetter: Char,
+    alphabetIndices: Map<Char, Int>,
+    grouped: Map<Char, List<Contact>>,
+    topContentOffset: Int,
+    isAlphabeticalReversed: Boolean
+): Int {
+    if (alphabetIndices.isEmpty()) return topContentOffset
+
+    if (releasedLetter == '★') {
+        var currentIndex = topContentOffset
+        grouped.forEach { (_, groupContacts) ->
+            currentIndex += 1 // section header
+            val favOffset = groupContacts.indexOfFirst { it.isFavorite }
+            if (favOffset >= 0) return currentIndex + favOffset
+            currentIndex += groupContacts.size
+        }
+        return topContentOffset
+    }
+
+    if (releasedLetter == '#') {
+        return alphabetIndices['#'] ?: alphabetIndices.values.lastOrNull() ?: topContentOffset
+    }
+
+    alphabetIndices[releasedLetter]?.let { return it }
+
+    val targetUpper = releasedLetter.uppercaseChar()
+    val keysInOrder = alphabetIndices.keys.toList()
+    val fallbackKey = if (targetUpper in 'A'..'Z') {
+        if (isAlphabeticalReversed) {
+            keysInOrder.firstOrNull { it in 'A'..'Z' && it <= targetUpper }
+                ?: keysInOrder.firstOrNull { it != '#' }
+                ?: keysInOrder.lastOrNull()
+        } else {
+            keysInOrder.firstOrNull { it in 'A'..'Z' && it >= targetUpper }
+                ?: keysInOrder.lastOrNull()
+        }
+    } else {
+        if (isAlphabeticalReversed) {
+            keysInOrder.firstOrNull { it.isLetter() && it !in 'A'..'Z' && it <= targetUpper }
+                ?: keysInOrder.lastOrNull()
+        } else {
+            keysInOrder.firstOrNull { it.isLetter() && it !in 'A'..'Z' && it >= targetUpper }
+                ?: keysInOrder.lastOrNull()
+        }
+    }
+
+    return fallbackKey?.let { alphabetIndices[it] } ?: topContentOffset
+}
+
+@Composable
+fun SnakeyAlphabetScrubber(
+    letters: List<Char>,
+    activeLetter: Char?,
+    isScrubbing: Boolean,
+    touchY: Float,
+    onScrubStart: () -> Unit,
+    onScrubMove: (Float, Char) -> Unit,
+    onScrubEnd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (letters.isEmpty()) return
+
+    val density = LocalDensity.current
+    val waveRadiusPx = with(density) { 78.dp.toPx() }
+    val maxBulgePx = with(density) { 44.dp.toPx() }
+    var railHeightPx by remember { mutableIntStateOf(0) }
+    var lastDisplayedLetter by remember { mutableStateOf<Char?>(null) }
+    if (activeLetter != null) {
+        lastDisplayedLetter = activeLetter
+    }
+
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isEyeOsDark = eyeOsIsDark()
+    val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxHeight(),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        val perLetterDp = ((maxHeight * 0.92f) / letters.size.coerceAtLeast(1)).coerceIn(10.dp, 18.dp)
+        val railHeightDp = perLetterDp * letters.size
+
+        Box(
+            modifier = Modifier
+                .width(32.dp)
+                .height(railHeightDp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { railHeightPx = it.height }
+                    .pointerInput(letters) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val pickLetterAtY: (Float) -> Unit = { rawY ->
+                                if (railHeightPx > 0 && letters.isNotEmpty()) {
+                                    val clampedY = rawY.coerceIn(0f, railHeightPx.toFloat())
+                                    val idx = ((clampedY / railHeightPx.toFloat()) * letters.size)
+                                        .toInt()
+                                        .coerceIn(0, letters.lastIndex)
+                                    onScrubMove(clampedY, letters[idx])
+                                }
+                            }
+                            onScrubStart()
+                            pickLetterAtY(down.position.y)
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                        ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
+                                    if (change.position != change.previousPosition) {
+                                        pickLetterAtY(change.position.y)
+                                    }
+                                    change.consume()
+                                }
+                            } finally {
+                                onScrubEnd()
+                            }
+                        }
+                    },
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                letters.forEachIndexed { index, char ->
+                    val letterY = if (railHeightPx > 0) {
+                        (index + 0.5f) * (railHeightPx.toFloat() / letters.size)
+                    } else 0f
+                    val dy = if (waveRadiusPx > 0f) (letterY - touchY) / waveRadiusPx else 0f
+                    val baseWave = exp(-(dy * dy) * 2.1f)
+                    val targetWaveX = if (isScrubbing && railHeightPx > 0) {
+                        (maxBulgePx * baseWave * (1f - 0.06f * (dy * dy).coerceAtMost(2.5f))).coerceAtLeast(0f)
+                    } else 0f
+                    val isActive = isScrubbing && char == activeLetter
+
+                    val animatedWaveX by animateFloatAsState(
+                        targetValue = targetWaveX,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "snakeyWaveX"
+                    )
+                    val animatedScale by animateFloatAsState(
+                        targetValue = if (isActive) 1.35f else 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "snakeyScale"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(perLetterDp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = char.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = if (perLetterDp < 14.dp) 9.sp else 10.sp,
+                            fontWeight = if (isActive) FontWeight.ExtraBold else if (isEyeOsGlass) FontWeight.SemiBold else FontWeight.Medium,
+                            color = when {
+                                isActive -> MaterialTheme.colorScheme.primary
+                                isEyeOsGlass -> eyeOsAccent
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
+                            },
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.graphicsLayer {
+                                translationX = -animatedWaveX
+                                scaleX = animatedScale
+                                scaleY = animatedScale
+                            }
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isScrubbing && activeLetter != null && railHeightPx > 0,
+                enter = fadeIn(tween(100)) + scaleIn(
+                    initialScale = 0.72f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                ),
+                exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset {
+                        val bubbleSizePx = 48.dp.roundToPx()
+                        val halfBubble = bubbleSizePx / 2
+                        val xOffset = -(maxBulgePx.roundToInt() + 42.dp.roundToPx())
+                        val maxY = (railHeightPx - bubbleSizePx).coerceAtLeast(0)
+                        val yOffset = (touchY.roundToInt() - halfBubble).coerceIn(0, maxY)
+                        IntOffset(x = xOffset, y = yOffset)
+                    }
+            ) {
+                Surface(
+                    modifier = Modifier.requiredSize(48.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    shadowElevation = 6.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = (activeLetter ?: lastDisplayedLetter)?.toString().orEmpty(),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
                 }
             }
         }

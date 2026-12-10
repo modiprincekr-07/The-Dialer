@@ -155,6 +155,13 @@ object BackupManager {
         else -> raw
     }
 
+    private fun sanitizeAlphabetScrollbarStyle(raw: String): String =
+        if (raw == PreferenceManager.ALPHABET_SCROLLBAR_STYLE_SNAKEY) {
+            PreferenceManager.ALPHABET_SCROLLBAR_STYLE_SNAKEY
+        } else {
+            PreferenceManager.ALPHABET_SCROLLBAR_STYLE_NORMAL
+        }
+
     fun isLiquidGlassKey(key: String): Boolean {
         return key == PreferenceManager.KEY_LIQUID_GLASS ||
                 key == PreferenceManager.KEY_BLUR_EFFECTS ||
@@ -1579,6 +1586,17 @@ object BackupManager {
             json.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, sanitizeAppLookValue(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, v))
             meta.put(PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE, "string")
         }
+        if (predicate(PreferenceManager.KEY_ALPHABET_SCROLLBAR_ENABLED) && !json.has(PreferenceManager.KEY_ALPHABET_SCROLLBAR_ENABLED)) {
+            val v = prefs.getBoolean(PreferenceManager.KEY_ALPHABET_SCROLLBAR_ENABLED, true)
+            json.put(PreferenceManager.KEY_ALPHABET_SCROLLBAR_ENABLED, v)
+            meta.put(PreferenceManager.KEY_ALPHABET_SCROLLBAR_ENABLED, "boolean")
+        }
+        if (predicate(PreferenceManager.KEY_ALPHABET_SCROLLBAR_STYLE) && !json.has(PreferenceManager.KEY_ALPHABET_SCROLLBAR_STYLE)) {
+            val v = prefs.getString(PreferenceManager.KEY_ALPHABET_SCROLLBAR_STYLE, PreferenceManager.ALPHABET_SCROLLBAR_STYLE_NORMAL)
+                ?: PreferenceManager.ALPHABET_SCROLLBAR_STYLE_NORMAL
+            json.put(PreferenceManager.KEY_ALPHABET_SCROLLBAR_STYLE, sanitizeAlphabetScrollbarStyle(v))
+            meta.put(PreferenceManager.KEY_ALPHABET_SCROLLBAR_STYLE, "string")
+        }
         val wrapper = JSONObject()
         wrapper.put("data", json)
         wrapper.put("meta", meta)
@@ -1657,6 +1675,8 @@ object BackupManager {
                     File(context.filesDir, "custom_font.ttf").absolutePath
                 } else if (isAppLookKey(key)) {
                     sanitizeAppLookValue(key, strValue)
+                } else if (key == PreferenceManager.KEY_ALPHABET_SCROLLBAR_STYLE) {
+                    sanitizeAlphabetScrollbarStyle(strValue)
                 } else {
                     strValue
                 }

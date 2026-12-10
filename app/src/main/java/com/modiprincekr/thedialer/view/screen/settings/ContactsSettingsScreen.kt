@@ -1,5 +1,10 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,6 +16,7 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.SwipeVertical
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -67,6 +73,12 @@ fun ContactsSettingsScreen(
                 )
             )
         )
+    }
+    var alphabetScrollbarEnabled by remember(settingsVer) {
+        mutableStateOf(prefs.isAlphabetScrollbarEnabled())
+    }
+    var alphabetScrollbarStyle by remember(settingsVer) {
+        mutableStateOf(prefs.getAlphabetScrollbarStyle())
     }
 
     if (showAppNameDialog) {
@@ -191,7 +203,55 @@ fun ContactsSettingsScreen(
             RivoAnimatedSection(delayMs = 30L) {
                 SwipeActionConfigSection(
                     sectionKey = "contacts",
-                    modifier = Modifier.settingsSearchHighlight("contacts_swipe_actions", highlightedKey) { highlightedKey = null }
+                    modifier = Modifier.settingsSearchHighlight("contacts_swipe_actions", highlightedKey) { highlightedKey = null },
+                    extraContent = {
+                        CardDivider()
+                        val scrollbarSubtitle = when {
+                            !alphabetScrollbarEnabled -> "Hidden"
+                            alphabetScrollbarStyle == PreferenceManager.ALPHABET_SCROLLBAR_STYLE_SNAKEY -> "Snakey scroll bar"
+                            else -> "Normal scroll bar"
+                        }
+                        RivoSwitchListItem(
+                            headline = "Alphabet scroll bar style",
+                            supporting = scrollbarSubtitle,
+                            leadingIcon = Icons.Outlined.SwipeVertical,
+                            iconContainerColor = ColorTeal,
+                            checked = alphabetScrollbarEnabled,
+                            modifier = Modifier.settingsSearchHighlight("alphabet_scrollbar_style", highlightedKey) { highlightedKey = null },
+                            onCheckedChange = { enabled ->
+                                alphabetScrollbarEnabled = enabled
+                                prefs.setAlphabetScrollbarEnabled(enabled)
+                            }
+                        )
+                        AnimatedVisibility(
+                            visible = alphabetScrollbarEnabled,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Column {
+                                CardDivider()
+                                AlphabetScrollbarStyleOptionRow(
+                                    title = "Normal scroll bar",
+                                    subtitle = "Classic straight alphabet index scrubber",
+                                    selected = alphabetScrollbarStyle == PreferenceManager.ALPHABET_SCROLLBAR_STYLE_NORMAL,
+                                    onClick = {
+                                        alphabetScrollbarStyle = PreferenceManager.ALPHABET_SCROLLBAR_STYLE_NORMAL
+                                        prefs.setAlphabetScrollbarStyle(PreferenceManager.ALPHABET_SCROLLBAR_STYLE_NORMAL)
+                                    }
+                                )
+                                CardDivider()
+                                AlphabetScrollbarStyleOptionRow(
+                                    title = "Snakey scroll bar",
+                                    subtitle = "Curved wave scrubber with live letter filter",
+                                    selected = alphabetScrollbarStyle == PreferenceManager.ALPHABET_SCROLLBAR_STYLE_SNAKEY,
+                                    onClick = {
+                                        alphabetScrollbarStyle = PreferenceManager.ALPHABET_SCROLLBAR_STYLE_SNAKEY
+                                        prefs.setAlphabetScrollbarStyle(PreferenceManager.ALPHABET_SCROLLBAR_STYLE_SNAKEY)
+                                    }
+                                )
+                            }
+                        }
+                    }
                 )
             }
 
@@ -256,6 +316,41 @@ fun ContactsSettingsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AlphabetScrollbarStyleOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = onClick
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

@@ -295,6 +295,24 @@ class PreferenceManager(context: Context) {
     fun isLockOutgoingCalls(): Boolean = getBoolean(KEY_BIOMETRICS_OUTGOING_CALL_LOCK, false)
     fun setLockOutgoingCalls(enable: Boolean) = setBoolean(KEY_BIOMETRICS_OUTGOING_CALL_LOCK, enable)
 
+    fun isAlphabetScrollbarEnabled(): Boolean =
+        getBoolean(KEY_ALPHABET_SCROLLBAR_ENABLED, true)
+
+    fun setAlphabetScrollbarEnabled(enabled: Boolean) =
+        setBoolean(KEY_ALPHABET_SCROLLBAR_ENABLED, enabled)
+
+    fun getAlphabetScrollbarStyle(): String =
+        getString(KEY_ALPHABET_SCROLLBAR_STYLE, ALPHABET_SCROLLBAR_STYLE_NORMAL)
+            ?.takeIf { it == ALPHABET_SCROLLBAR_STYLE_NORMAL || it == ALPHABET_SCROLLBAR_STYLE_SNAKEY }
+            ?: ALPHABET_SCROLLBAR_STYLE_NORMAL
+
+    fun setAlphabetScrollbarStyle(style: String) =
+        setString(
+            KEY_ALPHABET_SCROLLBAR_STYLE,
+            if (style == ALPHABET_SCROLLBAR_STYLE_SNAKEY) ALPHABET_SCROLLBAR_STYLE_SNAKEY
+            else ALPHABET_SCROLLBAR_STYLE_NORMAL
+        )
+
     fun isDialpadShowAlphabets(): Boolean = getBoolean(KEY_DIALPAD_SHOW_ALPHABETS, true)
     fun setDialpadShowAlphabets(show: Boolean) = setBoolean(KEY_DIALPAD_SHOW_ALPHABETS, show)
 
@@ -1812,6 +1830,10 @@ class PreferenceManager(context: Context) {
         const val KEY_CIRCLE_ICONS          = "circle_icons"
         const val KEY_SHOW_AVATARS_CALLS    = "show_avatars_calls"
         const val KEY_SHOW_AVATARS_CONTACTS = "show_avatars_contacts"
+        const val KEY_ALPHABET_SCROLLBAR_ENABLED = "alphabet_scrollbar_enabled"
+        const val KEY_ALPHABET_SCROLLBAR_STYLE   = "alphabet_scrollbar_style"
+        const val ALPHABET_SCROLLBAR_STYLE_NORMAL = "normal"
+        const val ALPHABET_SCROLLBAR_STYLE_SNAKEY = "snakey"
         const val KEY_CONTACTS_SORT_BY      = "contacts_sort_by"
         const val KEY_CONTACTS_SORT_ASCENDING = "contacts_sort_ascending"
         const val KEY_FAVORITES_SORT_BY     = "favorites_sort_by"

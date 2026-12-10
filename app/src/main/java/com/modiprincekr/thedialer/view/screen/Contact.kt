@@ -429,6 +429,12 @@ fun ContactContent(
             var contactsSortAscending by remember(settingsVersion) {
                 mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_CONTACTS_SORT_ASCENDING, true))
             }
+            val alphabetScrollbarEnabled = remember(settingsVersion) {
+                prefs.isAlphabetScrollbarEnabled()
+            }
+            val alphabetScrollbarStyle = remember(settingsVersion) {
+                prefs.getAlphabetScrollbarStyle()
+            }
 
             LaunchedEffect(contactsSortBy, contactsSortAscending) {
                 listState.scrollToItem(0)
@@ -790,6 +796,8 @@ fun ContactContent(
                     onSelectedContactsChange = onSelectedContactsChange,
                     isAlphabetical = (contactsSortBy == "name"),
                     isAlphabeticalReversed = (contactsSortBy == "name" && !contactsSortAscending),
+                    alphabetScrollbarEnabled = alphabetScrollbarEnabled,
+                    alphabetScrollbarStyle = alphabetScrollbarStyle,
                     topContent = if (isLandscape) {
                         {
                             Column(modifier = Modifier.fillMaxWidth()) {
