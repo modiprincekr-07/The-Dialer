@@ -53,6 +53,8 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
+private val ColorIndigo = Color(0xFF3F51B5)
+
 private val ColorPurple = Color(0xFF9C27B0)
 
 private data class ContactInfoElementOption(
