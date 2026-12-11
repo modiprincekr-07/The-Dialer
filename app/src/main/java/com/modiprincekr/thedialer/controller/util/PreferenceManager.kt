@@ -316,6 +316,42 @@ class PreferenceManager(context: Context) {
             else ALPHABET_SCROLLBAR_STYLE_NORMAL
         )
 
+    fun isHideRecentsFavourites(): Boolean =
+        getBoolean(KEY_HIDE_RECENTS_FAVOURITES, false)
+
+    fun setHideRecentsFavourites(hide: Boolean) =
+        setBoolean(KEY_HIDE_RECENTS_FAVOURITES, hide)
+
+    fun getRecentsFavouritesStartupState(): String =
+        getString(KEY_RECENTS_FAVOURITES_STARTUP_STATE, RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED)
+            ?.takeIf {
+                it == RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED ||
+                    it == RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED ||
+                    it == RECENTS_FAVS_STARTUP_REMEMBER_LAST
+            }
+            ?: RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED
+
+    fun setRecentsFavouritesStartupState(state: String) {
+        val valid = when (state) {
+            RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED,
+            RECENTS_FAVS_STARTUP_REMEMBER_LAST -> state
+            else -> RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED
+        }
+        setString(KEY_RECENTS_FAVOURITES_STARTUP_STATE, valid)
+    }
+
+    fun isRecentsFavouritesLastExpanded(): Boolean =
+        getBoolean(KEY_RECENTS_FAVOURITES_LAST_EXPANDED, true)
+
+    fun setRecentsFavouritesLastExpanded(expanded: Boolean) =
+        setBoolean(KEY_RECENTS_FAVOURITES_LAST_EXPANDED, expanded)
+
+    fun isRecentsFavouritesAutoScroll(): Boolean =
+        getBoolean(KEY_RECENTS_FAVOURITES_AUTO_SCROLL, false)
+
+    fun setRecentsFavouritesAutoScroll(enabled: Boolean) =
+        setBoolean(KEY_RECENTS_FAVOURITES_AUTO_SCROLL, enabled)
+
     fun isDialpadShowAlphabets(): Boolean = getBoolean(KEY_DIALPAD_SHOW_ALPHABETS, true)
     fun setDialpadShowAlphabets(show: Boolean) = setBoolean(KEY_DIALPAD_SHOW_ALPHABETS, show)
 
@@ -2488,8 +2524,15 @@ class PreferenceManager(context: Context) {
         const val DEFAULT_VOLUME_DND_SEQUENCE      = "UUDD"
         const val DEFAULT_VOLUME_DND_TIMEOUT_MS    = 600
 
-        // Favorites display mode (grid vs list)
-        const val KEY_FAVORITES_IN_LIST            = "favorites_in_list"
+        // Favorites display mode (grid vs list) & Recents Favourites controls
+        const val KEY_FAVORITES_IN_LIST                = "favorites_in_list"
+        const val KEY_HIDE_RECENTS_FAVOURITES          = "hide_recents_favourites"
+        const val KEY_RECENTS_FAVOURITES_STARTUP_STATE = "recents_favourites_startup_state"
+        const val KEY_RECENTS_FAVOURITES_LAST_EXPANDED = "recents_favourites_last_expanded"
+        const val KEY_RECENTS_FAVOURITES_AUTO_SCROLL   = "recents_favourites_auto_scroll"
+        const val RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED  = "always_expanded"
+        const val RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED = "always_collapsed"
+        const val RECENTS_FAVS_STARTUP_REMEMBER_LAST    = "remember_last"
 
         // Missed Call Notification — false = off, true = on (default on)
         const val KEY_MISSED_CALL_NOTIFICATION      = "missed_call_notification"

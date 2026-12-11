@@ -94,7 +94,8 @@ fun SearchBarPill(
     navigator: DestinationsNavigator,
     modifier: Modifier = Modifier,
     isExpanded: Boolean = SettingsClickTracker.isSearchOpening,
-    placeholderText: String = tr("Search in The Dialer")
+    placeholderText: String = tr("Search in The Dialer"),
+    prioritizeRecents: Boolean = false
 ) {
     val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
@@ -111,7 +112,7 @@ fun SearchBarPill(
         SettingsClickTracker.isSearchOpening = true
         SettingsClickTracker.triggerSearchBounce()
         recordSearchClick()
-        navigator.navigate(SearchScreenDestination(initialQuery = spokenText))
+        navigator.navigate(SearchScreenDestination(initialQuery = spokenText, prioritizeRecents = prioritizeRecents))
     }
 
     val searchBounceX = remember { Animatable(0f) }
@@ -175,7 +176,7 @@ fun SearchBarPill(
             SettingsClickTracker.isSearchOpening = true
             SettingsClickTracker.triggerSearchBounce()
             recordSearchClick()
-            navigator.navigate(SearchScreenDestination())
+            navigator.navigate(SearchScreenDestination(prioritizeRecents = prioritizeRecents))
         },
         onVoiceClick = {
             if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
@@ -473,6 +474,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
         prevRoute = currentRoute
     }
 
+    val isRecentsTab = currentRoute.startsWith("recent_screen", ignoreCase = true)
     if (isMaterialExpressiveLook && eyeOsTitle != null) {
         val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
         ExpressiveCollapsibleHeader(
@@ -491,7 +493,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                             )
                         }
                         SettingsClickTracker.isSearchOpening = true
-                        navigator.navigate(SearchScreenDestination())
+                        navigator.navigate(SearchScreenDestination(prioritizeRecents = isRecentsTab))
                     },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface
@@ -672,6 +674,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                             navigator = navigator,
                             isExpanded = isSearchRunning,
                             placeholderText = if (isEyeOsGlass) tr("Search") else tr("Search in The Dialer"),
+                            prioritizeRecents = isRecentsTab,
                             modifier = Modifier.weight(1f)
                         )
 

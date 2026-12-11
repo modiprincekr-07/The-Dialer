@@ -162,6 +162,12 @@ object BackupManager {
             PreferenceManager.ALPHABET_SCROLLBAR_STYLE_NORMAL
         }
 
+    private fun sanitizeRecentsFavouritesStartupState(raw: String): String = when (raw) {
+        PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED,
+        PreferenceManager.RECENTS_FAVS_STARTUP_REMEMBER_LAST -> raw
+        else -> PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED
+    }
+
     fun isLiquidGlassKey(key: String): Boolean {
         return key == PreferenceManager.KEY_LIQUID_GLASS ||
                 key == PreferenceManager.KEY_BLUR_EFFECTS ||
@@ -1597,6 +1603,27 @@ object BackupManager {
             json.put(PreferenceManager.KEY_ALPHABET_SCROLLBAR_STYLE, sanitizeAlphabetScrollbarStyle(v))
             meta.put(PreferenceManager.KEY_ALPHABET_SCROLLBAR_STYLE, "string")
         }
+        if (predicate(PreferenceManager.KEY_HIDE_RECENTS_FAVOURITES) && !json.has(PreferenceManager.KEY_HIDE_RECENTS_FAVOURITES)) {
+            val v = prefs.getBoolean(PreferenceManager.KEY_HIDE_RECENTS_FAVOURITES, false)
+            json.put(PreferenceManager.KEY_HIDE_RECENTS_FAVOURITES, v)
+            meta.put(PreferenceManager.KEY_HIDE_RECENTS_FAVOURITES, "boolean")
+        }
+        if (predicate(PreferenceManager.KEY_RECENTS_FAVOURITES_STARTUP_STATE) && !json.has(PreferenceManager.KEY_RECENTS_FAVOURITES_STARTUP_STATE)) {
+            val v = prefs.getString(PreferenceManager.KEY_RECENTS_FAVOURITES_STARTUP_STATE, PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED)
+                ?: PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED
+            json.put(PreferenceManager.KEY_RECENTS_FAVOURITES_STARTUP_STATE, sanitizeRecentsFavouritesStartupState(v))
+            meta.put(PreferenceManager.KEY_RECENTS_FAVOURITES_STARTUP_STATE, "string")
+        }
+        if (predicate(PreferenceManager.KEY_RECENTS_FAVOURITES_LAST_EXPANDED) && !json.has(PreferenceManager.KEY_RECENTS_FAVOURITES_LAST_EXPANDED)) {
+            val v = prefs.getBoolean(PreferenceManager.KEY_RECENTS_FAVOURITES_LAST_EXPANDED, true)
+            json.put(PreferenceManager.KEY_RECENTS_FAVOURITES_LAST_EXPANDED, v)
+            meta.put(PreferenceManager.KEY_RECENTS_FAVOURITES_LAST_EXPANDED, "boolean")
+        }
+        if (predicate(PreferenceManager.KEY_RECENTS_FAVOURITES_AUTO_SCROLL) && !json.has(PreferenceManager.KEY_RECENTS_FAVOURITES_AUTO_SCROLL)) {
+            val v = prefs.getBoolean(PreferenceManager.KEY_RECENTS_FAVOURITES_AUTO_SCROLL, false)
+            json.put(PreferenceManager.KEY_RECENTS_FAVOURITES_AUTO_SCROLL, v)
+            meta.put(PreferenceManager.KEY_RECENTS_FAVOURITES_AUTO_SCROLL, "boolean")
+        }
         val wrapper = JSONObject()
         wrapper.put("data", json)
         wrapper.put("meta", meta)
@@ -1677,6 +1704,8 @@ object BackupManager {
                     sanitizeAppLookValue(key, strValue)
                 } else if (key == PreferenceManager.KEY_ALPHABET_SCROLLBAR_STYLE) {
                     sanitizeAlphabetScrollbarStyle(strValue)
+                } else if (key == PreferenceManager.KEY_RECENTS_FAVOURITES_STARTUP_STATE) {
+                    sanitizeRecentsFavouritesStartupState(strValue)
                 } else {
                     strValue
                 }

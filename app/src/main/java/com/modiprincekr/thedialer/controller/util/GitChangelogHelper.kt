@@ -52,10 +52,9 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Blockit-Inspired Ultra-Minimal Onboarding:** Architectural flat canvas, 1.5dp hairline expressive gear & hairline-separated setup rows")
-            appendLine("- **True Hardware Mechanical Haptics:** Hardware-level CLOCK_TICK, CONFIRM & KEYBOARD_TAP haptics paired with Vibrator VibrationEffect ratchets")
-            appendLine("- **Reordered Android 14+ & Shizuku Flow:** Restricted Settings guide placed before Default Apps plus live Shizuku permission authorization listener")
-            appendLine("- **Previous v15.2 Highlights:** Interactive background gear sync, fixed pull-lever mechanics, single default launcher icon & Fake Call FAB clearance")
+            appendLine("- **Recents-First Smart Search & Dialpad Ranking:** 3-tier Dialpad number matching (Recent call logs -> Prefix matches -> Contains & T9) with +91/0 normalization and real contact name resolution")
+            appendLine("- **Recents Favourites Controls:** Hide Favourites toggle, Always Expanded / Always Collapsed / Remember Last State startup modes & seamless right-to-left auto-scroll ticker")
+            appendLine("- **Previous v15.3 Highlights:** Blockit-inspired ultra-minimal onboarding redesign, hardware mechanical haptics & live Shizuku authorization flow")
         }.trim()
     }
 }

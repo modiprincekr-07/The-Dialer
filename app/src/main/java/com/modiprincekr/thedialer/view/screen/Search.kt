@@ -50,9 +50,12 @@ import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.NoteEntry
 import com.modiprincekr.thedialer.controller.util.NoteManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.RankedCallLogMatch
 import com.modiprincekr.thedialer.controller.util.SearchHistoryManager
+import com.modiprincekr.thedialer.controller.util.buildContactLookupIndex
 import com.modiprincekr.thedialer.controller.util.normalizeNumberDigits
 import com.modiprincekr.thedialer.controller.util.numbersLikelyMatch
+import com.modiprincekr.thedialer.controller.util.rankRecentsAndDialpadSearch
 import com.modiprincekr.thedialer.modal.data.CallLogEntry
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.view.components.*
@@ -102,7 +105,8 @@ private fun matchesNoteQuery(text: String, query: String): Boolean {
 fun SearchScreen(
     navController: NavController,
     navigator: DestinationsNavigator,
-    initialQuery: String? = null
+    initialQuery: String? = null,
+    prioritizeRecents: Boolean = false
 ) {
     com.modiprincekr.thedialer.view.theme.ExpandingScreenContainer(onClose = { navigator.navigateUp() }) { closeWithAnimation ->
         val permState = rememberPermissionState(Manifest.permission.READ_CONTACTS)
@@ -136,6 +140,7 @@ fun SearchScreen(
                     onRequestPermission = { permState.launchPermissionRequest() },
                     listState = listState,
                     initialQuery = initialQuery,
+                    prioritizeRecents = prioritizeRecents,
                     onBack = {
                         NavBarVisibilityState.hideForSettingsEntry = false
                         closeWithAnimation()
@@ -166,6 +171,7 @@ fun ContactSearchContent(
     onRequestPermission: () -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState,
     initialQuery: String? = null,
+    prioritizeRecents: Boolean = false,
     onBack: () -> Unit = { navigator.navigateUp() },
     searchBarProgress: Float = 1f,
     contentAlpha: Float = 1f
@@ -207,6 +213,14 @@ fun ContactSearchContent(
     }
 
     val filterState = remember(settingsVer) { prefs.getSearchFilterState() }
+    val t9Enabled = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_T9_DIALING, true) }
+    val hiddenContactIds = remember(settingsVer) {
+        prefs.getString(PreferenceManager.KEY_CONTACTS_HIDER_IDS, "")
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?.toSet()
+            .orEmpty()
+    }
 
     // TextFieldValue (not a plain String) so the cursor position survives this screen being
     // recreated — e.g. navigating into a contact's details and pressing back. With a plain
@@ -269,6 +283,9 @@ fun ContactSearchContent(
             )
         }
     }
+    val lookupIndex = remember(contacts) {
+        buildContactLookupIndex(contacts)
+    }
 
     // Notes live on disk as individual files — reading them is real I/O, so this loads once per
     // Search session instead of on every keystroke.
@@ -291,6 +308,7 @@ fun ContactSearchContent(
     // for large contact lists because it reuses the precomputed, already-lowercased/normalized
     // `contactIndex` above instead of re-processing every contact on every character.
     data class SearchResults(
+        val recentCalls: List<RankedCallLogMatch>,
         val contacts: List<Contact>,
         val nonContacts: List<CallLogEntry>,
         val sms: List<SmsConversation>,
@@ -300,12 +318,12 @@ fun ContactSearchContent(
         val groups: List<com.modiprincekr.thedialer.modal.data.ContactGroup>,
         val settings: List<GlobalSettingsSearchEntry>
     )
-    val emptySearchResults = remember { SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()) }
-    val searchResults = remember(query, contactIndex, callLogs, smsConversations, allNotes, recordings, visibleContactGroups, globalSettings, filterState) {
+    val emptySearchResults = remember { SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()) }
+    val searchResults = remember(query, contactIndex, lookupIndex, callLogs, smsConversations, allNotes, recordings, visibleContactGroups, globalSettings, filterState, prioritizeRecents, t9Enabled, hiddenContactIds) {
         val q = query
         if (q.isBlank()) {
             return@remember if (filterState.groups && visibleContactGroups.isNotEmpty()) {
-                SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), visibleContactGroups, emptyList())
+                SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), visibleContactGroups, emptyList())
             } else {
                 emptySearchResults
             }
@@ -314,7 +332,25 @@ fun ContactSearchContent(
         val qLower = q.lowercase()
         val qDigits = q.replace(" ", "")
 
+        val recentsRanked = if (prioritizeRecents) {
+            rankRecentsAndDialpadSearch(
+                query = q,
+                contacts = contacts,
+                contactIndex = lookupIndex,
+                callLogs = callLogs,
+                hiddenContactIds = hiddenContactIds,
+                includeContacts = filterState.contacts,
+                includeNonContacts = filterState.nonContacts,
+                t9Enabled = t9Enabled,
+                maxRecentResults = 30,
+                maxContactResults = 150
+            )
+        } else null
+
+        val recentMatches = recentsRanked?.tier1RecentLogs ?: emptyList()
+
         val fc = if (!filterState.contacts) emptyList()
+        else if (recentsRanked != null) recentsRanked.tier2And3Contacts
         else contactIndex.filter { entry ->
             com.modiprincekr.thedialer.controller.util.matchesFuzzySearch(entry.contact.name, q) ||
                     entry.numbersNormalized.any { it.contains(qDigits) }
@@ -325,13 +361,16 @@ fun ContactSearchContent(
         // keeping the most recent entry (callLogs is already date-descending).
         val ncr = if (!filterState.nonContacts) emptyList()
         else {
+            val excludedKeys = recentsRanked?.tier1NumberKeys ?: emptySet()
             val seen = LinkedHashMap<String, CallLogEntry>()
             callLogs.asSequence()
                 .filter { it.contactId.isNullOrBlank() }
                 .forEach { entry ->
                     val key = normalizeNumberDigits(entry.number).filter { it.isDigit() }.takeLast(9)
                         .ifBlank { entry.number }
-                    seen.putIfAbsent(key, entry)
+                    if (key !in excludedKeys) {
+                        seen.putIfAbsent(key, entry)
+                    }
                 }
             seen.values.filter { entry ->
                 entry.number.replace(" ", "").contains(qDigits) ||
@@ -380,8 +419,9 @@ fun ContactSearchContent(
                     com.modiprincekr.thedialer.controller.util.matchesFuzzySearch(entry.subtitle, q)
         }
 
-        SearchResults(fc, ncr, srSms, cnr, rnr, rr, gr, sr)
+        SearchResults(recentMatches, fc, ncr, srSms, cnr, rnr, rr, gr, sr)
     }
+    val recentCallResults = searchResults.recentCalls
     val filteredContacts = searchResults.contacts
     val nonContactResults = searchResults.nonContacts
     val smsResults = searchResults.sms
@@ -391,7 +431,7 @@ fun ContactSearchContent(
     val groupResults = searchResults.groups
     val settingResults = searchResults.settings
 
-    val totalResults = filteredContacts.size + nonContactResults.size + smsResults.size + recordingResults.size +
+    val totalResults = recentCallResults.size + filteredContacts.size + nonContactResults.size + smsResults.size + recordingResults.size +
             groupResults.size + contactNoteResults.size + recordingNoteResults.size + settingResults.size
     val hasAnyResults = totalResults > 0
 
@@ -590,6 +630,79 @@ fun ContactSearchContent(
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    if (prioritizeRecents && recentCallResults.isNotEmpty()) {
+                        item(key = "section_recent_calls_header") {
+                            RivoSectionHeader(title = "Recent Calls")
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                        itemsIndexed(
+                            items = recentCallResults,
+                            key = { index, item -> "recent_ranked_${item.contactId ?: item.entry.number}_${item.entry.date}_$index" }
+                        ) { index, item ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateItem(
+                                        fadeInSpec = tween(320, easing = FastOutSlowInEasing),
+                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioLowBouncy),
+                                        fadeOutSpec = tween(180, easing = FastOutLinearInEasing)
+                                    ),
+                                shape = groupedRowShape(index, recentCallResults.size),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow
+                            ) {
+                                Column {
+                                    SingleTile(
+                                        title = item.displayName,
+                                        subtitle = if (item.displayName == item.entry.number) null else item.entry.number,
+                                        photoUri = item.photoUri,
+                                        icon = if (item.photoUri == null && item.contactId.isNullOrBlank()) Icons.Default.History else null,
+                                        phoneNumber = item.entry.number,
+                                        onAvatarClick = {
+                                            saveSearchQuery()
+                                            keyboardController?.hide()
+                                            navigator.navigate(
+                                                ContactDetailsScreenDestination(
+                                                    contactId = item.contactId,
+                                                    phoneNumber = item.entry.number
+                                                )
+                                            )
+                                        },
+                                        trailingContent = {
+                                            IconButton(onClick = {
+                                                saveSearchQuery()
+                                                keyboardController?.hide()
+                                                navigator.navigate(DialPadScreenDestination(initialNumber = item.entry.number))
+                                            }) {
+                                                Icon(Icons.Default.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
+                                            }
+                                        },
+                                        onClick = {
+                                            saveSearchQuery()
+                                            keyboardController?.hide()
+                                            if (!item.contactId.isNullOrBlank()) {
+                                                navigator.navigate(
+                                                    ContactDetailsScreenDestination(
+                                                        contactId = item.contactId,
+                                                        phoneNumber = item.entry.number
+                                                    )
+                                                )
+                                            } else {
+                                                navigator.navigate(DialPadScreenDestination(initialNumber = item.entry.number))
+                                            }
+                                        }
+                                    )
+                                    if (index < recentCallResults.size - 1) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        item(key = "section_recent_calls_spacer") { Spacer(modifier = Modifier.height(16.dp)) }
                     }
 
                     filterState.order.forEach { sectionKey ->

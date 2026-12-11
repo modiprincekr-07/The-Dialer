@@ -51,7 +51,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import kotlinx.coroutines.isActive
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
@@ -896,6 +901,7 @@ private fun todayStartMillis(): Long {
 private fun FavouritesSection(
     favorites: List<com.modiprincekr.thedialer.modal.data.Contact>,
     isExpanded: Boolean,
+    autoScroll: Boolean,
     onToggleExpand: () -> Unit,
     onContactClick: (com.modiprincekr.thedialer.modal.data.Contact) -> Unit,
     onContactLongClick: (com.modiprincekr.thedialer.modal.data.Contact) -> Unit,
@@ -908,6 +914,56 @@ private fun FavouritesSection(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "favsChevronRotation"
     )
+
+    val lazyRowState = rememberLazyListState()
+    val density = LocalDensity.current
+    val isDragged by lazyRowState.interactionSource.collectIsDraggedAsState()
+    var isTouching by remember { mutableStateOf(false) }
+
+    val cycleSize = favorites.size
+    val repeatCycles = 200
+    val startCycleOffset = cycleSize * 50
+
+    LaunchedEffect(autoScroll, isExpanded, cycleSize) {
+        if (autoScroll && isExpanded && cycleSize > 0) {
+            if (lazyRowState.firstVisibleItemIndex < cycleSize * 10 ||
+                lazyRowState.firstVisibleItemIndex >= cycleSize * 180
+            ) {
+                lazyRowState.scrollToItem(startCycleOffset)
+            }
+        }
+    }
+
+    LaunchedEffect(autoScroll, isExpanded, isTouching, isDragged, cycleSize) {
+        if (!autoScroll || !isExpanded || cycleSize == 0) return@LaunchedEffect
+        if (isTouching || isDragged) return@LaunchedEffect
+        delay(450L)
+        val speedPxPerSec = with(density) { 36.dp.toPx() }
+        while (isActive) {
+            if (lazyRowState.firstVisibleItemIndex >= cycleSize * 170) {
+                val modIdx = lazyRowState.firstVisibleItemIndex % cycleSize
+                lazyRowState.scrollToItem(startCycleOffset + modIdx, lazyRowState.firstVisibleItemScrollOffset)
+            }
+            lazyRowState.scroll(MutatePriority.Default) {
+                var lastFrameNanos = 0L
+                while (isActive && !isTouching && !isDragged) {
+                    withFrameNanos { frameNanos ->
+                        if (lastFrameNanos != 0L) {
+                            val dt = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                            val delta = speedPxPerSec * dt
+                            if (delta > 0f) {
+                                scrollBy(delta)
+                            }
+                        }
+                        lastFrameNanos = frameNanos
+                    }
+                    if (lazyRowState.firstVisibleItemIndex >= cycleSize * 170) {
+                        break
+                    }
+                }
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
@@ -945,65 +1001,109 @@ private fun FavouritesSection(
             exit = shrinkVertically(animationSpec = tween(150, easing = FastOutLinearInEasing)) + fadeOut(tween(110))
         ) {
             LazyRow(
-                modifier = Modifier.fillMaxWidth(),
+                state = lazyRowState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            isTouching = true
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.changes.none { it.pressed }) break
+                                }
+                            } finally {
+                                isTouching = false
+                            }
+                        }
+                    },
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(favorites, key = { it.id }) { contact ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .width(68.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .combinedClickable(
-                                onClick = { onContactClick(contact) },
-                                onLongClick = { onContactLongClick(contact) }
-                            )
-                            .padding(vertical = 4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(56.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ExpressiveAvatar(
-                                name = contact.name,
-                                photoUri = contact.photoUri,
-                                pfpScreen = "calls",
-                                size = 56.dp,
-                                modifier = Modifier.size(56.dp)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(22.dp)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
-                                    .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Call,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = contact.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.fillMaxWidth()
+                if (autoScroll) {
+                    items(
+                        count = cycleSize * repeatCycles,
+                        key = { idx -> "${favorites[idx % cycleSize].id}_$idx" }
+                    ) { idx ->
+                        val contact = favorites[idx % cycleSize]
+                        RecentsFavoriteItem(
+                            contact = contact,
+                            onClick = { onContactClick(contact) },
+                            onLongClick = { onContactLongClick(contact) }
+                        )
+                    }
+                } else {
+                    items(favorites, key = { it.id }) { contact ->
+                        RecentsFavoriteItem(
+                            contact = contact,
+                            onClick = { onContactClick(contact) },
+                            onLongClick = { onContactLongClick(contact) }
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RecentsFavoriteItem(
+    contact: com.modiprincekr.thedialer.modal.data.Contact,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(68.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(vertical = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(56.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            ExpressiveAvatar(
+                name = contact.name,
+                photoUri = contact.photoUri,
+                pfpScreen = "calls",
+                size = 56.dp,
+                modifier = Modifier.size(56.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(22.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                    .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Call,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = contact.name,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            lineHeight = 14.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -1092,7 +1192,29 @@ fun CallLogFullContent(
                 ordered
             }
         }
-        var isExpanded by rememberSaveable { mutableStateOf(true) }
+        val hideRecentsFavourites = remember(settingsVersion) {
+            prefs.isHideRecentsFavourites()
+        }
+        val recentsFavStartupState = remember(settingsVersion) {
+            prefs.getRecentsFavouritesStartupState()
+        }
+        val recentsFavAutoScroll = remember(settingsVersion) {
+            prefs.isRecentsFavouritesAutoScroll()
+        }
+        var isExpanded by rememberSaveable(recentsFavStartupState) {
+            mutableStateOf(
+                when (recentsFavStartupState) {
+                    PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED -> false
+                    PreferenceManager.RECENTS_FAVS_STARTUP_REMEMBER_LAST -> prefs.isRecentsFavouritesLastExpanded()
+                    else -> true
+                }
+            )
+        }
+        val onToggleFavoritesExpand: () -> Unit = {
+            val next = !isExpanded
+            isExpanded = next
+            prefs.setRecentsFavouritesLastExpanded(next)
+        }
 
         val onFavoriteContactClick: (com.modiprincekr.thedialer.modal.data.Contact) -> Unit = { contact ->
             val phoneNumber = contact.phoneNumbers.firstOrNull()
@@ -1349,6 +1471,7 @@ fun CallLogFullContent(
             if (isLandscape) {
                 com.modiprincekr.thedialer.view.components.SearchBarPill(
                     navigator = navigator,
+                    prioritizeRecents = true,
                     modifier = Modifier.fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
@@ -1564,11 +1687,12 @@ fun CallLogFullContent(
                         }
                     }
 
-                    if (orderedFavorites.isNotEmpty()) {
+                    if (!hideRecentsFavourites && orderedFavorites.isNotEmpty()) {
                         FavouritesSection(
                             favorites = orderedFavorites,
                             isExpanded = isExpanded,
-                            onToggleExpand = { isExpanded = !isExpanded },
+                            autoScroll = recentsFavAutoScroll,
+                            onToggleExpand = onToggleFavoritesExpand,
                             onContactClick = onFavoriteContactClick,
                             onContactLongClick = onFavoriteContactLongClick
                         )
@@ -1754,6 +1878,7 @@ fun CallLogFullContent(
                             item(key = "search_bar_pill", contentType = "searchBar") {
                                 com.modiprincekr.thedialer.view.components.SearchBarPill(
                                     navigator = navigator,
+                                    prioritizeRecents = true,
                                     modifier = Modifier.fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 8.dp)
                                 )
@@ -1771,12 +1896,13 @@ fun CallLogFullContent(
                                     }
                                 }
                             }
-                            if (orderedFavorites.isNotEmpty()) {
+                            if (!hideRecentsFavourites && orderedFavorites.isNotEmpty()) {
                                 item(key = "favourites_section", contentType = "favouritesSection") {
                                     FavouritesSection(
                                         favorites = orderedFavorites,
                                         isExpanded = isExpanded,
-                                        onToggleExpand = { isExpanded = !isExpanded },
+                                        autoScroll = recentsFavAutoScroll,
+                                        onToggleExpand = onToggleFavoritesExpand,
                                         onContactClick = onFavoriteContactClick,
                                         onContactLongClick = onFavoriteContactLongClick
                                     )

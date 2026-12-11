@@ -137,10 +137,13 @@ import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.DialpadToneStyle
 import com.modiprincekr.thedialer.controller.util.DialpadTonePlayer
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.RankedCallLogMatch
 import com.modiprincekr.thedialer.controller.util.BackgroundMediaManager
 import com.modiprincekr.thedialer.controller.util.WallpaperWindowManager
+import com.modiprincekr.thedialer.controller.util.buildContactLookupIndex
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.normalizeNumberDigits
+import com.modiprincekr.thedialer.controller.util.rankRecentsAndDialpadSearch
 import com.modiprincekr.thedialer.controller.util.getWhatsAppIcon
 import com.modiprincekr.thedialer.controller.util.getTelegramIcon
 import com.modiprincekr.thedialer.controller.util.isAnyPackageInstalled
@@ -963,45 +966,54 @@ fun DialPadContent(
     val callLogVM: CallLogViewModel = koinActivityViewModel()
     val callLogsForSearch by callLogVM.allCallLogs.collectAsState()
 
-    // Extra (non-contact) results shown below matched contacts while searching — numbers from
-    // the call log that aren't saved contacts, plus contact/recording notes whose content
-    // matches. The "Non contacts" section reacts to *either* a typed text query (searchQuery)
-    // *or* digits typed on the dialpad itself (number) so unsaved numbers from call history show
-    // up while dialing a number too, not just while using the text search field. The name/note
-    // based sections (contact notes, recordings, recording notes) stay text-query-only since
-    // there's nothing meaningful to match against a bare typed number for those.
-    val extraSearchResults = remember(searchQuery, number, callLogsForSearch, searchFilterState) {
+    val t9Enabled = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_T9_DIALING, true) }
+    val hiddenContactIds = remember(settingsState) {
+        val raw = prefs.getString(PreferenceManager.KEY_CONTACTS_HIDER_IDS, "") ?: ""
+        if (raw.isBlank()) emptySet() else raw.split(",").filter { it.isNotBlank() }.toSet()
+    }
+    val dialpadContactIndex = remember(allContacts) { buildContactLookupIndex(allContacts) }
+
+    val rankedDialpadSearch = remember(
+        searchQuery,
+        number,
+        allContacts,
+        dialpadContactIndex,
+        callLogsForSearch,
+        hiddenContactIds,
+        searchFilterState,
+        t9Enabled
+    ) {
+        val effectiveQuery = searchQuery.trim().ifEmpty { number.trim() }
+        rankRecentsAndDialpadSearch(
+            query = effectiveQuery,
+            contacts = allContacts,
+            contactIndex = dialpadContactIndex,
+            callLogs = callLogsForSearch,
+            hiddenContactIds = hiddenContactIds,
+            includeContacts = searchFilterState.contacts,
+            includeNonContacts = searchFilterState.nonContacts,
+            t9Enabled = t9Enabled,
+            maxRecentResults = 15,
+            maxContactResults = 40
+        )
+    }
+
+    val recentSearchMatches = rankedDialpadSearch.tier1RecentLogs
+    val searchResults = rankedDialpadSearch.tier2And3Contacts
+
+    // Extra (alternate numbers) shown below Tier 1 recent matches and Tier 2/3 contacts while searching.
+    val extraSearchResults = remember(searchQuery, number) {
         val q = searchQuery.trim()
         val numberQuery = number.trim()
         val effectiveQuery = q.ifEmpty { numberQuery }
         if (effectiveQuery.isEmpty()) emptyList()
         else {
-            val results = mutableListOf<DialpadExtraResult>()
-            if (searchFilterState.nonContacts) {
-                val seen = LinkedHashMap<String, CallLogEntry>()
-                callLogsForSearch.asSequence()
-                    .filter { it.contactId.isNullOrBlank() }
-                    .forEach { entry ->
-                        val key = normalizeNumberDigits(entry.number).filter { it.isDigit() }.takeLast(9)
-                            .ifBlank { entry.number }
-                        seen.putIfAbsent(key, entry)
-                    }
-                seen.values.filter { entry ->
-                    entry.number.replace(" ", "").contains(effectiveQuery.replace(" ", "")) ||
-                            (q.isNotEmpty() && entry.isCallerIdName && (entry.name?.contains(q, ignoreCase = true) == true))
-                }.take(3).forEach { results.add(DialpadExtraResult.NonContact(it)) }
-            }
-            val altResults = com.modiprincekr.thedialer.controller.util.AlternateNumberRepository.search(context, effectiveQuery)
-            altResults.take(3).forEach { results.add(DialpadExtraResult.Alternate(it)) }
-            // Notes and call recordings are intentionally excluded from the dialpad's search
-            // list — it only ever shows contacts, phone numbers, or unknown (non-contact)
-            // numbers. Notes/recordings still show up in the dedicated Search screen.
-            results
+            com.modiprincekr.thedialer.controller.util.AlternateNumberRepository
+                .search(context, effectiveQuery)
+                .take(3)
+                .map { DialpadExtraResult.Alternate(it) }
         }
     }
-
-
-    val t9Enabled = prefs.getBoolean(PreferenceManager.KEY_T9_DIALING, true)
     var showSimPicker by remember { mutableStateOf(false) }
     var pendingSearchCallNumber by remember { mutableStateOf<String?>(null) }
 
@@ -1054,35 +1066,10 @@ fun DialPadContent(
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_OPEN_DIALPAD_DEFAULT, true))
     }
 
-    // Search results from search bar
-    val searchResults by remember(searchQuery, number, allContacts, t9Enabled, searchFilterState) {
-        derivedStateOf {
-            val q = searchQuery.trim()
-            val n = number
-            if (!searchFilterState.contacts) emptyList()
-            else {
-                val hiddenIdsRaw = prefs.getString(PreferenceManager.KEY_CONTACTS_HIDER_IDS, "") ?: ""
-                val hiddenIds = if (hiddenIdsRaw.isBlank()) emptySet() else hiddenIdsRaw.split(",").filter { it.isNotBlank() }.toSet()
-                val contactsToSearch = if (hiddenIds.isEmpty()) allContacts else allContacts.filter { it.id !in hiddenIds }
-
-                when {
-                    q.isNotEmpty() -> contactsToSearch.filter { c ->
-                        c.name.contains(q, ignoreCase = true) ||
-                        c.phoneNumbers.any { it.contains(q) }
-                    }.take(5)
-                    n.isNotEmpty() -> contactsToSearch.filter { contact ->
-                        val matchesNumber = contact.phoneNumbers.any { it.replace(" ", "").contains(n) }
-                        val matchesName = if (t9Enabled) {
-                            val t9Name = T9Matcher.convertNameToT9(contact.name)
-                            t9Name.contains(n)
-                        } else false
-                        matchesNumber || matchesName
-                    }.take(3)
-                    else -> emptyList()
-                }
-            }
-        }
-    }
+    // Search results are computed above via rankRecentsAndDialpadSearch() into:
+    //   - recentSearchMatches (Tier 1: Recent Call Logs ordered by date descending)
+    //   - searchResults       (Tier 2: prefix matches / startsWith; Tier 3: contains / T9 matches)
+    //   - extraSearchResults  (Alternate numbers)
 
     val showCallLogsInDialpadSearchList = remember(settingsState) {
         prefs.getBoolean(PreferenceManager.KEY_SHOW_CALL_LOGS_IN_DIALPAD_SEARCH_LIST, true)
@@ -1754,7 +1741,7 @@ fun DialPadContent(
 
                     // Search results
                     val showResultsPanelLandscape = if (isUssdQuery) false else if (isSearching) {
-                        searchResults.isNotEmpty() || extraSearchResults.isNotEmpty()
+                        recentSearchMatches.isNotEmpty() || searchResults.isNotEmpty() || extraSearchResults.isNotEmpty()
                     } else {
                         showCallLogsInDialpadSearchList && recentCallLogs.isNotEmpty()
                     }
@@ -1804,7 +1791,7 @@ fun DialPadContent(
                             ) { searching ->
                                 if (searching) {
                                     AnimatedContent(
-                                        targetState = searchResults to extraSearchResults,
+                                        targetState = Triple(recentSearchMatches, searchResults, extraSearchResults),
                                         transitionSpec = {
                                             (fadeIn(tween(380, easing = FastOutSlowInEasing)) +
                                              slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 6 } +
@@ -1827,12 +1814,38 @@ fun DialPadContent(
                                         },
                                         label = "DialpadSearchResultsItemsAnimationLandscape",
                                         modifier = Modifier.fillMaxWidth()
-                                    ) { (contacts, extras) ->
+                                    ) { (recents, contacts, extras) ->
                                         CompositionLocalProvider(LocalDisableAvatarRotation provides true) {
                                             Column(
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                         ) {
-                                            contacts.forEach { contact ->
+                                            recents.take(10).forEach { match ->
+                                                val matchNum = match.entry.number.ifBlank {
+                                                    match.resolvedContact?.phoneNumbers?.firstOrNull().orEmpty()
+                                                }
+                                                SingleTile(
+                                                    title = match.displayName,
+                                                    subtitle = if (match.displayName == matchNum) null else matchNum,
+                                                    photoUri = match.photoUri,
+                                                    icon = if (match.photoUri == null && match.contactId.isNullOrBlank()) Icons.Default.History else null,
+                                                    phoneNumber = matchNum,
+                                                    onAvatarClick = {
+                                                        navigateToContact(contactId = match.contactId, phoneNumber = matchNum)
+                                                    },
+                                                    onClick = {
+                                                        if (showSimButtons && matchNum.isNotEmpty()) {
+                                                            replaceNumber(matchNum)
+                                                            searchQuery = ""
+                                                            focusManager.clearFocus()
+                                                        } else if (directCallOnTap && matchNum.isNotEmpty()) {
+                                                            initiateCall(matchNum)
+                                                        } else {
+                                                            navigateToContact(contactId = match.contactId, phoneNumber = matchNum)
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                            contacts.take(12).forEach { contact ->
                                                 val primaryNum = prefs.getContactDefaultNumber(contact.id)?.takeIf { it in contact.phoneNumbers }
                                                 val contactNum = primaryNum ?: contact.phoneNumbers.firstOrNull()
                                                 SingleTile(
@@ -1902,7 +1915,7 @@ fun DialPadContent(
 
                     // Create contact / Add to contact chips when number entered & not searching (hidden in EyeOS mode since "Add Number" is shown under digits)
                     AnimatedVisibility(
-                        visible = !isEyeOsGlass && number.isNotEmpty() && !isUssdQuery && searchResults.isEmpty() && extraSearchResults.isEmpty() && searchQuery.isEmpty(),
+                        visible = !isEyeOsGlass && number.isNotEmpty() && !isUssdQuery && recentSearchMatches.isEmpty() && searchResults.isEmpty() && extraSearchResults.isEmpty() && searchQuery.isEmpty(),
                         enter = fadeIn(tween(160)) + expandVertically(tween(200, easing = FastOutSlowInEasing)),
                         exit = fadeOut(tween(110)) + shrinkVertically(tween(150, easing = FastOutLinearInEasing))
                     ) {
@@ -2518,21 +2531,88 @@ fun DialPadContent(
 
                     // Search results
                     val showResultsPanelPortrait = if (isUssdQuery) false else if (isSearching) {
-                        searchResults.isNotEmpty() || extraSearchResults.isNotEmpty()
+                        recentSearchMatches.isNotEmpty() || searchResults.isNotEmpty() || extraSearchResults.isNotEmpty()
                     } else {
                         showCallLogsInDialpadSearchList && recentCallLogs.isNotEmpty()
                     }
 
                     if (showResultsPanelPortrait) {
                         if (isSearching) {
-                            val totalCount = searchResults.size + extraSearchResults.size
+                            val totalCount = recentSearchMatches.size + searchResults.size + extraSearchResults.size
+                            itemsIndexed(
+                                items = recentSearchMatches,
+                                key = { idx, m -> "recent_match_${m.contactId ?: m.entry.number}_${m.entry.date}_$idx" },
+                                contentType = { _, _ -> "recent_match_item" }
+                            ) { index, match ->
+                                val isFirst = index == 0
+                                val isLast = index == totalCount - 1
+                                val cardRadius = if (isEyeOsGlass) 16.dp else 24.dp
+                                val shape = when {
+                                    totalCount <= 1 -> RoundedCornerShape(cardRadius)
+                                    isFirst -> RoundedCornerShape(topStart = cardRadius, topEnd = cardRadius)
+                                    isLast -> RoundedCornerShape(bottomStart = cardRadius, bottomEnd = cardRadius)
+                                    else -> RectangleShape
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(top = if (isFirst) 4.dp else 0.dp, bottom = if (isLast) 4.dp else 0.dp)
+                                        .clip(shape)
+                                        .then(
+                                            if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                shape = shape,
+                                                overWallpaper = hasCustomBg,
+                                                borderWidth = 0.dp
+                                            ) else Modifier.background(resultsCardBg)
+                                        )
+                                        .padding(top = if (isFirst && !isEyeOsGlass) 8.dp else 0.dp, bottom = if (isLast && !isEyeOsGlass) 8.dp else 0.dp)
+                                ) {
+                                    val matchNum = match.entry.number.ifBlank {
+                                        match.resolvedContact?.phoneNumbers?.firstOrNull().orEmpty()
+                                    }
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        SingleTile(
+                                            title = match.displayName,
+                                            subtitle = if (match.displayName == matchNum) null else matchNum,
+                                            photoUri = match.photoUri,
+                                            icon = if (match.photoUri == null && match.contactId.isNullOrBlank()) Icons.Default.History else null,
+                                            phoneNumber = matchNum,
+                                            onAvatarClick = {
+                                                saveDialpadSearchQuery()
+                                                navigateToContact(contactId = match.contactId, phoneNumber = matchNum)
+                                            },
+                                            onClick = {
+                                                saveDialpadSearchQuery()
+                                                if (showSimButtons && matchNum.isNotEmpty()) {
+                                                    replaceNumber(matchNum)
+                                                    searchQuery = ""
+                                                    focusManager.clearFocus()
+                                                } else if (directCallOnTap && matchNum.isNotEmpty()) {
+                                                    initiateCall(matchNum)
+                                                } else {
+                                                    navigateToContact(contactId = match.contactId, phoneNumber = matchNum)
+                                                }
+                                            }
+                                        )
+                                        if (isEyeOsGlass && !isLast) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 68.dp, end = 16.dp),
+                                                color = EyeOsColors.dividerColor(isEyeOsDark),
+                                                thickness = 0.5.dp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             itemsIndexed(
                                 items = searchResults,
                                 key = { _, contact -> "contact_${contact.id}" },
                                 contentType = { _, _ -> "contact_item" }
-                            ) { index, contact ->
-                                val isFirst = index == 0
-                                val isLast = index == totalCount - 1
+                            ) { contactIndex, contact ->
+                                val globalIndex = recentSearchMatches.size + contactIndex
+                                val isFirst = globalIndex == 0
+                                val isLast = globalIndex == totalCount - 1
                                 val cardRadius = if (isEyeOsGlass) 16.dp else 24.dp
                                 val shape = when {
                                     totalCount <= 1 -> RoundedCornerShape(cardRadius)
@@ -2595,7 +2675,7 @@ fun DialPadContent(
                                 key = { _, extra -> extraResultKey(extra) },
                                 contentType = { _, _ -> "extra_item" }
                             ) { extraIndex, extra ->
-                                val globalIndex = searchResults.size + extraIndex
+                                val globalIndex = recentSearchMatches.size + searchResults.size + extraIndex
                                 val isFirst = globalIndex == 0
                                 val isLast = globalIndex == totalCount - 1
                                 val cardRadius = if (isEyeOsGlass) 16.dp else 24.dp
@@ -2728,7 +2808,7 @@ fun DialPadContent(
                         }
                     }
 
-                    if (!isEyeOsGlass && number.isNotEmpty() && !isUssdQuery && searchResults.isEmpty() && extraSearchResults.isEmpty() && searchQuery.isEmpty()) {
+                    if (!isEyeOsGlass && number.isNotEmpty() && !isUssdQuery && recentSearchMatches.isEmpty() && searchResults.isEmpty() && extraSearchResults.isEmpty() && searchQuery.isEmpty()) {
                         item(key = "create_add_contact_actions", contentType = "actions") {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
