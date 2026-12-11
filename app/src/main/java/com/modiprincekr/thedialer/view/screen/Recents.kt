@@ -51,10 +51,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import kotlinx.coroutines.isActive
 import androidx.compose.foundation.background
@@ -918,48 +918,42 @@ private fun FavouritesSection(
     val lazyRowState = rememberLazyListState()
     val density = LocalDensity.current
     val isDragged by lazyRowState.interactionSource.collectIsDraggedAsState()
-    var isTouching by remember { mutableStateOf(false) }
+    var isUserTouchingFavourites by remember { mutableStateOf(false) }
 
     val cycleSize = favorites.size
-    val repeatCycles = 200
-    val startCycleOffset = cycleSize * 50
 
     LaunchedEffect(autoScroll, isExpanded, cycleSize) {
-        if (autoScroll && isExpanded && cycleSize > 0) {
+        if (autoScroll && isExpanded && cycleSize > 1) {
+            val half = Int.MAX_VALUE / 2
+            val startIdx = half - (half % cycleSize)
             if (lazyRowState.firstVisibleItemIndex < cycleSize * 10 ||
-                lazyRowState.firstVisibleItemIndex >= cycleSize * 180
+                lazyRowState.firstVisibleItemIndex > Int.MAX_VALUE - cycleSize * 100
             ) {
-                lazyRowState.scrollToItem(startCycleOffset)
+                lazyRowState.scrollToItem(startIdx)
             }
         }
     }
 
-    LaunchedEffect(autoScroll, isExpanded, isTouching, isDragged, cycleSize) {
-        if (!autoScroll || !isExpanded || cycleSize == 0) return@LaunchedEffect
-        if (isTouching || isDragged) return@LaunchedEffect
-        delay(450L)
-        val speedPxPerSec = with(density) { 36.dp.toPx() }
+    LaunchedEffect(autoScroll, isExpanded, isUserTouchingFavourites, isDragged, cycleSize) {
+        if (!autoScroll || !isExpanded || cycleSize <= 1) return@LaunchedEffect
+        if (isUserTouchingFavourites || isDragged) return@LaunchedEffect
+
+        // Wait for any fling momentum to finish before starting the 800ms resume grace delay
+        while (isActive && lazyRowState.isScrollInProgress) {
+            delay(40L)
+        }
+        delay(800L)
+
+        val stepPx = with(density) { 0.85.dp.toPx() }
         while (isActive) {
-            if (lazyRowState.firstVisibleItemIndex >= cycleSize * 170) {
-                val modIdx = lazyRowState.firstVisibleItemIndex % cycleSize
-                lazyRowState.scrollToItem(startCycleOffset + modIdx, lazyRowState.firstVisibleItemScrollOffset)
-            }
-            lazyRowState.scroll(MutatePriority.Default) {
-                var lastFrameNanos = 0L
-                while (isActive && !isTouching && !isDragged) {
-                    withFrameNanos { frameNanos ->
-                        if (lastFrameNanos != 0L) {
-                            val dt = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                            val delta = speedPxPerSec * dt
-                            if (delta > 0f) {
-                                scrollBy(delta)
-                            }
-                        }
-                        lastFrameNanos = frameNanos
-                    }
-                    if (lazyRowState.firstVisibleItemIndex >= cycleSize * 170) {
-                        break
-                    }
+            delay(20L)
+            if (!isUserTouchingFavourites && !isDragged && lazyRowState.canScrollForward) {
+                try {
+                    lazyRowState.scrollBy(stepPx)
+                } catch (_: CancellationException) {
+                    break
+                } catch (_: Throwable) {
+                    // Ignore transient mutator contention if user takes control mid-frame
                 }
             }
         }
@@ -1007,23 +1001,22 @@ private fun FavouritesSection(
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
-                            isTouching = true
+                            isUserTouchingFavourites = true
                             try {
-                                while (true) {
+                                do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.changes.none { it.pressed }) break
-                                }
+                                } while (event.changes.any { it.pressed })
                             } finally {
-                                isTouching = false
+                                isUserTouchingFavourites = false
                             }
                         }
                     },
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                if (autoScroll) {
+                if (autoScroll && cycleSize > 1) {
                     items(
-                        count = cycleSize * repeatCycles,
+                        count = Int.MAX_VALUE,
                         key = { idx -> "${favorites[idx % cycleSize].id}_$idx" }
                     ) { idx ->
                         val contact = favorites[idx % cycleSize]
@@ -1528,6 +1521,9 @@ fun CallLogFullContent(
                 val showCallOverviewCard = remember(settingsVersion) {
                     prefs.getBoolean(com.modiprincekr.thedialer.controller.util.PreferenceManager.KEY_SHOW_CALL_OVERVIEW_CARD, true)
                 }
+                val callOverviewAnimation = remember(settingsVersion) {
+                    prefs.isCallOverviewAnimationEnabled()
+                }
                 val showToday    = remember(settingsVersion) { prefs.getBoolean(com.modiprincekr.thedialer.controller.util.PreferenceManager.KEY_CALL_UI_SHOW_TODAY, true) }
                 val showIncoming = remember(settingsVersion) { prefs.getBoolean(com.modiprincekr.thedialer.controller.util.PreferenceManager.KEY_CALL_UI_SHOW_INCOMING, true) }
                 val showMissed   = remember(settingsVersion) { prefs.getBoolean(com.modiprincekr.thedialer.controller.util.PreferenceManager.KEY_CALL_UI_SHOW_MISSED, true) }
@@ -1569,11 +1565,10 @@ fun CallLogFullContent(
                 }
 
                 @Composable
-                fun StatCardItem(cardKey: String, delayMs: Long) {
+                fun buildOverviewCardSpec(cardKey: String): OverviewCardSpec? {
                     val isDarkCard = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
-                    when (cardKey) {
-                        "today" -> AnimatedStatCard(
-                            delayMs = delayMs,
+                    return when (cardKey) {
+                        "today" -> OverviewCardSpec(
                             label = com.modiprincekr.thedialer.controller.util.tr("Today"),
                             value = totalToday.toString(),
                             icon = Icons.Rounded.Call,
@@ -1581,10 +1576,9 @@ fun CallLogFullContent(
                             containerColor = if (isDarkCard) Color(0xFF1B263B) else Color(0xFFEAF2FE),
                             badgeBgColor = if (isDarkCard) Color(0xFF263550) else Color(0xFFD3E4FD),
                             badgeContentColor = if (isDarkCard) Color(0xFF90CAF9) else Color(0xFF1565C0),
-                            modifier = Modifier.size(110.dp)
-                        ) { viewModel.setFilter(CallLogFilter.All) }
-                        "incoming" -> AnimatedStatCard(
-                            delayMs = delayMs,
+                            onClick = { viewModel.setFilter(CallLogFilter.All) }
+                        )
+                        "incoming" -> OverviewCardSpec(
                             label = com.modiprincekr.thedialer.controller.util.tr("Incoming"),
                             value = incomingToday.toString(),
                             icon = Icons.Rounded.CallReceived,
@@ -1592,10 +1586,9 @@ fun CallLogFullContent(
                             containerColor = if (isDarkCard) Color(0xFF152A32) else Color(0xFFE6F4FA),
                             badgeBgColor = if (isDarkCard) Color(0xFF1F3A45) else Color(0xFFCEECF8),
                             badgeContentColor = if (isDarkCard) Color(0xFF81D4FA) else Color(0xFF0288D1),
-                            modifier = Modifier.size(110.dp)
-                        ) { viewModel.setFilter(CallLogFilter.Incoming) }
-                        "missed" -> AnimatedStatCard(
-                            delayMs = delayMs,
+                            onClick = { viewModel.setFilter(CallLogFilter.Incoming) }
+                        )
+                        "missed" -> OverviewCardSpec(
                             label = com.modiprincekr.thedialer.controller.util.tr("Missed"),
                             value = missedToday.toString(),
                             icon = Icons.AutoMirrored.Filled.CallMissed,
@@ -1603,7 +1596,6 @@ fun CallLogFullContent(
                             containerColor = if (isDarkCard) Color(0xFF2E1922) else Color(0xFFFCE8EE),
                             badgeBgColor = if (isDarkCard) Color(0xFF421D28) else Color(0xFFF9D0DC),
                             badgeContentColor = if (isDarkCard) Color(0xFFEF9A9A) else Color(0xFFD32F2F),
-                            modifier = Modifier.size(110.dp),
                             onClick = { viewModel.setFilter(CallLogFilter.Missed) },
                             onLongClick = {
                                 if (prefs.getBoolean(com.modiprincekr.thedialer.controller.util.PreferenceManager.KEY_APP_HAPTICS, true)) {
@@ -1613,8 +1605,7 @@ fun CallLogFullContent(
                                 com.modiprincekr.thedialer.controller.util.MissedCallBadgeManager.markMissedCallsAsRead(context)
                             }
                         )
-                        "outgoing" -> AnimatedStatCard(
-                            delayMs = delayMs,
+                        "outgoing" -> OverviewCardSpec(
                             label = com.modiprincekr.thedialer.controller.util.tr("Outgoing"),
                             value = outgoingToday.toString(),
                             icon = Icons.AutoMirrored.Filled.CallMade,
@@ -1622,10 +1613,9 @@ fun CallLogFullContent(
                             containerColor = if (isDarkCard) Color(0xFF16291C) else Color(0xFFE7F6EC),
                             badgeBgColor = if (isDarkCard) Color(0xFF203B26) else Color(0xFFCEF0D8),
                             badgeContentColor = if (isDarkCard) Color(0xFFA5D6A7) else Color(0xFF2E7D32),
-                            modifier = Modifier.size(110.dp)
-                        ) { viewModel.setFilter(CallLogFilter.Outgoing) }
-                        "call_time" -> AnimatedStatCard(
-                            delayMs = delayMs,
+                            onClick = { viewModel.setFilter(CallLogFilter.Outgoing) }
+                        )
+                        "call_time" -> OverviewCardSpec(
                             label = com.modiprincekr.thedialer.controller.util.tr("Call Time"),
                             value = if (totalDurationToday > 0) formatDuration(totalDurationToday) else "0s",
                             icon = Icons.Default.Timer,
@@ -1633,10 +1623,9 @@ fun CallLogFullContent(
                             containerColor = if (isDarkCard) Color(0xFF2C2016) else Color(0xFFFFF3E0),
                             badgeBgColor = if (isDarkCard) Color(0xFF3E2B1D) else Color(0xFFFFE0B2),
                             badgeContentColor = if (isDarkCard) Color(0xFFFFCC80) else Color(0xFFE65100),
-                            modifier = Modifier.size(110.dp)
-                        ) { viewModel.setFilter(CallLogFilter.Incoming) }
-                        "contacts" -> AnimatedStatCard(
-                            delayMs = delayMs,
+                            onClick = { viewModel.setFilter(CallLogFilter.Incoming) }
+                        )
+                        "contacts" -> OverviewCardSpec(
                             label = com.modiprincekr.thedialer.controller.util.tr("Contacts"),
                             value = if (contactsCount > 0) contactsCount.toString() else "Open",
                             icon = Icons.Default.People,
@@ -1644,16 +1633,15 @@ fun CallLogFullContent(
                             containerColor = if (isDarkCard) Color(0xFF2A1B30) else Color(0xFFF3E5F5),
                             badgeBgColor = if (isDarkCard) Color(0xFF3B2544) else Color(0xFFE1BEE7),
                             badgeContentColor = if (isDarkCard) Color(0xFFCE93D8) else Color(0xFF7B1FA2),
-                            modifier = Modifier.size(110.dp)
-                        ) {
-                            navController.navigate(ContactScreenDestination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
+                            onClick = {
+                                navController.navigate(ContactScreenDestination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
                             }
-                        }
-                        "groups" -> AnimatedStatCard(
-                            delayMs = delayMs,
+                        )
+                        "groups" -> OverviewCardSpec(
                             label = com.modiprincekr.thedialer.controller.util.tr("Groups"),
                             value = if (groupsCount > 0) groupsCount.toString() else "Open",
                             icon = Icons.Default.Group,
@@ -1661,21 +1649,47 @@ fun CallLogFullContent(
                             containerColor = if (isDarkCard) Color(0xFF142926) else Color(0xFFE0F2F1),
                             badgeBgColor = if (isDarkCard) Color(0xFF1E3A36) else Color(0xFFB2DFDB),
                             badgeContentColor = if (isDarkCard) Color(0xFF80CBC4) else Color(0xFF00695C),
-                            modifier = Modifier.size(110.dp)
-                        ) {
-                            navController.navigate(GroupsScreenDestination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
+                            onClick = {
+                                navController.navigate(GroupsScreenDestination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
                             }
-                        }
+                        )
+                        else -> null
                     }
                 }
 
-                // In portrait, render stat cards and pills above the list (sticky)
-                // In landscape, they go inside the LazyColumn so they scroll with content
-                if (!isLandscape) {
-                    if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty()) {
+                @Composable
+                fun StatCardItem(cardKey: String, delayMs: Long) {
+                    val spec = buildOverviewCardSpec(cardKey) ?: return
+                    AnimatedStatCard(
+                        delayMs = delayMs,
+                        label = spec.label,
+                        value = spec.value,
+                        icon = spec.icon,
+                        iconTint = spec.iconTint,
+                        containerColor = spec.containerColor,
+                        badgeBgColor = spec.badgeBgColor,
+                        badgeContentColor = spec.badgeContentColor,
+                        modifier = Modifier.size(110.dp),
+                        onClick = spec.onClick,
+                        onLongClick = spec.onLongClick
+                    )
+                }
+
+                @Composable
+                fun CallOverviewRow() {
+                    if (callOverviewAnimation) {
+                        val overviewListState = rememberLazyListState()
+                        val specs = visibleStatCards.mapNotNull { buildOverviewCardSpec(it) }
+                        ExpressiveCarouselOverviewRow(
+                            specs = specs,
+                            cardKeys = visibleStatCards,
+                            listState = overviewListState
+                        )
+                    } else {
                         LazyRow(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1685,6 +1699,14 @@ fun CallLogFullContent(
                                 StatCardItem(cardKey, (idx * 60).toLong())
                             }
                         }
+                    }
+                }
+
+                // In portrait, render stat cards and pills above the list (sticky)
+                // In landscape, they go inside the LazyColumn so they scroll with content
+                if (!isLandscape) {
+                    if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty()) {
+                        CallOverviewRow()
                     }
 
                     if (!hideRecentsFavourites && orderedFavorites.isNotEmpty()) {
@@ -1885,15 +1907,7 @@ fun CallLogFullContent(
                             }
                             if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty()) {
                                 item(key = "stat_cards", contentType = "statCards") {
-                                    LazyRow(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        items(visibleStatCards, key = { it }) { cardKey ->
-                                            val idx = visibleStatCards.indexOf(cardKey)
-                                            StatCardItem(cardKey, (idx * 60).toLong())
-                                        }
-                                    }
+                                    CallOverviewRow()
                                 }
                             }
                             if (!hideRecentsFavourites && orderedFavorites.isNotEmpty()) {
@@ -2192,6 +2206,163 @@ fun CallLogFullContent(
             buttonLabel = if (needsDefaultDialer) "Set as Default" else "Grant Permission",
             onGrantClick = onRequestPermission
         )
+    }
+}
+
+private data class OverviewCardSpec(
+    val label: String,
+    val value: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val iconTint: Color,
+    val containerColor: Color,
+    val badgeBgColor: Color,
+    val badgeContentColor: Color,
+    val onClick: () -> Unit,
+    val onLongClick: (() -> Unit)? = null
+)
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ExpressiveCarouselOverviewRow(
+    specs: List<OverviewCardSpec>,
+    cardKeys: List<String>,
+    listState: androidx.compose.foundation.lazy.LazyListState
+) {
+    LazyRow(
+        state = listState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        itemsIndexed(
+            items = specs,
+            key = { idx, _ -> cardKeys.getOrElse(idx) { idx.toString() } }
+        ) { index, spec ->
+            val carouselMetrics by remember(listState, index) {
+                derivedStateOf {
+                    val layoutInfo = listState.layoutInfo
+                    val vpStart = layoutInfo.viewportStartOffset.toFloat()
+                    val vpEnd = layoutInfo.viewportEndOffset.toFloat()
+                    val vpWidth = (vpEnd - vpStart).coerceAtLeast(1f)
+                    val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                    if (itemInfo == null) {
+                        Triple(1f, 0f, false)
+                    } else {
+                        val itemStart = itemInfo.offset.toFloat()
+                        val itemSize = itemInfo.size.toFloat().coerceAtLeast(1f)
+                        val itemEnd = itemStart + itemSize
+                        val itemCenter = itemStart + itemSize * 0.5f
+                        val vpCenter = vpStart + vpWidth * 0.5f
+
+                        val visiblePx = (minOf(itemEnd, vpEnd) - maxOf(itemStart, vpStart)).coerceAtLeast(0f)
+                        val visFraction = (visiblePx / itemSize).coerceIn(0f, 1f)
+                        val edgeInset = minOf(itemSize * 0.35f, vpWidth * 0.14f)
+                        val leftProximity = ((itemCenter - vpStart) / (itemSize * 0.5f + edgeInset)).coerceIn(0f, 1f)
+                        val rightProximity = ((vpEnd - itemCenter) / (itemSize * 0.5f + edgeInset)).coerceIn(0f, 1f)
+                        val rawMorph = minOf(visFraction, minOf(leftProximity, rightProximity)).coerceIn(0f, 1f)
+                        val eased = FastOutSlowInEasing.transform(rawMorph)
+                        val parallaxNorm = ((itemCenter - vpCenter) / (vpWidth * 0.5f)).coerceIn(-1f, 1f)
+                        val isOnRightEdge = itemCenter > vpCenter
+                        Triple(eased, parallaxNorm, isOnRightEdge)
+                    }
+                }
+            }
+
+            val easedFactor = carouselMetrics.first
+            val parallaxNorm = carouselMetrics.second
+            val isOnRightEdge = carouselMetrics.third
+
+            val pillWidth = androidx.compose.ui.unit.lerp(46.dp, 112.dp, easedFactor)
+            val pillHeight = androidx.compose.ui.unit.lerp(94.dp, 110.dp, easedFactor)
+            val cardScale = 0.94f + 0.06f * easedFactor
+            val textAlpha = ((easedFactor - 0.35f) / 0.55f).coerceIn(0f, 1f)
+            val pillShape = RoundedCornerShape(24.dp)
+
+            var visible by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { delay((index * 45).toLong()); visible = true }
+            val entranceAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(300), label = "carouselStatAlpha")
+
+            // Fixed outer slot avoids LazyRow layout-feedback jitter while the inner pill smoothly compresses toward edges
+            Box(
+                modifier = Modifier
+                    .size(width = 112.dp, height = 110.dp)
+                    .graphicsLayer { alpha = entranceAlpha },
+                contentAlignment = if (isOnRightEdge) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                Surface(
+                    shape = pillShape,
+                    color = spec.containerColor,
+                    modifier = Modifier
+                        .size(width = pillWidth, height = pillHeight)
+                        .graphicsLayer {
+                            scaleX = cardScale
+                            scaleY = cardScale
+                            clip = true
+                            shape = pillShape
+                        }
+                        .clip(pillShape)
+                        .combinedClickable(
+                            onClick = spec.onClick,
+                            onLongClick = spec.onLongClick
+                        )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(if (easedFactor < 0.65f) Alignment.Center else Alignment.TopStart)
+                                .graphicsLayer {
+                                    translationX = parallaxNorm * -6f
+                                    scaleX = 0.88f + 0.12f * easedFactor
+                                    scaleY = 0.88f + 0.12f * easedFactor
+                                }
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(spec.badgeBgColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = spec.icon,
+                                contentDescription = null,
+                                tint = spec.badgeContentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .graphicsLayer {
+                                    alpha = textAlpha
+                                    translationX = parallaxNorm * -10f
+                                },
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = spec.value,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = spec.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

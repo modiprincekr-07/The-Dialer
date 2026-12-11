@@ -1624,6 +1624,11 @@ object BackupManager {
             json.put(PreferenceManager.KEY_RECENTS_FAVOURITES_AUTO_SCROLL, v)
             meta.put(PreferenceManager.KEY_RECENTS_FAVOURITES_AUTO_SCROLL, "boolean")
         }
+        if (predicate(PreferenceManager.KEY_CALL_OVERVIEW_ANIMATION) && !json.has(PreferenceManager.KEY_CALL_OVERVIEW_ANIMATION)) {
+            val v = prefs.getBoolean(PreferenceManager.KEY_CALL_OVERVIEW_ANIMATION, false)
+            json.put(PreferenceManager.KEY_CALL_OVERVIEW_ANIMATION, v)
+            meta.put(PreferenceManager.KEY_CALL_OVERVIEW_ANIMATION, "boolean")
+        }
         val wrapper = JSONObject()
         wrapper.put("data", json)
         wrapper.put("meta", meta)

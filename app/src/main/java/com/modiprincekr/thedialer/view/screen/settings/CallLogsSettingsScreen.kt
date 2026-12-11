@@ -1,6 +1,11 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -121,6 +126,7 @@ fun CallLogsSettingsScreen(
     // Call UI section checkboxes dialog
     var showCallUIDialog   by remember { mutableStateOf(false) }
     var showCallOverviewCard by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_CALL_OVERVIEW_CARD, true)) }
+    var callOverviewAnimation by remember { mutableStateOf(prefs.isCallOverviewAnimationEnabled()) }
     var showCategoriesDialog by remember { mutableStateOf(false) }
     var showDefaultCategoryDialog by remember { mutableStateOf(false) }
     var defaultCallCategory by remember { mutableStateOf(prefs.getDefaultCallCategory()) }
@@ -547,6 +553,30 @@ fun CallLogsSettingsScreen(
                                 prefs.setBoolean(PreferenceManager.KEY_SHOW_CALL_OVERVIEW_CARD, it)
                             }
                         )
+                        AnimatedVisibility(
+                            visible = showCallOverviewCard,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            Column {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                )
+                                RivoSwitchListItem(
+                                    headline = "Call Overview Animation",
+                                    supporting = "Animate Call Overview cards with an expressive elastic carousel effect while sliding",
+                                    leadingIcon = Icons.Outlined.Animation,
+                                    iconContainerColor = ColorPurple,
+                                    checked = callOverviewAnimation,
+                                    modifier = Modifier.settingsSearchHighlight("call_overview_animation", highlightedKey) { highlightedKey = null },
+                                    onCheckedChange = {
+                                        callOverviewAnimation = it
+                                        prefs.setCallOverviewAnimationEnabled(it)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }

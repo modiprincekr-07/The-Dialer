@@ -52,9 +52,9 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Recents-First Smart Search & Dialpad Ranking:** 3-tier Dialpad number matching (Recent call logs -> Prefix matches -> Contains & T9) with +91/0 normalization and real contact name resolution")
-            appendLine("- **Recents Favourites Controls:** Hide Favourites toggle, Always Expanded / Always Collapsed / Remember Last State startup modes & seamless right-to-left auto-scroll ticker")
-            appendLine("- **Previous v15.3 Highlights:** Blockit-inspired ultra-minimal onboarding redesign, hardware mechanical haptics & live Shizuku authorization flow")
+            appendLine("- **Recents Favourites Smooth Ticker Fix:** Immediate touch/long-press pause & endless cyclic glide eliminating freeze/ANR crashes")
+            appendLine("- **Call Overview Expressive Carousel:** New expandable \"Call Overview Animation\" setting under Appearance -> Call Logs with Material 3 edge-pill carousel morphing")
+            appendLine("- **Previous v15.4 Highlights:** Recents-first 3-tier search ranking & Recents Favourites hide/startup/ticker controls")
         }.trim()
     }
 }
