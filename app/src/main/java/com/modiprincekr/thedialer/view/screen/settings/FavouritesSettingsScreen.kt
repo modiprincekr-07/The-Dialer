@@ -36,6 +36,7 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
+import androidx.compose.material3.HorizontalDivider
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
@@ -141,7 +142,7 @@ fun FavouritesSettingsScreen(
                             exit = fadeOut() + shrinkVertically()
                         ) {
                             Column {
-                                CardDivider()
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -154,7 +155,7 @@ fun FavouritesSettingsScreen(
                                     ) {
                                         RivoIconBox(
                                             icon = Icons.Outlined.UnfoldLess,
-                                            containerColor = Color(0xFFFF9800)
+                                            iconContainerColor = Color(0xFFFF9800)
                                         )
                                         Spacer(Modifier.width(14.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -202,7 +203,7 @@ fun FavouritesSettingsScreen(
                                     )
                                 }
 
-                                CardDivider()
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                                 RivoSwitchListItem(
                                     headline = "Horizontally moving favourite contacts",
                                     supporting = "Smoothly auto-scroll Recents favourites from right to left",
