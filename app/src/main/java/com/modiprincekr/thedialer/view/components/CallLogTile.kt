@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
+import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
@@ -792,8 +794,10 @@ fun CallLogTile(
             shape = RoundedCornerShape(if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) 18.dp else 16.dp)
         ) {
             val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-            if (isEyeOsGlass) {
+            val isOxygenOsTile = LocalAppLook.current == AppLook.OXYGEN_OS
+            if (isEyeOsGlass || isOxygenOsTile) {
                 val isEyeOsDark = eyeOsIsDark()
+                val isOxygenDark = oxygenOsIsDark()
                 val titleText = buildString {
                     append(displayName)
                     if (log.count > 1 && !showTotalCallsMade && !log.isMultiCall) append(" (${log.count})")
@@ -953,7 +957,9 @@ fun CallLogTile(
                             }
                             Text(
                                 text = titleText,
-                                color = if (isMissed || isBlocked) EyeOsColors.CallRed else MaterialTheme.colorScheme.onSurface,
+                                color = if (isMissed || isBlocked) {
+                                    if (isOxygenOsTile) OxygenOsColors.CoralRed else EyeOsColors.CallRed
+                                } else MaterialTheme.colorScheme.onSurface,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -974,7 +980,9 @@ fun CallLogTile(
                             Icon(
                                 imageVector = callDirIcon,
                                 contentDescription = null,
-                                tint = if (isMissed || isBlocked) EyeOsColors.CallRed else EyeOsColors.MutedGray,
+                                tint = if (isMissed || isBlocked) {
+                                    if (isOxygenOsTile) OxygenOsColors.CoralRed else EyeOsColors.CallRed
+                                } else EyeOsColors.MutedGray,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
@@ -1009,6 +1017,13 @@ fun CallLogTile(
                                 modifier = Modifier
                                     .size(30.dp)
                                     .clip(CircleShape)
+                                    .then(
+                                        if (isOxygenOsTile) Modifier.border(
+                                            1.dp,
+                                            OxygenOsColors.dividerColor(isOxygenDark),
+                                            CircleShape
+                                        ) else Modifier
+                                    )
                                     .clickable {
                                         if (log.isMultiCall && !log.secondNumber.isNullOrBlank()) {
                                             showMultiCallPicker = true
@@ -1026,8 +1041,8 @@ fun CallLogTile(
                                 Icon(
                                     imageVector = Icons.Outlined.Info,
                                     contentDescription = "Contact info",
-                                    tint = EyeOsColors.accentBlue(isEyeOsDark),
-                                    modifier = Modifier.size(21.dp)
+                                    tint = if (isOxygenOsTile) OxygenOsColors.secondaryTextColor() else EyeOsColors.accentBlue(isEyeOsDark),
+                                    modifier = Modifier.size(if (isOxygenOsTile) 18.dp else 21.dp)
                                 )
                             }
                         }

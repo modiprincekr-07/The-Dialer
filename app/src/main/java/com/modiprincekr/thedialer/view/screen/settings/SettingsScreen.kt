@@ -68,6 +68,11 @@ import com.modiprincekr.thedialer.APP_VERSION
 import com.modiprincekr.thedialer.controller.util.BackupManager
 import com.modiprincekr.thedialer.controller.util.DefaultDialerManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
+import com.modiprincekr.thedialer.view.theme.oxygenGlass
+import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.controller.util.SearchHistoryManager
 import com.modiprincekr.thedialer.controller.util.VoiceSearchHelper
@@ -804,7 +809,11 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         }
                     }
 
-                    val searchContainerBg = if (isSaturatedActive && isSaturatedContainer) {
+                    val isOxygenSettings = LocalAppLook.current == AppLook.OXYGEN_OS
+                    val isOxygenDark = oxygenOsIsDark()
+                    val searchContainerBg = if (isOxygenSettings) {
+                        Color.Transparent
+                    } else if (isSaturatedActive && isSaturatedContainer) {
                         MaterialTheme.colorScheme.primary
                     } else if (isSaturatedActive && isBackgroundTarget) {
                         if (isDark) Color.Black else Color.White
@@ -837,8 +846,16 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                     Surface(
                         shape = RoundedCornerShape(28.dp),
                         color = searchContainerBg,
-                        border = BorderStroke(1.dp, if (isSaturatedActive && (isBackgroundTarget || isSaturatedContainer)) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
-                        modifier = Modifier.fillMaxWidth()
+                        border = if (isOxygenSettings) null else BorderStroke(1.dp, if (isSaturatedActive && (isBackgroundTarget || isSaturatedContainer)) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isOxygenSettings) Modifier.oxygenGlass(
+                                    shape = RoundedCornerShape(28.dp),
+                                    isDark = isOxygenDark,
+                                    elevated = isSearchFocused
+                                ) else Modifier
+                            )
                     ) {
                         AnimatedTypingTextField(
                             value = settingsSearchQuery,
@@ -1508,19 +1525,24 @@ private sealed class BackupDialogState {
 
 @Composable
 internal fun SectionLabel(text: String) {
+    val isOxygenOs = LocalAppLook.current == AppLook.OXYGEN_OS
     Text(
         com.modiprincekr.thedialer.controller.util.tr(text),
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier.padding(start = 12.dp, bottom = 8.dp),
-        color = rivoHeadingColor()
+        color = if (isOxygenOs) OxygenOsColors.DarkSecondaryText else rivoHeadingColor()
     )
 }
 
 @Composable
 internal fun CardDivider() {
+    val isOxygenOs = LocalAppLook.current == AppLook.OXYGEN_OS
+    val isOxygenDark = oxygenOsIsDark()
     HorizontalDivider(
-        Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = if (isOxygenOs) 1.dp else 1.dp,
+        color = if (isOxygenOs) OxygenOsColors.dividerColor(isOxygenDark)
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     )
 }
 

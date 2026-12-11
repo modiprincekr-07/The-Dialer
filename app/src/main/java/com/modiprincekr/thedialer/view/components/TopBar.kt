@@ -63,6 +63,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.tr
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
+import com.modiprincekr.thedialer.view.theme.oxygenGlass
+import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import com.modiprincekr.thedialer.view.theme.AppBarMode
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
@@ -451,16 +455,17 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
     val isSearchRunning = currentRoute.contains("search", ignoreCase = true) || SettingsClickTracker.isSearchOpening
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-    val eyeOsTitleKey = remember(currentRoute, isEyeOsGlass, isMaterialExpressiveLook) {
-        if (!isEyeOsGlass && !isMaterialExpressiveLook) null
+    val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
+    val eyeOsTitleKey = remember(currentRoute, isEyeOsGlass, isMaterialExpressiveLook, isOxygenOsLook) {
+        if (!isEyeOsGlass && !isMaterialExpressiveLook && !isOxygenOsLook) null
         else when {
-            currentRoute.startsWith("recent_screen", ignoreCase = true) -> "Recents"
+            currentRoute.startsWith("recent_screen", ignoreCase = true) -> if (isOxygenOsLook) "Calls" else "Recents"
             currentRoute.startsWith("contact_screen", ignoreCase = true) -> "Contacts"
             currentRoute.startsWith("favorites_screen", ignoreCase = true) -> "Favourites"
             currentRoute.startsWith("groups_screen", ignoreCase = true) -> "Groups"
             currentRoute.startsWith("recordings_screen", ignoreCase = true) -> "Recordings"
             currentRoute.startsWith("notes_screen", ignoreCase = true) -> "Notes"
-            currentRoute.startsWith("sms_screen", ignoreCase = true) -> "Messages"
+            currentRoute.startsWith("sms_screen", ignoreCase = true) -> if (isOxygenOsLook) "SMS" else "Messages"
             else -> null
         }
     }
@@ -555,7 +560,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                if (isEyeOsGlass && eyeOsTitle != null) {
+                if ((isEyeOsGlass || isOxygenOsLook) && eyeOsTitle != null) {
                     val isEyeOsDark = eyeOsIsDark()
                     val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
                     Row(
@@ -578,6 +583,36 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                             modifier = Modifier.weight(1f)
                         )
                         if (isContactsTab) {
+                            if (isOxygenOsLook) {
+                                val onAddContactOxygen: () -> Unit = {
+                                    if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                        performAppHaptic(
+                                            context,
+                                            prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                            prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                        )
+                                    }
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
+                                        context.startActivity(intent)
+                                    }
+                                }
+                                Surface(
+                                    onClick = onAddContactOxygen,
+                                    shape = CircleShape,
+                                    color = OxygenOsColors.EmeraldGreen,
+                                    contentColor = Color.White,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Add Contact",
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            } else {
                             val contactsAddBlurState = rememberElementLiquidBlurState(
                                 lgKey = PreferenceManager.KEY_LG_CONTACTS_FAB,
                                 blurKey = PreferenceManager.KEY_BLUR_CONTACTS_FAB,
@@ -660,6 +695,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                                     )
                                 }
                             }
+                            }
                         }
                     }
                 }
@@ -673,7 +709,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                         SearchBarPill(
                             navigator = navigator,
                             isExpanded = isSearchRunning,
-                            placeholderText = if (isEyeOsGlass) tr("Search") else tr("Search in The Dialer"),
+                            placeholderText = if (isEyeOsGlass || isOxygenOsLook) tr("Search") else tr("Search in The Dialer"),
                             prioritizeRecents = isRecentsTab,
                             modifier = Modifier.weight(1f)
                         )
@@ -776,6 +812,7 @@ fun SettingsIconButton(
     val shouldAnimateSettings = iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
     val rotationAngleProvider = LocalPfpRotationAngle.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isOxygenOsBtn = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
     val useEyeOsBtn = isEyeOsGlass && !(isSaturatedActive && isBackgroundTarget)
@@ -829,11 +866,15 @@ fun SettingsIconButton(
                 }
             }
             .then(
-                if (useGlassSettingsBtn) Modifier.eyeOsGlassSurface(shape = settingsShape)
-                else Modifier
+                when {
+                    isOxygenOsBtn -> Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true)
+                    useGlassSettingsBtn -> Modifier.eyeOsGlassSurface(shape = settingsShape)
+                    else -> Modifier
+                }
             ),
-        shape = settingsShape,
+        shape = if (isOxygenOsBtn) CircleShape else settingsShape,
         color = when {
+            isOxygenOsBtn -> Color.Transparent
             useGlassSettingsBtn -> Color.Transparent
             useEyeOsBtn -> resolvedEyeOsBtnBg
             else -> settingsBgColor
@@ -971,6 +1012,7 @@ fun SettingsBackIconButton(
     val rotationAngleProvider = LocalPfpRotationAngle.current
 
     val context = LocalContext.current
+    val isOxygenBack = LocalAppLook.current == AppLook.OXYGEN_OS
     FilledIconButton(
         onClick = {
             if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
@@ -982,15 +1024,16 @@ fun SettingsBackIconButton(
             }
             onClick()
         },
-        shape = backButtonShape,
+        shape = if (isOxygenBack) CircleShape else backButtonShape,
         modifier = modifier
             .size(44.dp * iconBgShapeScale)
-            .then(if (shouldAnimateBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier),
+            .then(if (isOxygenBack) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true) else Modifier)
+            .then(if (shouldAnimateBack && !isOxygenBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier),
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = containerBg,
-            contentColor = contentFg,
-            disabledContainerColor = containerBg,
-            disabledContentColor = contentFg
+            containerColor = if (isOxygenBack) Color.Transparent else containerBg,
+            contentColor = if (isOxygenBack) OxygenOsColors.primaryTextColor(isDark) else contentFg,
+            disabledContainerColor = if (isOxygenBack) Color.Transparent else containerBg,
+            disabledContentColor = if (isOxygenBack) OxygenOsColors.primaryTextColor(isDark) else contentFg
         )
     ) {
         Icon(
@@ -1160,7 +1203,9 @@ fun SettingsPillTopAppBar(
         shape = pillShape,
         shadow = null
     )
+    val isOxygenTopBar = LocalAppLook.current == AppLook.OXYGEN_OS
     val effectivePillColor = when {
+        isOxygenTopBar -> Color.Transparent
         useLgPill -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f)
         useBlurPill -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f)
         else -> solidPillBackground
@@ -1171,8 +1216,11 @@ fun SettingsPillTopAppBar(
             modifier = pillModifier
                 .wrapContentSize()
                 .wpTurnstileHeader()
-                .then(pillEffectModifier),
-            shape = pillShape,
+                .then(
+                    if (isOxygenTopBar) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true)
+                    else pillEffectModifier
+                ),
+            shape = if (isOxygenTopBar) CircleShape else pillShape,
             color = effectivePillColor,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
@@ -1226,15 +1274,19 @@ fun SettingsPillTopAppBar(
                             onBackClick()
                         },
                         enabled = true,
-                        shape = backButtonShape,
+                        shape = if (isOxygenTopBar) CircleShape else backButtonShape,
                         modifier = Modifier
                             .size((44.dp * iconBgShapeScale).coerceIn(36.dp, 50.dp))
-                            .then(if (shouldAnimateBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier),
+                            .then(
+                                if (isOxygenTopBar) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true)
+                                else if (shouldAnimateBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() }
+                                else Modifier
+                            ),
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = backBtnBg,
-                            contentColor = backBtnFg,
-                            disabledContainerColor = backBtnBg,
-                            disabledContentColor = backBtnFg
+                            containerColor = if (isOxygenTopBar) Color.Transparent else backBtnBg,
+                            contentColor = if (isOxygenTopBar) OxygenOsColors.primaryTextColor(isDark) else backBtnFg,
+                            disabledContainerColor = if (isOxygenTopBar) Color.Transparent else backBtnBg,
+                            disabledContentColor = if (isOxygenTopBar) OxygenOsColors.primaryTextColor(isDark) else backBtnFg
                         )
                     ) {
                         Icon(

@@ -130,6 +130,11 @@ import com.modiprincekr.thedialer.liquidglass.backdrops.rememberLayerBackdrop
 import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
 import com.modiprincekr.thedialer.liquidglass.LocalLiquidGlassBackdrop
 import org.koin.compose.viewmodel.koinActivityViewModel
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
+import com.modiprincekr.thedialer.view.theme.oxygenGlass
+import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import java.util.Calendar
 import java.util.Locale
 
@@ -477,12 +482,18 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             val settingsVer by prefs.settingsChanged.collectAsState()
             val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
             val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
+            val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
             val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
             val isDynamic = remember(settingsVer) { prefs.getBoolean(com.modiprincekr.thedialer.controller.util.PreferenceManager.KEY_DYNAMIC_COLORS, true) }
             val usePrimary = isSaturatedActive || !isDynamic
-            val fabBg = if (isEyeOsGlass) EyeOsColors.CallGreen else if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
-            val fabFg = if (isEyeOsGlass) Color.White else if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
-            val fabShape = if (isEyeOsGlass) CircleShape else RoundedCornerShape(17.dp)
+            val fabBg = when {
+                isOxygenOsLook -> OxygenOsColors.EmeraldGreen
+                isEyeOsGlass -> EyeOsColors.CallGreen
+                usePrimary -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.primaryContainer
+            }
+            val fabFg = if (isEyeOsGlass || isOxygenOsLook) Color.White else if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
+            val fabShape = if (isEyeOsGlass || isOxygenOsLook) CircleShape else RoundedCornerShape(17.dp)
             val useLiquidGlass = recentsBlurState.useLiquidGlass
             val useBlur = recentsBlurState.useBlur
             val onOpenDialpad: () -> Unit = {
@@ -1720,7 +1731,7 @@ fun CallLogFullContent(
                         )
                     }
 
-                    if (isEyeOsGlass) {
+                    if (isEyeOsGlass || LocalAppLook.current == AppLook.OXYGEN_OS) {
                         EyeOsRecentsFilterBar(
                             visibleCategories = visibleCategories,
                             selectedCategoryId = selectedCategoryId,
@@ -1923,7 +1934,7 @@ fun CallLogFullContent(
                                 }
                             }
                             item(key = "filter_pills", contentType = "filterPills") {
-                                if (isEyeOsGlass) {
+                                if (isEyeOsGlass || LocalAppLook.current == AppLook.OXYGEN_OS) {
                                     EyeOsRecentsFilterBar(
                                         visibleCategories = visibleCategories,
                                         selectedCategoryId = selectedCategoryId,
@@ -2063,7 +2074,10 @@ fun CallLogFullContent(
                                 val isFirst = index == 0
                                 val isLast = index == logsInGroup.size - 1
                                 val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+                                val isOxygenOsRow = LocalAppLook.current == AppLook.OXYGEN_OS
+                                val isOxygenDark = oxygenOsIsDark()
                                 val cornerRadius = when {
+                                    isOxygenOsRow -> 20.dp
                                     isMaterialExpressiveLook -> 18.dp
                                     isEyeOsGlass -> 16.dp
                                     else -> 28.dp
@@ -2082,7 +2096,11 @@ fun CallLogFullContent(
                                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                         Surface(
                                             shape = logRowShape,
-                                            color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                                            color = when {
+                                                isEyeOsGlass -> Color.Transparent
+                                                isOxygenOsRow -> OxygenOsColors.cardColor(isOxygenDark)
+                                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .then(
@@ -2096,12 +2114,15 @@ fun CallLogFullContent(
                                                 if (!isFirst && !isMaterialExpressiveLook) {
                                                     HorizontalDivider(
                                                         modifier = Modifier.padding(
-                                                            start = if (isEyeOsGlass) 68.dp else 16.dp,
-                                                            end = 16.dp
+                                                            start = if (isEyeOsGlass) 68.dp else if (isOxygenOsRow) 0.dp else 16.dp,
+                                                            end = if (isOxygenOsRow) 0.dp else 16.dp
                                                         ),
-                                                        color = if (isEyeOsGlass) eyeOsPalette.dividerColor
-                                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                                        thickness = 0.5.dp
+                                                        color = when {
+                                                            isOxygenOsRow -> OxygenOsColors.dividerColor(isOxygenDark)
+                                                            isEyeOsGlass -> eyeOsPalette.dividerColor
+                                                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                                        },
+                                                        thickness = if (isOxygenOsRow) 1.dp else 0.5.dp
                                                     )
                                                 }
                                                 val contactKey = lg.contactId?.takeIf { it.isNotBlank() } ?: lg.number.filter { it.isDigit() }.ifEmpty { lg.number }
@@ -2483,9 +2504,12 @@ private fun EyeOsRecentsFilterBar(
     onAllLongClick: () -> Unit
 ) {
     if (visibleCategories.isEmpty()) return
+    val isOxygenOsBar = LocalAppLook.current == AppLook.OXYGEN_OS
     val isDark = eyeOsIsDark()
-    val trackBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
-    val activeSegmentBg = if (isDark) Color(0xFF2C2C2E) else Color.White
+    val trackBg = if (isOxygenOsBar) Color.Transparent else if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
+    val activeSegmentBg = if (isOxygenOsBar) {
+        if (isDark) Color(0xFF323236) else Color.White
+    } else if (isDark) Color(0xFF2C2C2E) else Color.White
     val rowListState = rememberLazyListState()
 
     LaunchedEffect(selectedCategoryId, visibleCategories) {
@@ -2496,11 +2520,12 @@ private fun EyeOsRecentsFilterBar(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = if (isOxygenOsBar) CircleShape else RoundedCornerShape(12.dp),
         color = trackBg,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
+            .then(if (isOxygenOsBar) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark) else Modifier)
     ) {
         LazyRow(
             state = rowListState,
@@ -2517,14 +2542,15 @@ private fun EyeOsRecentsFilterBar(
                     animationSpec = tween(160),
                     label = "eyeOsFilterSegBg"
                 )
+                val segShape = if (isOxygenOsBar) CircleShape else RoundedCornerShape(9.dp)
                 Surface(
-                    shape = RoundedCornerShape(9.dp),
+                    shape = segShape,
                     color = segmentBg,
-                    shadowElevation = if (isSelected) 2.dp else 0.dp,
+                    shadowElevation = if (isSelected && !isOxygenOsBar) 2.dp else 0.dp,
                     modifier = Modifier
                         .height(34.dp)
                         .defaultMinSize(minWidth = 64.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(segShape)
                         .combinedClickable(
                             onClick = { onSelectCategory(cat.id) },
                             onLongClick = if (cat.id == "all") onAllLongClick else null

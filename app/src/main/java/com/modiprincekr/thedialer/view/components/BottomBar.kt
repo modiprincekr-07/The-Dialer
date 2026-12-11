@@ -139,8 +139,11 @@ import com.modiprincekr.thedialer.view.theme.EyeOsTabBarShape
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsTabBarShape
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.oxygenGlass
+import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 
 // Tab routes — only show the bar when one of these is active
@@ -187,9 +190,10 @@ fun BottomBar(navController: NavController) {
     val pillNav          = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_PILL_NAV, true) }
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isEyeOsGlass     = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isOxygenOsLook   = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val eyeOsTabShape    = LocalEyeOsTabBarShape.current
-    val effectivePillNav = if (isMaterialExpressiveLook) true else if (isEyeOsGlass) (eyeOsTabShape == EyeOsTabBarShape.PILL) else pillNav
+    val effectivePillNav = if (isMaterialExpressiveLook || isOxygenOsLook) true else if (isEyeOsGlass) (eyeOsTabShape == EyeOsTabBarShape.PILL) else pillNav
     val eyeOsPalette     = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val eyeOsAccentColor = MaterialTheme.colorScheme.primary
     val scrollIndication = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SCROLL_INDICATION, true) }
@@ -827,6 +831,12 @@ fun BottomBar(navController: NavController) {
                                     .matchParentSize()
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f), pillShape)
                             )
+                            pillContent()
+                        }
+                    } else if (isOxygenOsLook) {
+                        Box(
+                            modifier = dockModifier.oxygenGlass(shape = pillShape, elevated = true)
+                        ) {
                             pillContent()
                         }
                     } else if (isEyeOsLiquidGlass) {
@@ -1660,15 +1670,18 @@ private fun PillNavItem(
     val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
     val isDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val usePrimary = isSaturatedActive || !isDynamic
     val activeNavBg = when {
+        isOxygenOsLook -> OxygenOsColors.EmeraldGreen.copy(alpha = 0.16f)
         isEyeOsGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
         usePrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeNavFg = when {
+        isOxygenOsLook -> OxygenOsColors.EmeraldGreen
         isEyeOsGlass -> MaterialTheme.colorScheme.primary
         isSaturatedActive && isDark -> Color.Black
         usePrimary -> MaterialTheme.colorScheme.onPrimary

@@ -31,7 +31,8 @@ import androidx.core.graphics.ColorUtils
 enum class AppLook(val id: String, val title: String, val subtitle: String) {
     THE_DIALER("the_dialer", "The-Dialer", "Original expressive Material You interface"),
     FROSTED_EYEOS_GLASS("frosted_eyeos_glass", "EyeOS UI", "Clean iOS-inspired Right Dialer layout"),
-    MATERIAL_EXPRESSIVE("material_expressive", "Material Expressive", "DialX-inspired expressive M3 cards, collapsible headers & spring motion");
+    MATERIAL_EXPRESSIVE("material_expressive", "Material Expressive", "DialX-inspired expressive M3 cards, collapsible headers & spring motion"),
+    OXYGEN_OS("oxygen_os", "OxygenOS", "AMOLED black, frosted glass controls & emerald-cobalt accents");
 
     companion object {
         fun fromId(id: String?): AppLook =
@@ -409,9 +410,92 @@ fun Modifier.eyeOsGlassCircle(
 )
 
 /**
- * Provides the clean iOS grouped canvas (#F2F2F7 Light / #000000 Dark when Liquid Glass is OFF)
- * or subtle atmospheric depth when Liquid Glass is ON, unless a custom wallpaper is active.
+ * Color tokens & helpers for the OxygenOS Skin (`AppLook.OXYGEN_OS`).
  */
+object OxygenOsColors {
+    val DarkCanvas = Color(0xFF000000)
+    val DarkCard = Color(0xFF18181A)
+    val DarkCardElevated = Color(0xFF242426)
+    val DarkDivider = Color(0xFF2C2C2E)
+    val DarkPrimaryText = Color(0xFFFFFFFF)
+    val DarkSecondaryText = Color(0xFF8E8E93)
+
+    val LightCanvas = Color(0xFFF5F5F7)
+    val LightCard = Color(0xFFFFFFFF)
+    val LightCardElevated = Color(0xFFEEEEF2)
+    val LightDivider = Color(0xFFE5E5EA)
+    val LightPrimaryText = Color(0xFF111113)
+    val LightSecondaryText = Color(0xFF8E8E93)
+
+    /** Signature OxygenOS Emerald Green: Dialpad FAB, Add Contact FAB, Call pill, Answer pill, sliders */
+    val EmeraldGreen = Color(0xFF19C952)
+
+    /** Calm Cobalt Blue: Active toggle switches and selected radio rings */
+    val CobaltBlue = Color(0xFF4C8DF6)
+
+    /** Coral Red: Missed calls & Decline/End call actions */
+    val CoralRed = Color(0xFFFF5A5F)
+
+    fun canvasColor(isDark: Boolean): Color = if (isDark) DarkCanvas else LightCanvas
+    fun cardColor(isDark: Boolean): Color = if (isDark) DarkCard else LightCard
+    fun cardElevatedColor(isDark: Boolean): Color = if (isDark) DarkCardElevated else LightCardElevated
+    fun dividerColor(isDark: Boolean): Color = if (isDark) DarkDivider else LightDivider
+    fun primaryTextColor(isDark: Boolean): Color = if (isDark) DarkPrimaryText else LightPrimaryText
+    fun secondaryTextColor(): Color = DarkSecondaryText
+}
+
+@Composable
+fun isOxygenOs(): Boolean = LocalAppLook.current == AppLook.OXYGEN_OS
+
+@Composable
+fun oxygenOsIsDark(): Boolean =
+    ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+
+/**
+ * Top-lit specular frosted glass surface for OxygenOS floating controls, pills, docks,
+ * sheets, and dialog/menu containers.
+ */
+fun Modifier.oxygenGlass(
+    shape: Shape = RoundedCornerShape(22.dp),
+    isDark: Boolean? = null,
+    elevated: Boolean = false,
+    borderWidth: Dp = 1.dp,
+    tintColor: Color? = null,
+    glowStrength: Float = 1f
+): Modifier = composed {
+    val dark = isDark ?: oxygenOsIsDark()
+    val fillColor = tintColor ?: if (dark) {
+        Color(0xFF242426).copy(alpha = if (elevated) 0.88f else 0.82f)
+    } else {
+        Color(0xFFFFFFFF).copy(alpha = if (elevated) 0.92f else 0.86f)
+    }
+    val borderBrush = if (dark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (0.24f * glowStrength).coerceIn(0f, 1f)),
+                Color.White.copy(alpha = (0.05f * glowStrength).coerceIn(0f, 1f))
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.95f),
+                Color.Black.copy(alpha = 0.08f)
+            )
+        )
+    }
+    this
+        .clip(shape)
+        .background(color = fillColor, shape = shape)
+        .then(
+            if (borderWidth > 0.dp) {
+                Modifier.border(width = borderWidth, brush = borderBrush, shape = shape)
+            } else {
+                Modifier
+            }
+        )
+}
+
 fun Modifier.eyeOsScreenCanvas(
     hasCustomBackground: Boolean = false
 ): Modifier = composed {

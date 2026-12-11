@@ -383,9 +383,10 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Lock Call Actions", "Require authentication for sensitive call actions", "lock_call_actions", Icons.Outlined.PhonePaused, GsColorTeal) { it.navigate(BiometricScreenDestination(highlightKey = "lock_call_actions")) },
 
         // ── Interface screen ──────────────────────────────────────────────────────
-        GlobalSettingsSearchEntry("App Look", "App Theme: Choose between The-Dialer, EyeOS UI, and Material Expressive", "app_look", Icons.Outlined.Layers, GsColorPurple) { it.navigate(AppLookScreenDestination()) },
+        GlobalSettingsSearchEntry("App Look", "App Theme: Choose between The-Dialer, EyeOS UI, Material Expressive, and OxygenOS", "app_look", Icons.Outlined.Layers, GsColorPurple) { it.navigate(AppLookScreenDestination()) },
         GlobalSettingsSearchEntry("EyeOS UI", "App Look: Clean iOS-inspired Right Dialer layout", "app_look_frosted", Icons.Outlined.BlurOn, GsColorCyan) { it.navigate(AppLookScreenDestination()) },
         GlobalSettingsSearchEntry("Material Expressive", "App Look: DialX-inspired expressive M3 cards, collapsible headers & spring motion", "app_look_expressive", Icons.Outlined.Style, GsColorPurple) { it.navigate(AppLookScreenDestination()) },
+        GlobalSettingsSearchEntry("OxygenOS", "App Look: AMOLED black, frosted glass controls & emerald-cobalt accents", "app_look_oxygen", Icons.Outlined.Layers, GsColorTeal) { it.navigate(AppLookScreenDestination()) },
         GlobalSettingsSearchEntry("App Mode", "Visual Effects: One-handed collapsible headers or Compact headers", "app_bar_mode", Icons.Outlined.ViewAgenda, GsColorIndigo) { it.navigate(InterfaceScreenDestination(highlightKey = "app_bar_mode")) },
         GlobalSettingsSearchEntry("Dynamic Colors", "Match app colors to your wallpaper (Material You)", "dynamic_colors", Icons.Outlined.Palette, GsColorPurple) { it.navigate(InterfaceScreenDestination(highlightKey = "dynamic_colors")) },
         GlobalSettingsSearchEntry("Saturated Colors", "Apply rich saturated colors behind containers", "saturated_colors", Icons.Outlined.Palette, GsColorAmber) { it.navigate(InterfaceScreenDestination(highlightKey = "saturated_colors")) },

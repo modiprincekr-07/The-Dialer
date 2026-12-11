@@ -72,8 +72,10 @@ import com.modiprincekr.thedialer.controller.util.deduplicatePhoneNumbers
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
+import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.modal.data.Contact
@@ -282,20 +284,25 @@ fun AZListContent(
                         contentType = "letterHeader"
                     ) {
                         val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+                        val isOxygenOsHeader = LocalAppLook.current == AppLook.OXYGEN_OS
                         val isEyeOsDark = eyeOsIsDark()
+                        val isOxygenDark = oxygenOsIsDark()
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
-                                    if (isEyeOsGlass) EyeOsColors.canvasColor(isEyeOsDark)
-                                    else MaterialTheme.colorScheme.surface
+                                    when {
+                                        isOxygenOsHeader -> OxygenOsColors.canvasColor(isOxygenDark)
+                                        isEyeOsGlass -> EyeOsColors.canvasColor(isEyeOsDark)
+                                        else -> MaterialTheme.colorScheme.surface
+                                    }
                                 )
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = initial.toString(),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (isEyeOsGlass) EyeOsColors.MutedGray else MaterialTheme.colorScheme.primary,
+                                color = if (isEyeOsGlass || isOxygenOsHeader) EyeOsColors.MutedGray else MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(start = 8.dp)
                             )
@@ -329,15 +336,18 @@ fun AZListContent(
                     ) { index, contact ->
                         val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
                         val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+                        val isOxygenOsContacts = LocalAppLook.current == AppLook.OXYGEN_OS
+                        val isOxygenDark = oxygenOsIsDark()
                         val isOnly   = contactsForChar.size == 1
                         val isFirst  = index == 0
                         val isLast   = index == contactsForChar.lastIndex
                         val cardRadius = when {
+                            isOxygenOsContacts -> 20.dp
                             isMaterialExpressiveLook -> 18.dp
                             isEyeOsGlass -> 16.dp
                             else -> CARD_RADIUS
                         }
-                        val innerRadius = if (isEyeOsGlass) 0.dp else INNER_RADIUS
+                        val innerRadius = if (isEyeOsGlass || isOxygenOsContacts) 0.dp else INNER_RADIUS
 
                         val shape = when {
                             isMaterialExpressiveLook || isOnly -> RoundedCornerShape(cardRadius)
@@ -357,7 +367,11 @@ fun AZListContent(
                                 val eyeOsPalette = rememberEyeOsGlassPalette()
                                 Surface(
                                     shape = shape,
-                                    color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    color = when {
+                                        isEyeOsGlass -> Color.Transparent
+                                        isOxygenOsContacts -> OxygenOsColors.cardColor(isOxygenDark)
+                                        else -> MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .then(
@@ -379,12 +393,15 @@ fun AZListContent(
                                         if (!isLast && !isMaterialExpressiveLook) {
                                             HorizontalDivider(
                                                 modifier = Modifier.padding(
-                                                    start = if (isEyeOsGlass) 68.dp else 16.dp,
-                                                    end = 16.dp
+                                                    start = if (isOxygenOsContacts) 0.dp else if (isEyeOsGlass) 68.dp else 16.dp,
+                                                    end = if (isOxygenOsContacts) 0.dp else 16.dp
                                                 ),
-                                                color = if (isEyeOsGlass) eyeOsPalette.dividerColor
-                                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                                thickness = 0.5.dp
+                                                color = when {
+                                                    isOxygenOsContacts -> OxygenOsColors.dividerColor(isOxygenDark)
+                                                    isEyeOsGlass -> eyeOsPalette.dividerColor
+                                                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                                },
+                                                thickness = if (isOxygenOsContacts) 1.dp else 0.5.dp
                                             )
                                         }
                                     }

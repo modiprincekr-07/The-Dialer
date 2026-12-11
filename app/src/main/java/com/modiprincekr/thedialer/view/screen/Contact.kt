@@ -93,6 +93,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import com.modiprincekr.thedialer.view.components.enterNotesTab
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.scrollMotionBlur
 
 @OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
@@ -222,12 +225,13 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
             )
             val settingsVer by prefs_ui.settingsChanged.collectAsState()
             val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+            val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
             val isSaturatedActive = remember(settingsVer, isDark) { prefs_ui.isSaturatedForTheme(isDark) }
             val isDynamic = remember(settingsVer) { prefs_ui.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
             val usePrimary = isSaturatedActive || !isDynamic
-            val fabBg = if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
-            val fabFg = if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
-            val fabShape = if (isEyeOsGlass) CircleShape else RoundedCornerShape(17.dp)
+            val fabBg = if (isOxygenOsLook) OxygenOsColors.EmeraldGreen else if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
+            val fabFg = if (isOxygenOsLook) Color.White else if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
+            val fabShape = if (isEyeOsGlass || isOxygenOsLook) CircleShape else RoundedCornerShape(17.dp)
             val useLiquidGlass = contactsBlurState.useLiquidGlass
             val useBlur = contactsBlurState.useBlur
             val baseModifier = Modifier
@@ -508,6 +512,7 @@ fun ContactContent(
             }
 
             val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+            val isOxygenOsContacts = LocalAppLook.current == AppLook.OXYGEN_OS
             val isEyeOsDark = eyeOsIsDark()
             val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
 
@@ -657,10 +662,12 @@ fun ContactContent(
                     Surface(
                         onClick = { showAccountSheet = true },
                         shape = RoundedCornerShape(20.dp),
-                        color = if (isEyeOsGlass) eyeOsPillBg else if (selectedAccountKey != null)
-                            MaterialTheme.colorScheme.secondaryContainer
-                        else
-                            activePillBg,
+                        color = when {
+                            isOxygenOsContacts -> OxygenOsColors.cardColor(isDark)
+                            isEyeOsGlass -> eyeOsPillBg
+                            selectedAccountKey != null -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> activePillBg
+                        },
                         modifier = if (isEyeOsGlass && isEyeOsLiquidGlass && selectedAccountKey == null) Modifier.eyeOsGlassPill(useLiquidGlass = true, borderWidth = 0.75.dp) else Modifier
                     ) {
                         Row(
@@ -668,12 +675,11 @@ fun ContactContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            val pillFg = if (isEyeOsGlass) {
-                                eyeOsPillFg
-                            } else if (selectedAccountKey != null) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                activePillFg
+                            val pillFg = when {
+                                isOxygenOsContacts -> OxygenOsColors.DarkSecondaryText
+                                isEyeOsGlass -> eyeOsPillFg
+                                selectedAccountKey != null -> MaterialTheme.colorScheme.onSecondaryContainer
+                                else -> activePillFg
                             }
                             if (isLoadingContacts) {
                                 CircularProgressIndicator(

@@ -1074,6 +1074,38 @@ class PreferenceManager(context: Context) {
     fun setAppLook(look: String) =
         setString(KEY_APP_LOOK, look)
 
+    fun isOxygenOsSkinActive(): Boolean =
+        getAppLook() == APP_LOOK_OXYGEN_OS
+
+    /**
+     * Applies the OxygenOS skin along with clean, zero-clutter defaults (3-tab navbar,
+     * collapsed/disabled overview clutter, simplified filter chips, soft specular frosted glass),
+     * while keeping every individual customization toggle unlocked and editable afterward.
+     */
+    fun applyOxygenOsSkinPreset() {
+        setAppLook(APP_LOOK_OXYGEN_OS)
+        // Clean 3-tab bottom bar (Calls, Contacts, SMS)
+        setBoolean(KEY_TAB_SHOW_FAVORITES, false)
+        setBoolean(KEY_TAB_SHOW_CALLS, true)
+        setBoolean(KEY_TAB_SHOW_CONTACTS, true)
+        setBoolean(KEY_TAB_SHOW_SMS, true)
+        setBoolean(KEY_TAB_SHOW_GROUPS, false)
+        setBoolean(KEY_TAB_SHOW_RECORDINGS, false)
+        setBoolean(KEY_TAB_SHOW_NOTES, false)
+        setBoolean(KEY_TAB_SHOW_ALTERNATE, false)
+        setBoolean(KEY_TAB_SHOW_FAKE_CALL, false)
+        setBoolean(KEY_TAB_SHOW_CONTACTS_HIDER, false)
+        setBoolean(KEY_TAB_SHOW_DIALPAD, false)
+        // Clean Recents without top overview clutter or expanded chips
+        setBoolean(KEY_SHOW_CALL_OVERVIEW_CARD, false)
+        setRecentsFavouritesStartupState(RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED)
+        setRecentsFavouritesLastExpanded(false)
+        setString(KEY_CALL_CATEGORY_HIDDEN, "favourites,contacts,unknown,incoming,outgoing,whatsapp,alternate")
+        setDefaultCallCategory("all")
+        // Soft frosted glass & specular edge glow on floating surfaces
+        setString(KEY_OXYGEN_SPECULAR_GLOW, "soft")
+    }
+
     fun getAppBarMode(): String =
         getString(KEY_APP_BAR_MODE, APP_BAR_MODE_ONE_HANDED) ?: APP_BAR_MODE_ONE_HANDED
 
@@ -2140,6 +2172,8 @@ class PreferenceManager(context: Context) {
         const val APP_LOOK_THE_DIALER          = "the_dialer"
         const val APP_LOOK_FROSTED_EYEOS_GLASS = "frosted_eyeos_glass"
         const val APP_LOOK_MATERIAL_EXPRESSIVE = "material_expressive"
+        const val APP_LOOK_OXYGEN_OS           = "oxygen_os"
+        const val KEY_OXYGEN_SPECULAR_GLOW     = "oxygen_specular_glow"
 
         const val KEY_APP_BAR_MODE             = "app_bar_mode"
         const val APP_BAR_MODE_ONE_HANDED      = "one_handed"

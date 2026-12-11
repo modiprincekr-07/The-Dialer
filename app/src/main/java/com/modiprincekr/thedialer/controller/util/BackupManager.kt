@@ -143,7 +143,8 @@ object BackupManager {
     private fun sanitizeAppLookValue(key: String, raw: String): String = when (key) {
         PreferenceManager.KEY_APP_LOOK -> when (raw) {
             PreferenceManager.APP_LOOK_FROSTED_EYEOS_GLASS,
-            PreferenceManager.APP_LOOK_MATERIAL_EXPRESSIVE -> raw
+            PreferenceManager.APP_LOOK_MATERIAL_EXPRESSIVE,
+            PreferenceManager.APP_LOOK_OXYGEN_OS -> raw
             else -> PreferenceManager.APP_LOOK_THE_DIALER
         }
         PreferenceManager.KEY_APP_BAR_MODE ->

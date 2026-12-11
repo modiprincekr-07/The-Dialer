@@ -604,7 +604,9 @@ fun OnboardingSetupScreen(
                     )
                     1 -> VisualCraftPage(
                         palette = palette,
-                        isActive = pagerState.currentPage == 1
+                        isActive = pagerState.currentPage == 1,
+                        prefs = prefs,
+                        haptics = haptics
                     )
                     2 -> CommunicationHubPage(palette = palette)
                     3 -> EssentialPermissionsPage(
@@ -1467,7 +1469,9 @@ private fun IntroShowcasePage(
 @Composable
 private fun VisualCraftPage(
     palette: MinimalPalette,
-    isActive: Boolean
+    isActive: Boolean,
+    prefs: PreferenceManager,
+    haptics: MechanicalHaptics
 ) {
     val density = LocalDensity.current
     val offScreenPx = remember(density) { with(density) { 260.dp.toPx() } }
@@ -1643,6 +1647,64 @@ private fun VisualCraftPage(
                 lineHeight = 21.sp,
                 maxLines = 2
             )
+            Spacer(Modifier.height(14.dp))
+            var selectedLookId by remember { mutableStateOf(prefs.getAppLook()) }
+            val skinOptions = remember {
+                listOf(
+                    PreferenceManager.APP_LOOK_THE_DIALER to "Default",
+                    PreferenceManager.APP_LOOK_FROSTED_EYEOS_GLASS to "EyeOS",
+                    PreferenceManager.APP_LOOK_MATERIAL_EXPRESSIVE to "Expressive",
+                    PreferenceManager.APP_LOOK_OXYGEN_OS to "OxygenOS"
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                skinOptions.forEach { (lookId, label) ->
+                    val selected = selectedLookId == lookId
+                    val isOxygen = lookId == PreferenceManager.APP_LOOK_OXYGEN_OS
+                    Surface(
+                        onClick = {
+                            haptics.tap()
+                            selectedLookId = lookId
+                            if (isOxygen) {
+                                prefs.applyOxygenOsSkinPreset()
+                            } else {
+                                prefs.setAppLook(lookId)
+                            }
+                        },
+                        shape = CircleShape,
+                        color = when {
+                            selected && isOxygen -> Color(0xFF19C952)
+                            selected -> palette.ink
+                            else -> Color.Transparent
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                selected -> Color.Transparent
+                                isOxygen -> Color(0xFF19C952).copy(alpha = 0.55f)
+                                else -> palette.hairline
+                            }
+                        )
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = when {
+                                selected && isOxygen -> Color.White
+                                selected -> palette.canvas
+                                isOxygen -> Color(0xFF19C952)
+                                else -> palette.mutedInk
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }

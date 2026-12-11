@@ -73,6 +73,8 @@ import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
+import com.modiprincekr.thedialer.view.theme.oxygenGlass
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
@@ -154,7 +156,11 @@ fun AppLookScreen(
                                     if (!isSelected) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
-                                    prefs.setAppLook(look.id)
+                                    if (look == AppLook.OXYGEN_OS) {
+                                        prefs.applyOxygenOsSkinPreset()
+                                    } else {
+                                        prefs.setAppLook(look.id)
+                                    }
                                 }
                             )
                         }
@@ -171,11 +177,16 @@ private fun AppLookLivePreviewCard(
 ) {
     val isEyeOsLook = appLook == AppLook.FROSTED_EYEOS_GLASS
     val isMaterialExpressive = appLook == AppLook.MATERIAL_EXPRESSIVE
+    val isOxygenOsLook = appLook == AppLook.OXYGEN_OS
     val isDark = eyeOsIsDark()
     var previewSelectedTab by remember { mutableIntStateOf(0) }
     var activeDigit by remember { mutableStateOf("2") }
 
     val backdropBrush = when {
+        isOxygenOsLook -> {
+            val oxBg = OxygenOsColors.canvasColor(isDark)
+            Brush.verticalGradient(colors = listOf(oxBg, oxBg))
+        }
         isEyeOsLook -> {
             val solidBg = EyeOsColors.canvasColor(isDark)
             Brush.verticalGradient(colors = listOf(solidBg, solidBg))
@@ -198,14 +209,17 @@ private fun AppLookLivePreviewCard(
         }
     }
 
-    val themeAccent = MaterialTheme.colorScheme.primary
-    val cardBorderColor = if (isEyeOsLook) EyeOsColors.dividerColor(isDark)
-    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val themeAccent = if (isOxygenOsLook) OxygenOsColors.EmeraldGreen else MaterialTheme.colorScheme.primary
+    val cardBorderColor = when {
+        isOxygenOsLook -> OxygenOsColors.dividerColor(isDark)
+        isEyeOsLook -> EyeOsColors.dividerColor(isDark)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    }
 
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = Color.Transparent,
-        border = BorderStroke(width = if (isEyeOsLook) 0.5.dp else 1.dp, color = cardBorderColor),
+        border = BorderStroke(width = if (isEyeOsLook || isOxygenOsLook) 0.5.dp else 1.dp, color = cardBorderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(
@@ -223,27 +237,33 @@ private fun AppLookLivePreviewCard(
                 ) {
                     Text(
                         text = when {
+                            isOxygenOsLook -> "Calls"
                             isEyeOsLook -> "Recents"
                             isMaterialExpressive -> "Recents"
                             else -> "Material You"
                         },
                         style = if (isMaterialExpressive) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = if (isOxygenOsLook) OxygenOsColors.primaryTextColor(isDark) else MaterialTheme.colorScheme.onSurface
                     )
                     Surface(
                         shape = CircleShape,
-                        color = if (isMaterialExpressive) MaterialTheme.colorScheme.primaryContainer else themeAccent.copy(alpha = 0.14f)
+                        color = when {
+                            isOxygenOsLook -> OxygenOsColors.EmeraldGreen.copy(alpha = 0.16f)
+                            isMaterialExpressive -> MaterialTheme.colorScheme.primaryContainer
+                            else -> themeAccent.copy(alpha = 0.14f)
+                        }
                     ) {
                         Text(
                             text = when {
+                                isOxygenOsLook -> "OxygenOS"
                                 isEyeOsLook -> "EyeOS UI"
                                 isMaterialExpressive -> "Expressive"
                                 else -> "Default"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isMaterialExpressive) MaterialTheme.colorScheme.onPrimaryContainer else themeAccent,
+                            color = if (isMaterialExpressive && !isOxygenOsLook) MaterialTheme.colorScheme.onPrimaryContainer else themeAccent,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -251,6 +271,14 @@ private fun AppLookLivePreviewCard(
 
                 // Mini contact row showcasing user's live PFP shape & rotation
                 val rowMod = when {
+                    isOxygenOsLook -> {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(OxygenOsColors.cardColor(isDark))
+                            .border(0.5.dp, OxygenOsColors.dividerColor(isDark), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    }
                     isEyeOsLook -> {
                         Modifier
                             .fillMaxWidth()
@@ -362,6 +390,13 @@ private fun AppLookLivePreviewCard(
                     listOf("1" to "", "2" to "ABC", "3" to "DEF").forEach { (digit, letters) ->
                         val isPressed = activeDigit == digit
                         val keyMod = when {
+                            isOxygenOsLook -> Modifier
+                                .size(width = 62.dp, height = 42.dp)
+                                .oxygenGlass(
+                                    shape = CircleShape,
+                                    isDark = isDark,
+                                    elevated = isPressed
+                                )
                             isEyeOsLook -> Modifier
                                 .size(50.dp)
                                 .clip(CircleShape)
@@ -411,18 +446,23 @@ private fun AppLookLivePreviewCard(
                     // Call button preview
                     Surface(
                         shape = when {
+                            isOxygenOsLook -> CircleShape
                             isEyeOsLook -> CircleShape
                             isMaterialExpressive -> RoundedCornerShape(50)
                             else -> RoundedCornerShape(16.dp)
                         },
-                        color = if (isEyeOsLook) EyeOsColors.CallGreen else themeAccent,
-                        modifier = if (isEyeOsLook) Modifier.size(50.dp) else Modifier.size(width = 62.dp, height = 46.dp)
+                        color = when {
+                            isOxygenOsLook -> OxygenOsColors.EmeraldGreen
+                            isEyeOsLook -> EyeOsColors.CallGreen
+                            else -> themeAccent
+                        },
+                        modifier = if (isOxygenOsLook) Modifier.size(width = 64.dp, height = 42.dp) else if (isEyeOsLook) Modifier.size(50.dp) else Modifier.size(width = 62.dp, height = 46.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Call,
                                 contentDescription = null,
-                                tint = if (isEyeOsLook) Color.White else MaterialTheme.colorScheme.onPrimary,
+                                tint = if (isEyeOsLook || isOxygenOsLook) Color.White else MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -638,9 +678,10 @@ private fun AppLookOptionCard(
                 icon = when (look) {
                     AppLook.FROSTED_EYEOS_GLASS -> Icons.Outlined.AutoAwesome
                     AppLook.MATERIAL_EXPRESSIVE -> Icons.Outlined.Style
+                    AppLook.OXYGEN_OS -> Icons.Outlined.Layers
                     else -> Icons.Outlined.Palette
                 },
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (look == AppLook.OXYGEN_OS) OxygenOsColors.EmeraldGreen else MaterialTheme.colorScheme.primary,
                 size = 46.dp,
                 iconSize = 23.dp
             )

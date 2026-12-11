@@ -40,6 +40,9 @@ import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
+import com.modiprincekr.thedialer.view.theme.oxygenGlass
+import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import org.koin.compose.koinInject
 
 /**
@@ -106,35 +109,46 @@ fun AppSearchBar(
         label = "appSearchBarPressScale"
     )
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
     val useEyeOsSearchPill = isEyeOsGlass && !(isSaturatedActive && (isSaturatedContainer || isBackgroundTarget))
     val useGlassSearchPill = useEyeOsSearchPill && isEyeOsLiquidGlass
-    val resolvedSearchBg = if (useEyeOsSearchPill && !isEyeOsLiquidGlass) {
-        if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
-    } else {
-        searchBarBg
+    val resolvedSearchBg = when {
+        isOxygenOsLook -> Color.Transparent
+        useEyeOsSearchPill && !isEyeOsLiquidGlass ->
+            if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
+        else -> searchBarBg
     }
-    val resolvedSearchFg = if (useEyeOsSearchPill) {
-        if (isEditable) MaterialTheme.colorScheme.onSurface else EyeOsColors.MutedGray
-    } else {
-        searchBarFg
+    val resolvedSearchFg = when {
+        isOxygenOsLook -> if (isEditable) com.modiprincekr.thedialer.view.theme.OxygenOsColors.primaryTextColor(isDark) else com.modiprincekr.thedialer.view.theme.OxygenOsColors.DarkSecondaryText
+        useEyeOsSearchPill -> if (isEditable) MaterialTheme.colorScheme.onSurface else EyeOsColors.MutedGray
+        else -> searchBarFg
     }
-    val resolvedPlaceholder = if (useEyeOsSearchPill) EyeOsColors.MutedGray else searchBarPlaceholder
+    val resolvedPlaceholder = if (isOxygenOsLook) {
+        com.modiprincekr.thedialer.view.theme.OxygenOsColors.DarkSecondaryText
+    } else if (useEyeOsSearchPill) {
+        EyeOsColors.MutedGray
+    } else {
+        searchBarPlaceholder
+    }
 
     Surface(
         onClick = { onSearchBarClick?.invoke() },
         enabled = (!isEditable && onSearchBarClick != null),
         modifier = modifier
-            .height(if (isEyeOsGlass) 48.dp else 52.dp)
+            .height(if (isEyeOsGlass || isOxygenOsLook) 48.dp else 52.dp)
             .scale(pressScale)
             .then(
                 if (onGloballyPositioned != null) Modifier.onGloballyPositioned(onGloballyPositioned)
                 else Modifier
             )
             .then(
-                if (useGlassSearchPill) Modifier.eyeOsGlassPill(elevated = isEditable, useLiquidGlass = true)
-                else Modifier
+                when {
+                    isOxygenOsLook -> Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = isEditable)
+                    useGlassSearchPill -> Modifier.eyeOsGlassPill(elevated = isEditable, useLiquidGlass = true)
+                    else -> Modifier
+                }
             ),
         shape = CircleShape,
         color = if (useGlassSearchPill) Color.Transparent else resolvedSearchBg,

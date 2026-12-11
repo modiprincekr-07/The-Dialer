@@ -481,7 +481,65 @@ fun Rivo4Theme(
     val defaultPrimary = Color(0xFF6750A4)
     val isAutoBw = themeMode == "auto_bw"
 
+    val appLook = remember(settingsState) { AppLook.fromId(prefs.getAppLook()) }
+
+    val oxygenDarkScheme = darkColorScheme(
+        background = OxygenOsColors.DarkCanvas,
+        surface = OxygenOsColors.DarkCanvas,
+        surfaceContainerLowest = OxygenOsColors.DarkCanvas,
+        surfaceContainerLow = OxygenOsColors.DarkCard,
+        surfaceContainer = OxygenOsColors.DarkCard,
+        surfaceContainerHigh = OxygenOsColors.DarkCardElevated,
+        surfaceContainerHighest = Color(0xFF2C2C2E),
+        surfaceVariant = OxygenOsColors.DarkCardElevated,
+        primary = OxygenOsColors.EmeraldGreen,
+        onPrimary = Color.White,
+        primaryContainer = OxygenOsColors.EmeraldGreen.copy(alpha = 0.20f),
+        onPrimaryContainer = OxygenOsColors.EmeraldGreen,
+        secondary = OxygenOsColors.CobaltBlue,
+        onSecondary = Color.White,
+        secondaryContainer = OxygenOsColors.CobaltBlue.copy(alpha = 0.20f),
+        onSecondaryContainer = OxygenOsColors.CobaltBlue,
+        tertiary = OxygenOsColors.CobaltBlue,
+        onTertiary = Color.White,
+        onBackground = OxygenOsColors.DarkPrimaryText,
+        onSurface = OxygenOsColors.DarkPrimaryText,
+        onSurfaceVariant = OxygenOsColors.DarkSecondaryText,
+        outline = OxygenOsColors.DarkDivider,
+        outlineVariant = OxygenOsColors.DarkDivider,
+        error = OxygenOsColors.CoralRed,
+        onError = Color.White
+    )
+    val oxygenLightScheme = lightColorScheme(
+        background = OxygenOsColors.LightCanvas,
+        surface = OxygenOsColors.LightCanvas,
+        surfaceContainerLowest = OxygenOsColors.LightCard,
+        surfaceContainerLow = OxygenOsColors.LightCard,
+        surfaceContainer = OxygenOsColors.LightCard,
+        surfaceContainerHigh = OxygenOsColors.LightCardElevated,
+        surfaceContainerHighest = Color(0xFFE5E5EA),
+        surfaceVariant = OxygenOsColors.LightCardElevated,
+        primary = OxygenOsColors.EmeraldGreen,
+        onPrimary = Color.White,
+        primaryContainer = OxygenOsColors.EmeraldGreen.copy(alpha = 0.14f),
+        onPrimaryContainer = Color(0xFF0E7C33),
+        secondary = OxygenOsColors.CobaltBlue,
+        onSecondary = Color.White,
+        secondaryContainer = OxygenOsColors.CobaltBlue.copy(alpha = 0.14f),
+        onSecondaryContainer = OxygenOsColors.CobaltBlue,
+        tertiary = OxygenOsColors.CobaltBlue,
+        onTertiary = Color.White,
+        onBackground = OxygenOsColors.LightPrimaryText,
+        onSurface = OxygenOsColors.LightPrimaryText,
+        onSurfaceVariant = OxygenOsColors.LightSecondaryText,
+        outline = OxygenOsColors.LightDivider,
+        outlineVariant = OxygenOsColors.LightDivider,
+        error = OxygenOsColors.CoralRed,
+        onError = Color.White
+    )
+
     var colorScheme = when {
+        appLook == AppLook.OXYGEN_OS -> if (darkTheme) oxygenDarkScheme else oxygenLightScheme
         isAutoBw -> if (darkTheme) NothingDarkMonochromeColorScheme else NothingLightMonochromeColorScheme
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -492,16 +550,18 @@ fun Rivo4Theme(
         }
     }
 
-    val seedColor = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val seedColor = if (appLook == AppLook.OXYGEN_OS) {
+        OxygenOsColors.EmeraldGreen
+    } else if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         colorScheme.primary
     } else {
         if (customPrimaryInt != 0) Color(customPrimaryInt.toLong() and 0xFFFFFFFFL)
         else defaultPrimary
     }
 
-    val isDynamicActive = !isAutoBw && dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isDynamicActive = appLook != AppLook.OXYGEN_OS && !isAutoBw && dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val isSaturatedActive = if (isAutoBw) false else prefs.isSaturatedForTheme(darkTheme)
+    val isSaturatedActive = if (appLook == AppLook.OXYGEN_OS || isAutoBw) false else prefs.isSaturatedForTheme(darkTheme)
     val saturatedTarget = prefs.getSaturatedTarget()
 
     if (isSaturatedActive) {
@@ -514,7 +574,7 @@ fun Rivo4Theme(
             isDynamic = isDynamicActive,
             saturatedTarget = saturatedTarget
         )
-    } else {
+    } else if (appLook != AppLook.OXYGEN_OS) {
         colorScheme = when (themeMode) {
             "black" -> colorScheme.copy(
                 background = Color.Black, surface = Color.Black,
@@ -569,7 +629,6 @@ fun Rivo4Theme(
     }
 
     val materialThemeStyle = prefs.getMaterialTheme()
-    val appLook = remember(settingsState) { AppLook.fromId(prefs.getAppLook()) }
     val appBarMode = remember(settingsState) { AppBarMode.fromId(prefs.getAppBarMode()) }
     val eyeOsLiquidGlass = false
     val eyeOsTabBarSurface = EyeOsTabBarSurface.NORMAL

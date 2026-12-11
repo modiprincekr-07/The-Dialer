@@ -108,6 +108,10 @@ import android.media.AudioManager
 import android.os.PowerManager
 import com.modiprincekr.thedialer.view.theme.isMaterialExpressive
 import com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.OxygenOsColors
+import com.modiprincekr.thedialer.view.theme.oxygenGlass
 import com.modiprincekr.thedialer.modal.`interface`.ICallLogRepository
 import com.modiprincekr.thedialer.modal.`interface`.IContactsRepository
 import com.modiprincekr.thedialer.modal.data.CallLogEntry
@@ -3379,6 +3383,7 @@ fun ExpressiveCallScreen(
                                     val endPressed2 by endInteraction2.collectIsPressedAsState()
                                     val endRadius2 by animateDpAsState(if (endPressed2) 16.dp else 32.dp, spring(stiffness = Spring.StiffnessMedium), label = "endRadius2")
                                     val isEyeOsEndCall2 = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+                                    val isOxygenEndCall2 = LocalAppLook.current == AppLook.OXYGEN_OS
                                     Surface(
                                         onClick = {
                                             CallService.cancelAutoRedial()
@@ -3386,9 +3391,13 @@ fun ExpressiveCallScreen(
                                             try { call.disconnect() } catch (_: Exception) {}
                                         },
                                         modifier = Modifier.fillMaxWidth(0.8f).heightIn(min = 56.dp).scale(if (endPressed2) 0.96f else 1f),
-                                        shape = if (isEyeOsEndCall2) CircleShape else RoundedCornerShape(endRadius2),
-                                        color = if (isEyeOsEndCall2) EyeOsColors.CallRed else Color(0xFFD32F2F),
-                                        border = if (isEyeOsEndCall2) BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)) else null,
+                                        shape = if (isEyeOsEndCall2 || isOxygenEndCall2) CircleShape else RoundedCornerShape(endRadius2),
+                                        color = when {
+                                            isOxygenEndCall2 -> OxygenOsColors.CoralRed
+                                            isEyeOsEndCall2 -> EyeOsColors.CallRed
+                                            else -> Color(0xFFD32F2F)
+                                        },
+                                        border = if (isEyeOsEndCall2 || isOxygenEndCall2) BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)) else null,
                                         interactionSource = endInteraction2
                                     ) { Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) { Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(28.dp)) } }
                                 }
@@ -3816,16 +3825,20 @@ fun ExpressiveCallScreen(
                                             .scale(if (endPressed) 0.96f else 1f),
                                         shape = if (isMaterialExpressiveCall) {
                                             CircleShape
-                                        } else if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS) {
-                                            if (isCircleHangup) CircleShape else CircleShape
+                                        } else if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS || LocalAppLook.current == AppLook.OXYGEN_OS) {
+                                            CircleShape
                                         } else if (isMaterialExpressive()) {
                                             if (isCircleHangup) PetalMaterialShapes.Sunny.toShape()
                                             else RoundedCornerShape(endRadius)
                                         } else {
                                             if (isCircleHangup) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(endRadius)
                                         },
-                                        color = if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS) EyeOsColors.CallRed else Color(0xFFD32F2F),
-                                        border = if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS) BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)) else null,
+                                        color = when (LocalAppLook.current) {
+                                            AppLook.OXYGEN_OS -> OxygenOsColors.CoralRed
+                                            AppLook.FROSTED_EYEOS_GLASS -> EyeOsColors.CallRed
+                                            else -> Color(0xFFD32F2F)
+                                        },
+                                        border = if (LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS || LocalAppLook.current == AppLook.OXYGEN_OS) BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)) else null,
                                         interactionSource = endInteraction
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -4813,6 +4826,7 @@ fun AnimatedCallButton(
     val isExpressive = isMaterialExpressive()
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isOxygenOsBtn = LocalAppLook.current == AppLook.OXYGEN_OS
     val radius by animateDpAsState(
         if (isPressed) 16.dp * sizeScale else if (isMaterialExpressiveLook) 24.dp * sizeScale else 32.dp * sizeScale,
         spring(stiffness = Spring.StiffnessMedium),
@@ -4821,7 +4835,7 @@ fun AnimatedCallButton(
 
     val buttonShape = if (isMaterialExpressiveLook) {
         RoundedCornerShape(radius)
-    } else if (isEyeOsGlass && !isExpressive) {
+    } else if ((isEyeOsGlass || isOxygenOsBtn) && !isExpressive) {
         CircleShape
     } else if (isExpressive) {
         val shapeHolder = when (label.lowercase().trim()) {
@@ -4844,6 +4858,7 @@ fun AnimatedCallButton(
             label.equals("merge", ignoreCase = true)
         )
     val useEyeOsFrostedInactive = isEyeOsGlass && !isActive && !label.equals("hang up", ignoreCase = true)
+    val useOxygenFrosted = isOxygenOsBtn && !label.equals("hang up", ignoreCase = true) && !label.equals("recording", ignoreCase = true)
     val eyeOsResolvedActiveBg = when {
         label.equals("hang up", ignoreCase = true) -> EyeOsColors.CallRed
         label.equals("recording", ignoreCase = true) -> EyeOsColors.CallRed
@@ -4863,17 +4878,30 @@ fun AnimatedCallButton(
                     )
                     .scale(if (isPressed) (if (isExpressive || isMaterialExpressiveLook) 0.90f else 0.9f) else 1f)
                     .then(
-                        if (useEyeOsFrostedInactive) Modifier.eyeOsGlassSurface(
-                            shape = buttonShape,
-                            overWallpaper = true,
-                            elevated = isPressed,
-                            forceDark = isEyeOsFgBright
-                        ) else Modifier
+                        when {
+                            useOxygenFrosted -> Modifier.oxygenGlass(
+                                shape = CircleShape,
+                                isDark = true,
+                                elevated = isActive || isPressed,
+                                tintColor = if (isActive) OxygenOsColors.CobaltBlue.copy(alpha = 0.88f) else null
+                            )
+                            useEyeOsFrostedInactive -> Modifier.eyeOsGlassSurface(
+                                shape = buttonShape,
+                                overWallpaper = true,
+                                elevated = isPressed,
+                                forceDark = isEyeOsFgBright
+                            )
+                            else -> Modifier
+                        }
                     ),
                 shape = buttonShape,
                 color = when {
+                    useOxygenFrosted -> Color.Transparent
                     useEyeOsFrostedInactive -> Color.Transparent
-                    isActive -> if (isEyeOsGlass) eyeOsResolvedActiveBg else activeBtnColor
+                    isActive -> if (isOxygenOsBtn && label.equals("recording", ignoreCase = true)) OxygenOsColors.CoralRed
+                        else if (isOxygenOsBtn && label.equals("hang up", ignoreCase = true)) OxygenOsColors.CoralRed
+                        else if (isEyeOsGlass) eyeOsResolvedActiveBg
+                        else activeBtnColor
                     else -> btnColor
                 },
                 border = if (isEyeOsGlass && isActive && !isEyeOsSpecialActive) {
@@ -5083,19 +5111,26 @@ fun NewSwipeToAnswer(
         ) {
             // Message / Quick reply pill
             val isEyeOsSwipeGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+            val isOxygenOsSwipe = LocalAppLook.current == AppLook.OXYGEN_OS
             val isMaterialExpressiveSwipe = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
             val isEyeOsSwipeLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
             Surface(
                 onClick = onMessage,
                 shape = CircleShape,
-                color = if (isEyeOsSwipeGlass) Color.Transparent else bgColor,
+                color = if (isEyeOsSwipeGlass || isOxygenOsSwipe) Color.Transparent else bgColor,
                 modifier = Modifier
                     .height(45.dp)
                     .then(
                         if (isMaterialExpressiveSwipe) Modifier.widthIn(min = if (showMuteButton) 140.dp else 156.dp)
                         else Modifier.width(if (showMuteButton) 130.dp else 140.dp)
                     )
-                    .then(if (isEyeOsSwipeGlass) Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsSwipeLabelBright) else Modifier)
+                    .then(
+                        when {
+                            isOxygenOsSwipe -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
+                            isEyeOsSwipeGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsSwipeLabelBright)
+                            else -> Modifier
+                        }
+                    )
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = if (isMaterialExpressiveSwipe) 18.dp else 0.dp),
@@ -5119,11 +5154,17 @@ fun NewSwipeToAnswer(
                 Surface(
                     onClick = onMute,
                     shape = CircleShape,
-                    color = if (isEyeOsSwipeGlass) Color.Transparent else bgColor,
+                    color = if (isEyeOsSwipeGlass || isOxygenOsSwipe) Color.Transparent else bgColor,
                     modifier = Modifier
                         .height(45.dp)
                         .width(130.dp)
-                        .then(if (isEyeOsSwipeGlass) Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsSwipeLabelBright) else Modifier)
+                        .then(
+                            when {
+                                isOxygenOsSwipe -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
+                                isEyeOsSwipeGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsSwipeLabelBright)
+                                else -> Modifier
+                            }
+                        )
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -5140,6 +5181,7 @@ fun NewSwipeToAnswer(
         // Swipe pill, with its recurring hint pulse layered above the solid background
         // but below the labels/handle, so it's actually visible on top of the pill.
         val isEyeOsTrackGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+        val isOxygenOsTrack = LocalAppLook.current == AppLook.OXYGEN_OS
         val isEyeOsTrackLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
         Box(contentAlignment = Alignment.Center) {
             Box(
@@ -5147,8 +5189,11 @@ fun NewSwipeToAnswer(
                     .height(98.dp)
                     .fillMaxWidth(pillWidthFraction)
                     .then(
-                        if (isEyeOsTrackGlass) Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsTrackLabelBright)
-                        else Modifier.clip(CircleShape).background(bgColor)
+                        when {
+                            isOxygenOsTrack -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
+                            isEyeOsTrackGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsTrackLabelBright)
+                            else -> Modifier.clip(CircleShape).background(bgColor)
+                        }
                     )
                     .onSizeChanged { pillWidthPx = it.width.toFloat() },
                 contentAlignment = Alignment.Center
@@ -5176,7 +5221,7 @@ fun NewSwipeToAnswer(
                         .fillMaxHeight()
                         .fillMaxWidth(answerFlash.value)
                         .clip(CircleShape)
-                        .background(Color(0xFF43A047))
+                        .background(if (isOxygenOsTrack) OxygenOsColors.EmeraldGreen else Color(0xFF43A047))
                         .align(Alignment.CenterEnd)
                 )
             }
@@ -5187,7 +5232,7 @@ fun NewSwipeToAnswer(
                         .fillMaxHeight()
                         .fillMaxWidth(declineFlash.value)
                         .clip(CircleShape)
-                        .background(Color(0xFFD32F2F))
+                        .background(if (isOxygenOsTrack) OxygenOsColors.CoralRed else Color(0xFFD32F2F))
                         .align(Alignment.CenterStart)
                 )
             }

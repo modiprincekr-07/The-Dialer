@@ -52,11 +52,11 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Rectangular Pull-Lever & Hardware Haptics:** Larger 76dp × 256dp architectural lever & crisp hardware-feedback VibrationAttributes waveform haptics")
-            appendLine("- **Directional Swipe Lock:** Left-to-right back swipe only; forward progress strictly via the tactile lever & slide-to-start pill")
-            appendLine("- **Dramatic Page 2 & Neural Page 3 Visuals:** Fresh 3-card slide/zoom entrance on Page 2 & curvy neural-network orbital connections on Page 3")
-            appendLine("- **Page 4 & Page 6 Polish:** Uniform aligned permission grid plus SMS & Contacts app drawer icon toggles")
-            appendLine("- **Previous v15.5 Highlights:** ANR-free Recents Favourites ticker & Material 3 Expressive Call Overview carousel")
+            appendLine("- **OxygenOS Skin Preset:** AMOLED pure black dark mode & clean off-white light mode with signature emerald green (`#19C952`), cobalt blue (`#4C8DF6`), and coral red (`#FF5A5F`) accents")
+            appendLine("- **Top-Lit Specular Frosted Glass:** Floating frosted glass pills, 3-tab bottom dock, overflow menus, In-Call controls, and wide pill-key frosted Dialpad")
+            appendLine("- **Calm Monochrome Settings:** Grouped `#18181A` cards with 1dp hairline dividers & search glass pill")
+            appendLine("- **Clutter-Free Preset Defaults:** Clean 3-tab dock (`Calls`, `Contacts`, `SMS`) and simplified Recents chips with every option kept unlocked")
+            appendLine("- **Previous v15.6 Highlights:** Blockit-inspired rectangular onboarding lever, hardware mechanical haptics & SMS/Contacts drawer toggles")
         }.trim()
     }
 }
