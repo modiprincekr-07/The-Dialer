@@ -102,14 +102,11 @@ import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.getSimSlotForAccountHandle
 import com.modiprincekr.thedialer.controller.util.getSimSlotForCall
-import com.modiprincekr.thedialer.controller.util.getSimCarrierName
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.PowerManager
 import com.modiprincekr.thedialer.view.theme.isMaterialExpressive
 import com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes
-import com.modiprincekr.thedialer.view.theme.AppLook
-import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.oxygenGlass
 import com.modiprincekr.thedialer.modal.`interface`.ICallLogRepository
@@ -120,8 +117,6 @@ import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.SimSlotBadge
 import com.modiprincekr.thedialer.view.theme.Rivo4Theme
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import java.util.*

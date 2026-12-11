@@ -93,8 +93,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import com.modiprincekr.thedialer.view.components.enterNotesTab
-import com.modiprincekr.thedialer.view.theme.AppLook
-import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.scrollMotionBlur
 
