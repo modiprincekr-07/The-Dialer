@@ -52,9 +52,11 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Recents Favourites Smooth Ticker Fix:** Immediate touch/long-press pause & endless cyclic glide eliminating freeze/ANR crashes")
-            appendLine("- **Call Overview Expressive Carousel:** New expandable \"Call Overview Animation\" setting under Appearance -> Call Logs with Material 3 edge-pill carousel morphing")
-            appendLine("- **Previous v15.4 Highlights:** Recents-first 3-tier search ranking & Recents Favourites hide/startup/ticker controls")
+            appendLine("- **Rectangular Pull-Lever & Hardware Haptics:** Larger 76dp × 256dp architectural lever & crisp hardware-feedback VibrationAttributes waveform haptics")
+            appendLine("- **Directional Swipe Lock:** Left-to-right back swipe only; forward progress strictly via the tactile lever & slide-to-start pill")
+            appendLine("- **Dramatic Page 2 & Neural Page 3 Visuals:** Fresh 3-card slide/zoom entrance on Page 2 & curvy neural-network orbital connections on Page 3")
+            appendLine("- **Page 4 & Page 6 Polish:** Uniform aligned permission grid plus SMS & Contacts app drawer icon toggles")
+            appendLine("- **Previous v15.5 Highlights:** ANR-free Recents Favourites ticker & Material 3 Expressive Call Overview carousel")
         }.trim()
     }
 }

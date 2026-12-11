@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -66,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +80,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +88,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.Lifecycle
@@ -94,14 +98,18 @@ import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.controller.util.DefaultDialerManager
 import com.modiprincekr.thedialer.controller.util.DefaultSmsManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.screen.settings.DEFAULT_CONTACTS_APP_ICON_KEY
 import com.modiprincekr.thedialer.view.screen.settings.DEFAULT_SMS_APP_ICON_KEY
+import com.modiprincekr.thedialer.view.screen.settings.normalizeContactsAppIconKey
 import com.modiprincekr.thedialer.view.screen.settings.normalizeSmsAppIconKey
+import com.modiprincekr.thedialer.view.screen.settings.updateContactsLauncherAlias
 import com.modiprincekr.thedialer.view.screen.settings.updateSmsLauncherAliasFull
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.math.PI
@@ -144,16 +152,19 @@ private class MechanicalHaptics(
         }
     }.getOrNull()
 
-    private fun vibrateEffect(predefinedId: Int, fallbackMs: Long, fallbackAmplitude: Int) {
+    private fun vibrateHardware(effect: VibrationEffect) {
         runCatching {
             val vib = vibrator ?: return
             if (!vib.hasVibrator()) return
-            val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                VibrationEffect.createPredefined(predefinedId)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val attrs = VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK)
+                    .build()
+                vib.vibrate(effect, attrs)
             } else {
-                VibrationEffect.createOneShot(fallbackMs, fallbackAmplitude)
+                @Suppress("DEPRECATION")
+                vib.vibrate(effect)
             }
-            vib.vibrate(effect)
         }
     }
 
@@ -165,11 +176,7 @@ private class MechanicalHaptics(
                 HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
             )
         }
-        vibrateEffect(
-            predefinedId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.EFFECT_TICK else 0,
-            fallbackMs = 12L,
-            fallbackAmplitude = 190
-        )
+        vibrateHardware(VibrationEffect.createOneShot(14L, 240))
     }
 
     @Suppress("DEPRECATION")
@@ -182,10 +189,12 @@ private class MechanicalHaptics(
             }
             view.performHapticFeedback(hfc, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
         }
-        vibrateEffect(
-            predefinedId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.EFFECT_HEAVY_CLICK else 0,
-            fallbackMs = 32L,
-            fallbackAmplitude = 255
+        vibrateHardware(
+            VibrationEffect.createWaveform(
+                longArrayOf(0L, 24L, 28L, 38L),
+                intArrayOf(0, 255, 0, 255),
+                -1
+            )
         )
     }
 
@@ -197,11 +206,7 @@ private class MechanicalHaptics(
                 HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
             )
         }
-        vibrateEffect(
-            predefinedId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.EFFECT_CLICK else 0,
-            fallbackMs = 15L,
-            fallbackAmplitude = 210
-        )
+        vibrateHardware(VibrationEffect.createOneShot(16L, 230))
     }
 }
 
@@ -235,6 +240,8 @@ fun OnboardingSetupScreen(
     val pagerState = rememberPagerState(pageCount = { ONBOARDING_PAGE_COUNT })
     val settingsVer by prefs.settingsChanged.collectAsState()
     val haptics = rememberMechanicalHaptics()
+    val density = LocalDensity.current
+    val viewConfig = LocalViewConfiguration.current
 
     val isDark = ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val palette = MinimalPalette(
@@ -265,10 +272,11 @@ fun OnboardingSetupScreen(
     var notificationsChoice by remember { mutableStateOf(if (notificationsAllowed) SetupChoiceState.ALLOWED else SetupChoiceState.UNSET) }
     var phoneChoice by remember { mutableStateOf(if (phoneStateAllowed) SetupChoiceState.ALLOWED else SetupChoiceState.UNSET) }
 
-    // Default Role & SMS App Drawer states (Page 6)
+    // Default Role, SMS & Contacts App Drawer states (Page 6)
     var isDefaultDialer by remember { mutableStateOf(DefaultDialerManager.isDefaultDialer(context)) }
     var isDefaultSms by remember { mutableStateOf(DefaultSmsManager.isDefaultSms(context)) }
     var smsSkipped by remember { mutableStateOf(false) }
+
     val smsLauncherIconEnabled = remember(settingsVer) {
         prefs.isSmsLauncherIconEnabled()
     }
@@ -278,6 +286,21 @@ fun OnboardingSetupScreen(
     val smsAppIcon = remember(settingsVer) {
         normalizeSmsAppIconKey(
             prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, DEFAULT_SMS_APP_ICON_KEY)
+        )
+    }
+
+    val contactsLauncherIconEnabled = remember(settingsVer) {
+        prefs.isContactsLauncherIconEnabled()
+    }
+    val contactsAppName = remember(settingsVer) {
+        prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts"
+    }
+    val contactsAppIcon = remember(settingsVer) {
+        normalizeContactsAppIconKey(
+            prefs.getString(
+                PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON,
+                DEFAULT_CONTACTS_APP_ICON_KEY
+            )
         )
     }
 
@@ -430,6 +453,9 @@ fun OnboardingSetupScreen(
         else page1HeroCenterInRoot - rootOriginInRoot
     }
 
+    val backSwipeThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
+    val touchSlopPx = viewConfig.touchSlop
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -437,6 +463,54 @@ fun OnboardingSetupScreen(
             .onGloballyPositioned { coords ->
                 rootOriginInRoot = coords.positionInRoot()
                 rootSize = coords.size
+            }
+            // Directional swipe lock: ONLY left-to-right swipe goes back; right-to-left swipe is disabled
+            .pointerInput(pagerState) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    if (pagerState.currentPage <= 0) return@awaitEachGesture
+
+                    var totalDragX = 0f
+                    var totalDragY = 0f
+                    var triggeredBack = false
+                    var trackingHorizontal = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: event.changes.firstOrNull()
+                            ?: break
+                        if (!change.pressed || triggeredBack) break
+
+                        val dx = change.position.x - change.previousPosition.x
+                        val dy = change.position.y - change.previousPosition.y
+                        totalDragX += dx
+                        totalDragY += dy
+
+                        if (!trackingHorizontal) {
+                            if (abs(totalDragY) > touchSlopPx && abs(totalDragY) >= abs(totalDragX)) {
+                                // Vertical scroll gesture — let child scroll container handle it
+                                break
+                            }
+                            if (totalDragX > touchSlopPx && totalDragX > abs(totalDragY) * 1.25f) {
+                                trackingHorizontal = true
+                            }
+                        }
+
+                        if (trackingHorizontal) {
+                            change.consume()
+                            if (totalDragX > backSwipeThresholdPx && pagerState.currentPage > 0) {
+                                triggeredBack = true
+                                haptics.tap()
+                                val target = (pagerState.currentPage - 1).coerceAtLeast(0)
+                                scope.launch {
+                                    pagerState.animateScrollToPage(target)
+                                }
+                                break
+                            }
+                        }
+                    }
+                }
             }
     ) {
         MinimalHairlineExpressiveGear(
@@ -485,7 +559,7 @@ fun OnboardingSetupScreen(
                                 .width(dotWidth)
                                 .clip(RoundedCornerShape(50))
                                 .background(dotColor)
-                                .clickable {
+                                .clickable(enabled = index <= pagerState.currentPage) {
                                     haptics.tap()
                                     scope.launch { pagerState.animateScrollToPage(index) }
                                 }
@@ -513,9 +587,10 @@ fun OnboardingSetupScreen(
                 }
             }
 
-            // Main Horizontal Pager (7 pages)
+            // Main Horizontal Pager (userScrollEnabled = false so right-to-left forward swipe is blocked)
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = false,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -527,7 +602,10 @@ fun OnboardingSetupScreen(
                             page1HeroCenterInRoot = centerInRoot
                         }
                     )
-                    1 -> VisualCraftPage(palette = palette)
+                    1 -> VisualCraftPage(
+                        palette = palette,
+                        isActive = pagerState.currentPage == 1
+                    )
                     2 -> CommunicationHubPage(palette = palette)
                     3 -> EssentialPermissionsPage(
                         palette = palette,
@@ -621,6 +699,7 @@ fun OnboardingSetupScreen(
                         isDefaultSms = isDefaultSms,
                         smsSkipped = smsSkipped,
                         smsLauncherIconEnabled = smsLauncherIconEnabled,
+                        contactsLauncherIconEnabled = contactsLauncherIconEnabled,
                         onSetDefaultPhone = {
                             DefaultDialerManager.requestDefaultDialer(dialerRoleLauncher, context)
                         },
@@ -638,6 +717,14 @@ fun OnboardingSetupScreen(
                             }
                             prefs.setSmsLauncherIconEnabled(enabled)
                             updateSmsLauncherAliasFull(context, enabled, smsAppName, normalizedIcon)
+                        },
+                        onToggleContactsLauncherIcon = { enabled ->
+                            val normalizedIcon = normalizeContactsAppIconKey(contactsAppIcon)
+                            if (enabled && prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, null) != normalizedIcon) {
+                                prefs.setString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, normalizedIcon)
+                            }
+                            prefs.setContactsLauncherIconEnabled(enabled)
+                            updateContactsLauncherAlias(context, enabled, contactsAppName, normalizedIcon)
                         }
                     )
                     6 -> CallRecordingShizukuPage(
@@ -699,7 +786,7 @@ fun OnboardingSetupScreen(
             }
         }
 
-        // Standardized bottom-right TactilePullLever (64.dp x 220.dp) across Pages 1-6
+        // Standardized bottom-right Rectangular TactilePullLever (76.dp x 256.dp) across Pages 1-6
         AnimatedVisibility(
             visible = pagerState.currentPage < ONBOARDING_PAGE_COUNT - 1,
             enter = fadeIn(tween(200)),
@@ -857,7 +944,7 @@ private fun buildPrecisionGearContour(
     return path
 }
 
-// ─── Blockit-Inspired Standardized Tactile Pull Lever (64.dp × 220.dp) ────────
+// ─── Architectural Rectangular Tactile Pull Lever (76.dp × 256.dp, Pages 1–6) ─
 
 @Composable
 private fun TactilePullLever(
@@ -873,11 +960,13 @@ private fun TactilePullLever(
     val currentOnTriggered by rememberUpdatedState(onTriggered)
     val currentOnProgressChanged by rememberUpdatedState(onProgressChanged)
 
-    val trackWidth = 64.dp
-    val trackHeight = 220.dp
-    val innerPad = 6.dp
-    val handleWidth = 52.dp
-    val handleHeight = 60.dp
+    val trackWidth = 76.dp
+    val trackHeight = 256.dp
+    val innerPad = 8.dp
+    val handleWidth = 60.dp
+    val handleHeight = 56.dp
+    val trackShape = RoundedCornerShape(14.dp)
+    val handleShape = RoundedCornerShape(10.dp)
     val maxTravelPx = remember(density) {
         with(density) { (trackHeight - handleHeight - innerPad * 2).toPx().coerceAtLeast(1f) }
     }
@@ -920,9 +1009,9 @@ private fun TactilePullLever(
         modifier = modifier
             .width(trackWidth)
             .height(trackHeight)
-            .clip(RoundedCornerShape(32.dp))
-            .background(palette.ink.copy(alpha = 0.04f))
-            .border(1.dp, palette.ink.copy(alpha = 0.18f), RoundedCornerShape(32.dp))
+            .clip(trackShape)
+            .background(palette.ink.copy(alpha = 0.045f))
+            .border(1.dp, palette.ink.copy(alpha = 0.22f), trackShape)
             .pointerInput(maxTravelPx) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -950,7 +1039,7 @@ private fun TactilePullLever(
                             triggerScope.launch { offsetY.snapTo(totalDrag) }
 
                             val progress = (totalDrag / maxTravelPx).coerceIn(0f, 1f)
-                            val detent = (progress / 0.12f).toInt().coerceIn(0, 8)
+                            val detent = (progress * 10f).toInt().coerceIn(0, 10)
                             if (detent != lastDetent) {
                                 lastDetent = detent
                                 haptics.tick()
@@ -983,75 +1072,76 @@ private fun TactilePullLever(
                 }
             }
     ) {
-        // Precision minimalist track rail + horizontal tick marks
+        // Precision minimalist rectangular track rail + horizontal ratchet tick marks (10% steps)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val centerX = size.width / 2f
-            val topMargin = 32.dp.toPx()
-            val bottomMargin = 32.dp.toPx()
+            val topMargin = 34.dp.toPx()
+            val bottomMargin = 34.dp.toPx()
             val span = (size.height - topMargin - bottomMargin).coerceAtLeast(1f)
             val currentProgress = (offsetY.value / maxTravelPx).coerceIn(0f, 1f)
 
-            // Center hairline channel
             drawLine(
-                color = palette.ink.copy(alpha = 0.12f),
+                color = palette.ink.copy(alpha = 0.14f),
                 start = Offset(centerX, topMargin),
                 end = Offset(centerX, size.height - bottomMargin),
                 strokeWidth = 1.dp.toPx()
             )
 
-            // Precision horizontal tick marks every ~12.5%
-            val tickCount = 9
+            val tickCount = 11 // Every 10%
             for (i in 0 until tickCount) {
                 val frac = i.toFloat() / (tickCount - 1)
                 val y = topMargin + frac * span
                 val lit = currentProgress >= frac - 0.03f
-                val tickColor = if (lit) palette.accent else palette.ink.copy(alpha = 0.24f)
-                val tickStroke = if (lit) 1.6.dp.toPx() else 1.dp.toPx()
+                val tickColor = if (lit) palette.accent else palette.ink.copy(alpha = 0.28f)
+                val tickStroke = if (lit) 1.8.dp.toPx() else 1.dp.toPx()
+                val isMajor = i % 2 == 0
+                val innerInset = if (isMajor) 22.dp.toPx() else 18.dp.toPx()
 
                 drawLine(
                     color = tickColor,
                     start = Offset(10.dp.toPx(), y),
-                    end = Offset(18.dp.toPx(), y),
+                    end = Offset(innerInset, y),
                     strokeWidth = tickStroke
                 )
                 drawLine(
                     color = tickColor,
-                    start = Offset(size.width - 18.dp.toPx(), y),
+                    start = Offset(size.width - innerInset, y),
                     end = Offset(size.width - 10.dp.toPx(), y),
                     strokeWidth = tickStroke
                 )
-                drawCircle(
+                drawLine(
                     color = tickColor,
-                    radius = if (lit) 2.5.dp.toPx() else 1.5.dp.toPx(),
-                    center = Offset(centerX, y)
+                    start = Offset(centerX - 3.dp.toPx(), y),
+                    end = Offset(centerX + 3.dp.toPx(), y),
+                    strokeWidth = tickStroke
                 )
             }
         }
 
-        // Textured pill handle
+        // Bold architectural rectangular thumb (60.dp x 56.dp, RoundedCornerShape(10.dp))
         Box(
             modifier = Modifier
                 .padding(top = innerPad)
                 .align(Alignment.TopCenter)
                 .offset { IntOffset(0, offsetY.value.roundToInt()) }
                 .size(width = handleWidth, height = handleHeight)
-                .clip(RoundedCornerShape(26.dp))
+                .clip(handleShape)
                 .background(palette.accent),
             contentAlignment = Alignment.Center
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 repeat(3) {
                     Box(
                         modifier = Modifier
-                            .width(18.dp)
+                            .width(24.dp)
                             .height(1.5.dp)
-                            .background(palette.onAccent.copy(alpha = 0.6f))
+                            .background(palette.onAccent.copy(alpha = 0.65f))
                     )
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = "Pull lever down",
@@ -1128,7 +1218,7 @@ private fun TactileSlideToStartPill(
                             scope.launch { offsetX.snapTo(dragX) }
 
                             val p = (dragX / maxTravelPx).coerceIn(0f, 1f)
-                            val tick = (p / 0.12f).toInt().coerceIn(0, 8)
+                            val tick = (p * 10f).toInt().coerceIn(0, 10)
                             if (tick != lastTick) {
                                 lastTick = tick
                                 haptics.tick()
@@ -1193,7 +1283,7 @@ private fun TactileSlideToStartPill(
                 .align(Alignment.CenterStart)
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .size(handleSize)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(palette.accent),
             contentAlignment = Alignment.Center
         ) {
@@ -1348,7 +1438,7 @@ private fun IntroShowcasePage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = 68.dp, bottom = 28.dp),
+                .padding(end = 84.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Text(
@@ -1372,20 +1462,94 @@ private fun IntroShowcasePage(
     }
 }
 
-// ─── Page 2: Visual Craft ─────────────────────────────────────────────────────
+// ─── Page 2: Visual Craft (Dramatic 3-Card Entrance + Enlarge Animation) ──────
 
 @Composable
-private fun VisualCraftPage(palette: MinimalPalette) {
+private fun VisualCraftPage(
+    palette: MinimalPalette,
+    isActive: Boolean
+) {
+    val density = LocalDensity.current
+    val offScreenPx = remember(density) { with(density) { 260.dp.toPx() } }
+
+    val leftTx = remember { Animatable(-offScreenPx) }
+    val rightTx = remember { Animatable(offScreenPx) }
+    val sideAlpha = remember { Animatable(0f) }
+    val leftRot = remember { Animatable(-22f) }
+    val rightRot = remember { Animatable(22f) }
+    val sideScale = remember { Animatable(0.85f) }
+
+    val centerScale = remember { Animatable(0.25f) }
+    val centerAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            leftTx.snapTo(-offScreenPx)
+            rightTx.snapTo(offScreenPx)
+            sideAlpha.snapTo(0f)
+            leftRot.snapTo(-22f)
+            rightRot.snapTo(22f)
+            sideScale.snapTo(0.85f)
+            centerScale.snapTo(0.25f)
+            centerAlpha.snapTo(0f)
+        } else {
+            launch {
+                sideAlpha.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+            }
+            launch {
+                leftTx.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
+            }
+            launch {
+                rightTx.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
+            }
+            launch {
+                leftRot.animateTo(
+                    -10f,
+                    spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
+            launch {
+                rightRot.animateTo(
+                    10f,
+                    spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
+            launch {
+                delay(180)
+                sideScale.animateTo(
+                    1.15f,
+                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
+            launch {
+                delay(120)
+                centerAlpha.animateTo(1f, tween(320))
+            }
+            launch {
+                delay(120)
+                centerScale.animateTo(
+                    1.20f,
+                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
+        }
+    }
+
     val infinite = rememberInfiniteTransition(label = "page2Cards")
     val drift by infinite.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
+        initialValue = -5f,
+        targetValue = 5f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2500, easing = FastOutSlowInEasing),
+            animation = tween(2600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "cardDrift"
     )
+
+    val darkCardBg = Color(0xFF1A1A1D)
+    val darkCardBorder = Color(0xFFFFFFFF).copy(alpha = 0.14f)
+    val darkCardInk = Color(0xFFF4F4F6)
+    val skinsPinkRed = Color(0xFFE91E63)
 
     Column(
         modifier = Modifier
@@ -1399,42 +1563,59 @@ private fun VisualCraftPage(palette: MinimalPalette) {
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
+            // Left dark card (Canvas)
             MinimalFannedCard(
                 icon = Icons.Outlined.Wallpaper,
                 label = "Canvas",
-                containerColor = palette.canvas,
-                contentColor = palette.ink,
-                borderColor = palette.hairline,
+                containerColor = darkCardBg,
+                contentColor = darkCardInk,
+                borderColor = darkCardBorder,
                 modifier = Modifier
-                    .offset(x = (-60).dp, y = 12.dp)
+                    .zIndex(0f)
+                    .offset(x = (-68).dp, y = 12.dp)
                     .graphicsLayer {
-                        rotationZ = -13f
+                        translationX = leftTx.value
                         translationY = drift
+                        alpha = sideAlpha.value
+                        rotationZ = leftRot.value
+                        scaleX = sideScale.value
+                        scaleY = sideScale.value
                     }
             )
+            // Right dark card (Glass)
             MinimalFannedCard(
                 icon = Icons.Outlined.AutoAwesome,
                 label = "Glass",
-                containerColor = palette.canvas,
-                contentColor = palette.ink,
-                borderColor = palette.hairline,
+                containerColor = darkCardBg,
+                contentColor = darkCardInk,
+                borderColor = darkCardBorder,
                 modifier = Modifier
-                    .offset(x = 60.dp, y = 12.dp)
+                    .zIndex(1f)
+                    .offset(x = 68.dp, y = 12.dp)
                     .graphicsLayer {
-                        rotationZ = 13f
+                        translationX = rightTx.value
                         translationY = -drift
+                        alpha = sideAlpha.value
+                        rotationZ = rightRot.value
+                        scaleX = sideScale.value
+                        scaleY = sideScale.value
                     }
             )
+            // Center pink/red overlapping card (Skins)
             MinimalFannedCard(
                 icon = Icons.Outlined.Palette,
                 label = "Skins",
-                containerColor = palette.accent,
-                contentColor = palette.onAccent,
-                borderColor = palette.accent,
+                containerColor = skinsPinkRed,
+                contentColor = Color.White,
+                borderColor = skinsPinkRed,
                 modifier = Modifier
-                    .offset(y = (-6).dp)
+                    .zIndex(2f)
+                    .offset(y = (-8).dp)
                     .graphicsLayer {
                         translationY = -drift * 0.5f
+                        alpha = centerAlpha.value
+                        scaleX = centerScale.value
+                        scaleY = centerScale.value
                     }
             )
         }
@@ -1442,7 +1623,7 @@ private fun VisualCraftPage(palette: MinimalPalette) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = 68.dp, bottom = 28.dp),
+                .padding(end = 84.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Text(
@@ -1476,7 +1657,7 @@ private fun MinimalFannedCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
         shadowElevation = 0.dp,
@@ -1499,27 +1680,58 @@ private fun MinimalFannedCard(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = contentColor.copy(alpha = 0.85f),
+                color = contentColor.copy(alpha = 0.88f),
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
     }
 }
 
-// ─── Page 3: Unified Hub ──────────────────────────────────────────────────────
+// ─── Page 3: Unified Hub (Neural-Network Curvy Connections + Scattered Nodes) ─
+
+private data class SynapticLink(
+    val p0: Offset,
+    val p1: Offset,
+    val p2: Offset,
+    val p3: Offset,
+    val phaseOffset: Float
+)
+
+private fun evalCubicBezier(p0: Offset, p1: Offset, p2: Offset, p3: Offset, t: Float): Offset {
+    val u = 1f - t
+    val tt = t * t
+    val uu = u * u
+    val uuu = uu * u
+    val ttt = tt * t
+    return Offset(
+        x = uuu * p0.x + 3f * uu * t * p1.x + 3f * u * tt * p2.x + ttt * p3.x,
+        y = uuu * p0.y + 3f * uu * t * p1.y + 3f * u * tt * p2.y + ttt * p3.y
+    )
+}
 
 @Composable
 private fun CommunicationHubPage(palette: MinimalPalette) {
-    val infinite = rememberInfiniteTransition(label = "page3Orbit")
-    val orbitFloat by infinite.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
+    val infinite = rememberInfiniteTransition(label = "page3Neural")
+    val pulseProgress by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = FastOutSlowInEasing),
+            animation = tween(2600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "neuralPulse"
+    )
+    val orbitFloat by infinite.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "orbitFloat"
     )
+
+    val density = LocalDensity.current
 
     Column(
         modifier = Modifier
@@ -1527,109 +1739,227 @@ private fun CommunicationHubPage(palette: MinimalPalette) {
             .padding(start = 24.dp, end = 24.dp),
         horizontalAlignment = Alignment.Start
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(216.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = palette.canvas,
-                    border = BorderStroke(1.5.dp, palette.ink.copy(alpha = 0.25f)),
-                    shadowElevation = 0.dp,
-                    modifier = Modifier.size(width = 114.dp, height = 188.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(28.dp)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(palette.ink.copy(alpha = 0.25f))
+            val wPx = with(density) { maxWidth.toPx() }
+            val hPx = with(density) { maxHeight.toPx() }
+            val badgeHalfPx = with(density) { 24.dp.toPx() }
+            val phoneW = 104.dp
+            val phoneH = 172.dp
+            val phoneHalfW = with(density) { (phoneW / 2).toPx() }
+            val phoneHalfH = with(density) { (phoneH / 2).toPx() }
+
+            val center = Offset(wPx * 0.50f, hPx * 0.50f)
+
+            // Asymmetrically scattered orbital nodes around center phone frame
+            val contactsNode = Offset(wPx * 0.14f, hPx * 0.16f) // 1. Top-Left
+            val historyNode = Offset(wPx * 0.85f, hPx * 0.22f)  // 2. Upper-Right
+            val smsNode = Offset(wPx * 0.18f, hPx * 0.78f)      // 3. Lower-Left
+            val keypadNode = Offset(wPx * 0.82f, hPx * 0.84f)   // 4. Bottom-Right (clear of lever below)
+
+            val synapticLinks = remember(wPx, hPx) {
+                listOf(
+                    // Contacts (Top-Left) — upward arc tendril
+                    SynapticLink(
+                        p0 = Offset(center.x - phoneHalfW * 0.55f, center.y - phoneHalfH * 0.72f),
+                        p1 = Offset(wPx * 0.28f, hPx * 0.08f),
+                        p2 = Offset(wPx * 0.34f, hPx * 0.38f),
+                        p3 = contactsNode,
+                        phaseOffset = 0.00f
+                    ),
+                    // Call History (Upper-Right) — sweeping S-curve tendril
+                    SynapticLink(
+                        p0 = Offset(center.x + phoneHalfW * 0.65f, center.y - phoneHalfH * 0.55f),
+                        p1 = Offset(wPx * 0.66f, hPx * 0.44f),
+                        p2 = Offset(wPx * 0.70f, hPx * 0.10f),
+                        p3 = historyNode,
+                        phaseOffset = 0.25f
+                    ),
+                    // SMS (Lower-Left) — S-looping lower tendril
+                    SynapticLink(
+                        p0 = Offset(center.x - phoneHalfW * 0.65f, center.y + phoneHalfH * 0.52f),
+                        p1 = Offset(wPx * 0.34f, hPx * 0.56f),
+                        p2 = Offset(wPx * 0.30f, hPx * 0.90f),
+                        p3 = smsNode,
+                        phaseOffset = 0.50f
+                    ),
+                    // Keypad (Bottom-Right) — outer sweeping neural branch
+                    SynapticLink(
+                        p0 = Offset(center.x + phoneHalfW * 0.58f, center.y + phoneHalfH * 0.65f),
+                        p1 = Offset(wPx * 0.68f, hPx * 0.62f),
+                        p2 = Offset(wPx * 0.64f, hPx * 0.94f),
+                        p3 = keypadNode,
+                        phaseOffset = 0.75f
+                    )
+                )
+            }
+
+            // Curvy organic neural-network paths + looping collateral tendrils + animated pulse dots
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val mainStroke = 1.5.dp.toPx()
+                val tendrilStroke = 1.dp.toPx()
+
+                synapticLinks.forEachIndexed { idx, link ->
+                    val path = Path().apply {
+                        moveTo(link.p0.x, link.p0.y)
+                        cubicTo(link.p1.x, link.p1.y, link.p2.x, link.p2.y, link.p3.x, link.p3.y)
+                    }
+                    drawPath(
+                        path = path,
+                        color = palette.ink.copy(alpha = 0.18f),
+                        style = Stroke(width = mainStroke, cap = StrokeCap.Round)
+                    )
+
+                    // Subtle secondary looping synaptic tendril
+                    val mid = evalCubicBezier(link.p0, link.p1, link.p2, link.p3, 0.52f)
+                    val offsetSign = if (idx % 2 == 0) 1f else -1f
+                    val loopPath = Path().apply {
+                        moveTo(link.p0.x, link.p0.y)
+                        cubicTo(
+                            mid.x + offsetSign * 26.dp.toPx(),
+                            mid.y - 24.dp.toPx(),
+                            link.p2.x - offsetSign * 18.dp.toPx(),
+                            link.p2.y + 22.dp.toPx(),
+                            link.p3.x,
+                            link.p3.y
                         )
-                        Surface(
-                            shape = CircleShape,
-                            color = palette.accent,
-                            shadowElevation = 0.dp,
-                            modifier = Modifier.size(46.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Call,
-                                    contentDescription = null,
-                                    tint = palette.onAccent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                    }
+                    drawPath(
+                        path = loopPath,
+                        color = palette.accent.copy(alpha = 0.22f),
+                        style = Stroke(width = tendrilStroke, cap = StrokeCap.Round)
+                    )
+
+                    // Traveling animated synaptic pulse dot along the main curve
+                    val t = (pulseProgress + link.phaseOffset) % 1f
+                    val pulsePt = evalCubicBezier(link.p0, link.p1, link.p2, link.p3, t)
+                    drawCircle(
+                        color = palette.accent.copy(alpha = 0.22f),
+                        radius = 7.dp.toPx(),
+                        center = pulsePt
+                    )
+                    drawCircle(
+                        color = palette.accent,
+                        radius = 3.2.dp.toPx(),
+                        center = pulsePt
+                    )
+                }
+            }
+
+            // Center minimal smartphone wireframe
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = palette.canvas,
+                border = BorderStroke(1.5.dp, palette.ink.copy(alpha = 0.28f)),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (center.x - phoneHalfW).roundToInt(),
+                            (center.y - phoneHalfH).roundToInt()
+                        )
+                    }
+                    .size(width = phoneW, height = phoneH)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(26.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.ink.copy(alpha = 0.25f))
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = palette.accent,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Call,
+                                contentDescription = null,
+                                tint = palette.onAccent,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            repeat(3) { idx ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (idx == 1) palette.accent else palette.ink.copy(alpha = 0.22f)
-                                        )
-                                )
-                            }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        repeat(3) { idx ->
+                            Box(
+                                modifier = Modifier
+                                    .size(5.5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (idx == 1) palette.accent else palette.ink.copy(alpha = 0.22f)
+                                    )
+                            )
                         }
                     }
                 }
-
-                MinimalOrbitBadge(
-                    icon = Icons.Default.Contacts,
-                    palette = palette,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 28.dp, top = 16.dp)
-                        .graphicsLayer { translationY = orbitFloat }
-                )
-                MinimalOrbitBadge(
-                    icon = Icons.Default.History,
-                    palette = palette,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(end = 28.dp, top = 16.dp)
-                        .graphicsLayer { translationY = -orbitFloat }
-                )
-                MinimalOrbitBadge(
-                    icon = Icons.AutoMirrored.Filled.Message,
-                    palette = palette,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 28.dp, bottom = 16.dp)
-                        .graphicsLayer { translationY = -orbitFloat }
-                )
-                MinimalOrbitBadge(
-                    icon = Icons.Default.Dialpad,
-                    palette = palette,
-                    isAccent = true,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 28.dp, bottom = 16.dp)
-                        .graphicsLayer { translationY = orbitFloat }
-                )
             }
+
+            // 4 asymmetrically scattered satellite icon badges
+            MinimalOrbitBadge(
+                icon = Icons.Default.Contacts,
+                palette = palette,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (contactsNode.x - badgeHalfPx).roundToInt(),
+                            (contactsNode.y - badgeHalfPx + orbitFloat).roundToInt()
+                        )
+                    }
+            )
+            MinimalOrbitBadge(
+                icon = Icons.Default.History,
+                palette = palette,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (historyNode.x - badgeHalfPx).roundToInt(),
+                            (historyNode.y - badgeHalfPx - orbitFloat).roundToInt()
+                        )
+                    }
+            )
+            MinimalOrbitBadge(
+                icon = Icons.AutoMirrored.Filled.Message,
+                palette = palette,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (smsNode.x - badgeHalfPx).roundToInt(),
+                            (smsNode.y - badgeHalfPx - orbitFloat).roundToInt()
+                        )
+                    }
+            )
+            MinimalOrbitBadge(
+                icon = Icons.Default.Dialpad,
+                palette = palette,
+                isAccent = true,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (keypadNode.x - badgeHalfPx).roundToInt(),
+                            (keypadNode.y - badgeHalfPx + orbitFloat).roundToInt()
+                        )
+                    }
+            )
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = 68.dp, bottom = 28.dp),
+                .padding(end = 84.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Text(
@@ -1678,7 +2008,7 @@ private fun MinimalOrbitBadge(
     }
 }
 
-// ─── Page 4: Essential Permissions (Flat Hairline-Separated Rows) ──────────────
+// ─── Page 4: Essential Permissions (Uniform Razor-Sharp Alignment Grid) ───────
 
 @Composable
 private fun EssentialPermissionsPage(
@@ -1701,7 +2031,7 @@ private fun EssentialPermissionsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 256.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 288.dp)
     ) {
         Text(
             text = "Permissions",
@@ -1709,14 +2039,14 @@ private fun EssentialPermissionsPage(
             fontWeight = FontWeight.Bold,
             color = palette.ink
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = "Grant access for calls, contacts, and incoming alerts.",
             style = MaterialTheme.typography.bodyMedium,
             color = palette.mutedInk
         )
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         HorizontalDivider(color = palette.hairline, thickness = 1.dp)
 
         FlatPermissionRow(
@@ -1725,6 +2055,7 @@ private fun EssentialPermissionsPage(
             choiceState = callLogsChoice,
             palette = palette,
             haptics = haptics,
+            compact = true,
             onAllow = onAllowCallLogs,
             onDeny = onDenyCallLogs
         )
@@ -1736,6 +2067,7 @@ private fun EssentialPermissionsPage(
             choiceState = contactsChoice,
             palette = palette,
             haptics = haptics,
+            compact = true,
             onAllow = onAllowContacts,
             onDeny = onDenyContacts
         )
@@ -1747,25 +2079,23 @@ private fun EssentialPermissionsPage(
             choiceState = notificationsChoice,
             palette = palette,
             haptics = haptics,
+            compact = true,
             onAllow = onAllowNotifications,
             onDeny = onDenyNotifications
         )
         HorizontalDivider(color = palette.hairline, thickness = 1.dp)
 
-        Box(modifier = Modifier.padding(end = 68.dp)) {
-            Column {
-                FlatPermissionRow(
-                    title = "Phone Calls",
-                    subtitle = "Place, answer, and manage calls",
-                    choiceState = phoneChoice,
-                    palette = palette,
-                    haptics = haptics,
-                    onAllow = onAllowPhone,
-                    onDeny = onDenyPhone
-                )
-                HorizontalDivider(color = palette.hairline, thickness = 1.dp)
-            }
-        }
+        FlatPermissionRow(
+            title = "Phone Calls",
+            subtitle = "Place, answer, and manage calls",
+            choiceState = phoneChoice,
+            palette = palette,
+            haptics = haptics,
+            compact = true,
+            onAllow = onAllowPhone,
+            onDeny = onDenyPhone
+        )
+        HorizontalDivider(color = palette.hairline, thickness = 1.dp)
     }
 }
 
@@ -1776,6 +2106,7 @@ private fun FlatPermissionRow(
     choiceState: SetupChoiceState,
     palette: MinimalPalette,
     haptics: MechanicalHaptics,
+    compact: Boolean = false,
     onAllow: () -> Unit,
     onDeny: () -> Unit
 ) {
@@ -1785,8 +2116,8 @@ private fun FlatPermissionRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(vertical = if (compact) 8.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -1811,6 +2142,7 @@ private fun FlatPermissionRow(
                 label = "Don't allow",
                 selected = isSkipped,
                 palette = palette,
+                heightDp = if (compact) 34 else 36,
                 onClick = {
                     haptics.tap()
                     onDeny()
@@ -1821,6 +2153,7 @@ private fun FlatPermissionRow(
                 label = if (isAllowed) "Allowed ✓" else "Allow",
                 confirmed = isAllowed,
                 palette = palette,
+                heightDp = if (compact) 34 else 36,
                 onClick = {
                     haptics.tap()
                     onAllow()
@@ -1852,7 +2185,7 @@ private fun RestrictedSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 256.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 288.dp)
     ) {
         Text(
             text = "Restricted Settings",
@@ -1868,14 +2201,14 @@ private fun RestrictedSettingsPage(
             lineHeight = 20.sp
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
         HorizontalDivider(color = palette.hairline, thickness = 1.dp)
 
         steps.forEachIndexed { index, step ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 13.dp),
+                    .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -1896,24 +2229,22 @@ private fun RestrictedSettingsPage(
             HorizontalDivider(color = palette.hairline, thickness = 1.dp)
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
-        Box(modifier = Modifier.padding(end = 68.dp)) {
-            MinimalOutlinePill(
-                label = "Open App Info",
-                selected = false,
-                palette = palette,
-                onClick = {
-                    haptics.tap()
-                    onOpenAppInfo()
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        MinimalOutlinePill(
+            label = "Open App Info",
+            selected = false,
+            palette = palette,
+            onClick = {
+                haptics.tap()
+                onOpenAppInfo()
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
-// ─── Page 6: Default Apps (Phone, Optional SMS & Drawer Toggle) ───────────────
+// ─── Page 6: Default Apps (Phone, Optional SMS & Drawer Icon Toggles) ─────────
 
 @Composable
 private fun DefaultRolesPage(
@@ -1923,16 +2254,18 @@ private fun DefaultRolesPage(
     isDefaultSms: Boolean,
     smsSkipped: Boolean,
     smsLauncherIconEnabled: Boolean,
+    contactsLauncherIconEnabled: Boolean,
     onSetDefaultPhone: () -> Unit,
     onSetDefaultSms: () -> Unit,
     onSkipSms: () -> Unit,
-    onToggleSmsLauncherIcon: (Boolean) -> Unit
+    onToggleSmsLauncherIcon: (Boolean) -> Unit,
+    onToggleContactsLauncherIcon: (Boolean) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 256.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 288.dp)
     ) {
         Text(
             text = "Default Apps",
@@ -1940,22 +2273,22 @@ private fun DefaultRolesPage(
             fontWeight = FontWeight.Bold,
             color = palette.ink
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = "Choose The Dialer as your dialler and optionally handle SMS.",
             style = MaterialTheme.typography.bodyMedium,
             color = palette.mutedInk
         )
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         HorizontalDivider(color = palette.hairline, thickness = 1.dp)
 
         // Row 1: Default Phone App
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -1974,6 +2307,7 @@ private fun DefaultRolesPage(
                 label = if (isDefaultDialer) "Active ✓" else "Set as Default",
                 confirmed = isDefaultDialer,
                 palette = palette,
+                heightDp = 34,
                 onClick = {
                     haptics.tap()
                     onSetDefaultPhone()
@@ -1987,8 +2321,8 @@ private fun DefaultRolesPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -2011,6 +2345,7 @@ private fun DefaultRolesPage(
                     label = "Keep current",
                     selected = smsSkipped && !isDefaultSms,
                     palette = palette,
+                    heightDp = 34,
                     onClick = {
                         haptics.tap()
                         onSkipSms()
@@ -2021,6 +2356,7 @@ private fun DefaultRolesPage(
                     label = if (isDefaultSms) "Active ✓" else "Set as Default",
                     confirmed = isDefaultSms,
                     palette = palette,
+                    heightDp = 34,
                     onClick = {
                         haptics.tap()
                         onSetDefaultSms()
@@ -2031,47 +2367,75 @@ private fun DefaultRolesPage(
         }
         HorizontalDivider(color = palette.hairline, thickness = 1.dp)
 
-        // Row 3: Add SMS icon to app drawer (92.dp total right clearance from lever)
-        Column(modifier = Modifier.padding(end = 68.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        haptics.tap()
-                        onToggleSmsLauncherIcon(!smsLauncherIconEnabled)
-                    }
-                    .padding(vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "Add SMS icon to app drawer",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.ink
-                    )
-                    Text(
-                        text = "Dedicated launcher shortcut for SMS",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.mutedInk
-                    )
-                }
-                Switch(
-                    checked = smsLauncherIconEnabled,
-                    onCheckedChange = { checked ->
-                        haptics.tap()
-                        onToggleSmsLauncherIcon(checked)
-                    }
-                )
+        // Row 3: Add SMS icon to app drawer (uniform alignment with rows above)
+        DrawerIconToggleRow(
+            title = "Add SMS icon to app drawer",
+            subtitle = "Dedicated launcher shortcut for SMS",
+            checked = smsLauncherIconEnabled,
+            palette = palette,
+            haptics = haptics,
+            onToggle = onToggleSmsLauncherIcon
+        )
+        HorizontalDivider(color = palette.hairline, thickness = 1.dp)
+
+        // Row 4: Add contacts icon to app drawer
+        DrawerIconToggleRow(
+            title = "Add contacts icon to app drawer",
+            subtitle = "Dedicated launcher shortcut for Contacts",
+            checked = contactsLauncherIconEnabled,
+            palette = palette,
+            haptics = haptics,
+            onToggle = onToggleContactsLauncherIcon
+        )
+        HorizontalDivider(color = palette.hairline, thickness = 1.dp)
+    }
+}
+
+@Composable
+private fun DrawerIconToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    palette: MinimalPalette,
+    haptics: MechanicalHaptics,
+    onToggle: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                haptics.tap()
+                onToggle(!checked)
             }
-            HorizontalDivider(color = palette.hairline, thickness = 1.dp)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.ink
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.mutedInk
+            )
         }
+        Switch(
+            checked = checked,
+            onCheckedChange = { next ->
+                haptics.tap()
+                onToggle(next)
+            }
+        )
     }
 }
 
@@ -2220,7 +2584,7 @@ private fun CallRecordingShizukuPage(
     }
 }
 
-// ─── Crisp Minimal Pill Buttons (36.dp height) ────────────────────────────────
+// ─── Crisp Minimal Pill Buttons ───────────────────────────────────────────────
 
 @Composable
 private fun MinimalOutlinePill(
@@ -2228,7 +2592,8 @@ private fun MinimalOutlinePill(
     selected: Boolean,
     palette: MinimalPalette,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    heightDp: Int = 36
 ) {
     Surface(
         onClick = onClick,
@@ -2239,7 +2604,7 @@ private fun MinimalOutlinePill(
             color = if (selected) palette.ink.copy(alpha = 0.35f) else palette.hairline
         ),
         shadowElevation = 0.dp,
-        modifier = modifier.height(36.dp)
+        modifier = modifier.height(heightDp.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -2263,7 +2628,8 @@ private fun MinimalAccentPill(
     confirmed: Boolean,
     palette: MinimalPalette,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    heightDp: Int = 36
 ) {
     Surface(
         onClick = onClick,
@@ -2271,7 +2637,7 @@ private fun MinimalAccentPill(
         color = if (confirmed) palette.accent.copy(alpha = 0.16f) else palette.accent,
         border = if (confirmed) BorderStroke(1.dp, palette.accent.copy(alpha = 0.55f)) else null,
         shadowElevation = 0.dp,
-        modifier = modifier.height(36.dp)
+        modifier = modifier.height(heightDp.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,

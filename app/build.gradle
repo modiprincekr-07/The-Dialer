@@ -36,8 +36,8 @@ android {
         applicationId = "com.modiprincekr.thedialer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1425 + gitCommitCount
-        versionName = "15.5"
+        versionCode = 1426 + gitCommitCount
+        versionName = "15.6"
         buildConfigField "String", "GIT_CHANGELOG", gitChangelogLiteral
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

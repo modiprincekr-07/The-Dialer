@@ -1506,6 +1506,12 @@ class PreferenceManager(context: Context) {
     fun isAuthAutoEnterEnabled(): Boolean = getBoolean(KEY_AUTH_AUTO_ENTER, false)
     fun setAuthAutoEnterEnabled(enabled: Boolean) = setBoolean(KEY_AUTH_AUTO_ENTER, enabled)
 
+    fun isContactsLauncherIconEnabled(): Boolean =
+        getBoolean(KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false)
+
+    fun setContactsLauncherIconEnabled(enabled: Boolean) =
+        setBoolean(KEY_CONTACTS_LAUNCHER_ICON_ENABLED, enabled)
+
     fun getContactsLauncherSelectedAppIcon(): String =
         getString(KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, "default") ?: "default"
 
