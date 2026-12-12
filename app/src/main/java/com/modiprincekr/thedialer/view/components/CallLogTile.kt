@@ -85,6 +85,7 @@ import com.ramcosta.composedestinations.generated.destinations.ContactEditScreen
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
+import androidx.compose.foundation.border
 
 /**
  * A small, clean SIM-card-chip badge — solid flat color with the slot number in bold, so the
