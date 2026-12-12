@@ -13,6 +13,7 @@ import android.app.Person
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -132,9 +133,13 @@ class AppCallNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = handlePosted(sbn)
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        val state = activeCalls.remove(sbn.key) ?: return
+        cleanupEndedCall(sbn.key, reason = "notification removed")
+    }
+
+    private fun cleanupEndedCall(key: String, reason: String) {
+        val state = activeCalls.remove(key) ?: return
         val target = state.target
-        AppLogger.i(TAG, "${target.key} call notification ended (key=${sbn.key}). Stopping recording session.")
+        AppLogger.i(TAG, "${target.key} call notification ended ($reason, key=$key). Stopping recording session.")
         if (state.recordingStarted && !activeCalls.values.any { it.target == target && it.recordingStarted }) {
             sendServiceCommand(RecordingForegroundService.ACTION_STOP_RECORDING)
         }
@@ -151,7 +156,10 @@ class AppCallNotificationListenerService : NotificationListenerService() {
     private fun handlePosted(sbn: StatusBarNotification) {
         val target = AppCallTarget.fromPackageName(sbn.packageName) ?: return
         val notification = sbn.notification
-        if (!looksLikeOngoingCallNotification(notification)) return
+        if (!looksLikeOngoingCallNotification(notification)) {
+            cleanupEndedCall(sbn.key, reason = "updated to non-call notification")
+            return
+        }
 
         val preferences = AppPreferences(applicationContext)
         val recordingEnabled = isTargetEnabled(target)
@@ -351,9 +359,18 @@ class AppCallNotificationListenerService : NotificationListenerService() {
      *    category but is dismissible and not ongoing.
      */
     private fun looksLikeOngoingCallNotification(notification: Notification): Boolean {
-        val isOngoing = (notification.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR)) != 0
+        val isOngoingCall = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
         val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
-        val isCallCategory = notification.category == Notification.CATEGORY_CALL
+        if (isGroupSummary) return false
+
+        val category = notification.category
+        if (category == Notification.CATEGORY_MESSAGE ||
+            category == Notification.CATEGORY_SOCIAL ||
+            category == Notification.CATEGORY_EMAIL
+        ) {
+            return false
+        }
+        val isCallCategory = category == Notification.CATEGORY_CALL
 
         val extras = notification.extras
         val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.lowercase(Locale.ROOT).orEmpty()
@@ -362,33 +379,63 @@ class AppCallNotificationListenerService : NotificationListenerService() {
         val template = extras?.getString(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) Notification.EXTRA_TEMPLATE else EXTRA_TEMPLATE_KEY
         ).orEmpty()
+        if (template.contains("MessagingStyle", ignoreCase = true) ||
+            template.contains("InboxStyle", ignoreCase = true) ||
+            template.contains("BigTextStyle", ignoreCase = true) ||
+            template.contains("BigPictureStyle", ignoreCase = true)
+        ) {
+            return false
+        }
+
+        val actions = notification.actions.orEmpty()
+        val hasMessageAction = actions.any { action ->
+            val hasRemoteInput = action.remoteInputs?.isNotEmpty() == true
+            val actionTitle = action.title?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            hasRemoteInput ||
+                actionTitle.contains("reply") ||
+                actionTitle.contains("mark as read") ||
+                actionTitle.contains("mark read") ||
+                actionTitle.contains("archive") ||
+                actionTitle == "mute"
+        }
+        if (hasMessageAction) return false
+
         val callType = getCallType(extras)
-        val hasActiveCallStyle = template.contains("CallStyle", ignoreCase = true) ||
+        val hasCallStyleTemplate = template.contains("CallStyle", ignoreCase = true) ||
             callType == CALL_TYPE_INCOMING ||
             callType == CALL_TYPE_ONGOING
 
-        val hasStrictCallAction = notification.actions?.any { action ->
+        val hasStrictCallAction = actions.any { action ->
             val actionTitle = action.title?.toString()?.lowercase(Locale.ROOT).orEmpty()
             actionTitle.contains("hang up") ||
                 actionTitle.contains("decline") ||
                 actionTitle.contains("answer") ||
                 actionTitle.contains("end call") ||
-                actionTitle.contains("mute") ||
-                actionTitle.contains("speaker")
-        } == true
+                actionTitle.contains("speaker") ||
+                actionTitle.contains("return to call")
+        }
 
         val combinedText = "$title $text $subText"
-
-        // Exclude dismissible missed-call notices that lack ongoing/CallStyle/active-action signals.
-        if (combinedText.contains("missed") && !isOngoing && !hasStrictCallAction && !hasActiveCallStyle) {
+        if (combinedText.contains("missed")) {
             return false
         }
 
-        if (isGroupSummary && !hasActiveCallStyle && !hasStrictCallAction) {
-            return false
-        }
+        val hasCallNotificationText = extras?.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) == true ||
+            combinedText.contains("voice call") ||
+            combinedText.contains("video call") ||
+            combinedText.contains("ongoing call") ||
+            combinedText.contains("incoming call") ||
+            combinedText.contains("outgoing call") ||
+            combinedText.contains("ringing")
 
-        return isCallCategory || hasActiveCallStyle || hasStrictCallAction
+        val audioMode = (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.mode
+        val isAudioInCallOrRinging = audioMode == AudioManager.MODE_IN_COMMUNICATION ||
+            audioMode == AudioManager.MODE_IN_CALL ||
+            audioMode == AudioManager.MODE_RINGTONE
+
+        return (isCallCategory || hasCallStyleTemplate) &&
+            isOngoingCall &&
+            (hasStrictCallAction || hasCallNotificationText || isAudioInCallOrRinging)
     }
 
     /**

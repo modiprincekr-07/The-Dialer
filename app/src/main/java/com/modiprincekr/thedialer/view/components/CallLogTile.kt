@@ -443,12 +443,25 @@ fun CallLogTile(
 
     val waSingleContact = remember(allContacts, candidateName, log.number, matchedContact, isWhatsAppGroup) {
         if (matchedContact != null) matchedContact
-        else if (log.isWhatsApp && !isWhatsAppGroup && !candidateName.isNullOrBlank()) {
-            val digits = log.number.filter { it.isDigit() }
-            val norm = if (digits.length >= 7) digits.takeLast(10) else null
+        else if (!isWhatsAppGroup) {
+            val rawDigits = log.number.filter { it.isDigit() }
+            val strippedZero = rawDigits.trimStart('0')
+            val localIn = if (rawDigits.length == 12 && rawDigits.startsWith("91")) rawDigits.substring(2) else null
+            val normLast10 = if (rawDigits.length >= 7) rawDigits.takeLast(10) else null
             allContacts.firstOrNull { c ->
-                (norm != null && c.phoneNumbers.any { it.filter { ch -> ch.isDigit() }.takeLast(10) == norm }) ||
-                c.name.trim().equals(candidateName, ignoreCase = true)
+                val numMatch = (rawDigits.isNotEmpty() || normLast10 != null) && c.phoneNumbers.any { phone ->
+                    val cd = phone.filter { ch -> ch.isDigit() }
+                    val cStripped = cd.trimStart('0')
+                    val cLocalIn = if (cd.length == 12 && cd.startsWith("91")) cd.substring(2) else null
+                    (rawDigits.isNotEmpty() && cd == rawDigits) ||
+                        (strippedZero.length >= 6 && cStripped == strippedZero) ||
+                        (localIn != null && (cLocalIn == localIn || cStripped == localIn)) ||
+                        (cLocalIn != null && cLocalIn == strippedZero) ||
+                        (normLast10 != null && cd.length >= 7 && cd.takeLast(10) == normLast10)
+                }
+                val waNameMatch = log.isWhatsApp && !candidateName.isNullOrBlank() &&
+                    c.name.trim().equals(candidateName, ignoreCase = true)
+                numMatch || waNameMatch
             }
         } else null
     }

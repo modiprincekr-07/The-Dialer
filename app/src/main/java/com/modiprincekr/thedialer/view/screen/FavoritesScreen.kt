@@ -270,7 +270,7 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(gridState)
+    val (collapseFraction, heroNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState()
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
     CompositionLocalProvider(
         com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
@@ -278,6 +278,7 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .nestedScroll(heroNestedScroll)
             .pointerInput(isRtl) {
                 awaitPointerEventScope {
                     while (true) {

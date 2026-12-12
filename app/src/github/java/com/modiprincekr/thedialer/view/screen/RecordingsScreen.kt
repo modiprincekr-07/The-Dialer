@@ -208,8 +208,8 @@ fun RecordingsScreen(
                             {
                                 SettingsIconButton(
                                     navigator = navigator,
-                                    containerSizeOverride = if (isMaterialExpressiveLook) 40.dp else null,
-                                    modifier = if (isMaterialExpressiveLook) Modifier else Modifier.padding(end = 8.dp)
+                                    containerSizeOverride = if (isMaterialExpressiveLook || isOneHandedMode) 40.dp else null,
+                                    modifier = if (isMaterialExpressiveLook || isOneHandedMode) Modifier else Modifier.padding(end = 8.dp)
                                 )
                             }
                         },

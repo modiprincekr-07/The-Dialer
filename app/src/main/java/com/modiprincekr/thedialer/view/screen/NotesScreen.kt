@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -247,7 +248,7 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(listState)
+    val (collapseFraction, heroNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState()
 
     val pillNav = remember { prefs.getBoolean(PreferenceManager.KEY_PILL_NAV, true) }
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
@@ -258,6 +259,7 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .nestedScroll(heroNestedScroll)
             .pointerInput(isRtl) {
                 awaitPointerEventScope {
                     while (true) {

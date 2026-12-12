@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.SpeakerNotes
@@ -64,8 +65,10 @@ import com.modiprincekr.thedialer.controller.SmsViewModel
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.DefaultSmsManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.theme.AppBarMode
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppBarMode
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
@@ -397,17 +400,20 @@ fun SmsScreen(
 
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val isOxygenOsSms = LocalAppLook.current == AppLook.OXYGEN_OS
+    val isOneHandedMode = LocalAppBarMode.current == AppBarMode.ONE_HANDED
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
     val eyeOsPalette = rememberEyeOsGlassPalette()
     val isLandscapeConfig = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val activeSmsListState = listStates.getOrPut(selectedFilter) { LazyListState() }
-    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(activeSmsListState)
+    val (collapseFraction, heroNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState()
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
     CompositionLocalProvider(
         com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
     ) {
     Scaffold(
+        modifier = Modifier.nestedScroll(heroNestedScroll),
         topBar = {
             AnimatedContent(
                 targetState = isSelectionMode,
@@ -614,33 +620,180 @@ fun SmsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .statusBarsPadding()
-                                .padding(bottom = 4.dp)
+                                .then(if (isOneHandedMode) Modifier else Modifier.statusBarsPadding())
+                                .padding(bottom = 2.dp)
                         ) {
-                            // Clean iOS Top Action Row: Edit on left, More + Compose on right
+                            if (isOneHandedMode) {
+                                TopBar(navController = navController, navigator = navigator)
+                            } else {
+                                // Clean iOS Top Action Row: Edit on left, More + Compose on right
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Edit",
+                                        color = eyeOsAccent,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { manualEditMode = true }
+                                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Box {
+                                            IconButton(onClick = { showTopMenu = true }) {
+                                                Box {
+                                                    Icon(
+                                                        Icons.Default.MoreHoriz,
+                                                        contentDescription = "More options",
+                                                        tint = eyeOsAccent
+                                                    )
+                                                    if (hasArchivedUnread) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .size(8.dp)
+                                                                .background(eyeOsAccent, CircleShape)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            SmsHeaderOverflowMenu(includeMarkAllRead = true)
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                                    com.modiprincekr.thedialer.view.components.performAppHaptic(
+                                                        context,
+                                                        prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                                        prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                                    )
+                                                }
+                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.recordNormalized(0.92f, 0.06f)
+                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageClosing = false
+                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpening = true
+                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpen = true
+                                                navigator.navigate(NewMessageScreenDestination(initialText = null))
+                                            }
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Edit,
+                                                contentDescription = "New Message",
+                                                tint = eyeOsAccent
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Compact iOS Title: Messages (kept tight above Search Bar)
+                                Text(
+                                    text = "Messages",
+                                    fontSize = 26.sp,
+                                    lineHeight = 30.sp,
+                                    letterSpacing = (-0.5).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 0.dp)
+                                )
+                            }
+
+                            // Rounded iOS Search Bar (+ inline Edit / More / Compose in One-Handed mode)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = "Edit",
-                                    color = eyeOsAccent,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { manualEditMode = true }
-                                        .padding(horizontal = 4.dp, vertical = 6.dp)
-                                )
+                                if (isOneHandedMode) {
+                                    Text(
+                                        text = "Edit",
+                                        color = eyeOsAccent,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { manualEditMode = true }
+                                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                                    )
+                                }
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .then(
+                                            if (isEyeOsLiquidGlass) {
+                                                Modifier.eyeOsGlassPill(
+                                                    useLiquidGlass = true,
+                                                    borderWidth = 0.75.dp
+                                                )
+                                            } else {
+                                                Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(eyeOsSearchFill)
+                                            }
+                                        )
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Icon(
+                                        Icons.Default.Search,
+                                        contentDescription = "Search",
+                                        tint = EyeOsColors.MutedGray,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier.weight(1f),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (searchQuery.isEmpty()) {
+                                            Text(
+                                                text = "Search",
+                                                color = EyeOsColors.MutedGray,
+                                                fontSize = 15.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = searchQuery,
+                                            onValueChange = { smsVM.searchQuery.value = it },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontSize = 15.sp
+                                            ),
+                                            cursorBrush = SolidColor(eyeOsAccent),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    if (searchQuery.isNotEmpty()) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Clear search",
+                                            tint = EyeOsColors.MutedGray,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clickable { smsVM.searchQuery.value = "" }
+                                        )
+                                    }
+                                }
+                                if (isOneHandedMode) {
                                     Box {
-                                        IconButton(onClick = { showTopMenu = true }) {
+                                        IconButton(
+                                            onClick = { showTopMenu = true },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
                                             Box {
                                                 Icon(
                                                     Icons.Default.MoreHoriz,
@@ -651,7 +804,7 @@ fun SmsScreen(
                                                     Box(
                                                         modifier = Modifier
                                                             .align(Alignment.TopEnd)
-                                                            .size(8.dp)
+                                                            .size(7.dp)
                                                             .background(eyeOsAccent, CircleShape)
                                                     )
                                                 }
@@ -673,7 +826,8 @@ fun SmsScreen(
                                             com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpening = true
                                             com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpen = true
                                             navigator.navigate(NewMessageScreenDestination(initialText = null))
-                                        }
+                                        },
+                                        modifier = Modifier.size(34.dp)
                                     ) {
                                         Icon(
                                             Icons.Outlined.Edit,
@@ -681,81 +835,6 @@ fun SmsScreen(
                                             tint = eyeOsAccent
                                         )
                                     }
-                                }
-                            }
-
-                            // iOS Large Title: Messages
-                            Text(
-                                text = "Messages",
-                                fontSize = 32.sp,
-                                lineHeight = 36.sp,
-                                letterSpacing = (-0.6).sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
-
-                            // Rounded iOS Search Bar bound directly to SmsViewModel.searchQuery
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    .height(38.dp)
-                                    .then(
-                                        if (isEyeOsLiquidGlass) {
-                                            Modifier.eyeOsGlassPill(
-                                                useLiquidGlass = true,
-                                                borderWidth = 0.75.dp
-                                            )
-                                        } else {
-                                            Modifier
-                                                .clip(RoundedCornerShape(50))
-                                                .background(eyeOsSearchFill)
-                                        }
-                                    )
-                                    .padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.Search,
-                                    contentDescription = "Search",
-                                    tint = EyeOsColors.MutedGray,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier.weight(1f),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (searchQuery.isEmpty()) {
-                                        Text(
-                                            text = "Search",
-                                            color = EyeOsColors.MutedGray,
-                                            fontSize = 15.sp,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = searchQuery,
-                                        onValueChange = { smsVM.searchQuery.value = it },
-                                        singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontSize = 15.sp
-                                        ),
-                                        cursorBrush = SolidColor(eyeOsAccent),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                                if (searchQuery.isNotEmpty()) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = "Clear search",
-                                        tint = EyeOsColors.MutedGray,
-                                        modifier = Modifier
-                                            .size(18.dp)
-                                            .clickable { smsVM.searchQuery.value = "" }
-                                    )
                                 }
                             }
 
@@ -825,8 +904,8 @@ fun SmsScreen(
                     } else {
                     Column {
                         TopBar(navController = navController, navigator = navigator)
-                        // Quik Header with Settings shortcut (hidden duplicate title under ExpressiveCollapsibleHeader)
-                        if (!isMaterialExpressiveLook) {
+                        // Quick Header with Settings shortcut (avoid duplicate title whenever TopBar already shows section title)
+                        if (!isMaterialExpressiveLook && !isOxygenOsSms && !isOneHandedMode) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -883,12 +962,13 @@ fun SmsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                        val showInlineSmsActions = isMaterialExpressiveLook || isOxygenOsSms || isOneHandedMode
                         LazyRow(
                             state = chipRowState,
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(vertical = 2.dp),
-                            contentPadding = PaddingValues(start = 16.dp, end = if (isMaterialExpressiveLook) 8.dp else 16.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = if (showInlineSmsActions) 8.dp else 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val filterOptions = visibleCategories.map { it.id to it.name }
@@ -934,7 +1014,7 @@ fun SmsScreen(
                                 )
                             }
                         }
-                        if (isMaterialExpressiveLook) {
+                        if (showInlineSmsActions) {
                             Row(
                                 modifier = Modifier.padding(end = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,

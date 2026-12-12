@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -168,7 +169,7 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
     val contactBackdrop = rememberLayerBackdrop()
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(listState)
+    val (collapseFraction, heroNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState()
 
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas()) {
     CompositionLocalProvider(
@@ -177,6 +178,7 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .nestedScroll(heroNestedScroll)
             .pointerInput(isRtl) {
                 awaitPointerEventScope {
                     while (true) {

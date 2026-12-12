@@ -93,6 +93,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -138,6 +139,7 @@ import com.modiprincekr.thedialer.view.theme.EyeOsTabBarShape
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsTabBarShape
+import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
@@ -674,12 +676,14 @@ fun BottomBar(navController: NavController) {
                     label = "slidingPillLeft"
                 )
 
+                val isOxygenOsDock = LocalAppLook.current == AppLook.OXYGEN_OS
                 val isExpressive = com.modiprincekr.thedialer.view.theme.isMaterialExpressive()
                 val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
                 val isSaturatedActive = remember(settingsState, isDark) { prefs.isSaturatedForTheme(isDark) }
                 val isDynamic = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
                 val usePrimary = isSaturatedActive || !isDynamic
                 val activeNavBg = when {
+                    isOxygenOsDock -> if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
                     isEyeOsGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                     usePrimary -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.primaryContainer
@@ -725,8 +729,16 @@ fun BottomBar(navController: NavController) {
                                         } catch (_: Throwable) {}
                                     }
                                 }
+                                val hasFivePlusTabs = orderedTabs.size >= 5
+                                val itemMaxWidth = if (hasFivePlusTabs) {
+                                    if (tab.selected) (maxPillWidth * 0.42f).coerceIn(92.dp, 128.dp)
+                                    else (maxPillWidth / orderedTabs.size.toFloat()).coerceIn(44.dp, 84.dp)
+                                } else {
+                                    Dp.Unspecified
+                                }
                                 PillNavItem(
                                     modifier       = Modifier
+                                        .let { m -> if (itemMaxWidth != Dp.Unspecified) m.widthIn(max = itemMaxWidth) else m }
                                         .bringIntoViewRequester(bringIntoViewRequester)
                                         .onGloballyPositioned { coords ->
                                             childCoordinates[tab.key] = coords
@@ -747,6 +759,7 @@ fun BottomBar(navController: NavController) {
                                     unselectedIcon = tab.unselectedIcon,
                                     label          = tab.label,
                                     iconOnly       = iconOnly,
+                                    compactDensity = hasFivePlusTabs,
                                     isHovered      = isSliding && (hoveredTabKey == tab.key),
                                     isSliding      = isSliding,
                                     slideToOpen    = slideToOpen,
@@ -833,8 +846,18 @@ fun BottomBar(navController: NavController) {
                             pillContent()
                         }
                     } else if (isOxygenOsLook) {
+                        val isOxygenDark = oxygenOsIsDark()
                         Box(
-                            modifier = dockModifier.oxygenGlass(shape = pillShape, elevated = true)
+                            modifier = dockModifier.oxygenGlass(
+                                shape = pillShape,
+                                isDark = isOxygenDark,
+                                elevated = true,
+                                tintColor = if (isOxygenDark) {
+                                    Color(0xFF222224).copy(alpha = 0.88f)
+                                } else {
+                                    Color(0xFFFFFFFF).copy(alpha = 0.92f)
+                                }
+                            )
                         ) {
                             pillContent()
                         }
@@ -1159,12 +1182,14 @@ fun BottomBar(navController: NavController) {
             label = "standardSlidingPillLeft"
         )
 
+        val isStandardOxygenOs = LocalAppLook.current == AppLook.OXYGEN_OS
         val isStandardExpressive = com.modiprincekr.thedialer.view.theme.isMaterialExpressive()
         val isStandardDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
         val isStandardSaturatedActive = remember(settingsState, isStandardDark) { prefs.isSaturatedForTheme(isStandardDark) }
         val isStandardDynamic = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
         val useStandardPrimary = isStandardSaturatedActive || !isStandardDynamic
         val standardActiveNavBg = when {
+            isStandardOxygenOs -> if (isStandardDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
             isEyeOsGlass -> if (standardIsSliding) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
             useStandardPrimary -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.primaryContainer
@@ -1459,16 +1484,19 @@ private fun AnimatedNavBarItem(
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
     val isDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
+    val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val usePrimary = isSaturatedActive || !isDynamic
     val activeNavBg = when {
+        isOxygenOsLook -> if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
         isEyeOsGlass -> if (isSliding) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
         usePrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeNavFg = when {
+        isOxygenOsLook -> if (isDark) Color.White else Color(0xFF111113)
         isEyeOsGlass -> MaterialTheme.colorScheme.primary
         isSaturatedActive && isDark -> Color.Black
         usePrimary -> MaterialTheme.colorScheme.onPrimary
@@ -1489,7 +1517,12 @@ private fun AnimatedNavBarItem(
     )
 
     val iconTint by animateColorAsState(
-        targetValue   = if (isCoveredByPill) activeNavFg else if (isEyeOsGlass) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue   = when {
+            isCoveredByPill -> activeNavFg
+            isOxygenOsLook -> if (isDark) Color(0xFF9A9AA0) else Color(0xFF636366)
+            isEyeOsGlass -> EyeOsColors.MutedGray
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label         = "${label}IconTint"
     )
@@ -1629,13 +1662,15 @@ private fun AnimatedNavBarItem(
                 text     = label,
                 style    = if (isEyeOsGlass) labelStyle.copy(fontSize = 10.5.sp, fontWeight = if (selected || (isSliding && isHovered)) FontWeight.SemiBold else FontWeight.Medium) else labelStyle,
                 color    = when {
+                    isOxygenOsLook && isCoveredByPill -> activeNavFg
+                    isOxygenOsLook -> if (isDark) Color(0xFF9A9AA0) else Color(0xFF636366)
                     isEyeOsGlass && (selected || (isSliding && isHovered)) -> MaterialTheme.colorScheme.primary
                     isEyeOsGlass -> EyeOsColors.MutedGray
                     selected || (isSliding && isHovered) -> MaterialTheme.colorScheme.onSurface
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 maxLines = 1,
-                softWrap = false
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1652,6 +1687,7 @@ private fun PillNavItem(
     label: String,
     iconOnly: Boolean,
     modifier: Modifier = Modifier,
+    compactDensity: Boolean = false,
     isHovered: Boolean = false,
     isSliding: Boolean = false,
     slideToOpen: Boolean = false,
@@ -1674,13 +1710,13 @@ private fun PillNavItem(
     val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val usePrimary = isSaturatedActive || !isDynamic
     val activeNavBg = when {
-        isOxygenOsLook -> OxygenOsColors.EmeraldGreen.copy(alpha = 0.16f)
+        isOxygenOsLook -> if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
         isEyeOsGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
         usePrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeNavFg = when {
-        isOxygenOsLook -> OxygenOsColors.EmeraldGreen
+        isOxygenOsLook -> if (isDark) Color.White else Color(0xFF111113)
         isEyeOsGlass -> MaterialTheme.colorScheme.primary
         isSaturatedActive && isDark -> Color.Black
         usePrimary -> MaterialTheme.colorScheme.onPrimary
@@ -1703,9 +1739,12 @@ private fun PillNavItem(
         label         = "${label}BgAlpha"
     )
     val iconTint by animateColorAsState(
-        targetValue   = if (isCoveredByPill) activeNavFg
-                        else if (isEyeOsGlass) EyeOsColors.MutedGray
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue   = when {
+            isCoveredByPill -> activeNavFg
+            isOxygenOsLook -> if (isDark) Color(0xFF9A9AA0) else Color(0xFF636366)
+            isEyeOsGlass -> EyeOsColors.MutedGray
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label         = "${label}IconTint"
     )
@@ -1840,8 +1879,9 @@ private fun PillNavItem(
             .then(gestureModifier)
             .padding(
                 horizontal = when {
-                    iconOnly -> 16.dp
-                    isEyeOsGlass -> 11.dp
+                    iconOnly -> if (compactDensity) 12.dp else 16.dp
+                    isEyeOsGlass -> if (compactDensity) 8.dp else 11.dp
+                    compactDensity -> 10.dp
                     else -> 14.dp
                 },
                 vertical = if (isEyeOsGlass && !iconOnly) 5.dp else 10.dp
@@ -1886,9 +1926,13 @@ private fun PillNavItem(
                         lineHeight = 12.sp,
                         fontWeight = if (isCoveredByPill) FontWeight.SemiBold else FontWeight.Medium
                     ),
-                    color    = if (isCoveredByPill) activeNavFg else EyeOsColors.MutedGray,
+                    color    = when {
+                        isCoveredByPill -> activeNavFg
+                        isOxygenOsLook -> if (isDark) Color(0xFF9A9AA0) else Color(0xFF636366)
+                        else -> EyeOsColors.MutedGray
+                    },
                     maxLines = 1,
-                    softWrap = false
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         } else {
@@ -1928,9 +1972,13 @@ private fun PillNavItem(
                     Text(
                         text  = label,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (isCoveredByPill) activeNavFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = when {
+                            isCoveredByPill -> activeNavFg
+                            isOxygenOsLook -> if (isDark) Color(0xFF9A9AA0) else Color(0xFF636366)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

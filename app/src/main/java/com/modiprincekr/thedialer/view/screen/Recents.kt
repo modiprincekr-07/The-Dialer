@@ -409,7 +409,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
 
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(listState)
+    val (collapseFraction, heroNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState()
     val hasCustomRecentsBg = dialpadBgType == "wallpaper"
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas(hasCustomBackground = hasCustomRecentsBg)) {
     CompositionLocalProvider(
@@ -422,6 +422,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 val p = dialpadProgress.value
                 alpha = if (dialpadBgType == "wallpaper" && p > 0.05f) (1f - p * 1.5f).coerceIn(0f, 1f) else 1f
             }
+            .nestedScroll(heroNestedScroll)
             .nestedScroll(nestedScrollConnection)
             .pointerInput(isRtl) {
                 // Use PointerEventPass.Final so children (LazyColumn) get events first.

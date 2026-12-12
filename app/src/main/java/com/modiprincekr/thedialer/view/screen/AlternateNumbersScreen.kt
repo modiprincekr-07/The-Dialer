@@ -38,6 +38,8 @@ import com.modiprincekr.thedialer.controller.util.openWhatsAppChat
 import com.modiprincekr.thedialer.modal.data.AlternateNumber
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.RivoAvatar
+import com.modiprincekr.thedialer.view.components.RivoSettingsScaffold
+import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
@@ -84,28 +86,13 @@ fun AlternateNumbersScreen(
         listOf(AlternateNumber.TAG_ALL) + AlternateNumber.PRESET_TAGS
     }
 
-    Scaffold(
+    RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Alternate Numbers",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = { navigator.navigateUp() }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+            SettingsPillTopAppBar(
+                title = "Alternate",
+                onBackClick = { navigator.navigateUp() }
             )
         },
         floatingActionButton = {

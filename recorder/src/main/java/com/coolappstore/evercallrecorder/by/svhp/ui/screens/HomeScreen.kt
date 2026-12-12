@@ -30,11 +30,17 @@ import com.coolappstore.evercallrecorder.by.svhp.ui.common.DualRecordingAvatar
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import android.content.Context
 import android.content.Intent
@@ -128,19 +134,39 @@ fun HomeScreen(
     var animatePfpShape by remember {
         mutableStateOf(rivoPrefs.getBoolean("contact_info_pfp_shape_animate", true))
     }
+    var appLookId by remember {
+        mutableStateOf(rivoPrefs.getString("app_look", "the_dialer") ?: "the_dialer")
+    }
+    var appBarModeId by remember {
+        mutableStateOf(rivoPrefs.getString("app_bar_mode", "one_handed") ?: "one_handed")
+    }
 
     DisposableEffect(rivoPrefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
-            if (key == "contact_info_pfp_shape") {
-                pfpShapeKey = sp.getString("contact_info_pfp_shape", "circle") ?: "circle"
-            } else if (key == "contact_info_pfp_shape_animate") {
-                animatePfpShape = sp.getBoolean("contact_info_pfp_shape_animate", true)
+            when (key) {
+                "contact_info_pfp_shape" -> pfpShapeKey = sp.getString("contact_info_pfp_shape", "circle") ?: "circle"
+                "contact_info_pfp_shape_animate" -> animatePfpShape = sp.getBoolean("contact_info_pfp_shape_animate", true)
+                "app_look" -> appLookId = sp.getString("app_look", "the_dialer") ?: "the_dialer"
+                "app_bar_mode" -> appBarModeId = sp.getString("app_bar_mode", "one_handed") ?: "one_handed"
             }
         }
         rivoPrefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose {
             rivoPrefs.unregisterOnSharedPreferenceChangeListener(listener)
         }
+    }
+
+    val isOxygenOs = appLookId == "oxygen_os"
+    val isEffectiveExpressive = isMaterialExpressive || appLookId == "material_expressive"
+    val effectiveOneHanded = isOneHanded && appBarModeId == "one_handed"
+    val useHeroHeader = isEffectiveExpressive || effectiveOneHanded
+    val isDarkSurface = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+    val buttonContentFg = if (isDarkSurface) Color.White else Color(0xFF111113)
+    val oxygenGlassBg = if (isDarkSurface) Color(0xFF242426).copy(alpha = 0.88f) else Color(0xFFFFFFFF).copy(alpha = 0.92f)
+    val oxygenGlassBorder = if (isDarkSurface) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.10f)))
     }
 
     val isExpressivePfp = com.coolappstore.evercallrecorder.by.svhp.ui.common.RecorderPfpShapeRegistry.isExpressive(pfpShapeKey) && pfpShapeKey != "circle" && pfpShapeKey != "square"
@@ -162,13 +188,37 @@ fun HomeScreen(
 
     val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val localDensity = LocalDensity.current
-    val collapseRangePx = remember(localDensity) { with(localDensity) { 80.dp.toPx() }.coerceAtLeast(1f) }
-    val rawCollapseFraction by remember(homeListState, collapseRangePx) {
-        derivedStateOf {
-            if (homeListState.firstVisibleItemIndex > 0) 1f
-            else (homeListState.firstVisibleItemScrollOffset / collapseRangePx).coerceIn(0f, 1f)
+    val collapseRangePx = remember(localDensity) { with(localDensity) { 180.dp.toPx() }.coerceAtLeast(1f) }
+    var collapseOffsetPx by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(effectiveOneHanded) {
+        if (!effectiveOneHanded) collapseOffsetPx = 0f
+    }
+    val heroNestedScroll = remember(effectiveOneHanded, collapseRangePx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!effectiveOneHanded) return Offset.Zero
+                val delta = available.y
+                if (delta < 0f && collapseOffsetPx < collapseRangePx) {
+                    val prev = collapseOffsetPx
+                    collapseOffsetPx = (collapseOffsetPx - delta).coerceIn(0f, collapseRangePx)
+                    return Offset(0f, -(collapseOffsetPx - prev))
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!effectiveOneHanded) return Offset.Zero
+                val delta = available.y
+                if (delta > 0f && collapseOffsetPx > 0f) {
+                    val prev = collapseOffsetPx
+                    collapseOffsetPx = (collapseOffsetPx - delta).coerceIn(0f, collapseRangePx)
+                    return Offset(0f, prev - collapseOffsetPx)
+                }
+                return Offset.Zero
+            }
         }
     }
+    val rawCollapseFraction = if (!effectiveOneHanded) 1f else (collapseOffsetPx / collapseRangePx).coerceIn(0f, 1f)
 
     CompositionLocalProvider(
         com.coolappstore.evercallrecorder.by.svhp.ui.common.LocalRecorderPfpRotationAngle provides pfpRotationAngle,
@@ -176,32 +226,32 @@ fun HomeScreen(
         com.coolappstore.evercallrecorder.by.svhp.ui.common.LocalRecorderPfpAnimate provides shouldAnimatePfp
     ) {
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().nestedScroll(heroNestedScroll),
         topBar = {
-            if (isMaterialExpressive) {
-                val effectiveCollapse by animateFloatAsState(
-                    targetValue = if (!isOneHanded) 1f else rawCollapseFraction,
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
-                    label = "recorderCollapse"
-                )
-                val headerHeight = lerp(144.dp, 64.dp, effectiveCollapse)
-                val expandedAlpha = (1f - effectiveCollapse * 1.75f).coerceIn(0f, 1f)
-                val collapsedAlpha = if (!isOneHanded) 1f else ((effectiveCollapse - 0.42f) / 0.48f).coerceIn(0f, 1f)
+            if (useHeroHeader) {
+                val effectiveCollapse = if (!effectiveOneHanded) 1f else rawCollapseFraction
+                val expandedHeight = if (!effectiveOneHanded) 60.dp else 240.dp
+                val collapsedHeight = 60.dp
+                val headerHeight = lerp(expandedHeight, collapsedHeight, effectiveCollapse)
+                val expandedAlpha = (1f - effectiveCollapse * 2.2f).coerceIn(0f, 1f)
+                val collapsedAlpha = if (!effectiveOneHanded) 1f else ((effectiveCollapse - 0.52f) / 0.38f).coerceIn(0f, 1f)
                 Surface(
                     modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = if (!isOneHanded) 0.96f else (effectiveCollapse * 0.96f).coerceIn(0f, 0.96f)),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = if (!effectiveOneHanded) 0.97f else (effectiveCollapse * 1.45f).coerceIn(0f, 0.97f)),
                     shadowElevation = 0.dp
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().height(headerHeight).padding(horizontal = 16.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(headerHeight).clipToBounds().padding(horizontal = 16.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().height(64.dp).align(Alignment.TopStart),
+                            modifier = Modifier.fillMaxWidth().height(collapsedHeight).align(Alignment.TopStart),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (onBackClick != null && !isSelectionMode) {
                                 Surface(
                                     onClick = onBackClick,
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                    border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null,
                                     modifier = Modifier.size(40.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -212,7 +262,7 @@ fun HomeScreen(
                             }
                             Text(
                                 text = "Call Recorder",
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -233,7 +283,9 @@ fun HomeScreen(
                                                 onClick = onEverDialerSettingsClick,
                                                 modifier = Modifier.size(40.dp),
                                                 shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                                color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                                border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Icon(Icons.Default.Tune, contentDescription = "The Dialer Settings", modifier = Modifier.size(20.dp))
@@ -245,7 +297,9 @@ fun HomeScreen(
                                         onClick = onSettingsClick,
                                         modifier = Modifier.size(40.dp),
                                         shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                        border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(Icons.Outlined.Settings, contentDescription = "Settings", modifier = Modifier.size(20.dp))
@@ -254,22 +308,28 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        if (isOneHanded && expandedAlpha > 0.01f) {
+                        if (effectiveOneHanded && expandedAlpha > 0.01f) {
                             Text(
                                 text = "Call Recorder",
-                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+                                style = MaterialTheme.typography.displaySmall.copy(
+                                    fontSize = 42.sp,
+                                    lineHeight = 46.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.8).sp
+                                ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .padding(start = 4.dp, bottom = 14.dp)
+                                    .padding(start = 4.dp, bottom = 18.dp)
                                     .graphicsLayer {
                                         alpha = expandedAlpha
-                                        val s = 1f - (effectiveCollapse * 0.22f)
+                                        val s = 1f - (effectiveCollapse * 0.18f)
                                         scaleX = s
                                         scaleY = s
-                                        translationY = -effectiveCollapse * 36f
+                                        translationY = -effectiveCollapse * 28f
                                     }
                             )
                         }
@@ -277,45 +337,54 @@ fun HomeScreen(
                 }
             } else {
             TopAppBar(
-                title = { Text("Call Recorder", fontWeight = FontWeight.Bold) },
+                title = { Text("Call Recorder", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (onBackClick != null && !isSelectionMode) {
                         IconButton(onClick = onBackClick) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Back"
+                                contentDescription = "Back",
+                                tint = buttonContentFg
                             )
                         }
                     }
                 },
                 actions = {
                     AnimatedVisibility(visible = !isSelectionMode, enter = fadeIn(), exit = fadeOut()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (!isLandscape && onBackClick == null) {
                                 if (everDialerSettingsButton != null) {
                                     everDialerSettingsButton()
                                 } else {
-                                    // Same size/shape as the Settings button on the Calls / Favourites /
-                                    // Contacts tabs in Ever Dialer (TopBar.kt: 52.dp, 16.dp corner, 22.dp icon).
                                     Surface(
                                         onClick = onEverDialerSettingsClick,
-                                        modifier = Modifier.padding(end = 8.dp).size(52.dp),
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer
+                                        modifier = Modifier.size(40.dp),
+                                        shape = if (isOxygenOs) CircleShape else RoundedCornerShape(14.dp),
+                                        color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                        border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 Icons.Default.Tune,
                                                 contentDescription = "The Dialer Settings",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(22.dp)
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                     }
                                 }
                             }
-                            IconButton(onClick = onSettingsClick, modifier = Modifier.size(52.dp)) {
-                                Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                            Surface(
+                                onClick = onSettingsClick,
+                                modifier = Modifier.padding(end = 8.dp).size(40.dp),
+                                shape = CircleShape,
+                                color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Settings, contentDescription = "Settings", modifier = Modifier.size(20.dp))
+                                }
                             }
                         }
                     }
@@ -324,7 +393,7 @@ fun HomeScreen(
             )
             }
         },
-        containerColor = if (isMaterialExpressive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background
+        containerColor = if (isEffectiveExpressive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background
     ) { innerPadding ->
 
         val grouped: Map<String, List<com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem>> = remember(recordings) {
@@ -635,7 +704,15 @@ private fun FilterPillRow(
 @Composable
 private fun FilterPill(label: String, selected: Boolean, icon: ImageVector, trailingIcon: ImageVector? = null, onClick: () -> Unit) {
     val containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    val contentColor   = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val isDarkContainer = androidx.core.graphics.ColorUtils.calculateLuminance(containerColor.toArgb()) < 0.5
+    val rawSelectedContent = MaterialTheme.colorScheme.onPrimaryContainer
+    val selectedLooksWashedOut = !isDarkContainer &&
+        androidx.core.graphics.ColorUtils.calculateLuminance(rawSelectedContent.toArgb()) > 0.65
+    val contentColor = when {
+        selected && selectedLooksWashedOut -> Color(0xFF111113)
+        selected -> rawSelectedContent
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Surface(onClick = onClick, shape = CircleShape, color = containerColor, contentColor = contentColor, tonalElevation = 0.dp) {
         Row(modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))

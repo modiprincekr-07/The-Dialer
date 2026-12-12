@@ -52,9 +52,10 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Isolated Per-Skin Workspaces:** Switching between `The-Dialer`, `EyeOS UI`, `Material Expressive`, and `OxygenOS` preserves every skin's own customized theme, tabs, glass/blur, Dialpad, and Call UI preferences without cross-overwriting")
-            appendLine("- **Per-Skin Reset Option:** Reset only the active skin's preset back to curated factory defaults from **Settings -> Appearance -> App Look**")
-            appendLine("- **Previous v15.7 Highlights:** Complete OxygenOS Skin preset with AMOLED black canvas, top-lit specular frosted glass, emerald & cobalt accents, and clutter-free 3-tab defaults")
+            appendLine("- **Unified One-Handed Hero Headers:** True One-Handed Mode across `The-Dialer`, `EyeOS UI`, `Material Expressive`, and `OxygenOS` with smooth 240dp->60dp `NestedScrollConnection` collapse and 44sp hero titles")
+            appendLine("- **OxygenOS & Cross-Skin UI Fixes:** Fixed solid green nav tab obscuring icon/label, frosted Light/Dark button & Dialpad pill contrast, multi-tab pill ellipsis protection, SMS double header spacing, and Appearance header scroll collapse")
+            appendLine("- **Dialpad & VoIP Recorder Fixes:** Resolved \"Unknown\" names in Dialpad recents from saved contacts and prevented WhatsApp text/media notifications from false-triggering call recording")
+            appendLine("- **Previous v15.8 Highlights:** Isolated per-skin preset profiles with per-skin reset on App Look screen")
         }.trim()
     }
 }

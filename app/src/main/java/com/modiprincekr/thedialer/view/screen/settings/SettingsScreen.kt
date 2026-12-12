@@ -733,11 +733,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val isMaterialExpressiveLook = com.modiprincekr.thedialer.view.theme.LocalAppLook.current == com.modiprincekr.thedialer.view.theme.AppLook.MATERIAL_EXPRESSIVE
-    val collapseFraction = com.modiprincekr.thedialer.view.components.rememberExpressiveCollapseFraction(listState)
     // ── Screen ────────────────────────────────────────────────────────────────
-    CompositionLocalProvider(
-        com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
-    ) {
     com.modiprincekr.thedialer.view.theme.ExpandingScreenContainer(onClose = { navigator.navigateUp() }) { closeWithAnimation ->
         com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
             modifier = Modifier.settingsMotionBlur(),
@@ -1509,7 +1505,6 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
             item { Spacer(modifier = Modifier.height(80.dp)) }
         }
         }
-    }
     }
     }
 }

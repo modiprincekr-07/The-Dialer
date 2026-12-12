@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import android.content.res.Configuration
@@ -125,8 +126,18 @@ fun GroupsScreen(
         )
     }
 
+    val (collapseFraction, heroNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState()
+    val hideDuplicateGroupsTitle = com.modiprincekr.thedialer.view.theme.LocalAppLook.current == com.modiprincekr.thedialer.view.theme.AppLook.MATERIAL_EXPRESSIVE ||
+        com.modiprincekr.thedialer.view.theme.LocalAppLook.current == com.modiprincekr.thedialer.view.theme.AppLook.FROSTED_EYEOS_GLASS ||
+        com.modiprincekr.thedialer.view.theme.LocalAppLook.current == com.modiprincekr.thedialer.view.theme.AppLook.OXYGEN_OS ||
+        com.modiprincekr.thedialer.view.theme.LocalAppBarMode.current == com.modiprincekr.thedialer.view.theme.AppBarMode.ONE_HANDED
+
     ProvideScaledDensity(prefs = prefs) {
+        CompositionLocalProvider(
+            com.modiprincekr.thedialer.view.components.LocalExpressiveCollapseFraction provides collapseFraction
+        ) {
         Scaffold(
+            modifier = Modifier.fillMaxSize().nestedScroll(heroNestedScroll),
             topBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     TopBar(navController, navigator)
@@ -148,12 +159,14 @@ fun GroupsScreen(
                                 }
                                 Spacer(Modifier.width(8.dp))
                             }
-                            Text(
-                                text = "Groups",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            if (!hideDuplicateGroupsTitle) {
+                                Text(
+                                    text = "Groups",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             var showSortMenu by remember { mutableStateOf(false) }
@@ -454,6 +467,7 @@ fun GroupsScreen(
                     Spacer(modifier = Modifier.height(100.dp))
                 }
             }
+        }
         }
     }
 }

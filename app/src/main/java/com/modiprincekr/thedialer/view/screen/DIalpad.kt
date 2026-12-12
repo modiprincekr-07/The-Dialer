@@ -140,6 +140,7 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.RankedCallLogMatch
 import com.modiprincekr.thedialer.controller.util.BackgroundMediaManager
 import com.modiprincekr.thedialer.controller.util.WallpaperWindowManager
+import com.modiprincekr.thedialer.controller.util.ContactLookupIndex
 import com.modiprincekr.thedialer.controller.util.buildContactLookupIndex
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.normalizeNumberDigits
@@ -320,6 +321,7 @@ private fun DialpadExtraResultTile(
 @Composable
 private fun DialpadRecentCallLogsList(
     recentLogs: List<CallLogEntry>,
+    contactIndex: ContactLookupIndex? = null,
     showSimButtons: Boolean,
     directCallOnTap: Boolean,
     context: Context,
@@ -332,8 +334,10 @@ private fun DialpadRecentCallLogsList(
 ) {
     CompositionLocalProvider(LocalDisableAvatarRotation provides true) {
         recentLogs.forEachIndexed { index, log ->
+            val resolvedContact = remember(contactIndex, log) { contactIndex?.resolveForCallLog(log) }
             CallLogTile(
                 log = log,
+                matchedContact = resolvedContact,
                 navigator = navigator,
                 onTileClick = { clickedLog ->
                     if (showSimButtons && clickedLog.number.isNotEmpty()) {
@@ -341,21 +345,21 @@ private fun DialpadRecentCallLogsList(
                         clearSearch()
                     } else if (directCallOnTap) {
                         val recentSlot = if (clickedLog.simSlot in 0..1) clickedLog.simSlot else null
-                        placeCallHonoringContactSim(context, prefs, clickedLog.contactId ?: clickedLog.number, clickedLog.number, recentSlot) {
+                        placeCallHonoringContactSim(context, prefs, resolvedContact?.id ?: clickedLog.contactId ?: clickedLog.number, clickedLog.number, recentSlot) {
                             onShowSimPickerForNumber(clickedLog.number)
                         }
                     } else {
-                        navigateToContact(clickedLog.contactId, clickedLog.number)
+                        navigateToContact(resolvedContact?.id ?: clickedLog.contactId, clickedLog.number)
                     }
                 },
                 onButtonClick = { clickedLog ->
                     val recentSlot = if (clickedLog.simSlot in 0..1) clickedLog.simSlot else null
-                    placeCallHonoringContactSim(context, prefs, clickedLog.contactId ?: clickedLog.number, clickedLog.number, recentSlot) {
+                    placeCallHonoringContactSim(context, prefs, resolvedContact?.id ?: clickedLog.contactId ?: clickedLog.number, clickedLog.number, recentSlot) {
                         onShowSimPickerForNumber(clickedLog.number)
                     }
                 },
                 onAvatarClick = { clickedLog ->
-                    navigateToContact(clickedLog.contactId, clickedLog.number)
+                    navigateToContact(resolvedContact?.id ?: clickedLog.contactId, clickedLog.number)
                 }
             )
             if (index < recentLogs.size - 1) {
@@ -520,7 +524,8 @@ fun DialPadScreen(
                     .then(
                         if (isOxygenDialpadScreen && !hasCustomBg) Modifier.oxygenGlass(
                             shape = RoundedCornerShape(topStart = topSheetCorner, topEnd = topSheetCorner),
-                            isDark = isDarkTheme
+                            isDark = isDarkTheme,
+                            tintColor = if (isDarkTheme) Color(0xFF18181A).copy(alpha = 0.94f) else Color(0xFFF7F7F9).copy(alpha = 0.96f)
                         ) else Modifier
                     ),
                 shape = RoundedCornerShape(topStart = topSheetCorner, topEnd = topSheetCorner),
@@ -1911,6 +1916,7 @@ fun DialPadContent(
                                     ) {
                                         DialpadRecentCallLogsList(
                                             recentLogs = recentCallLogs,
+                                            contactIndex = dialpadContactIndex,
                                             showSimButtons = showSimButtons,
                                             directCallOnTap = directCallOnTap,
                                             context = context,
@@ -2954,7 +2960,8 @@ fun DialPadContent(
                             if (isOxygenOsCard && !(isGridButtonsCard && hasCustomBg)) {
                                 Modifier.oxygenGlass(
                                     shape = dialpadContainerShape,
-                                    isDark = isDark
+                                    isDark = isDark,
+                                    tintColor = if (isDark) Color(0xFF18181A).copy(alpha = 0.94f) else Color(0xFFF7F7F9).copy(alpha = 0.96f)
                                 )
                             } else if (isEyeOsGlass && !(isGridButtonsCard && hasCustomBg)) {
                                 if (dialpadButtonBlurState.isAnyEffectActive) {
@@ -3555,7 +3562,7 @@ fun DialPadContent(
                                                     icon = if (isOxygenOsCard) Icons.Default.Dialpad else Icons.Default.PersonAdd,
                                                     contentDescription = if (isOxygenOsCard) "Hide Dialpad" else "Add Contact",
                                                     containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive) || isOxygenOsCard) Color.Transparent else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.surfaceContainerHigh else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    contentColor = if (isOxygenOsCard) MaterialTheme.colorScheme.onSurface else if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark) else if (isGridButtons) (if (hasCustomBg) (if (isDark) Color.White else Color(0xFF1A1A1C)) else MaterialTheme.colorScheme.onSurface) else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.onSurface else if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
+                                                    contentColor = if (isOxygenOsCard) (if (isDark) Color.White else Color(0xFF111113)) else if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark) else if (isGridButtons) (if (hasCustomBg) (if (isDark) Color.White else Color(0xFF1A1A1C)) else MaterialTheme.colorScheme.onSurface) else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.onSurface else if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
                                                     modifier = if (isGridButtons) Modifier.size(callH) else if (isOxygenOsCard) Modifier.width(keyWidth * 0.85f).height(callH) else if (expressiveCallPillW != null) Modifier.size(sideCircleSize) else Modifier.width(keyWidth).height(callH),
                                                     isLarge = true,
                                                     allowWidePill = isOxygenOsCard,
@@ -3600,7 +3607,7 @@ fun DialPadContent(
                                                     icon = Icons.AutoMirrored.Rounded.Backspace,
                                                     contentDescription = "Delete",
                                                     containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive) || isOxygenOsCard) Color.Transparent else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.surfaceContainerHigh else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    contentColor = if (isOxygenOsCard) MaterialTheme.colorScheme.onSurface else if (isEyeOsGlass) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f) else if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
+                                                    contentColor = if (isOxygenOsCard) (if (isDark) Color.White else Color(0xFF111113)) else if (isEyeOsGlass) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f) else if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
                                                     modifier = if (isGridButtons) Modifier.size(callH) else if (isOxygenOsCard) Modifier.width(keyWidth * 0.85f).height(callH) else if (expressiveCallPillW != null) Modifier.size(sideCircleSize) else Modifier.width(keyWidth).height(callH),
                                                     isLarge = true,
                                                     allowWidePill = isOxygenOsCard,
@@ -4014,10 +4021,24 @@ fun DialerActionExpressive(
                 Surface(
                     shape = CircleShape,
                     color = Color.Transparent,
-                    contentColor = animatedContentColor,
+                    contentColor = if (isDark) Color.White else Color(0xFF111113),
                     modifier = btnModifier
                         .scale(scale)
-                        .oxygenGlass(shape = CircleShape, isDark = isDark, elevated = isVisuallyPressed)
+                        .then(
+                            if (isDark) {
+                                Modifier.oxygenGlass(
+                                    shape = CircleShape,
+                                    isDark = true,
+                                    elevated = isVisuallyPressed,
+                                    tintColor = if (isVisuallyPressed) Color(0xFF343438) else Color(0xFF262629)
+                                )
+                            } else {
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isVisuallyPressed) Color(0xFFE9E9EE) else Color(0xFFFFFFFF))
+                                    .border(1.dp, Color.Black.copy(alpha = 0.08f), CircleShape)
+                            }
+                        )
                         .combinedClickable(
                             onClick = wrappedOnClick,
                             onLongClick = wrappedOnLongClick,
@@ -4278,13 +4299,15 @@ fun DialPadKey(
 
     val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val restingMainTextColor = remember(restingBgColor, onPrimaryContainer, onSurfaceColor, hasCustomBg, isGridButtons, isDark, isBrightBg, useExpressiveCircle) {
+    val restingMainTextColor = remember(restingBgColor, onPrimaryContainer, onSurfaceColor, hasCustomBg, isGridButtons, isDark, isBrightBg, useExpressiveCircle, isOxygenOsKey) {
         if (isGridButtons) {
             if (hasCustomBg) {
                 if (isBrightBg) Color(0xFF1A1A1C) else Color.White
             } else {
                 if (isDark) onSurfaceColor else Color(0xFF1A1A1C)
             }
+        } else if (isOxygenOsKey) {
+            if (isDark) Color(0xFFFFFFFF) else Color(0xFF111113)
         } else if (!isDark && !hasCustomBg && !useExpressiveCircle) {
             Color(0xFF1A1A1C)
         } else if (buttonBgLuminance > 0.45) {
@@ -4297,16 +4320,23 @@ fun DialPadKey(
     }
     val targetMainTextColor = if (isVisuallyPressed) {
         if (isGridButtons) restingMainTextColor
+        else if (isOxygenOsKey) restingMainTextColor
         else if (!isDark && !hasCustomBg) Color(0xFF1A1A1C)
         else pressedTextColor
     } else restingMainTextColor
     val mainTextColor by animateColorAsState(targetMainTextColor, spring(stiffness = Spring.StiffnessMedium), "DialKeyTextColor")
 
-    val restingSubTextColor = remember(restingMainTextColor, isDark, hasCustomBg) {
-        restingMainTextColor.copy(alpha = if (!isDark && !hasCustomBg) 0.70f else 0.75f)
+    val restingSubTextColor = remember(restingMainTextColor, isDark, hasCustomBg, isOxygenOsKey) {
+        if (isOxygenOsKey) {
+            if (isDark) Color(0xFF9A9AA0) else Color(0xFF636366)
+        } else {
+            restingMainTextColor.copy(alpha = if (!isDark && !hasCustomBg) 0.70f else 0.75f)
+        }
     }
     val targetSubTextColor = if (isVisuallyPressed) {
-        if (!isDark && !hasCustomBg) Color(0xFF1A1A1C).copy(alpha = 0.85f) else pressedTextColor.copy(alpha = 0.85f)
+        if (isOxygenOsKey) restingSubTextColor
+        else if (!isDark && !hasCustomBg) Color(0xFF1A1A1C).copy(alpha = 0.85f)
+        else pressedTextColor.copy(alpha = 0.85f)
     } else restingSubTextColor
     val subTextColor by animateColorAsState(targetSubTextColor, spring(stiffness = Spring.StiffnessMedium), "DialKeySubTextColor")
 
@@ -4551,10 +4581,20 @@ fun DialPadKey(
             Surface(
                 modifier = btnSizeModifier
                     .scale(scale)
-                    .oxygenGlass(
-                        shape = CircleShape,
-                        isDark = isDark,
-                        elevated = !isVisuallyPressed
+                    .then(
+                        if (isDark) {
+                            Modifier.oxygenGlass(
+                                shape = CircleShape,
+                                isDark = true,
+                                elevated = !isVisuallyPressed,
+                                tintColor = if (isVisuallyPressed) Color(0xFF343438) else Color(0xFF262629)
+                            )
+                        } else {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (isVisuallyPressed) Color(0xFFE9E9EE) else Color(0xFFFFFFFF))
+                                .border(1.dp, Color.Black.copy(alpha = 0.08f), CircleShape)
+                        }
                     )
                     .combinedClickable(
                         interactionSource = interactionSource,
