@@ -30,10 +30,12 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -77,6 +79,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
@@ -84,6 +87,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
 import androidx.compose.material.icons.outlined.EmojiEmotions
@@ -104,7 +108,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -117,10 +120,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -128,8 +133,12 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -149,7 +158,9 @@ import com.google.zxing.common.HybridBinarizer
 import com.modiprincekr.thedialer.controller.util.ParsedQrContact
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.QrCodeUtils
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
@@ -158,13 +169,12 @@ import java.io.FileOutputStream
 import java.util.EnumMap
 import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.hypot
-import kotlin.math.pow
-import kotlin.math.roundToInt
-import kotlin.math.sign
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 data class QrThemeSwatch(
     val name: String,
@@ -218,86 +228,491 @@ private data class EmojiPreset(
 
 private val QrEmojiPresets = listOf(
     EmojiPreset("Sparkle", listOf("✨", "💛", "🌟", "💫")),
-    EmojiPreset("Cosmic", listOf("🪐", "✨", "🌙", "⚡", "🔮")),
+    EmojiPreset("Cosmic", listOf("🚀", "✨", "🌙", "⚡", "🔮")),
     EmojiPreset("Bloom", listOf("🌸", "🌺", "🦋", "🌿", "☀️", "🍓")),
     EmojiPreset("Ocean", listOf("🌊", "🐬", "🐚", "💎")),
-    EmojiPreset("Flame", listOf("🔥", "⚡", "👑")),
-    EmojiPreset("Treats", listOf("🍩", "🍓", "🧁", "🍯", "🍒"))
+    EmojiPreset("Love", listOf("❤️", "💕", "💖", "🌹", "💌")),
+    EmojiPreset("Party", listOf("🥳", "🎉", "🎊", "🎈", "✨")),
+    EmojiPreset("Neon", listOf("⚡", "💫", "🔮", "🎮", "💠")),
+    EmojiPreset("Zen", listOf("🪴", "🍃", "🍵", "🌙", "🌊")),
+    EmojiPreset("Royal", listOf("👑", "💎", "🏆", "✨", "💜")),
+    EmojiPreset("Fire", listOf("🔥", "⚡", "💥", "❤️‍🔥", "👑"))
 )
 
 private val QrEmojiCategories: List<Pair<String, List<String>>> = listOf(
     "Recent" to emptyList(), // Populated dynamically from PreferenceManager
-    "Smileys" to listOf("😀", "😎", "🤩", "🥳", "😍", "🥰", "😇", "🤗", "😜", "🤪", "😌", "😏", "🥺", "🥹", "🤠", "🤖", "👽", "👻", "🎭", "😈"),
-    "Animals" to listOf("🦋", "🐬", "🦊", "🦁", "🐼", "🐨", "🦄", "🐝", "🐙", "🐢", "🦉", "🦚", "🦩", "🐾", "🐳", "🦈", "🐉", "🦅", "🦜", "🐞"),
-    "Nature" to listOf("✨", "🌟", "💫", "🌙", "☀️", "🌈", "🌊", "🔥", "⚡", "❄️", "🌸", "🌺", "🌻", "🌹", "🌿", "🍀", "🍁", "🪴", "🪐", "☁️"),
-    "Food" to listOf("🍓", "🍒", "🍑", "🍋", "🍉", "🥑", "🍩", "🧁", "🍪", "🍫", "🍯", "☕", "🧋", "🍕", "🌮", "🍣", "🍿", "🥂", "🍦", "🥐"),
-    "Activities" to listOf("🎵", "🎶", "🎧", "🎸", "🎹", "🎨", "🎬", "📸", "🎮", "🚀", "🛸", "⚽", "🏀", "🏆", "🎯", "🎪", "🎡", "✈️", "⛵", "🏔️"),
-    "Objects" to listOf("💎", "👑", "🔮", "💡", "🔑", "📱", "☎️", "💌", "🎁", "🎈", "🪩", "🕯️", "📚", "🧭", "⏳", "🧲", "🪁", "🎀", "🧸", "🪞"),
-    "Symbols" to listOf("💛", "❤️", "🩵", "💜", "🩷", "🤍", "🖤", "💯", "♾️", "☮️", "☯️", "✴️", "✳️", "💠", "🔷", "🔶", "⭐", "💥", "💢", "〰️")
+    "Smileys" to listOf(
+        "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇", "🙂", "🙃",
+        "😉", "😌", "😍", "🥰", "😘", "😗", "😙", "😚", "😋", "😛", "😝", "😜",
+        "🤪", "🤨", "🧐", "🤓", "😎", "🥸", "🤩", "🥳", "😏", "🥹", "😭", "🥺"
+    ),
+    "Gestures" to listOf(
+        "👋", "🤚", "🖐️", "✋", "🖖", "👌", "🤌", "🤏", "✌️", "🤞", "🤟", "🤘",
+        "🤙", "👈", "👉", "👆", "🖕", "👇", "☝️", "👍", "👎", "✊", "👊", "🤛",
+        "🤜", "👏", "🙌", "👐", "🤲", "🤝", "🙏", "🫶", "💪", "🫰", "🫡", "✍️"
+    ),
+    "Hearts" to listOf(
+        "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔", "❤️‍🔥", "❤️‍🩹",
+        "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "💟", "💌", "💋", "💍",
+        "💎", "🌹", "🌺", "🌸", "💐", "🌷", "🩷", "🩵", "🩶", "💒", "🫂", "🥂"
+    ),
+    "Animals" to listOf(
+        "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮",
+        "🐷", "🐸", "🐵", "🐔", "🐧", "🐦", "🐤", "🦆", "🦅", "🦉", "🦇", "🐺",
+        "🐗", "🐴", "🦄", "🐝", "🐛", "🦋", "🐌", "🐞", "🐢", "🐍", "🐙", "🐬",
+        "🐳", "🦈"
+    ),
+    "Nature" to listOf(
+        "🌸", "💮", "🏵️", "🌹", "🥀", "🌺", "🌻", "🌼", "🌷", "🌱", "🪴", "🌲",
+        "🌳", "🌴", "🌵", "🌾", "🌿", "☘️", "🍀", "🍁", "🍂", "🍃", "🍄", "🐚",
+        "🪨", "🌍", "🌕", "🌙", "⭐", "🌟", "✨", "⚡", "🔥", "🌈", "☀️", "🌤️",
+        "❄️", "🌊"
+    ),
+    "Food" to listOf(
+        "🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍈", "🍒", "🍑",
+        "🥭", "🍍", "🥥", "🥝", "🍅", "🥑", "🌶️", "🌽", "🥕", "🥐", "🥨", "🧀",
+        "🥞", "🧇", "🍕", "🌮", "🌯", "🍔", "🍟", "🍿", "🍩", "🍪", "🎂", "🍰",
+        "🧁", "🍫", "🍬", "🍭", "🍵", "☕", "🧋"
+    ),
+    "Activities" to listOf(
+        "⚽", "🏀", "🏈", "⚾", "🥎", "🎾", "🏐", "🏉", "🎱", "🏓", "🏸", "🏒",
+        "🏏", "⛳", "🏹", "🎣", "🥊", "🥋", "🎽", "🛹", "🛼", "⛸️", "🎯", "🎮",
+        "🕹️", "🎲", "🧩", "♟️", "🎭", "🎨", "🎬", "🎤", "🎧", "🎼", "🎹", "🎸",
+        "🎺", "🎻", "🥁"
+    ),
+    "Travel" to listOf(
+        "🚗", "🚕", "🚙", "🚌", "🏎️", "🚓", "🚑", "🚒", "🚐", "🛻", "🚚", "🚜",
+        "🏍️", "🛵", "🚲", "🛴", "🚀", "🛸", "🚁", "⛵", "🚤", "🛳️", "✈️", "🛩️",
+        "🛰️", "🗼", "🗽", "🏰", "🏯", "🏟️", "🎡", "🎢", "🎠", "⛲", "🏖️", "🏝️",
+        "🏜️", "🏔️", "🌋", "🏕️"
+    ),
+    "Symbols" to listOf(
+        "✨", "⭐", "🌟", "💫", "⚡", "🔥", "💥", "❄️", "💧", "🌊", "☀️", "🌙",
+        "🌈", "🎵", "🎶", "💯", "💢", "💤", "💠", "🔷", "🔶", "🔸", "🔹", "🔺",
+        "🔻", "♠️", "♥️", "♦️", "♣️", "🃏", "🀄", "🔮", "🧿", "🪬", "🎀", "🎁",
+        "🎈", "🎉", "🎊", "🏆", "🥇", "👑"
+    )
+)
+
+private val QrEmojiSearchTags: Map<String, String> = mapOf(
+    "😀" to "grinning happy smile face joy",
+    "😃" to "big smile happy cheerful",
+    "😄" to "grin happy laughing smile",
+    "😁" to "beaming grin teeth happy",
+    "😆" to "laughing xd happy closed eyes",
+    "😅" to "sweat smile nervous laugh relief",
+    "😂" to "tears joy lol laugh crying",
+    "🤣" to "rofl laughing rolling floor",
+    "😊" to "blush smile warm happy",
+    "😇" to "angel halo innocent bless",
+    "🙂" to "slightly smiling calm polite",
+    "🙃" to "upside down silly playful",
+    "😉" to "wink flirt playful",
+    "😌" to "relieved peaceful calm zen",
+    "😍" to "heart eyes love adore crush",
+    "🥰" to "smiling hearts love adore warm",
+    "😘" to "kiss blowing heart love",
+    "😗" to "kissing face",
+    "😙" to "kissing smiling eyes",
+    "😚" to "kissing blush closed eyes",
+    "😋" to "yum delicious tongue tasty",
+    "😛" to "tongue playful silly",
+    "😝" to "squinting tongue silly",
+    "😜" to "wink tongue crazy playful",
+    "🤪" to "zany goofy wild crazy",
+    "🤨" to "raised eyebrow skeptical suspect",
+    "🧐" to "monocle inspect detective classy",
+    "🤓" to "nerd glasses geek smart",
+    "😎" to "sunglasses cool chill shades",
+    "🥸" to "disguise mustache glasses",
+    "🤩" to "star struck amazed excited",
+    "🥳" to "party celebrate birthday hat confetti",
+    "😏" to "smirk confident sly",
+    "🥹" to "holding back tears touched cute",
+    "😭" to "crying sobbing tears sad",
+    "🥺" to "pleading puppy eyes cute beg",
+    "👋" to "wave hello hi bye hand",
+    "🤚" to "raised back hand stop",
+    "🖐️" to "five fingers splayed hand",
+    "✋" to "stop high five palm hand",
+    "🖖" to "vulcan salute spock star trek",
+    "👌" to "ok okay perfect nice",
+    "🤌" to "pinched fingers italian chef kiss",
+    "🤏" to "pinch tiny small little",
+    "✌️" to "peace victory two fingers",
+    "🤞" to "crossed fingers luck hope",
+    "🤟" to "love you gesture rock",
+    "🤘" to "rock on horns metal",
+    "🤙" to "call me shaka hang loose phone",
+    "👈" to "point left",
+    "👉" to "point right",
+    "👆" to "point up",
+    "🖕" to "middle finger",
+    "👇" to "point down",
+    "☝️" to "index up one idea",
+    "👍" to "thumbs up like approve yes good",
+    "👎" to "thumbs down dislike no bad",
+    "✊" to "raised fist power solidarity",
+    "👊" to "fist bump punch bro",
+    "🤛" to "left fist bump",
+    "🤜" to "right fist bump",
+    "👏" to "clap applause bravo",
+    "🙌" to "raising hands celebrate hooray",
+    "👐" to "open hands jazz hug",
+    "🤲" to "palms up together",
+    "🤝" to "handshake deal agree partner",
+    "🙏" to "pray please thank you namaste",
+    "🫶" to "heart hands love",
+    "💪" to "muscle flex strong gym power",
+    "🫰" to "finger heart snap money love",
+    "🫡" to "salute respect yes sir",
+    "✍️" to "writing pen hand note",
+    "❤️" to "red heart love romance",
+    "🧡" to "orange heart love warm",
+    "💛" to "yellow heart gold friendship",
+    "💚" to "green heart nature",
+    "💙" to "blue heart trust",
+    "💜" to "purple heart royal",
+    "🖤" to "black heart dark aesthetic",
+    "🤍" to "white heart pure clean",
+    "🤎" to "brown heart",
+    "💔" to "broken heart heartbreak",
+    "❤️‍🔥" to "heart fire passion burning love",
+    "❤️‍🩹" to "mending heart heal",
+    "❣️" to "heart exclamation",
+    "💕" to "two hearts love pink",
+    "💞" to "revolving hearts love",
+    "💓" to "beating heart pulse",
+    "💗" to "growing heart pink",
+    "💖" to "sparkling heart love shine",
+    "💘" to "cupid arrow heart",
+    "💝" to "ribbon heart gift",
+    "💟" to "heart decoration",
+    "💌" to "love letter envelope mail",
+    "💋" to "kiss mark lips",
+    "💍" to "ring diamond wedding",
+    "💎" to "gem diamond jewel crystal",
+    "🌹" to "rose red flower romance",
+    "🌺" to "hibiscus flower tropical bloom",
+    "🌸" to "cherry blossom sakura pink flower",
+    "💐" to "bouquet flowers gift",
+    "🌷" to "tulip flower spring",
+    "🩷" to "pink heart cute",
+    "🩵" to "light blue cyan heart",
+    "🩶" to "grey silver heart",
+    "💒" to "wedding chapel church love",
+    "🫂" to "hug embrace care",
+    "🥂" to "champagne cheers toast celebrate",
+    "🐶" to "dog puppy pet",
+    "🐱" to "cat kitty pet",
+    "🐭" to "mouse",
+    "🐹" to "hamster cute",
+    "🐰" to "rabbit bunny",
+    "🦊" to "fox",
+    "🐻" to "bear",
+    "🐼" to "panda bear",
+    "🐨" to "koala",
+    "🐯" to "tiger cat",
+    "🦁" to "lion king",
+    "🐮" to "cow",
+    "🐷" to "pig",
+    "🐸" to "frog",
+    "🐵" to "monkey",
+    "🐔" to "chicken",
+    "🐧" to "penguin",
+    "🐦" to "bird",
+    "🐤" to "chick baby bird",
+    "🦆" to "duck",
+    "🦅" to "eagle",
+    "🦉" to "owl wise",
+    "🦇" to "bat night",
+    "🐺" to "wolf",
+    "🐗" to "boar",
+    "🐴" to "horse",
+    "🦄" to "unicorn magic",
+    "🐝" to "bee honey",
+    "🐛" to "bug caterpillar",
+    "🦋" to "butterfly wing spring",
+    "🐌" to "snail slow",
+    "🐞" to "ladybug beetle",
+    "🐢" to "turtle",
+    "🐍" to "snake",
+    "🐙" to "octopus sea",
+    "🐬" to "dolphin ocean sea",
+    "🐳" to "whale ocean sea",
+    "🦈" to "shark ocean",
+    "💮" to "white flower stamp",
+    "🏵️" to "rosette flower",
+    "🥀" to "wilted flower",
+    "🌻" to "sunflower yellow",
+    "🌼" to "blossom daisy flower",
+    "🌱" to "seedling sprout plant",
+    "🪴" to "potted plant zen indoor",
+    "🌲" to "evergreen pine tree forest",
+    "🌳" to "tree forest",
+    "🌴" to "palm tree beach tropical",
+    "🌵" to "cactus desert",
+    "🌾" to "wheat sheaf grain",
+    "🌿" to "herb leaf green",
+    "☘️" to "shamrock clover",
+    "🍀" to "four leaf clover lucky",
+    "🍁" to "maple leaf autumn fall",
+    "🍂" to "fallen leaf autumn",
+    "🍃" to "fluttering leaf wind zen",
+    "🍄" to "mushroom",
+    "🐚" to "seashell beach ocean",
+    "🪨" to "rock stone",
+    "🌍" to "earth globe world planet",
+    "🌕" to "full moon night",
+    "🌙" to "crescent moon night sleep",
+    "⭐" to "star gold",
+    "🌟" to "glowing star shine",
+    "✨" to "sparkles magic shine",
+    "⚡" to "lightning bolt zap electric energy",
+    "🔥" to "fire flame hot lit",
+    "🌈" to "rainbow pride color",
+    "☀️" to "sun sunny bright",
+    "🌤️" to "sun behind cloud weather",
+    "❄️" to "snowflake cold ice winter",
+    "🌊" to "water wave ocean sea surf",
+    "🍎" to "red apple fruit",
+    "🍐" to "pear fruit",
+    "🍊" to "tangerine orange fruit",
+    "🍋" to "lemon citrus yellow",
+    "🍌" to "banana fruit",
+    "🍉" to "watermelon summer fruit",
+    "🍇" to "grapes wine fruit",
+    "🍓" to "strawberry berry fruit",
+    "🫐" to "blueberries berry",
+    "🍈" to "melon fruit",
+    "🍒" to "cherries fruit",
+    "🍑" to "peach fruit",
+    "🥭" to "mango tropical fruit",
+    "🍍" to "pineapple tropical fruit",
+    "🥥" to "coconut tropical",
+    "🥝" to "kiwi fruit",
+    "🍅" to "tomato",
+    "🥑" to "avocado",
+    "🌶️" to "hot pepper chili spicy",
+    "🌽" to "corn",
+    "🥕" to "carrot",
+    "🥐" to "croissant bakery bread",
+    "🥨" to "pretzel snack",
+    "🧀" to "cheese",
+    "🥞" to "pancakes breakfast",
+    "🧇" to "waffle breakfast",
+    "🍕" to "pizza slice food",
+    "🌮" to "taco mexican food",
+    "🌯" to "burrito wrap mexican food",
+    "🍔" to "burger hamburger food",
+    "🍟" to "french fries",
+    "🍿" to "popcorn movie snack",
+    "🍩" to "donut doughnut sweet",
+    "🍪" to "cookie dessert",
+    "🎂" to "birthday cake party",
+    "🍰" to "shortcake dessert slice",
+    "🧁" to "cupcake dessert sweet",
+    "🍫" to "chocolate bar sweet",
+    "🍬" to "candy sweet",
+    "🍭" to "lollipop candy sweet",
+    "🍵" to "green tea matcha zen cup",
+    "☕" to "coffee espresso cafe hot",
+    "🧋" to "bubble tea boba drink",
+    "⚽" to "soccer football sport",
+    "🏀" to "basketball sport",
+    "🏈" to "american football sport",
+    "⚾" to "baseball sport",
+    "🥎" to "softball sport",
+    "🎾" to "tennis sport",
+    "🏐" to "volleyball sport",
+    "🏉" to "rugby sport",
+    "🎱" to "pool 8 ball billiards",
+    "🏓" to "ping pong table tennis",
+    "🏸" to "badminton",
+    "🏒" to "ice hockey",
+    "🏏" to "cricket sport",
+    "⛳" to "golf flag",
+    "🏹" to "bow arrow archery",
+    "🎣" to "fishing rod",
+    "🥊" to "boxing glove",
+    "🥋" to "martial arts karate",
+    "🎽" to "running shirt",
+    "🛹" to "skateboard",
+    "🛼" to "roller skate",
+    "⛸️" to "ice skate",
+    "🎯" to "bullseye target dart",
+    "🎮" to "video game controller gaming",
+    "🕹️" to "joystick arcade gaming",
+    "🎲" to "dice game",
+    "🧩" to "puzzle piece",
+    "♟️" to "chess pawn strategy",
+    "🎭" to "theater drama masks",
+    "🎨" to "art palette paint",
+    "🎬" to "clapperboard movie film",
+    "🎤" to "microphone sing karaoke",
+    "🎧" to "headphones music audio",
+    "🎼" to "musical score sheet",
+    "🎹" to "piano keyboard music",
+    "🎸" to "guitar rock music",
+    "🎺" to "trumpet jazz music",
+    "🎻" to "violin classical music",
+    "🥁" to "drum beat music",
+    "🚗" to "car automobile drive",
+    "🚕" to "taxi cab",
+    "🚙" to "suv car",
+    "🚌" to "bus transit",
+    "🏎️" to "race car formula fast",
+    "🚓" to "police car",
+    "🚑" to "ambulance",
+    "🚒" to "fire engine truck",
+    "🚐" to "minibus van",
+    "🛻" to "pickup truck",
+    "🚚" to "delivery truck",
+    "🚜" to "tractor farm",
+    "🏍️" to "motorcycle bike",
+    "🛵" to "motor scooter",
+    "🚲" to "bicycle bike",
+    "🛴" to "kick scooter",
+    "🚀" to "rocket space launch",
+    "🛸" to "ufo flying saucer alien",
+    "🚁" to "helicopter",
+    "⛵" to "sailboat ocean",
+    "🚤" to "speedboat",
+    "🛳️" to "passenger ship cruise",
+    "✈️" to "airplane flight travel",
+    "🛩️" to "small airplane",
+    "🛰️" to "satellite space",
+    "🗼" to "tokyo tower",
+    "🗽" to "statue liberty new york",
+    "🏰" to "castle royal",
+    "🏯" to "japanese castle",
+    "🏟️" to "stadium",
+    "🎡" to "ferris wheel",
+    "🎢" to "roller coaster",
+    "🎠" to "carousel horse",
+    "⛲" to "fountain",
+    "🏖️" to "beach umbrella",
+    "🏝️" to "desert island tropical",
+    "🏜️" to "desert",
+    "🏔️" to "snow mountain peak",
+    "🌋" to "volcano",
+    "🏕️" to "camping tent",
+    "💫" to "dizzy shooting star cosmic",
+    "💥" to "boom collision explosion",
+    "💧" to "droplet water",
+    "🎵" to "musical note",
+    "🎶" to "musical notes melody",
+    "💯" to "100 hundred perfect score",
+    "💢" to "anger symbol",
+    "💤" to "zzz sleep",
+    "💠" to "diamond flower cute blue",
+    "🔷" to "large blue diamond",
+    "🔶" to "large orange diamond",
+    "🔸" to "small orange diamond",
+    "🔹" to "small blue diamond",
+    "🔺" to "red triangle up",
+    "🔻" to "red triangle down",
+    "♠️" to "spade card suit",
+    "♥️" to "heart card suit",
+    "♦️" to "diamond card suit",
+    "♣️" to "club card suit",
+    "🃏" to "joker card",
+    "🀄" to "mahjong red dragon",
+    "🔮" to "crystal ball magic fortune",
+    "🧿" to "nazar amulet evil eye",
+    "🪬" to "hamsa protection",
+    "🎀" to "ribbon bow pink",
+    "🎁" to "wrapped gift present",
+    "🎈" to "balloon party",
+    "🎉" to "party popper confetti celebrate",
+    "🎊" to "confetti ball celebrate",
+    "🏆" to "trophy winner award champion",
+    "🥇" to "gold medal first place",
+    "👑" to "crown king queen royal"
 )
 
 private class EmojiParticle(
-    val ringIndex: Int,
-    val depthLayer: Float,
-    val baseNormX: Float,
-    val baseNormY: Float,
-    val freq: Float,
+    val layerIndex: Int,
+    val depthFactor: Float,
+    val baseSizeDp: Float,
+    val layerAlpha: Float,
+    val baseX: Float,
+    val baseY: Float,
     val phase: Float,
-    val swayFreq: Float,
-    val swayPhase: Float,
-    val baseSizeSp: Float,
-    var offsetX: Float = 0f,
-    var offsetY: Float = 0f,
-    var velX: Float = 0f,
-    var velY: Float = 0f
+    val swayPhase: Float
 )
 
-private fun buildOrbitalEmojiParticles(): List<EmojiParticle> {
-    // 28 particles across 3 concentric/organic orbital rings framing the center QR card
-    val ringConfigs = listOf(
-        // (count, rx, ry, depthLayer, baseSizeSp, phaseOffset)
-        Triple(8, 0.43f to 0.305f, 1.45f to 25f),
-        Triple(10, 0.46f to 0.370f, 1.00f to 22f),
-        Triple(10, 0.475f to 0.430f, 0.55f to 19f)
+private fun buildToroidalEmojiLattice(
+    tileWidthPx: Float,
+    tileHeightPx: Float,
+    minSpacingPx: Float
+): List<EmojiParticle> {
+    if (tileWidthPx <= 0f || tileHeightPx <= 0f || minSpacingPx <= 0f) return emptyList()
+    val cols = floor(tileWidthPx / minSpacingPx).toInt().coerceAtLeast(5)
+    val colStep = tileWidthPx / cols.toFloat()
+    val minRowStepForDiag = sqrt((minSpacingPx * minSpacingPx - (colStep * 0.5f) * (colStep * 0.5f)).coerceAtLeast(1f)) + 2f
+    val targetRowStep = maxOf(minSpacingPx * 0.88f, minRowStepForDiag)
+    var rows = floor(tileHeightPx / targetRowStep).toInt().coerceAtLeast(6)
+    if (rows % 2 != 0) rows -= 1
+    val rowStep = tileHeightPx / rows.toFloat()
+
+    // (depthFactor, baseSizeDp, layerAlpha)
+    val layerSpecs = arrayOf(
+        Triple(0.72f, 26f, 0.72f),
+        Triple(1.00f, 30f, 0.86f),
+        Triple(1.28f, 34f, 1.00f)
     )
-    val list = ArrayList<EmojiParticle>(28)
+    val list = ArrayList<EmojiParticle>(rows * cols)
     var globalIdx = 0
-    ringConfigs.forEachIndexed { ringIdx, (count, radii, depthAndSize) ->
-        val (rx, ry) = radii
-        val (depthLayer, baseSize) = depthAndSize
-        for (i in 0 until count) {
-            val angle = ((i.toFloat() / count.toFloat()) * 2f * PI.toFloat()) + ringIdx * 0.31f
-            var nx = 0.50f + cos(angle) * rx
-            var ny = 0.475f + sin(angle) * ry
-            // Push any particle away from the central QR card safe box so emojis stay visible around it
-            val dx = nx - 0.50f
-            val dy = ny - 0.475f
-            if (kotlin.math.abs(dx) < 0.34f && kotlin.math.abs(dy) < 0.22f) {
-                val scaleOut = maxOf(0.35f / kotlin.math.abs(dx).coerceAtLeast(0.05f), 0.23f / kotlin.math.abs(dy).coerceAtLeast(0.05f))
-                nx = (0.50f + dx * minOf(scaleOut, 1.45f)).coerceIn(0.06f, 0.94f)
-                ny = (0.475f + dy * minOf(scaleOut, 1.45f)).coerceIn(0.10f, 0.85f)
-            } else {
-                nx = nx.coerceIn(0.06f, 0.94f)
-                ny = ny.coerceIn(0.09f, 0.86f)
-            }
-            val jitter = ((globalIdx * 37) % 11 - 5) * 0.0045f
+    for (r in 0 until rows) {
+        val staggerX = if (r % 2 == 1) colStep * 0.5f else 0f
+        for (c in 0 until cols) {
+            val bx = (c * colStep + staggerX + colStep * 0.25f) % tileWidthPx
+            val by = (r * rowStep + rowStep * 0.5f) % tileHeightPx
+            val layerIdx = (r + c * 2) % 3
+            val (depthFactor, sizeDp, alpha) = layerSpecs[layerIdx]
             list.add(
                 EmojiParticle(
-                    ringIndex = ringIdx,
-                    depthLayer = depthLayer,
-                    baseNormX = (nx + jitter).coerceIn(0.05f, 0.95f),
-                    baseNormY = (ny - jitter).coerceIn(0.08f, 0.87f),
-                    freq = 1.45f + ((globalIdx * 19) % 9) * 0.14f,
-                    phase = (globalIdx * 0.83f) % (2f * PI.toFloat()),
-                    swayFreq = 0.9f + ((globalIdx * 13) % 7) * 0.12f,
-                    swayPhase = (globalIdx * 1.17f) % (2f * PI.toFloat()),
-                    baseSizeSp = baseSize + ((globalIdx % 3) - 1) * 2f
+                    layerIndex = layerIdx,
+                    depthFactor = depthFactor,
+                    baseSizeDp = sizeDp,
+                    layerAlpha = alpha,
+                    baseX = bx,
+                    baseY = by,
+                    phase = (globalIdx * 0.67f) % (2f * PI.toFloat()),
+                    swayPhase = (globalIdx * 1.13f) % (2f * PI.toFloat())
                 )
             )
             globalIdx++
         }
     }
     return list
+}
+
+private fun positiveMod(value: Float, modulus: Float): Float {
+    if (modulus <= 0f) return 0f
+    return ((value % modulus) + modulus) % modulus
+}
+
+private fun computeCardExclusionFactor(
+    sx: Float,
+    sy: Float,
+    cardRect: Rect?,
+    cornerRadiusPx: Float,
+    marginPx: Float
+): Float {
+    if (cardRect == null) return 1f
+    val cx = (cardRect.left + cardRect.right) * 0.5f
+    val cy = (cardRect.top + cardRect.bottom) * 0.5f
+    val halfW = (cardRect.width * 0.5f - cornerRadiusPx).coerceAtLeast(0f)
+    val halfH = (cardRect.height * 0.5f - cornerRadiusPx).coerceAtLeast(0f)
+    val qx = abs(sx - cx) - halfW
+    val qy = abs(sy - cy) - halfH
+    val outsideDist = hypot(qx.coerceAtLeast(0f), qy.coerceAtLeast(0f)) +
+        minOf(maxOf(qx, qy), 0f) - cornerRadiusPx
+    if (outsideDist <= 0f) return 0f
+    val t = (outsideDist / marginPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 @Composable
@@ -348,6 +763,7 @@ private fun ContactQrStudioContent(
     var activeSheet by remember { mutableStateOf(QrStudioSheetMode.NONE) }
     var showScanner by remember { mutableStateOf(false) }
     var selectedEmojiCategory by remember { mutableStateOf("Smileys") }
+    var emojiSearchQuery by remember { mutableStateOf("") }
     var isExporting by remember { mutableStateOf(false) }
 
     val activeSwatch = QrStudioSwatches[swatchIndex.coerceIn(0, QrStudioSwatches.lastIndex)]
@@ -369,31 +785,21 @@ private fun ContactQrStudioContent(
         QrCodeUtils.encodeQrMatrix(qrPayload, highErrorCorrection = true)
     }
 
-    val particles = remember { buildOrbitalEmojiParticles() }
-    var isDraggingBg by remember { mutableStateOf(false) }
+    val panX = remember { Animatable(0f) }
+    val panY = remember { Animatable(0f) }
+    val decaySpec = remember { exponentialDecay<Float>(frictionMultiplier = 1.6f) }
+    var panDecayJob by remember { mutableStateOf<Job?>(null) }
     var elapsedSec by remember { mutableStateOf(0f) }
-    var frameTick by remember { mutableLongStateOf(0L) }
+    var containerRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var qrCardRect by remember { mutableStateOf<Rect?>(null) }
 
-    // Continuous organic size breathing + fluid particle velocity/spring integration
-    LaunchedEffect(Unit) {
-        var lastNanos = 0L
+    // Continuous subtle synchronized breathing animation
+    LaunchedEffect(activeEmojis.isNotEmpty()) {
+        if (!activeEmojis.isNotEmpty()) return@LaunchedEffect
         val startNanos = System.nanoTime()
         while (true) {
             withFrameNanos { frameNanos ->
-                if (lastNanos == 0L) lastNanos = frameNanos
-                val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
-                lastNanos = frameNanos
                 elapsedSec = (frameNanos - startNanos) / 1_000_000_000f
-
-                val damp = exp((-4.2f * dt).toDouble()).toFloat()
-                val springK = if (isDraggingBg) 1.2f else 5.4f
-                for (p in particles) {
-                    p.velX = (p.velX - p.offsetX * springK * dt) * damp
-                    p.velY = (p.velY - p.offsetY * springK * dt) * damp
-                    p.offsetX = (p.offsetX + p.velX * dt).coerceIn(-220f, 220f)
-                    p.offsetY = (p.offsetY + p.velY * dt).coerceIn(-220f, 220f)
-                }
-                frameTick = frameNanos
             }
         }
     }
@@ -458,38 +864,35 @@ private fun ContactQrStudioContent(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(120f)
+            .onGloballyPositioned { coords ->
+                containerRootOrigin = coords.positionInRoot()
+            }
             .background(Brush.verticalGradient(listOf(bgTopColor, bgMidColor, bgBotColor)))
             .pointerInput(Unit) {
-                val influenceRadius = size.width * 0.55f
+                val velocityTracker = VelocityTracker()
                 detectDragGestures(
-                    onDragStart = { isDraggingBg = true },
-                    onDragEnd = { isDraggingBg = false },
-                    onDragCancel = { isDraggingBg = false },
+                    onDragStart = {
+                        panDecayJob?.cancel()
+                        panDecayJob = null
+                        velocityTracker.resetTracking()
+                    },
+                    onDragCancel = {
+                        velocityTracker.resetTracking()
+                    },
+                    onDragEnd = {
+                        val vel = velocityTracker.calculateVelocity()
+                        panDecayJob?.cancel()
+                        panDecayJob = scope.launch {
+                            launch { panX.animateDecay(vel.x, decaySpec) }
+                            launch { panY.animateDecay(vel.y, decaySpec) }
+                        }
+                    },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        val touch = change.position
-                        val dragSpeed = hypot(dragAmount.x, dragAmount.y)
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        val h = size.height.toFloat().coerceAtLeast(1f)
-                        for (p in particles) {
-                            val px = p.baseNormX * w + p.offsetX
-                            val py = p.baseNormY * h + p.offsetY
-                            val toPx = px - touch.x
-                            val toPy = py - touch.y
-                            val dist = hypot(toPx, toPy).coerceAtLeast(24f)
-                            val prox = (1f / (1f + (dist / influenceRadius).pow(1.35f))).coerceIn(0.18f, 1f)
-                            val perpX = -toPy / dist
-                            val perpY = toPx / dist
-                            val crossSign = sign(dragAmount.x * toPy - dragAmount.y * toPx)
-                            val radialSign = if (dist < influenceRadius * 0.45f) 1f else 0f
-                            val swirlImpulse = dragSpeed * crossSign * p.depthLayer * prox * 3.8f
-                            val radialImpulse = dragSpeed * radialSign * p.depthLayer * prox * 1.4f
-                            p.velX = (p.velX + dragAmount.x * p.depthLayer * prox * 9.5f + perpX * swirlImpulse + (toPx / dist) * radialImpulse)
-                                .coerceIn(-1600f, 1600f)
-                            p.velY = (p.velY + dragAmount.y * p.depthLayer * prox * 9.5f + perpY * swirlImpulse + (toPy / dist) * radialImpulse)
-                                .coerceIn(-1600f, 1600f)
-                            p.offsetX = (p.offsetX + dragAmount.x * p.depthLayer * prox * 0.25f).coerceIn(-220f, 220f)
-                            p.offsetY = (p.offsetY + dragAmount.y * p.depthLayer * prox * 0.25f).coerceIn(-220f, 220f)
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            panX.snapTo(panX.value + dragAmount.x)
+                            panY.snapTo(panY.value + dragAmount.y)
                         }
                     }
                 )
@@ -503,6 +906,19 @@ private fun ContactQrStudioContent(
                 }
             }
     ) {
+        val screenWidthPx = with(density) { maxWidth.toPx() }
+        val screenHeightPx = with(density) { maxHeight.toPx() }
+        val padPx = with(density) { 70.dp.toPx() }
+        val tileW = (screenWidthPx + padPx * 2f).coerceAtLeast(1f)
+        val tileH = (screenHeightPx + padPx * 2f).coerceAtLeast(1f)
+        val minSpacingPx = with(density) { 64.dp.toPx() }
+        val cardCornerPx = with(density) { 28.dp.toPx() }
+        val exclusionMarginPx = with(density) { 24.dp.toPx() }
+
+        val latticeParticles = remember(tileW, tileH, minSpacingPx) {
+            buildToroidalEmojiLattice(tileW, tileH, minSpacingPx)
+        }
+
         val emojiPaint = remember(density) {
             Paint().apply {
                 isAntiAlias = true
@@ -510,30 +926,42 @@ private fun ContactQrStudioContent(
             }
         }
 
-        // Multi-ring floating emojis layer behind the center QR card
-        if (activeEmojis.isNotEmpty()) {
+        // Non-overlapping 3-layer toroidal emoji constellation with endless 360° swipe + QR card exclusion
+        if (activeEmojis.isNotEmpty() && latticeParticles.isNotEmpty()) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                @Suppress("UNUSED_EXPRESSION")
-                frameTick // Subscribe draw phase to frame tick
-                val w = size.width
-                val h = size.height
-                particles.forEachIndexed { idx, p ->
-                    val emoji = activeEmojis[idx % activeEmojis.size]
-                    val pulse = 0.72f + 0.56f * ((sin(elapsedSec * p.freq + p.phase) + 1f) * 0.5f)
-                    val swayDeg = 9f * sin(elapsedSec * p.swayFreq + p.swayPhase)
-                    val px = p.baseNormX * w + p.offsetX
-                    val py = p.baseNormY * h + p.offsetY
-                    emojiPaint.textSize = with(density) { p.baseSizeSp.sp.toPx() }
-                    emojiPaint.alpha = (210 + (p.depthLayer * 28f).toInt()).coerceIn(180, 255)
-                    val baselineOffset = -(emojiPaint.descent() + emojiPaint.ascent()) / 2f
-                    drawIntoCanvas { canvas ->
-                        val nc = canvas.nativeCanvas
-                        nc.save()
-                        nc.translate(px, py)
-                        nc.rotate(swayDeg)
-                        nc.scale(pulse, pulse)
-                        nc.drawText(emoji, 0f, baselineOffset, emojiPaint)
-                        nc.restore()
+                val curPanX = panX.value
+                val curPanY = panY.value
+                val curTime = elapsedSec
+                for (layer in 0..2) {
+                    latticeParticles.forEachIndexed { idx, p ->
+                        if (p.layerIndex != layer) return@forEachIndexed
+                        val sx = positiveMod(p.baseX + curPanX * p.depthFactor, tileW) - padPx
+                        val sy = positiveMod(p.baseY + curPanY * p.depthFactor, tileH) - padPx
+                        val exclusion = computeCardExclusionFactor(
+                            sx = sx,
+                            sy = sy,
+                            cardRect = qrCardRect,
+                            cornerRadiusPx = cardCornerPx,
+                            marginPx = exclusionMarginPx
+                        )
+                        if (exclusion <= 0.01f) return@forEachIndexed
+
+                        val emoji = activeEmojis[idx % activeEmojis.size]
+                        val pulse = 0.90f + 0.22f * ((sin(curTime * 1.45f + p.phase) + 1f) * 0.5f)
+                        val swayDeg = 5.5f * sin(curTime * 0.95f + p.swayPhase)
+                        val finalScale = pulse * exclusion
+                        emojiPaint.textSize = with(density) { p.baseSizeDp.dp.toPx() }
+                        emojiPaint.alpha = (255f * p.layerAlpha * exclusion).toInt().coerceIn(0, 255)
+                        val baselineOffset = -(emojiPaint.descent() + emojiPaint.ascent()) / 2f
+                        drawIntoCanvas { canvas ->
+                            val nc = canvas.nativeCanvas
+                            nc.save()
+                            nc.translate(sx, sy)
+                            nc.rotate(swayDeg)
+                            nc.scale(finalScale, finalScale)
+                            nc.drawText(emoji, 0f, baselineOffset, emojiPaint)
+                            nc.restore()
+                        }
                     }
                 }
             }
@@ -611,6 +1039,15 @@ private fun ContactQrStudioContent(
                 modifier = Modifier
                     .widthIn(max = 316.dp)
                     .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot() - containerRootOrigin
+                        qrCardRect = Rect(
+                            left = pos.x,
+                            top = pos.y,
+                            right = pos.x + coords.size.width.toFloat(),
+                            bottom = pos.y + coords.size.height.toFloat()
+                        )
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -734,7 +1171,8 @@ private fun ContactQrStudioContent(
                                 name = name,
                                 phone = phone?.takeIf { it != "Unknown" },
                                 emojis = activeEmojis,
-                                particles = particles,
+                                panXNorm = if (screenWidthPx > 0f) panX.value / screenWidthPx else 0f,
+                                panYNorm = if (screenHeightPx > 0f) panY.value / screenHeightPx else 0f,
                                 qrStyle = qrStyle
                             )
                             saveShareBitmapToCache(context, bmp)
@@ -832,7 +1270,8 @@ private fun ContactQrStudioContent(
                                 name = name,
                                 phone = phone?.takeIf { it != "Unknown" },
                                 emojis = activeEmojis,
-                                particles = particles,
+                                panXNorm = if (screenWidthPx > 0f) panX.value / screenWidthPx else 0f,
+                                panYNorm = if (screenHeightPx > 0f) panY.value / screenHeightPx else 0f,
                                 qrStyle = qrStyle
                             )
                             saveQrCardToPictures(context, bmp, name)
@@ -965,174 +1404,264 @@ private fun ContactQrStudioContent(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(max = 390.dp)
+                                        .heightIn(max = 450.dp)
                                 ) {
-                                    // Category Tabs
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                    // Sleek Compact Frosted-Glass Search Bar
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .height(40.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.11f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                            .padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        items(QrEmojiCategories) { (catName, _) ->
-                                            val selected = selectedEmojiCategory == catName
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (selected) Color.White.copy(alpha = 0.26f)
-                                                        else Color.White.copy(alpha = 0.08f)
-                                                    )
-                                                    .clickable { selectedEmojiCategory = catName }
-                                                    .padding(horizontal = 14.dp, vertical = 7.dp)
-                                            ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Box(
+                                            modifier = Modifier.weight(1f),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            if (emojiSearchQuery.isEmpty()) {
                                                 Text(
-                                                    text = catName,
-                                                    color = Color.White,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                    text = "Search emojis...",
+                                                    color = Color.White.copy(alpha = 0.52f),
+                                                    fontSize = 13.sp
                                                 )
                                             }
+                                            BasicTextField(
+                                                value = emojiSearchQuery,
+                                                onValueChange = { emojiSearchQuery = it },
+                                                singleLine = true,
+                                                textStyle = TextStyle(
+                                                    color = Color.White,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                ),
+                                                cursorBrush = SolidColor(Color.White),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                        if (emojiSearchQuery.isNotEmpty()) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Clear search",
+                                                tint = Color.White.copy(alpha = 0.76f),
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clickable { emojiSearchQuery = "" }
+                                            )
                                         }
                                     }
 
                                     Spacer(Modifier.height(10.dp))
 
-                                    // Presets Row with top-right count badges
-                                    Text(
-                                        text = "Presets",
-                                        color = Color.White.copy(alpha = 0.72f),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 20.dp)
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        items(QrEmojiPresets) { preset ->
-                                            val isPresetActive = activeEmojis == preset.emojis
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .background(
-                                                        if (isPresetActive) Color.White.copy(alpha = 0.24f)
-                                                        else Color.White.copy(alpha = 0.10f)
-                                                    )
-                                                    .border(
-                                                        width = 1.dp,
-                                                        color = if (isPresetActive) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f),
-                                                        shape = RoundedCornerShape(16.dp)
-                                                    )
-                                                    .clickable { applyEmojiPreset(preset.emojis) }
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                            ) {
-                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = preset.emojis.take(3).joinToString(""),
-                                                            fontSize = 16.sp
+                                    if (emojiSearchQuery.isBlank()) {
+                                        // Category Tabs
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            items(QrEmojiCategories) { (catName, _) ->
+                                                val selected = selectedEmojiCategory == catName
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (selected) Color.White.copy(alpha = 0.26f)
+                                                            else Color.White.copy(alpha = 0.08f)
                                                         )
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .clip(CircleShape)
-                                                                .background(Color.White.copy(alpha = 0.24f))
-                                                                .padding(horizontal = 6.dp, vertical = 1.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = "${preset.emojis.size}",
-                                                                color = Color.White,
-                                                                fontSize = 10.sp,
-                                                                fontWeight = FontWeight.Bold
-                                                            )
-                                                        }
-                                                    }
-                                                    Spacer(Modifier.height(2.dp))
+                                                        .clickable { selectedEmojiCategory = catName }
+                                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                                ) {
                                                     Text(
-                                                        text = preset.name,
-                                                        color = Color.White.copy(alpha = 0.88f),
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Medium
+                                                        text = catName,
+                                                        color = Color.White,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                                     )
                                                 }
                                             }
                                         }
-                                    }
 
-                                    Spacer(Modifier.height(10.dp))
+                                        Spacer(Modifier.height(10.dp))
 
-                                    // Recently Used Row
-                                    if (recentEmojis.isNotEmpty() && selectedEmojiCategory != "Recent") {
+                                        // Presets Row with top-right count badges
                                         Text(
-                                            text = "Recently Used",
+                                            text = "Presets",
                                             color = Color.White.copy(alpha = 0.72f),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 20.dp)
                                         )
-                                        Spacer(Modifier.height(4.dp))
+                                        Spacer(Modifier.height(6.dp))
                                         LazyRow(
                                             contentPadding = PaddingValues(horizontal = 16.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            items(recentEmojis.take(10)) { emoji ->
-                                                val isChosen = activeEmojis.contains(emoji)
+                                            items(QrEmojiPresets) { preset ->
+                                                val isPresetActive = activeEmojis == preset.emojis
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(38.dp)
-                                                        .clip(CircleShape)
+                                                        .clip(RoundedCornerShape(16.dp))
                                                         .background(
-                                                            if (isChosen) Color.White.copy(alpha = 0.26f)
-                                                            else Color.White.copy(alpha = 0.08f)
+                                                            if (isPresetActive) Color.White.copy(alpha = 0.24f)
+                                                            else Color.White.copy(alpha = 0.10f)
                                                         )
-                                                        .clickable { toggleEmojiInPattern(emoji) },
-                                                    contentAlignment = Alignment.Center
+                                                        .border(
+                                                            width = 1.dp,
+                                                            color = if (isPresetActive) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f),
+                                                            shape = RoundedCornerShape(16.dp)
+                                                        )
+                                                        .clickable { applyEmojiPreset(preset.emojis) }
+                                                        .padding(horizontal = 12.dp, vertical = 8.dp)
                                                 ) {
-                                                    Text(text = emoji, fontSize = 19.sp)
+                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = preset.emojis.take(3).joinToString(""),
+                                                                fontSize = 16.sp
+                                                            )
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .clip(CircleShape)
+                                                                    .background(Color.White.copy(alpha = 0.24f))
+                                                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "${preset.emojis.size}",
+                                                                    color = Color.White,
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold
+                                                                )
+                                                            }
+                                                        }
+                                                        Spacer(Modifier.height(2.dp))
+                                                        Text(
+                                                            text = preset.name,
+                                                            color = Color.White.copy(alpha = 0.88f),
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
-                                        Spacer(Modifier.height(8.dp))
+
+                                        Spacer(Modifier.height(10.dp))
+
+                                        // Recently Used Row
+                                        if (recentEmojis.isNotEmpty() && selectedEmojiCategory != "Recent") {
+                                            Text(
+                                                text = "Recently Used",
+                                                color = Color.White.copy(alpha = 0.72f),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 20.dp)
+                                            )
+                                            Spacer(Modifier.height(4.dp))
+                                            LazyRow(
+                                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                items(recentEmojis.take(10)) { emoji ->
+                                                    val isChosen = activeEmojis.contains(emoji)
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .clip(CircleShape)
+                                                            .background(
+                                                                if (isChosen) Color.White.copy(alpha = 0.26f)
+                                                                else Color.White.copy(alpha = 0.08f)
+                                                            )
+                                                            .clickable { toggleEmojiInPattern(emoji) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(text = emoji, fontSize = 19.sp)
+                                                    }
+                                                }
+                                            }
+                                            Spacer(Modifier.height(8.dp))
+                                        }
                                     }
 
-                                    // Scrollable Category Emoji Grid
-                                    val gridEmojis = remember(selectedEmojiCategory, recentEmojis) {
-                                        if (selectedEmojiCategory == "Recent") {
+                                    // Scrollable Category / Search Emoji Grid
+                                    val gridEmojis = remember(selectedEmojiCategory, recentEmojis, emojiSearchQuery) {
+                                        val q = emojiSearchQuery.trim()
+                                        if (q.isNotEmpty()) {
+                                            val seen = LinkedHashSet<String>()
+                                            QrEmojiCategories.forEach { (catName, list) ->
+                                                if (catName == "Recent") return@forEach
+                                                list.forEach { e ->
+                                                    val tags = QrEmojiSearchTags[e].orEmpty()
+                                                    if (e.contains(q, ignoreCase = true) ||
+                                                        tags.contains(q, ignoreCase = true) ||
+                                                        catName.contains(q, ignoreCase = true)
+                                                    ) {
+                                                        seen.add(e)
+                                                    }
+                                                }
+                                            }
+                                            seen.toList()
+                                        } else if (selectedEmojiCategory == "Recent") {
                                             recentEmojis
                                         } else {
                                             QrEmojiCategories.firstOrNull { it.first == selectedEmojiCategory }?.second.orEmpty()
                                         }
                                     }
-                                    LazyVerticalGrid(
-                                        columns = GridCells.Fixed(6),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(1f, fill = false)
-                                            .heightIn(min = 100.dp, max = 148.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        items(gridEmojis) { emoji ->
-                                            val isChosen = activeEmojis.contains(emoji)
-                                            Box(
-                                                modifier = Modifier
-                                                    .aspectRatio(1f)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(
-                                                        if (isChosen) Color.White.copy(alpha = 0.26f)
-                                                        else Color.Transparent
-                                                    )
-                                                    .then(
-                                                        if (isChosen) Modifier.border(1.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
-                                                        else Modifier
-                                                    )
-                                                    .clickable { toggleEmojiInPattern(emoji) },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(text = emoji, fontSize = 22.sp)
+                                    if (gridEmojis.isEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(120.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (emojiSearchQuery.isNotBlank()) "No emojis match \"$emojiSearchQuery\"" else "No recent emojis yet",
+                                                color = Color.White.copy(alpha = 0.62f),
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                    } else {
+                                        LazyVerticalGrid(
+                                            columns = GridCells.Fixed(6),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f, fill = false)
+                                                .heightIn(min = 100.dp, max = if (emojiSearchQuery.isNotBlank()) 240.dp else 156.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            items(gridEmojis) { emoji ->
+                                                val isChosen = activeEmojis.contains(emoji)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .aspectRatio(1f)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(
+                                                            if (isChosen) Color.White.copy(alpha = 0.26f)
+                                                            else Color.Transparent
+                                                        )
+                                                        .then(
+                                                            if (isChosen) Modifier.border(1.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                                                            else Modifier
+                                                        )
+                                                        .clickable { toggleEmojiInPattern(emoji) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(text = emoji, fontSize = 22.sp)
+                                                }
                                             }
                                         }
                                     }
@@ -1361,7 +1890,8 @@ private fun renderExportQrCardBitmap(
     name: String,
     phone: String?,
     emojis: List<String>,
-    particles: List<EmojiParticle>,
+    panXNorm: Float,
+    panYNorm: Float,
     qrStyle: Int
 ): Bitmap {
     val width = 1080
@@ -1383,29 +1913,50 @@ private fun renderExportQrCardBitmap(
     }
     canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-    // 2. Floating orbital emojis
-    if (emojis.isNotEmpty()) {
-        val emojiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-        }
-        particles.forEachIndexed { idx, p ->
-            val emoji = emojis[idx % emojis.size]
-            val px = p.baseNormX * width
-            val py = p.baseNormY * height
-            emojiPaint.textSize = p.baseSizeSp * 2.85f
-            emojiPaint.alpha = (210 + (p.depthLayer * 28f).toInt()).coerceIn(180, 255)
-            val baselineOffset = -(emojiPaint.descent() + emojiPaint.ascent()) / 2f
-            canvas.drawText(emoji, px, py + baselineOffset, emojiPaint)
-        }
-    }
-
-    // 3. White card with soft drop shadow
+    // Card bounds computed before emoji pass for clean exclusion zone
     val cardW = 860f
     val cardH = 1060f
     val cardLeft = (width - cardW) / 2f
     val cardTop = (height - cardH) / 2f
     val cardRect = RectF(cardLeft, cardTop, cardLeft + cardW, cardTop + cardH)
     val cardRadius = 78f
+
+    // 2. Non-overlapping toroidal lattice emojis framing the card
+    if (emojis.isNotEmpty()) {
+        val pxScale = 2.8f
+        val pad = 70f * pxScale
+        val tileW = width.toFloat() + pad * 2f
+        val tileH = height.toFloat() + pad * 2f
+        val lattice = buildToroidalEmojiLattice(tileW, tileH, 64f * pxScale)
+        val exportCardRect = Rect(cardLeft, cardTop, cardLeft + cardW, cardTop + cardH)
+        val panXPx = panXNorm * width.toFloat()
+        val panYPx = panYNorm * height.toFloat()
+        val emojiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+        }
+        for (layer in 0..2) {
+            lattice.forEachIndexed { idx, p ->
+                if (p.layerIndex != layer) return@forEachIndexed
+                val sx = positiveMod(p.baseX + panXPx * p.depthFactor, tileW) - pad
+                val sy = positiveMod(p.baseY + panYPx * p.depthFactor, tileH) - pad
+                val exclusion = computeCardExclusionFactor(
+                    sx = sx,
+                    sy = sy,
+                    cardRect = exportCardRect,
+                    cornerRadiusPx = cardRadius,
+                    marginPx = 24f * pxScale
+                )
+                if (exclusion <= 0.01f) return@forEachIndexed
+                val emoji = emojis[idx % emojis.size]
+                emojiPaint.textSize = p.baseSizeDp * pxScale * exclusion
+                emojiPaint.alpha = (255f * p.layerAlpha * exclusion).toInt().coerceIn(0, 255)
+                val baselineOffset = -(emojiPaint.descent() + emojiPaint.ascent()) / 2f
+                canvas.drawText(emoji, sx, sy + baselineOffset, emojiPaint)
+            }
+        }
+    }
+
+    // 3. White card with soft drop shadow
 
     val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE

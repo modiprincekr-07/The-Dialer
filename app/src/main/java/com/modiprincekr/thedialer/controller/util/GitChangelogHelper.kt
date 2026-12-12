@@ -52,10 +52,9 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Liquid Metaball Punch-Hole Merge:** Tap any contact profile picture in View Contact to shrink & flow through a tangential cubic-Bezier liquid silhouette into the front camera cutout (tap cutout or pull down to emerge)")
-            appendLine("- **Interactive Contact QR Studio:** 30 gradient theme swatches with color-matched QR modules (Dots, Soft Squares, Diamond Matrix), vCard/Phone toggle, and high-res PNG Share & Save to Pictures/The-Dialer")
-            appendLine("- **Orbital Emoji Particle Physics:** 28 multi-ring breathing emojis with curl/parallax drag kinematics, curated presets, and full category picker")
-            appendLine("- **Integrated CameraX QR Scanner:** Live viewfinder scanner with flashlight & gallery QR decoding and one-tap Save Contact or Call")
+            appendLine("- **QR Studio Upgrade:** 330+ unique emojis across 10 categories with frosted-glass keyword search, 10 curated presets, non-overlapping staggered hexagonal toroidal lattice with QR card exclusion, and endless 360° directional swipe with inertia")
+            appendLine("- **View Contact PFP Physics:** Magnetic sand-clock / hourglass liquid merge into the front camera punch-hole on both scroll-up and tap, plus latched pull-down full-bleed photo expansion that stays open until scrolled upward")
+            appendLine("- **Previous v16.0 Highlights:** Liquid Metaball Punch-Hole Merge, Interactive Contact QR Customization Studio with 30 gradient swatches & 3 QR styles, and CameraX + ZXing live & gallery QR Scanner")
             appendLine("- **Previous v15.9 Highlights:** Unified One-Handed Hero Headers across all skins, OxygenOS & cross-skin color fixes, and WhatsApp VoIP recording trigger fix")
         }.trim()
     }
