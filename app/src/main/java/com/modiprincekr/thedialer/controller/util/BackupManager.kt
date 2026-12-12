@@ -134,6 +134,8 @@ object BackupManager {
 
     fun isAppLookKey(key: String): Boolean {
         return key == PreferenceManager.KEY_APP_LOOK ||
+                key.startsWith(PreferenceManager.KEY_SKIN_PROFILE_PREFIX) ||
+                key == PreferenceManager.KEY_OXYGEN_SPECULAR_GLOW ||
                 key == PreferenceManager.KEY_APP_BAR_MODE ||
                 key == PreferenceManager.KEY_EYEOS_TAB_BAR_SURFACE ||
                 key == PreferenceManager.KEY_EYEOS_TAB_BAR_SHAPE ||

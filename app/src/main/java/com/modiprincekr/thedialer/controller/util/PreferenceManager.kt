@@ -3,9 +3,12 @@ package com.modiprincekr.thedialer.controller.util
 import android.content.Context
 import android.content.SharedPreferences
 import com.modiprincekr.thedialer.modal.data.SmsFilterTab
+import com.modiprincekr.thedialer.view.theme.AppLook
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 class PreferenceManager(context: Context) {
     private val appContext = context.applicationContext
@@ -159,12 +162,19 @@ class PreferenceManager(context: Context) {
         _rippleTriggerBackGestures.value = prefs.getBoolean(KEY_RIPPLE_TRIGGER_BACK_GESTURES, true)
     }
 
+    @Volatile
+    private var isApplyingSkinProfile = false
+
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (isApplyingSkinProfile) return@OnSharedPreferenceChangeListener
         if (key == null || key.startsWith("ripple_")) {
             syncRippleFlows()
         }
         if (key == null || key.startsWith("text_anim_")) {
             syncTextAnimationFlows()
+        }
+        if (key != null && isSkinScopedKey(key)) {
+            syncKeyToActiveSkinProfile(key)
         }
         _settingsChanged.value += 1
     }
@@ -172,6 +182,7 @@ class PreferenceManager(context: Context) {
     init {
         currentAnimationScale = getAnimationScale()
         prefs.registerOnSharedPreferenceChangeListener(listener)
+        ensureActiveSkinProfileInitialized()
         syncRippleFlows()
         syncTextAnimationFlows()
     }
@@ -1077,33 +1088,606 @@ class PreferenceManager(context: Context) {
     fun isOxygenOsSkinActive(): Boolean =
         getAppLook() == APP_LOOK_OXYGEN_OS
 
+    private fun skinProfileKey(look: AppLook): String = "$KEY_SKIN_PROFILE_PREFIX${look.id}"
+
     /**
-     * Applies the OxygenOS skin along with clean, zero-clutter defaults (3-tab navbar,
-     * collapsed/disabled overview clutter, simplified filter chips, soft specular frosted glass),
-     * while keeping every individual customization toggle unlocked and editable afterward.
+     * Ensures the active skin already has a persisted profile snapshot on first launch/migration
+     * before the user ever switches away to another skin.
      */
+    private fun ensureActiveSkinProfileInitialized() {
+        val currentLook = AppLook.fromId(getAppLook())
+        val key = skinProfileKey(currentLook)
+        if (!prefs.contains(key)) {
+            saveCurrentSkinProfile(currentLook)
+        }
+    }
+
+    /**
+     * Returns true if [key] is a UI / Theme / Appearance / Layout / NavBar / Glass / Blur /
+     * TopBar / Recents / Favourites / Contacts / Dialpad / Call-UI visual preference scoped
+     * per AppLook profile. User data (contacts, call logs, SMS, notes, recordings, blocklist,
+     * permissions, app lifecycle, launcher aliases) always remains global.
+     */
+    fun isSkinScopedKey(key: String): Boolean {
+        if (key == KEY_APP_LOOK || key.startsWith(KEY_SKIN_PROFILE_PREFIX)) return false
+        return when {
+            key == KEY_MATERIAL_THEME ||
+                key == KEY_THEME_MODE ||
+                key == KEY_DYNAMIC_COLORS ||
+                key == "custom_primary_color" ||
+                key == KEY_AMOLED_MODE ||
+                key == KEY_SATURATED_COLORS ||
+                key == KEY_SATURATED_TARGET ||
+                key == KEY_SATURATED_MODES ||
+                key == KEY_SATURATION_LEVEL ||
+                key == KEY_SATURATION_LEVEL_LIGHT ||
+                key == KEY_SATURATION_LEVEL_DARK ||
+                key == KEY_SOLID_ICONS ||
+                key == KEY_SOLID_ICONS_DYNAMIC ||
+                key == KEY_SOLID_ICONS_LIGHT ||
+                key == KEY_SOLID_ICONS_DARK ||
+                key == KEY_CIRCLE_ICONS ||
+                key == KEY_OXYGEN_SPECULAR_GLOW ||
+                key == KEY_CUSTOM_FONT_PATH ||
+                key == KEY_CUSTOM_FONT_SIZE ||
+                key == KEY_DISPLAY_SCALE ||
+                key == KEY_FONT_HEIGHT_SCALE ||
+                key == KEY_FONT_WIDTH_SCALE ||
+                key == KEY_FONT_WEIGHT_OVERRIDE ||
+                key == KEY_FONT_ORIENTATION ||
+                key == KEY_FONT_ROUNDNESS ||
+                key == KEY_CORNER_RADIUS ||
+                key == KEY_APP_BAR_MODE ||
+                key == KEY_SETTINGS_HEADER_AT_BOTTOM ||
+                key == KEY_EYEOS_TAB_BAR_SURFACE ||
+                key == KEY_EYEOS_LIQUID_GLASS ||
+                key == KEY_EYEOS_TAB_BAR_SHAPE ||
+                key == KEY_PILL_NAV ||
+                key == KEY_ICON_ONLY_NAV ||
+                key == KEY_SCROLL_INDICATION ||
+                key == KEY_SLIDE_TO_OPEN ||
+                key == KEY_DEFAULT_TAB ||
+                key == KEY_TAB_ORDER ||
+                key == KEY_TAB_SHOW_FAVORITES ||
+                key == KEY_TAB_SHOW_CALLS ||
+                key == KEY_TAB_SHOW_CONTACTS ||
+                key == KEY_TAB_SHOW_SMS ||
+                key == KEY_TAB_SHOW_GROUPS ||
+                key == KEY_TAB_SHOW_RECORDINGS ||
+                key == KEY_TAB_SHOW_NOTES ||
+                key == KEY_TAB_SHOW_ALTERNATE ||
+                key == KEY_TAB_SHOW_FAKE_CALL ||
+                key == KEY_TAB_SHOW_CONTACTS_HIDER ||
+                key == KEY_TAB_SHOW_DIALPAD ||
+                key == KEY_LIQUID_GLASS ||
+                key == KEY_BLUR_EFFECTS ||
+                key == KEY_ANIMATION_SPEED ||
+                key == KEY_ANIMATION_SCALE ||
+                key == KEY_ANIMATION_STYLE ||
+                key == KEY_MOTION_BLUR_ANIMATION ||
+                key == KEY_PREDICTIVE_BACK_GESTURE ||
+                key == KEY_SCROLL_ANIMATION ||
+                key == KEY_HANGUP_ANIMATION ||
+                key == KEY_ICON_SHAPE ||
+                key == KEY_ICON_SHAPE_ANIMATE ||
+                key == KEY_ICON_SIZE ||
+                key == KEY_ICON_BG_SHAPE_SIZE ||
+                key == KEY_PFP_SIZE ||
+                key == KEY_PFP_BG_SHAPE_SIZE ||
+                key == KEY_ICON_SIZE_SCALE ||
+                key == KEY_ICON_INNER_PADDING ||
+                key == KEY_CONTACTS_PFP_SHAPE ||
+                key == KEY_CONTACTS_PFP_SHAPE_ANIMATE ||
+                key == KEY_CALL_LOGS_PFP_SHAPE ||
+                key == KEY_CALL_LOGS_PFP_SHAPE_ANIMATE ||
+                key == KEY_FAVORITES_PFP_SHAPE ||
+                key == KEY_FAVORITES_PFP_SHAPE_ANIMATE ||
+                key == KEY_DIALPAD_PFP_SHAPE ||
+                key == KEY_DIALPAD_PFP_SHAPE_ANIMATE ||
+                key == KEY_SMS_PFP_SHAPE ||
+                key == KEY_SMS_PFP_SHAPE_ANIMATE ||
+                key == KEY_SHOW_CALL_OVERVIEW_CARD ||
+                key == KEY_CALL_OVERVIEW_ANIMATION ||
+                key == KEY_CALL_UI_ORDER ||
+                key == KEY_HIDE_RECENTS_FAVOURITES ||
+                key == KEY_RECENTS_FAVOURITES_STARTUP_STATE ||
+                key == KEY_RECENTS_FAVOURITES_LAST_EXPANDED ||
+                key == KEY_RECENTS_FAVOURITES_AUTO_SCROLL ||
+                key == KEY_FAVORITES_IN_LIST ||
+                key == KEY_CALL_CATEGORY_ORDER ||
+                key == KEY_CALL_CATEGORY_HIDDEN ||
+                key == KEY_DEFAULT_CALL_CATEGORY ||
+                key == KEY_SHOW_AVATARS_CALLS ||
+                key == KEY_SHOW_SIMS_IN_CALL_LOGS ||
+                key == KEY_SHOW_TOTAL_CALLS_MADE ||
+                key == KEY_SHOW_NUMBERS_IN_CALL_LOGS ||
+                key == KEY_SHOW_TALK_TIME_IN_CALL_LOGS ||
+                key == KEY_SHOW_MISSED_CALL_DURATION ||
+                key == KEY_GROUP_CALLS_BY_LATEST ||
+                key == KEY_COMBINE_GROUP_CALLS ||
+                key == KEY_SHOW_AVATARS_CONTACTS ||
+                key == KEY_ALPHABET_SCROLLBAR_ENABLED ||
+                key == KEY_ALPHABET_SCROLLBAR_STYLE ||
+                key == KEY_SHOW_FIRST_LETTER ||
+                key == KEY_COLORFUL_AVATARS ||
+                key == KEY_SHOW_PICTURE ||
+                key == KEY_CONTACTS_SORT_BY ||
+                key == KEY_CONTACTS_SORT_ASCENDING ||
+                key == KEY_FAVORITES_SORT_BY ||
+                key == KEY_FAVORITES_SORT_ASCENDING ||
+                key == KEY_SMS_SHOW_AVATAR ||
+                key == KEY_SMS_AUTO_COLOR_AVATARS ||
+                key == KEY_SMS_CHAT_TEXT_SIZE ||
+                key == KEY_SHOW_SIM_IN_CHAT ||
+                key == KEY_SMS_SHOW_SIMS_IN_CHAT ||
+                key == KEY_SMS_CATEGORY_ORDER ||
+                key == KEY_SMS_CATEGORY_HIDDEN ||
+                key == KEY_DEFAULT_SMS_CATEGORY ||
+                key == KEY_CONTACT_INFO_ORDER ||
+                key == KEY_CONTACT_INFO_PFP_SIZE ||
+                key == KEY_CONTACT_INFO_PFP_SHAPE ||
+                key == KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE ||
+                key == KEY_OPEN_DIALPAD_DEFAULT ||
+                key == KEY_DIALPAD_HEIGHT_SCALE ||
+                key == KEY_DIALPAD_CIRCLE_BUTTONS ||
+                key == KEY_DIALPAD_BUTTON_STYLE ||
+                key == KEY_DIALPAD_ICON_SPACING_HEIGHT ||
+                key == KEY_DIALPAD_ICON_SPACING_WIDTH ||
+                key == KEY_DIALPAD_BUTTON_HEIGHT ||
+                key == KEY_DIALPAD_BUTTON_WIDTH ||
+                key == KEY_DIALPAD_LETTER_SIZE ||
+                key == KEY_DIALPAD_CUSTOM_SHAPE ||
+                key == KEY_DIALPAD_CUSTOM_SHAPE_ANIMATE ||
+                key == KEY_DIALPAD_CUSTOM_LETTER_SIZE ||
+                key == KEY_DIALPAD_CUSTOM_BG_SHAPE_SIZE ||
+                key == KEY_DIALPAD_SHOW_ALPHABETS ||
+                key == KEY_SHOW_SIM_BUTTONS_IN_DIALPAD ||
+                key == KEY_SIM1_COLOR ||
+                key == KEY_SIM2_COLOR ||
+                key == KEY_SHOW_CALL_LOGS_IN_DIALPAD_SEARCH_LIST ||
+                key == KEY_SHOW_INCOMING_CALL_UI ||
+                key == KEY_SHOW_CALLER_UI ||
+                key == KEY_SHOW_FULL_SCREEN_INCOMING_ON_ANY_APPS ||
+                key == KEY_INCOMING_SHOW_MUTE_BUTTON ||
+                key == KEY_SHOW_ONGOING_CALL_UI_WHEN_ANSWERED ||
+                key == KEY_SHOW_ONGOING_CALL_UI_ON_LOCKSCREEN_WHEN_ANSWERED ||
+                key == KEY_FLOATING_CALL ||
+                key == KEY_WHATSAPP_CALL_BUBBLE ||
+                key == KEY_HANGUP_WIDTH ||
+                key == KEY_ONGOING_CONTAINER_HEIGHT ||
+                key == KEY_CALL_BUTTONS_ORDER ||
+                key == KEY_CALL_BUTTONS_DISABLED ||
+                key == KEY_CALL_BUTTONS_FREEFORM ||
+                key == KEY_CALL_BUTTONS_FREEFORM_POSITIONS ||
+                key == KEY_CALL_BUTTONS_SHOW_NAMES ||
+                key == KEY_CALL_BUTTONS_ELEMENT_SIZE -> true
+            key.startsWith("lg_") ||
+                key.startsWith("blur_") ||
+                key.startsWith("sms_lg_") ||
+                key.startsWith("sms_blur_") ||
+                key.startsWith("sms_chat_") ||
+                key.startsWith("ripple_") ||
+                key.startsWith("text_anim_") ||
+                key.startsWith("pfp_") ||
+                key.startsWith("call_ui_") ||
+                key.startsWith("contact_info_show_") ||
+                key.startsWith("contact_header_bg_") ||
+                key.startsWith("contact_info_bg_") ||
+                key.startsWith("dialpad_bg_") ||
+                key.startsWith("incoming_") ||
+                key.startsWith("ongoing_") ||
+                key.startsWith("caller_ui_") ||
+                key.startsWith("banner_") -> true
+            key.endsWith("_refraction_h") ||
+                key.endsWith("_refraction_a") ||
+                key.endsWith("_chromatic") ||
+                key.endsWith("_depth") ||
+                key.endsWith("_saturation") ||
+                key.endsWith("_brightness") ||
+                key.endsWith("_blur_radius") ||
+                key.endsWith("_blur_sat") ||
+                key.endsWith("_pfp_shape") ||
+                key.endsWith("_pfp_shape_animate") -> true
+            else -> false
+        }
+    }
+
+    private fun serializeSkinMapToJson(map: Map<String, Any?>): String {
+        val values = JSONObject()
+        val types = JSONObject()
+        map.forEach { (key, value) ->
+            when (value) {
+                is Boolean -> {
+                    values.put(key, value)
+                    types.put(key, "boolean")
+                }
+                is Int -> {
+                    values.put(key, value)
+                    types.put(key, "int")
+                }
+                is Long -> {
+                    values.put(key, value)
+                    types.put(key, "long")
+                }
+                is Float -> {
+                    values.put(key, value.toDouble())
+                    types.put(key, "float")
+                }
+                is Double -> {
+                    values.put(key, value)
+                    types.put(key, "float")
+                }
+                is String -> {
+                    values.put(key, value)
+                    types.put(key, "string")
+                }
+                is Set<*> -> {
+                    val arr = JSONArray()
+                    value.filterIsInstance<String>().forEach { arr.put(it) }
+                    values.put(key, arr)
+                    types.put(key, "string_set")
+                }
+            }
+        }
+        return JSONObject().apply {
+            put("values", values)
+            put("types", types)
+        }.toString()
+    }
+
+    /**
+     * Captures all current skin-scoped preference keys & values into `skin_profile_<look.id>`.
+     */
+    fun saveCurrentSkinProfile(look: AppLook = AppLook.fromId(getAppLook())) {
+        val snapshot = linkedMapOf<String, Any?>()
+        prefs.all.forEach { (key, value) ->
+            if (isSkinScopedKey(key) && value != null) {
+                snapshot[key] = value
+            }
+        }
+        val json = serializeSkinMapToJson(snapshot)
+        val wasApplying = isApplyingSkinProfile
+        isApplyingSkinProfile = true
+        try {
+            prefs.edit().putString(skinProfileKey(look), json).commit()
+        } finally {
+            isApplyingSkinProfile = wasApplying
+        }
+    }
+
+    /**
+     * Synchronizes a single live user change to `skin_profile_<activeLook.id>` so every tweak
+     * stays isolated inside the active skin profile without leaking into the other 3 skins.
+     */
+    private fun syncKeyToActiveSkinProfile(changedKey: String) {
+        val activeLook = AppLook.fromId(getAppLook())
+        val profileKey = skinProfileKey(activeLook)
+        val existingRaw = prefs.getString(profileKey, null)
+        if (existingRaw.isNullOrBlank()) {
+            saveCurrentSkinProfile(activeLook)
+            return
+        }
+        try {
+            val root = JSONObject(existingRaw)
+            val values = root.optJSONObject("values") ?: JSONObject().also { root.put("values", it) }
+            val types = root.optJSONObject("types") ?: JSONObject().also { root.put("types", it) }
+            val currentVal = prefs.all[changedKey]
+            when (currentVal) {
+                null -> {
+                    values.remove(changedKey)
+                    types.remove(changedKey)
+                }
+                is Boolean -> {
+                    values.put(changedKey, currentVal)
+                    types.put(changedKey, "boolean")
+                }
+                is Int -> {
+                    values.put(changedKey, currentVal)
+                    types.put(changedKey, "int")
+                }
+                is Long -> {
+                    values.put(changedKey, currentVal)
+                    types.put(changedKey, "long")
+                }
+                is Float -> {
+                    values.put(changedKey, currentVal.toDouble())
+                    types.put(changedKey, "float")
+                }
+                is Double -> {
+                    values.put(changedKey, currentVal)
+                    types.put(changedKey, "float")
+                }
+                is String -> {
+                    values.put(changedKey, currentVal)
+                    types.put(changedKey, "string")
+                }
+                is Set<*> -> {
+                    val arr = JSONArray()
+                    currentVal.filterIsInstance<String>().forEach { arr.put(it) }
+                    values.put(changedKey, arr)
+                    types.put(changedKey, "string_set")
+                }
+            }
+            val wasApplying = isApplyingSkinProfile
+            isApplyingSkinProfile = true
+            try {
+                prefs.edit().putString(profileKey, root.toString()).commit()
+            } finally {
+                isApplyingSkinProfile = wasApplying
+            }
+        } catch (_: Exception) {
+            saveCurrentSkinProfile(activeLook)
+        }
+    }
+
+    /**
+     * Curated factory defaults map used on first activation or reset of [look].
+     */
+    private fun buildCuratedPresetMap(look: AppLook): Map<String, Any> {
+        return when (look) {
+            AppLook.THE_DIALER -> linkedMapOf(
+                KEY_MATERIAL_THEME to MATERIAL_THEME_YOU,
+                KEY_THEME_MODE to "auto",
+                KEY_DYNAMIC_COLORS to true,
+                KEY_PILL_NAV to true,
+                KEY_APP_BAR_MODE to APP_BAR_MODE_ONE_HANDED,
+                KEY_SHOW_CALL_OVERVIEW_CARD to true,
+                KEY_CALL_OVERVIEW_ANIMATION to false,
+                KEY_HIDE_RECENTS_FAVOURITES to false,
+                KEY_RECENTS_FAVOURITES_STARTUP_STATE to RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED,
+                KEY_CALL_CATEGORY_HIDDEN to "",
+                KEY_DEFAULT_CALL_CATEGORY to "all",
+                KEY_TAB_SHOW_FAVORITES to true,
+                KEY_TAB_SHOW_CALLS to true,
+                KEY_TAB_SHOW_CONTACTS to true,
+                KEY_TAB_SHOW_SMS to true,
+                KEY_TAB_SHOW_GROUPS to false,
+                KEY_TAB_SHOW_RECORDINGS to true,
+                KEY_TAB_SHOW_NOTES to true,
+                KEY_TAB_SHOW_ALTERNATE to true,
+                KEY_TAB_SHOW_FAKE_CALL to true,
+                KEY_TAB_SHOW_CONTACTS_HIDER to true,
+                KEY_TAB_SHOW_DIALPAD to false
+            )
+            AppLook.FROSTED_EYEOS_GLASS -> linkedMapOf(
+                KEY_MATERIAL_THEME to MATERIAL_THEME_YOU,
+                KEY_THEME_MODE to "auto",
+                KEY_DYNAMIC_COLORS to true,
+                KEY_PILL_NAV to true,
+                KEY_EYEOS_TAB_BAR_SHAPE to EYEOS_TAB_SHAPE_PILL,
+                KEY_EYEOS_TAB_BAR_SURFACE to EYEOS_TAB_SURFACE_NORMAL,
+                KEY_EYEOS_LIQUID_GLASS to false,
+                KEY_SHOW_CALL_OVERVIEW_CARD to false,
+                KEY_CALL_OVERVIEW_ANIMATION to false,
+                KEY_HIDE_RECENTS_FAVOURITES to true,
+                KEY_RECENTS_FAVOURITES_STARTUP_STATE to RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED,
+                KEY_CALL_CATEGORY_HIDDEN to "favourites,contacts,unknown,incoming,outgoing,whatsapp,alternate",
+                KEY_DEFAULT_CALL_CATEGORY to "all",
+                KEY_TAB_SHOW_FAVORITES to true,
+                KEY_TAB_SHOW_CALLS to true,
+                KEY_TAB_SHOW_CONTACTS to true,
+                KEY_TAB_SHOW_SMS to true,
+                KEY_TAB_SHOW_GROUPS to false,
+                KEY_TAB_SHOW_RECORDINGS to false,
+                KEY_TAB_SHOW_NOTES to false,
+                KEY_TAB_SHOW_ALTERNATE to false,
+                KEY_TAB_SHOW_FAKE_CALL to false,
+                KEY_TAB_SHOW_CONTACTS_HIDER to false,
+                KEY_TAB_SHOW_DIALPAD to false
+            )
+            AppLook.MATERIAL_EXPRESSIVE -> linkedMapOf(
+                KEY_MATERIAL_THEME to MATERIAL_THEME_EXPRESSIVE,
+                KEY_THEME_MODE to "auto",
+                KEY_DYNAMIC_COLORS to true,
+                KEY_SATURATED_COLORS to false,
+                KEY_PILL_NAV to true,
+                KEY_APP_BAR_MODE to APP_BAR_MODE_ONE_HANDED,
+                KEY_SHOW_CALL_OVERVIEW_CARD to true,
+                KEY_CALL_OVERVIEW_ANIMATION to true,
+                KEY_HIDE_RECENTS_FAVOURITES to false,
+                KEY_RECENTS_FAVOURITES_STARTUP_STATE to RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED,
+                KEY_CALL_CATEGORY_HIDDEN to "",
+                KEY_DEFAULT_CALL_CATEGORY to "all",
+                KEY_TAB_SHOW_FAVORITES to true,
+                KEY_TAB_SHOW_CALLS to true,
+                KEY_TAB_SHOW_CONTACTS to true,
+                KEY_TAB_SHOW_SMS to true,
+                KEY_TAB_SHOW_GROUPS to false,
+                KEY_TAB_SHOW_RECORDINGS to true,
+                KEY_TAB_SHOW_NOTES to true,
+                KEY_TAB_SHOW_ALTERNATE to true,
+                KEY_TAB_SHOW_FAKE_CALL to true,
+                KEY_TAB_SHOW_CONTACTS_HIDER to true,
+                KEY_TAB_SHOW_DIALPAD to false
+            )
+            AppLook.OXYGEN_OS -> linkedMapOf(
+                KEY_MATERIAL_THEME to MATERIAL_THEME_YOU,
+                KEY_THEME_MODE to "dark",
+                KEY_DYNAMIC_COLORS to false,
+                KEY_PILL_NAV to true,
+                KEY_APP_BAR_MODE to APP_BAR_MODE_COMPACT,
+                KEY_SHOW_CALL_OVERVIEW_CARD to false,
+                KEY_CALL_OVERVIEW_ANIMATION to false,
+                KEY_HIDE_RECENTS_FAVOURITES to false,
+                KEY_RECENTS_FAVOURITES_STARTUP_STATE to RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED,
+                KEY_RECENTS_FAVOURITES_LAST_EXPANDED to false,
+                KEY_CALL_CATEGORY_HIDDEN to "favourites,contacts,unknown,incoming,outgoing,whatsapp,alternate",
+                KEY_DEFAULT_CALL_CATEGORY to "all",
+                KEY_OXYGEN_SPECULAR_GLOW to "soft",
+                KEY_ALPHABET_SCROLLBAR_ENABLED to true,
+                KEY_ALPHABET_SCROLLBAR_STYLE to ALPHABET_SCROLLBAR_STYLE_NORMAL,
+                KEY_TAB_SHOW_FAVORITES to false,
+                KEY_TAB_SHOW_CALLS to true,
+                KEY_TAB_SHOW_CONTACTS to true,
+                KEY_TAB_SHOW_SMS to true,
+                KEY_TAB_SHOW_GROUPS to false,
+                KEY_TAB_SHOW_RECORDINGS to false,
+                KEY_TAB_SHOW_NOTES to false,
+                KEY_TAB_SHOW_ALTERNATE to false,
+                KEY_TAB_SHOW_FAKE_CALL to false,
+                KEY_TAB_SHOW_CONTACTS_HIDER to false,
+                KEY_TAB_SHOW_DIALPAD to false
+            )
+        }
+    }
+
+    private fun applyMapToEditor(editor: SharedPreferences.Editor, map: Map<String, Any>) {
+        map.forEach { (key, value) ->
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Double -> editor.putFloat(key, value.toFloat())
+                is String -> editor.putString(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }
+    }
+
+    private fun restoreProfileJsonToEditor(editor: SharedPreferences.Editor, rawJson: String): Boolean {
+        return try {
+            val root = JSONObject(rawJson)
+            val values = root.optJSONObject("values") ?: return false
+            val types = root.optJSONObject("types") ?: JSONObject()
+
+            // Remove stale skin-scoped keys absent from this skin's profile so skins stay 100% isolated.
+            prefs.all.keys.forEach { existingKey ->
+                if (isSkinScopedKey(existingKey) && !values.has(existingKey)) {
+                    editor.remove(existingKey)
+                }
+            }
+
+            values.keys().forEach { key ->
+                if (!isSkinScopedKey(key)) return@forEach
+                when (types.optString(key, "")) {
+                    "boolean" -> editor.putBoolean(key, values.optBoolean(key, false))
+                    "int" -> editor.putInt(key, values.optInt(key, 0))
+                    "long" -> editor.putLong(key, values.optLong(key, 0L))
+                    "float" -> editor.putFloat(key, values.optDouble(key, 0.0).toFloat())
+                    "string" -> editor.putString(key, values.optString(key, ""))
+                    "string_set" -> {
+                        val arr = values.optJSONArray(key)
+                        val set = mutableSetOf<String>()
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                set.add(arr.optString(i))
+                            }
+                        }
+                        editor.putStringSet(key, set)
+                    }
+                    else -> {
+                        when (val rawVal = values.opt(key)) {
+                            is Boolean -> editor.putBoolean(key, rawVal)
+                            is Int -> editor.putInt(key, rawVal)
+                            is Long -> editor.putLong(key, rawVal)
+                            is Number -> editor.putFloat(key, rawVal.toFloat())
+                            is String -> editor.putString(key, rawVal)
+                        }
+                    }
+                }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Applies curated factory preset defaults for [look] onto active preferences and persists
+     * them to `skin_profile_<look.id>`.
+     */
+    fun applyCuratedPresetDefaults(look: AppLook) {
+        val defaultsMap = buildCuratedPresetMap(look)
+        val wasApplying = isApplyingSkinProfile
+        isApplyingSkinProfile = true
+        try {
+            val editor = prefs.edit()
+            prefs.all.keys.forEach { existingKey ->
+                if (isSkinScopedKey(existingKey)) {
+                    editor.remove(existingKey)
+                }
+            }
+            applyMapToEditor(editor, defaultsMap)
+            editor.putString(KEY_APP_LOOK, look.id)
+            editor.putString(skinProfileKey(look), serializeSkinMapToJson(defaultsMap))
+            editor.commit()
+        } finally {
+            isApplyingSkinProfile = wasApplying
+        }
+        syncRippleFlows()
+        syncTextAnimationFlows()
+        _settingsChanged.value += 1
+    }
+
+    /**
+     * Switches the active [AppLook] workspace:
+     * 1. Snapshots the outgoing skin's current state into `skin_profile_<oldLook.id>`.
+     * 2. Restores `skin_profile_<newLook.id>` if saved, or initializes curated defaults for first use.
+     */
+    fun switchAppLook(newLook: AppLook) {
+        val oldLook = AppLook.fromId(getAppLook())
+        if (oldLook == newLook) {
+            if (!prefs.contains(skinProfileKey(newLook))) {
+                saveCurrentSkinProfile(newLook)
+            }
+            return
+        }
+
+        // Preserve every customization of the outgoing skin before switching.
+        saveCurrentSkinProfile(oldLook)
+
+        val incomingKey = skinProfileKey(newLook)
+        val incomingJson = prefs.getString(incomingKey, null)
+
+        val wasApplying = isApplyingSkinProfile
+        isApplyingSkinProfile = true
+        try {
+            val editor = prefs.edit()
+            val restored = !incomingJson.isNullOrBlank() && restoreProfileJsonToEditor(editor, incomingJson)
+            if (!restored) {
+                prefs.all.keys.forEach { existingKey ->
+                    if (isSkinScopedKey(existingKey)) {
+                        editor.remove(existingKey)
+                    }
+                }
+                val defaultsMap = buildCuratedPresetMap(newLook)
+                applyMapToEditor(editor, defaultsMap)
+                editor.putString(incomingKey, serializeSkinMapToJson(defaultsMap))
+            }
+            editor.putString(KEY_APP_LOOK, newLook.id)
+            editor.commit()
+        } finally {
+            isApplyingSkinProfile = wasApplying
+        }
+        syncRippleFlows()
+        syncTextAnimationFlows()
+        _settingsChanged.value += 1
+    }
+
+    /**
+     * Resets ONLY [look]'s preset back to curated factory defaults without modifying
+     * the other 3 skins' saved profiles.
+     */
+    fun resetSkinProfileToDefaults(look: AppLook) {
+        val activeLook = AppLook.fromId(getAppLook())
+        if (look == activeLook) {
+            applyCuratedPresetDefaults(look)
+        } else {
+            val defaultsMap = buildCuratedPresetMap(look)
+            val wasApplying = isApplyingSkinProfile
+            isApplyingSkinProfile = true
+            try {
+                prefs.edit().putString(skinProfileKey(look), serializeSkinMapToJson(defaultsMap)).commit()
+            } finally {
+                isApplyingSkinProfile = wasApplying
+            }
+            _settingsChanged.value += 1
+        }
+    }
+
     fun applyOxygenOsSkinPreset() {
-        setAppLook(APP_LOOK_OXYGEN_OS)
-        // Clean 3-tab bottom bar (Calls, Contacts, SMS)
-        setBoolean(KEY_TAB_SHOW_FAVORITES, false)
-        setBoolean(KEY_TAB_SHOW_CALLS, true)
-        setBoolean(KEY_TAB_SHOW_CONTACTS, true)
-        setBoolean(KEY_TAB_SHOW_SMS, true)
-        setBoolean(KEY_TAB_SHOW_GROUPS, false)
-        setBoolean(KEY_TAB_SHOW_RECORDINGS, false)
-        setBoolean(KEY_TAB_SHOW_NOTES, false)
-        setBoolean(KEY_TAB_SHOW_ALTERNATE, false)
-        setBoolean(KEY_TAB_SHOW_FAKE_CALL, false)
-        setBoolean(KEY_TAB_SHOW_CONTACTS_HIDER, false)
-        setBoolean(KEY_TAB_SHOW_DIALPAD, false)
-        // Clean Recents without top overview clutter or expanded chips
-        setBoolean(KEY_SHOW_CALL_OVERVIEW_CARD, false)
-        setRecentsFavouritesStartupState(RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED)
-        setRecentsFavouritesLastExpanded(false)
-        setString(KEY_CALL_CATEGORY_HIDDEN, "favourites,contacts,unknown,incoming,outgoing,whatsapp,alternate")
-        setDefaultCallCategory("all")
-        // Soft frosted glass & specular edge glow on floating surfaces
-        setString(KEY_OXYGEN_SPECULAR_GLOW, "soft")
+        switchAppLook(AppLook.OXYGEN_OS)
     }
 
     fun getAppBarMode(): String =
@@ -2169,6 +2753,7 @@ class PreferenceManager(context: Context) {
         const val MATERIAL_THEME_EXPRESSIVE = "material_expressive"
 
         const val KEY_APP_LOOK                 = "app_look"
+        const val KEY_SKIN_PROFILE_PREFIX      = "skin_profile_"
         const val APP_LOOK_THE_DIALER          = "the_dialer"
         const val APP_LOOK_FROSTED_EYEOS_GLASS = "frosted_eyeos_glass"
         const val APP_LOOK_MATERIAL_EXPRESSIVE = "material_expressive"

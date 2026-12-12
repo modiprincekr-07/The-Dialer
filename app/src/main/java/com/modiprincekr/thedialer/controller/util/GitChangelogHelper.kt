@@ -52,11 +52,9 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **OxygenOS Skin Preset:** AMOLED pure black dark mode & clean off-white light mode with signature emerald green (`#19C952`), cobalt blue (`#4C8DF6`), and coral red (`#FF5A5F`) accents")
-            appendLine("- **Top-Lit Specular Frosted Glass:** Floating frosted glass pills, 3-tab bottom dock, overflow menus, In-Call controls, and wide pill-key frosted Dialpad")
-            appendLine("- **Calm Monochrome Settings:** Grouped `#18181A` cards with 1dp hairline dividers & search glass pill")
-            appendLine("- **Clutter-Free Preset Defaults:** Clean 3-tab dock (`Calls`, `Contacts`, `SMS`) and simplified Recents chips with every option kept unlocked")
-            appendLine("- **Previous v15.6 Highlights:** Blockit-inspired rectangular onboarding lever, hardware mechanical haptics & SMS/Contacts drawer toggles")
+            appendLine("- **Isolated Per-Skin Workspaces:** Switching between `The-Dialer`, `EyeOS UI`, `Material Expressive`, and `OxygenOS` preserves every skin's own customized theme, tabs, glass/blur, Dialpad, and Call UI preferences without cross-overwriting")
+            appendLine("- **Per-Skin Reset Option:** Reset only the active skin's preset back to curated factory defaults from **Settings -> Appearance -> App Look**")
+            appendLine("- **Previous v15.7 Highlights:** Complete OxygenOS Skin preset with AMOLED black canvas, top-lit specular frosted glass, emerald & cobalt accents, and clutter-free 3-tab defaults")
         }.trim()
     }
 }

@@ -39,12 +39,16 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -95,6 +99,43 @@ fun AppLookScreen(
     val settingsVer by prefs.settingsChanged.collectAsState()
 
     val selectedLook = remember(settingsVer) { AppLook.fromId(prefs.getAppLook()) }
+    var showResetSkinDialog by remember { mutableStateOf(false) }
+
+    if (showResetSkinDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetSkinDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.RestartAlt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text("Reset ${selectedLook.title} preset?") },
+            text = {
+                Text(
+                    "Restore ${selectedLook.title}'s colors, layout, tabs, and visual options back to factory defaults. Your other skins' saved customizations will not be affected."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        prefs.resetSkinProfileToDefaults(selectedLook)
+                        showResetSkinDialog = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetSkinDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -156,12 +197,51 @@ fun AppLookScreen(
                                     if (!isSelected) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
-                                    if (look == AppLook.OXYGEN_OS) {
-                                        prefs.applyOxygenOsSkinPreset()
-                                    } else {
-                                        prefs.setAppLook(look.id)
-                                    }
+                                    prefs.switchAppLook(look)
                                 }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── Isolated Per-Skin Reset ──────────────────────────────────────
+            RivoAnimatedSection(delayMs = 80L) {
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showResetSkinDialog = true
+                    },
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        FeatureIcon(
+                            icon = Icons.Outlined.RestartAlt,
+                            tint = MaterialTheme.colorScheme.error,
+                            size = 42.dp,
+                            iconSize = 21.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Reset ${selectedLook.title} preset to defaults",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Each skin keeps its own independent settings workspace",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

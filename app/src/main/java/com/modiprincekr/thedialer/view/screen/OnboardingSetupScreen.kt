@@ -104,6 +104,7 @@ import com.modiprincekr.thedialer.view.screen.settings.normalizeContactsAppIconK
 import com.modiprincekr.thedialer.view.screen.settings.normalizeSmsAppIconKey
 import com.modiprincekr.thedialer.view.screen.settings.updateContactsLauncherAlias
 import com.modiprincekr.thedialer.view.screen.settings.updateSmsLauncherAliasFull
+import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
@@ -1668,11 +1669,7 @@ private fun VisualCraftPage(
                         onClick = {
                             haptics.tap()
                             selectedLookId = lookId
-                            if (isOxygen) {
-                                prefs.applyOxygenOsSkinPreset()
-                            } else {
-                                prefs.setAppLook(lookId)
-                            }
+                            prefs.switchAppLook(AppLook.fromId(lookId))
                         },
                         shape = CircleShape,
                         color = when {
