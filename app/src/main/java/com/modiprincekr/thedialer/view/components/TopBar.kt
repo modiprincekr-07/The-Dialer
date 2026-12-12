@@ -291,59 +291,6 @@ fun rememberExpressiveCollapseFraction(
     return rawFraction
 }
 
-/**
- * Tracks smooth 1:1 collapse/expand progress via [NestedScrollConnection] for tall
- * One-Handed hero headers across every skin. In [AppBarMode.COMPACT] it consumes zero
- * scroll and keeps the header fixed in compact state.
- */
-@Composable
-fun rememberOneHandedCollapseState(
-    collapseRangeDp: Dp = 180.dp,
-    enabled: Boolean = LocalAppBarMode.current == AppBarMode.ONE_HANDED
-): Pair<Float, NestedScrollConnection> {
-    val density = LocalDensity.current
-    val collapseRangePx = remember(density, collapseRangeDp) {
-        with(density) { collapseRangeDp.toPx() }.coerceAtLeast(1f)
-    }
-    var collapseOffsetPx by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            collapseOffsetPx = 0f
-        }
-    }
-    val connection = remember(enabled, collapseRangePx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (!enabled) return Offset.Zero
-                val delta = available.y
-                if (delta < 0f && collapseOffsetPx < collapseRangePx) {
-                    val prev = collapseOffsetPx
-                    collapseOffsetPx = (collapseOffsetPx - delta).coerceIn(0f, collapseRangePx)
-                    return Offset(0f, -(collapseOffsetPx - prev))
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (!enabled) return Offset.Zero
-                val delta = available.y
-                if (delta > 0f && collapseOffsetPx > 0f) {
-                    val prev = collapseOffsetPx
-                    collapseOffsetPx = (collapseOffsetPx - delta).coerceIn(0f, collapseRangePx)
-                    return Offset(0f, prev - collapseOffsetPx)
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    val fraction = if (!enabled) 1f else (collapseOffsetPx / collapseRangePx).coerceIn(0f, 1f)
-    return fraction to connection
-}
-
 @Composable
 fun rememberExpressiveCollapseFraction(
     scrollState: ScrollState,
@@ -359,59 +306,6 @@ fun rememberExpressiveCollapseFraction(
         }
     }
     return rawFraction
-}
-
-/**
- * Tracks smooth 1:1 collapse/expand progress via [NestedScrollConnection] for tall
- * One-Handed hero headers across every skin. In [AppBarMode.COMPACT] it consumes zero
- * scroll and keeps the header fixed in compact state.
- */
-@Composable
-fun rememberOneHandedCollapseState(
-    collapseRangeDp: Dp = 180.dp,
-    enabled: Boolean = LocalAppBarMode.current == AppBarMode.ONE_HANDED
-): Pair<Float, NestedScrollConnection> {
-    val density = LocalDensity.current
-    val collapseRangePx = remember(density, collapseRangeDp) {
-        with(density) { collapseRangeDp.toPx() }.coerceAtLeast(1f)
-    }
-    var collapseOffsetPx by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            collapseOffsetPx = 0f
-        }
-    }
-    val connection = remember(enabled, collapseRangePx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (!enabled) return Offset.Zero
-                val delta = available.y
-                if (delta < 0f && collapseOffsetPx < collapseRangePx) {
-                    val prev = collapseOffsetPx
-                    collapseOffsetPx = (collapseOffsetPx - delta).coerceIn(0f, collapseRangePx)
-                    return Offset(0f, -(collapseOffsetPx - prev))
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (!enabled) return Offset.Zero
-                val delta = available.y
-                if (delta > 0f && collapseOffsetPx > 0f) {
-                    val prev = collapseOffsetPx
-                    collapseOffsetPx = (collapseOffsetPx - delta).coerceIn(0f, collapseRangePx)
-                    return Offset(0f, prev - collapseOffsetPx)
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    val fraction = if (!enabled) 1f else (collapseOffsetPx / collapseRangePx).coerceIn(0f, 1f)
-    return fraction to connection
 }
 
 @Composable
