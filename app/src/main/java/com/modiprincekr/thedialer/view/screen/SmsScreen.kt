@@ -43,6 +43,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -707,15 +708,86 @@ fun SmsScreen(
                                 )
                             }
 
-                            // Rounded iOS Search Bar (+ inline Edit / More / Compose in One-Handed mode)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (isOneHandedMode) {
+                            if (!isOneHandedMode) {
+                                // Rounded iOS Search Bar (hidden in One-Handed mode where TopBar already hosts Search)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(38.dp)
+                                            .then(
+                                                if (isEyeOsLiquidGlass) {
+                                                    Modifier.eyeOsGlassPill(
+                                                        useLiquidGlass = true,
+                                                        borderWidth = 0.75.dp
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(eyeOsSearchFill)
+                                                }
+                                            )
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Search,
+                                            contentDescription = "Search",
+                                            tint = EyeOsColors.MutedGray,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier.weight(1f),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            if (searchQuery.isEmpty()) {
+                                                Text(
+                                                    text = "Search",
+                                                    color = EyeOsColors.MutedGray,
+                                                    fontSize = 15.sp,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = searchQuery,
+                                                onValueChange = { smsVM.searchQuery.value = it },
+                                                singleLine = true,
+                                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    fontSize = 15.sp
+                                                ),
+                                                cursorBrush = SolidColor(eyeOsAccent),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                        if (searchQuery.isNotEmpty()) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = "Clear search",
+                                                tint = EyeOsColors.MutedGray,
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .clickable { smsVM.searchQuery.value = "" }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Clean One-Handed SMS action strip (Edit / More / Compose) without duplicate Search bar
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
                                     Text(
                                         text = "Edit",
                                         color = eyeOsAccent,
@@ -724,116 +796,58 @@ fun SmsScreen(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable { manualEditMode = true }
-                                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                                            .padding(horizontal = 4.dp, vertical = 4.dp)
                                     )
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .then(
-                                            if (isEyeOsLiquidGlass) {
-                                                Modifier.eyeOsGlassPill(
-                                                    useLiquidGlass = true,
-                                                    borderWidth = 0.75.dp
-                                                )
-                                            } else {
-                                                Modifier
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(eyeOsSearchFill)
-                                            }
-                                        )
-                                        .padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Default.Search,
-                                        contentDescription = "Search",
-                                        tint = EyeOsColors.MutedGray,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier.weight(1f),
-                                        contentAlignment = Alignment.CenterStart
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        if (searchQuery.isEmpty()) {
-                                            Text(
-                                                text = "Search",
-                                                color = EyeOsColors.MutedGray,
-                                                fontSize = 15.sp,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        BasicTextField(
-                                            value = searchQuery,
-                                            onValueChange = { smsVM.searchQuery.value = it },
-                                            singleLine = true,
-                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                fontSize = 15.sp
-                                            ),
-                                            cursorBrush = SolidColor(eyeOsAccent),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                    if (searchQuery.isNotEmpty()) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Clear search",
-                                            tint = EyeOsColors.MutedGray,
-                                            modifier = Modifier
-                                                .size(18.dp)
-                                                .clickable { smsVM.searchQuery.value = "" }
-                                        )
-                                    }
-                                }
-                                if (isOneHandedMode) {
-                                    Box {
-                                        IconButton(
-                                            onClick = { showTopMenu = true },
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Box {
-                                                Icon(
-                                                    Icons.Default.MoreHoriz,
-                                                    contentDescription = "More options",
-                                                    tint = eyeOsAccent
-                                                )
-                                                if (hasArchivedUnread) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .align(Alignment.TopEnd)
-                                                            .size(7.dp)
-                                                            .background(eyeOsAccent, CircleShape)
+                                        Box {
+                                            IconButton(
+                                                onClick = { showTopMenu = true },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Box {
+                                                    Icon(
+                                                        Icons.Default.MoreHoriz,
+                                                        contentDescription = "More options",
+                                                        tint = eyeOsAccent
                                                     )
+                                                    if (hasArchivedUnread) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .size(7.dp)
+                                                                .background(eyeOsAccent, CircleShape)
+                                                        )
+                                                    }
                                                 }
                                             }
+                                            SmsHeaderOverflowMenu(includeMarkAllRead = true)
                                         }
-                                        SmsHeaderOverflowMenu(includeMarkAllRead = true)
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                                                com.modiprincekr.thedialer.view.components.performAppHaptic(
-                                                    context,
-                                                    prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
-                                                    prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
-                                                )
-                                            }
-                                            com.modiprincekr.thedialer.view.theme.SettingsClickTracker.recordNormalized(0.92f, 0.06f)
-                                            com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageClosing = false
-                                            com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpening = true
-                                            com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpen = true
-                                            navigator.navigate(NewMessageScreenDestination(initialText = null))
-                                        },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Edit,
-                                            contentDescription = "New Message",
-                                            tint = eyeOsAccent
-                                        )
+                                        IconButton(
+                                            onClick = {
+                                                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                                    com.modiprincekr.thedialer.view.components.performAppHaptic(
+                                                        context,
+                                                        prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                                        prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                                    )
+                                                }
+                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.recordNormalized(0.92f, 0.06f)
+                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageClosing = false
+                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpening = true
+                                                com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpen = true
+                                                navigator.navigate(NewMessageScreenDestination(initialText = null))
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Edit,
+                                                contentDescription = "New Message",
+                                                tint = eyeOsAccent
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1201,7 +1215,8 @@ fun SmsScreen(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
+                .padding(paddingValues)
+                .clipToBounds(),
             label = "SmsTabAnimatedContent"
         ) { currentFilter ->
             val currentListState = listStates.getOrPut(currentFilter) { LazyListState() }

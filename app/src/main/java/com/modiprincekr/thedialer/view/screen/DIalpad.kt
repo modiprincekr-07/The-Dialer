@@ -517,26 +517,28 @@ fun DialPadScreen(
         com.modiprincekr.thedialer.view.theme.ProvideScaledDensity(prefs = prefs) {
             val topSheetCorner = if (isMaterialExpressiveDialpadScreen) 32.dp else 28.dp
             val isOxygenDialpadScreen = LocalAppLook.current == AppLook.OXYGEN_OS
+            val useOxygenDialpadGlass = isOxygenDialpadScreen && LocalEyeOsLiquidGlass.current
             Surface(
                 modifier = Modifier
                     .fillMaxSize()
                     .offset(y = slideDistance * closeProgress.value)
                     .then(
-                        if (isOxygenDialpadScreen && !hasCustomBg) Modifier.oxygenGlass(
+                        if (useOxygenDialpadGlass && !hasCustomBg) Modifier.oxygenGlass(
                             shape = RoundedCornerShape(topStart = topSheetCorner, topEnd = topSheetCorner),
                             isDark = isDarkTheme,
+                            useGlass = true,
                             tintColor = if (isDarkTheme) Color(0xFF18181A).copy(alpha = 0.94f) else Color(0xFFF7F7F9).copy(alpha = 0.96f)
                         ) else Modifier
                     ),
                 shape = RoundedCornerShape(topStart = topSheetCorner, topEnd = topSheetCorner),
                 color = when {
                     hasCustomBg -> Color.Transparent
-                    isOxygenDialpadScreen -> Color.Transparent
+                    useOxygenDialpadGlass -> Color.Transparent
                     isEyeOsDialpadScreen -> EyeOsColors.canvasColor(isDarkTheme)
                     !isDarkTheme -> Color(0xFFFFFFFF)
                     else -> MaterialTheme.colorScheme.surface
                 },
-                tonalElevation = if (hasCustomBg || isEyeOsDialpadScreen || isOxygenDialpadScreen) 0.dp else 4.dp
+                tonalElevation = if (hasCustomBg || isEyeOsDialpadScreen || useOxygenDialpadGlass) 0.dp else 4.dp
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val dialpadScreenBackdrop = rememberLayerBackdrop()
@@ -551,7 +553,7 @@ fun DialPadScreen(
                     ) {
                         if (!hasCustomBg) {
                             val fallbackCanvas = when {
-                                isOxygenDialpadScreen -> Color.Transparent
+                                useOxygenDialpadGlass -> Color.Transparent
                                 isEyeOsDialpadScreen -> EyeOsColors.canvasColor(isDarkTheme)
                                 !isDarkTheme -> Color(0xFFFFFFFF)
                                 else -> MaterialTheme.colorScheme.surface
@@ -4003,9 +4005,9 @@ fun DialerActionExpressive(
         } else if (isOxygenOsAction && !isGridButtons) {
             if (isCallButton) {
                 Surface(
-                    shape = CircleShape,
-                    color = customColor ?: OxygenOsColors.EmeraldGreen,
-                    contentColor = Color.White,
+                    shape = buttonShape,
+                    color = customColor ?: MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = btnModifier
                         .scale(scale)
                         .combinedClickable(
@@ -4018,25 +4020,29 @@ fun DialerActionExpressive(
                     actionContent()
                 }
             } else {
+                val useOxygenActionGlass = dialpadButtonBlurState.isFeatureToggledOn
                 Surface(
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    contentColor = if (isDark) Color.White else Color(0xFF111113),
+                    shape = buttonShape,
+                    color = if (useOxygenActionGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                     modifier = btnModifier
                         .scale(scale)
                         .then(
-                            if (isDark) {
+                            if (useOxygenActionGlass && isDark) {
                                 Modifier.oxygenGlass(
-                                    shape = CircleShape,
+                                    shape = buttonShape,
                                     isDark = true,
                                     elevated = isVisuallyPressed,
+                                    useGlass = true,
                                     tintColor = if (isVisuallyPressed) Color(0xFF343438) else Color(0xFF262629)
                                 )
+                            } else if (useOxygenActionGlass) {
+                                Modifier
+                                    .clip(buttonShape)
+                                    .background(if (isVisuallyPressed) Color(0xFFE9E9EE) else Color(0xFFFFFFFF))
+                                    .border(1.dp, Color.Black.copy(alpha = 0.08f), buttonShape)
                             } else {
                                 Modifier
-                                    .clip(CircleShape)
-                                    .background(if (isVisuallyPressed) Color(0xFFE9E9EE) else Color(0xFFFFFFFF))
-                                    .border(1.dp, Color.Black.copy(alpha = 0.08f), CircleShape)
                             }
                         )
                         .combinedClickable(
@@ -4578,22 +4584,26 @@ fun DialPadKey(
                 }
             }
         } else if (isOxygenOsKey && !isGridButtons) {
+            val useOxygenKeyGlass = keyBlurState.isFeatureToggledOn
             Surface(
                 modifier = btnSizeModifier
                     .scale(scale)
                     .then(
-                        if (isDark) {
+                        if (useOxygenKeyGlass && isDark) {
                             Modifier.oxygenGlass(
-                                shape = CircleShape,
+                                shape = buttonShape,
                                 isDark = true,
                                 elevated = !isVisuallyPressed,
+                                useGlass = true,
                                 tintColor = if (isVisuallyPressed) Color(0xFF343438) else Color(0xFF262629)
                             )
+                        } else if (useOxygenKeyGlass) {
+                            Modifier
+                                .clip(buttonShape)
+                                .background(if (isVisuallyPressed) Color(0xFFE9E9EE) else Color(0xFFFFFFFF))
+                                .border(1.dp, Color.Black.copy(alpha = 0.08f), buttonShape)
                         } else {
                             Modifier
-                                .clip(CircleShape)
-                                .background(if (isVisuallyPressed) Color(0xFFE9E9EE) else Color(0xFFFFFFFF))
-                                .border(1.dp, Color.Black.copy(alpha = 0.08f), CircleShape)
                         }
                     )
                     .combinedClickable(
@@ -4602,8 +4612,8 @@ fun DialPadKey(
                         onClick = wrappedOnClick,
                         onLongClick = wrappedOnLongClick
                     ),
-                shape = CircleShape,
-                color = Color.Transparent,
+                shape = buttonShape,
+                color = if (useOxygenKeyGlass) Color.Transparent else bgColor,
                 border = null
             ) {
                 keyContent()

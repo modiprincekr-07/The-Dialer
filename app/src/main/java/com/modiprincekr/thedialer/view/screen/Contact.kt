@@ -49,6 +49,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -229,8 +230,8 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
             val isSaturatedActive = remember(settingsVer, isDark) { prefs_ui.isSaturatedForTheme(isDark) }
             val isDynamic = remember(settingsVer) { prefs_ui.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
             val usePrimary = isSaturatedActive || !isDynamic
-            val fabBg = if (isOxygenOsLook) OxygenOsColors.EmeraldGreen else if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
-            val fabFg = if (isOxygenOsLook) Color.White else if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
+            val fabBg = if (isOxygenOsLook) MaterialTheme.colorScheme.primary else if (usePrimary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
+            val fabFg = if (isOxygenOsLook) MaterialTheme.colorScheme.onPrimary else if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
             val fabShape = if (isEyeOsGlass || isOxygenOsLook) CircleShape else RoundedCornerShape(17.dp)
             val useLiquidGlass = contactsBlurState.useLiquidGlass
             val useBlur = contactsBlurState.useBlur
@@ -321,6 +322,7 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .clipToBounds()
                 .then(if (needBackdropContent) Modifier.layerBackdrop(contactBackdrop) else Modifier)
         ) {
             ContactContent(

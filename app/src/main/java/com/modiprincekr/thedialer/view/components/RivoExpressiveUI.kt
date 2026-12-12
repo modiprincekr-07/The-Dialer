@@ -408,7 +408,6 @@ fun RivoExpressiveCard(
     val isExpressive = isMaterialExpressive()
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
-    val isOxygenDark = oxygenOsIsDark()
     val isEyeOsLiquidGlass = LocalEyeOsLiquidGlass.current
     val isCompactDensity = LocalCompactDetailsDensity.current && !frostedGlass && !isMaterialExpressiveLook
     val resolvedShape = shape ?: RoundedCornerShape(
@@ -423,7 +422,6 @@ fun RivoExpressiveCard(
     )
     val resolvedContainerColor = when {
         frostedGlass -> Color.Transparent
-        isOxygenOsLook -> containerColor ?: OxygenOsColors.cardColor(isOxygenDark)
         else -> containerColor ?: MaterialTheme.colorScheme.surfaceContainerLow
     }
     Card(
@@ -456,7 +454,6 @@ fun RivoExpressiveCard(
             if (title != null || icon != null || trailingContent != null) {
                 val cardHeaderColor = when {
                     frostedGlass -> EyeOsColors.MutedGray
-                    isOxygenOsLook -> OxygenOsColors.DarkSecondaryText
                     else -> MaterialTheme.colorScheme.primary
                 }
                 Row(
@@ -913,7 +910,6 @@ fun RivoIconBox(
     val settingsVer by prefs.settingsChanged.collectAsState()
     val isExpressive = isMaterialExpressive()
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-    val isOxygenOsIconLook = LocalAppLook.current == AppLook.OXYGEN_OS
     val solidIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
     val iconShape = remember(settingsVer) { prefs.getIconShape() }
     val iconAnimate = remember(settingsVer) { prefs.getIconShapeAnimate() }
@@ -924,13 +920,7 @@ fun RivoIconBox(
     val solidIconsDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false) }
     val solidStyle = remember(settingsVer, isDark) { prefs.getSolidIconsStyle(isDark) }
     val themePrimary = MaterialTheme.colorScheme.primary
-    val (bgColor, fgColor) = if (isOxygenOsIconLook) {
-        if (isDark) {
-            Color(0xFF2C2C2E) to Color.White
-        } else {
-            Color(0xFFEFEFF4) to Color(0xFF1C1C1E)
-        }
-    } else if (solidIcons) {
+    val (bgColor, fgColor) = if (solidIcons) {
         if (solidIconsDynamic) {
             if (solidStyle == PreferenceManager.SOLID_ICONS_STYLE_BRIGHT) {
                 val primary = MaterialTheme.colorScheme.primary
@@ -1458,25 +1448,14 @@ fun RivoSwitchListItem(
                         onCheckedChange(it)
                     },
                     enabled = enabled,
-                    colors = if (LocalAppLook.current == AppLook.OXYGEN_OS) {
-                        SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = OxygenOsColors.CobaltBlue,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = if (isDark) Color(0xFFB0B0B5) else Color(0xFF6B7280),
-                            uncheckedTrackColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E7EB),
-                            uncheckedBorderColor = Color.Transparent
-                        )
-                    } else {
-                        SwitchDefaults.colors(
-                            checkedThumbColor = if (isSaturatedSolidBrightDark) Color.Black else if (isTrackBright) Color(0xFF1C1B1F) else Color.White,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = if (isDark) Color(0xFFB0B0B5) else Color(0xFF6B7280),
-                            uncheckedTrackColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E7EB),
-                            uncheckedBorderColor = if (isDark) Color(0xFF48484A) else Color(0xFF9CA3AF)
-                        )
-                    }
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = if (isSaturatedSolidBrightDark) Color.Black else if (isTrackBright) Color(0xFF1C1B1F) else Color.White,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        checkedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = if (isDark) Color(0xFFB0B0B5) else Color(0xFF6B7280),
+                        uncheckedTrackColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E7EB),
+                        uncheckedBorderColor = if (isDark) Color(0xFF48484A) else Color(0xFF9CA3AF)
+                    )
                 )
 
                 if (onArrowClick != null) {
@@ -1795,11 +1774,12 @@ fun RivoDropdownMenu(
                         )
                         val useLgDropdown = dropdownBlurState.useLiquidGlass
                         val useBlurDropdown = dropdownBlurState.useBlur
+                        val isDropdownFeatureOn = dropdownBlurState.isFeatureToggledOn
                         val isEyeOsGlassMenu = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
                         val isOxygenOsMenu = LocalAppLook.current == AppLook.OXYGEN_OS
+                        val useFallbackGlassMenu = isDropdownFeatureOn && (isOxygenOsMenu || isEyeOsGlassMenu)
                         val solidMenuColor = when {
-                            isOxygenOsMenu -> Color.Transparent
-                            isEyeOsGlassMenu -> EyeOsColors.cardColor(eyeOsIsDark())
+                            useFallbackGlassMenu -> Color.Transparent
                             else -> MaterialTheme.colorScheme.surfaceContainerHigh
                         }
 
@@ -1810,7 +1790,7 @@ fun RivoDropdownMenu(
                                 .scale(backScale.value)
                                 .alpha(backAlpha.value)
                                 .then(
-                                    if (useLgDropdown || isOxygenOsMenu) Modifier
+                                    if (useLgDropdown || useFallbackGlassMenu) Modifier
                                     else Modifier.shadow(
                                         elevation = 16.dp,
                                         shape = RoundedCornerShape(24.dp),
@@ -1866,8 +1846,11 @@ fun RivoDropdownMenu(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .then(
-                                            if (isOxygenOsMenu) Modifier.oxygenGlass(shape = dropdownShape, elevated = true)
-                                            else Modifier
+                                            if (useFallbackGlassMenu) Modifier.oxygenGlass(
+                                                shape = dropdownShape,
+                                                elevated = true,
+                                                useGlass = true
+                                            ) else Modifier
                                         ),
                                     shape = dropdownShape,
                                     color = solidMenuColor,

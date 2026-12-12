@@ -805,7 +805,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         }
                     }
 
-                    val isOxygenSettings = LocalAppLook.current == AppLook.OXYGEN_OS
+                    val isOxygenSettings = LocalAppLook.current == AppLook.OXYGEN_OS && LocalEyeOsLiquidGlass.current
                     val isOxygenDark = oxygenOsIsDark()
                     val searchContainerBg = if (isOxygenSettings) {
                         Color.Transparent
@@ -1520,12 +1520,11 @@ private sealed class BackupDialogState {
 
 @Composable
 internal fun SectionLabel(text: String) {
-    val isOxygenOs = LocalAppLook.current == AppLook.OXYGEN_OS
     Text(
         com.modiprincekr.thedialer.controller.util.tr(text),
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier.padding(start = 12.dp, bottom = 8.dp),
-        color = if (isOxygenOs) OxygenOsColors.DarkSecondaryText else rivoHeadingColor()
+        color = rivoHeadingColor()
     )
 }
 

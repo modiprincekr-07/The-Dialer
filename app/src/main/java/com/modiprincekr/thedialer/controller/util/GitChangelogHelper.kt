@@ -52,9 +52,11 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **QR Studio Upgrade:** 330+ unique emojis across 10 categories with frosted-glass keyword search, 10 curated presets, non-overlapping staggered hexagonal toroidal lattice with QR card exclusion, and endless 360° directional swipe with inertia")
-            appendLine("- **View Contact PFP Physics:** Magnetic sand-clock / hourglass liquid merge into the front camera punch-hole on both scroll-up and tap, plus latched pull-down full-bleed photo expansion that stays open until scrolled upward")
-            appendLine("- **Previous v16.0 Highlights:** Liquid Metaball Punch-Hole Merge, Interactive Contact QR Customization Studio with 30 gradient swatches & 3 QR styles, and CameraX + ZXing live & gallery QR Scanner")
+            appendLine("- **Unified One-Handed Mode:** Extra-large top-shifted hero headers with thumb-reachable action icons positioned cleanly underneath across every tab and all 4 skins")
+            appendLine("- **Clean Layout & Compact Pill Fix:** Eliminated header/card overlap across Settings & sub-screens and refined Compact Mode's stadium top heading pill")
+            appendLine("- **100% Liquid Glass & Blur Control:** Toggles in Liquid & Blur Effects now cleanly switch between liquid glass/blur and crisp solid theme surfaces across all skins")
+            appendLine("- **Unlocked Skin Customization + Per-Skin Reset:** Full color, icon shape, 360° shape rotation, and font customization in OxygenOS and every skin, plus a one-tap Reset icon beside each skin")
+            appendLine("- **Previous v16.1 Highlights:** 330+ searchable QR Studio emojis with endless 360° swipe and Magnetic Sand-Clock PFP Punch-Hole Merge + latched pull-down expansion")
             appendLine("- **Previous v15.9 Highlights:** Unified One-Handed Hero Headers across all skins, OxygenOS & cross-skin color fixes, and WhatsApp VoIP recording trigger fix")
         }.trim()
     }

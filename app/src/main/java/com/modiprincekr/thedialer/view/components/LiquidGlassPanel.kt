@@ -121,6 +121,7 @@ val LocalDialpadBackdrop = compositionLocalOf<Backdrop?> { null }
 data class ElementLiquidBlurState(
     val useLiquidGlass: Boolean,
     val useBlur: Boolean,
+    val isFeatureToggledOn: Boolean = useLiquidGlass || useBlur,
     val lgConfig: LiquidGlassElementConfig,
     val blurConfig: BlurElementConfig,
     val backdrop: Backdrop?
@@ -163,12 +164,15 @@ fun rememberElementLiquidBlurState(
     val blurConfig = remember(settingsVer, blurKey) { prefs.getBlurConfig(blurKey) }
 
     val canRenderShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop != null
-    val useLg = canRenderShader && lgMaster && lgElem
-    val useBlur = canRenderShader && !useLg && blurMaster && blurElem
+    val lgActive = lgMaster && lgElem
+    val blurActive = blurMaster && blurElem
+    val useLg = canRenderShader && lgActive
+    val useBlur = canRenderShader && !useLg && blurActive
 
     return ElementLiquidBlurState(
         useLiquidGlass = useLg,
         useBlur = useBlur,
+        isFeatureToggledOn = lgActive || blurActive,
         lgConfig = lgConfig,
         blurConfig = blurConfig,
         backdrop = backdrop

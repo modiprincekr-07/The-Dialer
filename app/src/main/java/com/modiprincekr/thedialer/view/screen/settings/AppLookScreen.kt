@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,30 +100,30 @@ fun AppLookScreen(
     val settingsVer by prefs.settingsChanged.collectAsState()
 
     val selectedLook = remember(settingsVer) { AppLook.fromId(prefs.getAppLook()) }
-    var showResetSkinDialog by remember { mutableStateOf(false) }
+    var pendingResetLook by remember { mutableStateOf<AppLook?>(null) }
 
-    if (showResetSkinDialog) {
+    pendingResetLook?.let { resetLook ->
         AlertDialog(
-            onDismissRequest = { showResetSkinDialog = false },
+            onDismissRequest = { pendingResetLook = null },
             icon = {
                 Icon(
-                    imageVector = Icons.Outlined.RestartAlt,
+                    imageVector = Icons.Rounded.RestartAlt,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error
                 )
             },
-            title = { Text("Reset ${selectedLook.title} preset?") },
+            title = { Text("Reset ${resetLook.title} to factory defaults?") },
             text = {
                 Text(
-                    "Restore ${selectedLook.title}'s colors, layout, tabs, and visual options back to factory defaults. Your other skins' saved customizations will not be affected."
+                    "Restore ${resetLook.title}'s colors, layout, tabs, and visual options back to factory defaults. Your other skins' saved customizations will not be affected."
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        prefs.resetSkinProfileToDefaults(selectedLook)
-                        showResetSkinDialog = false
+                        prefs.resetSkinProfileToDefaults(resetLook)
+                        pendingResetLook = null
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -130,7 +131,7 @@ fun AppLookScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetSkinDialog = false }) {
+                TextButton(onClick = { pendingResetLook = null }) {
                     Text("Cancel")
                 }
             }
@@ -193,6 +194,10 @@ fun AppLookScreen(
                             AppLookOptionCard(
                                 look = look,
                                 isSelected = isSelected,
+                                onResetClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    pendingResetLook = look
+                                },
                                 onClick = {
                                     if (!isSelected) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -210,7 +215,7 @@ fun AppLookScreen(
                 Surface(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        showResetSkinDialog = true
+                        pendingResetLook = selectedLook
                     },
                     shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -289,7 +294,7 @@ private fun AppLookLivePreviewCard(
         }
     }
 
-    val themeAccent = if (isOxygenOsLook) OxygenOsColors.EmeraldGreen else MaterialTheme.colorScheme.primary
+    val themeAccent = MaterialTheme.colorScheme.primary
     val cardBorderColor = when {
         isOxygenOsLook -> OxygenOsColors.dividerColor(isDark)
         isEyeOsLook -> EyeOsColors.dividerColor(isDark)
@@ -532,7 +537,6 @@ private fun AppLookLivePreviewCard(
                             else -> RoundedCornerShape(16.dp)
                         },
                         color = when {
-                            isOxygenOsLook -> OxygenOsColors.EmeraldGreen
                             isEyeOsLook -> EyeOsColors.CallGreen
                             else -> themeAccent
                         },
@@ -542,7 +546,7 @@ private fun AppLookLivePreviewCard(
                             Icon(
                                 imageVector = Icons.Default.Call,
                                 contentDescription = null,
-                                tint = if (isEyeOsLook || isOxygenOsLook) Color.White else MaterialTheme.colorScheme.onPrimary,
+                                tint = if (isEyeOsLook) Color.White else MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -713,6 +717,7 @@ private fun AppLookLivePreviewCard(
 private fun AppLookOptionCard(
     look: AppLook,
     isSelected: Boolean,
+    onResetClick: () -> Unit,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -761,7 +766,7 @@ private fun AppLookOptionCard(
                     AppLook.OXYGEN_OS -> Icons.Outlined.Layers
                     else -> Icons.Outlined.Palette
                 },
-                tint = if (look == AppLook.OXYGEN_OS) OxygenOsColors.EmeraldGreen else MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.primary,
                 size = 46.dp,
                 iconSize = 23.dp
             )
@@ -796,6 +801,21 @@ private fun AppLookOptionCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            Surface(
+                onClick = onResetClick,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = "Reset ${look.title} to defaults",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             Surface(
                 shape = CircleShape,

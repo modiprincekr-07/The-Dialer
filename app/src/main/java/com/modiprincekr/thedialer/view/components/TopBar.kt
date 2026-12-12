@@ -88,10 +88,13 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import com.modiprincekr.thedialer.view.theme.SettingsClickTracker
+import kotlin.math.roundToInt
 
 /** The pill-shaped, non-editable "Search in The Dialer" bar — tapping it opens the single
  *  unified [SearchScreenDestination] (contacts, non-contacts, contact notes, recording notes).
@@ -356,38 +359,61 @@ fun ExpressiveCollapsibleHeader(
     titleContent: (@Composable () -> Unit)? = null
 ) {
     val isCompact = appBarMode == AppBarMode.COMPACT
-    val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isLiquidGlassActive = LocalEyeOsLiquidGlass.current
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val isEyeOsDark = eyeOsIsDark()
+    val density = LocalDensity.current
 
-    // Direct 1:1 tracking avoids spring lag during NestedScrollConnection drags while smoothly snapping when toggling Compact
-    val compactToggleFraction by animateFloatAsState(
-        targetValue = if (isCompact) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
-        label = "expressiveCompactToggle"
-    )
-    val effectiveCollapse = if (isCompact) {
-        1f
-    } else {
-        maxOf(collapseFraction.coerceIn(0f, 1f), compactToggleFraction * 0f)
-    }
-
-    val expandedHeight = if (isCompact) 60.dp else 240.dp
-    val collapsedHeight = 60.dp
+    val effectiveCollapse = if (isCompact) 1f else collapseFraction.coerceIn(0f, 1f)
+    val expandedHeight = if (isCompact) 56.dp else 168.dp
+    val collapsedHeight = 56.dp
     val headerHeight = lerp(expandedHeight, collapsedHeight, effectiveCollapse)
-    // Non-overlapping fade windows so large 44.sp hero title and pinned 20.sp title never bleed over each other
-    val expandedAlpha = (1f - effectiveCollapse * 2.2f).coerceIn(0f, 1f)
-    val collapsedAlpha = if (isCompact) 1f else ((effectiveCollapse - 0.52f) / 0.38f).coerceIn(0f, 1f)
-    val containerColor = MaterialTheme.colorScheme.surface.copy(
-        alpha = if (isCompact) 0.97f else (effectiveCollapse * 1.45f).coerceIn(0f, 0.97f)
-    )
+
+    val titleSizeSp = (50f + (21f - 50f) * effectiveCollapse).sp
+    val titleLineHeightSp = (56f + (26f - 56f) * effectiveCollapse).sp
+    val titleLetterSpacingSp = (-1.0f + (-0.3f - (-1.0f)) * effectiveCollapse).sp
+
+    var containerWidthPx by remember { mutableFloatStateOf(0f) }
+    var actionsWidthPx by remember { mutableFloatStateOf(0f) }
+    var actionsHeightPx by remember { mutableFloatStateOf(with(density) { 40.dp.toPx() }) }
+    var titleHeightPx by remember { mutableFloatStateOf(with(density) { 56.dp.toPx() }) }
+
+    val backSizePx = with(density) { 40.dp.toPx() }
+    val backGapPx = with(density) { 12.dp.toPx() }
+    val collapsedBarHeightPx = with(density) { collapsedHeight.toPx() }
+    val expandedTitleTopPx = with(density) { 46.dp.toPx() }
+    val expandedActionRowTopPx = with(density) { 114.dp.toPx() }
+    val actionsReserveGapPx = with(density) { 8.dp.toPx() }
+
+    val collapsedTitleX = if (onBackClick != null) backSizePx + backGapPx else 0f
+    val titleX = collapsedTitleX * effectiveCollapse
+    val collapsedTitleY = ((collapsedBarHeightPx - titleHeightPx) * 0.5f).coerceAtLeast(0f)
+    val titleY = expandedTitleTopPx + (collapsedTitleY - expandedTitleTopPx) * effectiveCollapse
+
+    val collapsedBackY = ((collapsedBarHeightPx - backSizePx) * 0.5f).coerceAtLeast(0f)
+    val backY = expandedActionRowTopPx + (collapsedBackY - expandedActionRowTopPx) * effectiveCollapse
+
+    val collapsedActionsY = ((collapsedBarHeightPx - actionsHeightPx) * 0.5f).coerceAtLeast(0f)
+    val actionsY = expandedActionRowTopPx + (collapsedActionsY - expandedActionRowTopPx) * effectiveCollapse
+
+    val maxCollapsedTitleWidthPx = (containerWidthPx - collapsedTitleX -
+        (if (actions != null) actionsWidthPx + actionsReserveGapPx else 0f)).coerceAtLeast(1f)
+    val currentTitleMaxWidthPx = if (containerWidthPx > 0f) {
+        containerWidthPx + (maxCollapsedTitleWidthPx - containerWidthPx) * effectiveCollapse
+    } else {
+        Float.MAX_VALUE
+    }
+    val currentTitleMaxWidthDp = with(density) {
+        if (currentTitleMaxWidthPx == Float.MAX_VALUE) Dp.Unspecified else currentTitleMaxWidthPx.toDp()
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars),
-        color = containerColor,
+        color = MaterialTheme.colorScheme.background,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
@@ -397,142 +423,91 @@ fun ExpressiveCollapsibleHeader(
                 .height(headerHeight)
                 .clipToBounds()
                 .padding(horizontal = 16.dp)
+                .onSizeChanged { containerWidthPx = it.width.toFloat() }
         ) {
-            // Compact top bar row (always pinned at top 60.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(collapsedHeight)
-                    .align(Alignment.TopStart),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onBackClick != null) {
-                    if (isOxygenOsLook) {
-                        Surface(
-                            onClick = onBackClick,
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            contentColor = OxygenOsColors.primaryTextColor(isDark),
-                            modifier = Modifier
-                                .size(40.dp)
-                                .oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        ExpressiveTonalIconButton(
-                            onClick = onBackClick,
-                            containerColor = if (isEyeOsGlass) {
-                                if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                }
-
+            if (onBackClick != null) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer {
-                            alpha = collapsedAlpha
-                            translationY = (1f - collapsedAlpha) * 14f
-                        },
-                    contentAlignment = Alignment.CenterStart
+                        .offset { IntOffset(0, backY.roundToInt()) }
                 ) {
-                    if (titleContent != null && title.isBlank()) {
-                        ProvideTextStyle(
-                            MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.3).sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        ) {
-                            titleContent()
+                    ExpressiveTonalIconButton(
+                        onClick = onBackClick,
+                        containerColor = if (isEyeOsGlass) {
+                            if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = if (isLiquidGlassActive) {
+                            Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
+                        } else {
+                            Modifier
                         }
-                    } else {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.3).sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
+            }
 
-                if (actions != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        content = actions
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(titleX.roundToInt(), titleY.roundToInt()) }
+                    .then(
+                        if (currentTitleMaxWidthDp != Dp.Unspecified) {
+                            Modifier.widthIn(max = currentTitleMaxWidthDp)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .onSizeChanged { titleHeightPx = it.height.toFloat() },
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (titleContent != null && title.isBlank()) {
+                    ProvideTextStyle(
+                        MaterialTheme.typography.displaySmall.copy(
+                            fontSize = titleSizeSp,
+                            lineHeight = titleLineHeightSp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = titleLetterSpacingSp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        titleContent()
+                    }
+                } else {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontSize = titleSizeSp,
+                            lineHeight = titleLineHeightSp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = titleLetterSpacingSp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Expanded One-Handed hero title anchored in lower reachability zone
-            if (!isCompact && expandedAlpha > 0.01f) {
-                Box(
+            if (actions != null) {
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomStart)
-                        .padding(start = 4.dp, end = 4.dp, bottom = 18.dp)
-                        .graphicsLayer {
-                            alpha = expandedAlpha
-                            val scale = 1f - (effectiveCollapse * 0.18f)
-                            scaleX = scale
-                            scaleY = scale
-                            translationY = -effectiveCollapse * 28f
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                        }
-                ) {
-                    if (titleContent != null && title.isBlank()) {
-                        ProvideTextStyle(
-                            MaterialTheme.typography.displaySmall.copy(
-                                fontSize = 44.sp,
-                                lineHeight = 48.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.8).sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        ) {
-                            titleContent()
-                        }
-                    } else {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontSize = 44.sp,
-                                lineHeight = 48.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.8).sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                        .align(Alignment.TopEnd)
+                        .offset { IntOffset(0, actionsY.roundToInt()) }
+                        .onSizeChanged {
+                            actionsWidthPx = it.width.toFloat()
+                            actionsHeightPx = it.height.toFloat()
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    content = actions
+                )
             }
         }
     }
@@ -604,6 +579,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
     if (sectionTitle != null && (isMaterialExpressiveLook || isOneHandedMode)) {
         val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
         val isEyeOsDark = eyeOsIsDark()
+        val isGlass = LocalEyeOsLiquidGlass.current
         ExpressiveCollapsibleHeader(
             title = sectionTitle,
             modifier = Modifier
@@ -621,40 +597,27 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                     SettingsClickTracker.isSearchOpening = true
                     navigator.navigate(SearchScreenDestination(prioritizeRecents = isRecentsTab))
                 }
-                if (isOxygenOsLook) {
-                    Surface(
-                        onClick = onSearchClick,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        contentColor = OxygenOsColors.primaryTextColor(isDark),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = tr("Search"),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                ExpressiveTonalIconButton(
+                    onClick = onSearchClick,
+                    containerColor = if (isGlass) {
+                        Color.Transparent
+                    } else if (isEyeOsGlass) {
+                        if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = if (isGlass) {
+                        Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
+                    } else {
+                        Modifier
                     }
-                } else {
-                    ExpressiveTonalIconButton(
-                        onClick = onSearchClick,
-                        containerColor = if (isEyeOsGlass) {
-                            if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = tr("Search"),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = tr("Search"),
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
                 if (isContactsTab) {
                     val onAddContactClick: () -> Unit = {
@@ -670,36 +633,20 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                             context.startActivity(intent)
                         }
                     }
-                    if (isOxygenOsLook) {
-                        Surface(
-                            onClick = onAddContactClick,
-                            shape = CircleShape,
-                            color = OxygenOsColors.EmeraldGreen,
-                            contentColor = Color.White,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Add Contact",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        ExpressiveTonalIconButton(
-                            onClick = onAddContactClick,
-                            containerColor = if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark).copy(alpha = 0.16f)
-                            else MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark)
-                            else MaterialTheme.colorScheme.onPrimaryContainer
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "Add Contact",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    ExpressiveTonalIconButton(
+                        onClick = onAddContactClick,
+                        containerColor = if (isOxygenOsLook) MaterialTheme.colorScheme.primary
+                        else if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark).copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = if (isOxygenOsLook) MaterialTheme.colorScheme.onPrimary
+                        else if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark)
+                        else MaterialTheme.colorScheme.onPrimaryContainer
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Contact",
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
                 SettingsIconButton(
@@ -768,8 +715,8 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                                 Surface(
                                     onClick = onAddContactOxygen,
                                     shape = CircleShape,
-                                    color = OxygenOsColors.EmeraldGreen,
-                                    contentColor = Color.White,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(38.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -980,11 +927,10 @@ fun SettingsIconButton(
     val shouldAnimateSettings = iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
     val rotationAngleProvider = LocalPfpRotationAngle.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val isOxygenOsBtn = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
     val useEyeOsBtn = isEyeOsGlass && !(isSaturatedActive && isBackgroundTarget)
-    val useGlassSettingsBtn = useEyeOsBtn && isEyeOsLiquidGlass
+    val useGlassSettingsBtn = LocalEyeOsLiquidGlass.current
     val resolvedEyeOsBtnBg = if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
 
     var iconCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -1035,14 +981,13 @@ fun SettingsIconButton(
             }
             .then(
                 when {
-                    isOxygenOsBtn -> Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true)
-                    useGlassSettingsBtn -> Modifier.eyeOsGlassSurface(shape = settingsShape)
+                    useGlassSettingsBtn && isEyeOsLiquidGlass -> Modifier.eyeOsGlassSurface(shape = settingsShape)
+                    useGlassSettingsBtn -> Modifier.oxygenGlass(shape = settingsShape, isDark = isDark, elevated = true, useGlass = true)
                     else -> Modifier
                 }
             ),
-        shape = if (isOxygenOsBtn) CircleShape else settingsShape,
+        shape = settingsShape,
         color = when {
-            isOxygenOsBtn -> Color.Transparent
             useGlassSettingsBtn -> Color.Transparent
             useEyeOsBtn -> resolvedEyeOsBtnBg
             else -> settingsBgColor
@@ -1056,7 +1001,7 @@ fun SettingsIconButton(
                 imageVector = Icons.Default.Tune,
                 contentDescription = "Settings",
                 tint = when {
-                    isOxygenOsBtn -> OxygenOsColors.primaryTextColor(isDark)
+                    useGlassSettingsBtn -> MaterialTheme.colorScheme.onSurface
                     useEyeOsBtn -> MaterialTheme.colorScheme.onSurface
                     else -> settingsFgColor
                 },
@@ -1184,7 +1129,7 @@ fun SettingsBackIconButton(
     val rotationAngleProvider = LocalPfpRotationAngle.current
 
     val context = LocalContext.current
-    val isOxygenBack = LocalAppLook.current == AppLook.OXYGEN_OS
+    val useGlassBack = LocalEyeOsLiquidGlass.current
     FilledIconButton(
         onClick = {
             if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
@@ -1196,16 +1141,16 @@ fun SettingsBackIconButton(
             }
             onClick()
         },
-        shape = if (isOxygenBack) CircleShape else backButtonShape,
+        shape = backButtonShape,
         modifier = modifier
             .size(44.dp * iconBgShapeScale)
-            .then(if (isOxygenBack) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true) else Modifier)
-            .then(if (shouldAnimateBack && !isOxygenBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier),
+            .then(if (shouldAnimateBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier)
+            .then(if (useGlassBack) Modifier.oxygenGlass(shape = backButtonShape, isDark = isDark, elevated = true, useGlass = true) else Modifier),
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = if (isOxygenBack) Color.Transparent else containerBg,
-            contentColor = if (isOxygenBack) OxygenOsColors.primaryTextColor(isDark) else contentFg,
-            disabledContainerColor = if (isOxygenBack) Color.Transparent else containerBg,
-            disabledContentColor = if (isOxygenBack) OxygenOsColors.primaryTextColor(isDark) else contentFg
+            containerColor = if (useGlassBack) Color.Transparent else containerBg,
+            contentColor = if (useGlassBack) MaterialTheme.colorScheme.onSurface else contentFg,
+            disabledContainerColor = if (useGlassBack) Color.Transparent else containerBg,
+            disabledContentColor = if (useGlassBack) MaterialTheme.colorScheme.onSurface else contentFg
         )
     ) {
         Icon(
@@ -1258,12 +1203,9 @@ fun RivoSettingsScaffold(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val layoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
     val parentCollapseFraction = LocalExpressiveCollapseFraction.current
-    val useCollapsibleHero = !settingsAtBottom && (
-        LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE ||
-            LocalAppBarMode.current == AppBarMode.ONE_HANDED
-        )
+    val useCollapsibleHero = !settingsAtBottom && LocalAppBarMode.current == AppBarMode.ONE_HANDED
     val (scaffoldCollapseFraction, heroNestedScrollConn) = rememberOneHandedCollapseState(
-        collapseRangeDp = 180.dp,
+        collapseRangeDp = 160.dp,
         enabled = useCollapsibleHero
     )
     val effectiveCollapseFraction = if (useCollapsibleHero) {
@@ -1271,57 +1213,91 @@ fun RivoSettingsScaffold(
     } else {
         parentCollapseFraction
     }
+    val useInlineLayoutFlow = !settingsAtBottom && (useCollapsibleHero || !needTopBarBackdrop)
 
     CompositionLocalProvider(
         LocalSettingsTopBarBackdrop provides if (needTopBarBackdrop) topBarBackdrop else null,
         LocalSettingsPillAtBottom provides settingsAtBottom,
         LocalExpressiveCollapseFraction provides effectiveCollapseFraction
     ) {
-        Scaffold(
-            modifier = modifier,
-            topBar = if (settingsAtBottom) { {} } else topBar,
-            bottomBar = if (settingsAtBottom) {
-                {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        bottomBar()
-                        topBar()
+        if (useInlineLayoutFlow) {
+            Scaffold(
+                modifier = modifier,
+                bottomBar = bottomBar,
+                snackbarHost = snackbarHost,
+                floatingActionButton = floatingActionButton,
+                floatingActionButtonPosition = floatingActionButtonPosition,
+                containerColor = containerColor,
+                contentColor = contentColor,
+                contentWindowInsets = contentWindowInsets
+            ) { padding ->
+                Column(modifier = Modifier.fillMaxSize()) {
+                    topBar()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .nestedScroll(heroNestedScrollConn)
+                    ) {
+                        val inlinePadding = PaddingValues(
+                            start = padding.calculateStartPadding(layoutDir),
+                            top = 0.dp,
+                            end = padding.calculateEndPadding(layoutDir),
+                            bottom = padding.calculateBottomPadding()
+                        )
+                        content(inlinePadding)
                     }
                 }
-            } else {
-                bottomBar
-            },
-            snackbarHost = snackbarHost,
-            floatingActionButton = floatingActionButton,
-            floatingActionButtonPosition = floatingActionButtonPosition,
-            containerColor = containerColor,
-            contentColor = contentColor,
-            contentWindowInsets = contentWindowInsets
-        ) { padding ->
-            val effectivePadding = if (settingsAtBottom) {
-                PaddingValues(
-                    start = padding.calculateStartPadding(layoutDir),
-                    top = statusTop,
-                    end = padding.calculateEndPadding(layoutDir),
-                    bottom = padding.calculateBottomPadding()
-                )
-            } else {
-                padding
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(heroNestedScrollConn)
-                    .then(
-                        if (needTopBarBackdrop) {
-                            Modifier
-                                .layerBackdrop(topBarBackdrop)
-                                .background(containerColor)
-                        } else {
-                            Modifier
+        } else {
+            Scaffold(
+                modifier = modifier,
+                topBar = if (settingsAtBottom) { {} } else topBar,
+                bottomBar = if (settingsAtBottom) {
+                    {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            bottomBar()
+                            topBar()
                         }
+                    }
+                } else {
+                    bottomBar
+                },
+                snackbarHost = snackbarHost,
+                floatingActionButton = floatingActionButton,
+                floatingActionButtonPosition = floatingActionButtonPosition,
+                containerColor = containerColor,
+                contentColor = contentColor,
+                contentWindowInsets = contentWindowInsets
+            ) { padding ->
+                val effectivePadding = if (settingsAtBottom) {
+                    PaddingValues(
+                        start = padding.calculateStartPadding(layoutDir),
+                        top = statusTop,
+                        end = padding.calculateEndPadding(layoutDir),
+                        bottom = padding.calculateBottomPadding()
                     )
-            ) {
-                content(effectivePadding)
+                } else {
+                    padding
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
+                        .nestedScroll(heroNestedScrollConn)
+                        .then(
+                            if (needTopBarBackdrop) {
+                                Modifier
+                                    .layerBackdrop(topBarBackdrop)
+                                    .background(containerColor)
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    content(effectivePadding)
+                }
             }
         }
     }
@@ -1340,10 +1316,8 @@ fun SettingsPillTopAppBar(
     actions: @Composable (RowScope.() -> Unit)? = null,
     endActions: @Composable (RowScope.() -> Unit)? = null
 ) {
-    val useHeroHeader = !LocalSettingsPillAtBottom.current && (
-        LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE ||
-            LocalAppBarMode.current == AppBarMode.ONE_HANDED
-        )
+    val useHeroHeader = !LocalSettingsPillAtBottom.current &&
+        LocalAppBarMode.current == AppBarMode.ONE_HANDED
     if (useHeroHeader) {
         ExpressiveCollapsibleHeader(
             title = "",
@@ -1386,18 +1360,14 @@ fun SettingsPillTopAppBar(
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val appRoundness = LocalCardCornerRadius.current.value.coerceAtLeast(0f)
-    val pillCornerRadius = (appRoundness * (36f / 28f)).dp
-    val pillShape = RoundedCornerShape(pillCornerRadius)
+    val pillShape = CircleShape
 
     val pillEffectModifier: Modifier = Modifier.applyElementLiquidBlur(
         state = topBarBlurState,
         shape = pillShape,
         shadow = null
     )
-    val isOxygenTopBar = LocalAppLook.current == AppLook.OXYGEN_OS
     val effectivePillColor = when {
-        isOxygenTopBar -> Color.Transparent
         useLgPill -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f)
         useBlurPill -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f)
         else -> solidPillBackground
@@ -1408,11 +1378,8 @@ fun SettingsPillTopAppBar(
             modifier = pillModifier
                 .wrapContentSize()
                 .wpTurnstileHeader()
-                .then(
-                    if (isOxygenTopBar) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true)
-                    else pillEffectModifier
-                ),
-            shape = if (isOxygenTopBar) CircleShape else pillShape,
+                .then(pillEffectModifier),
+            shape = pillShape,
             color = effectivePillColor,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
@@ -1421,8 +1388,8 @@ fun SettingsPillTopAppBar(
             Row(
                 modifier = Modifier
                     .wrapContentWidth()
-                    .heightIn(min = 58.dp)
-                    .padding(start = 7.dp, end = if (actions != null) 8.dp else 22.dp, top = 6.dp, bottom = 6.dp),
+                    .heightIn(min = 52.dp)
+                    .padding(start = 7.dp, end = if (actions != null) 8.dp else 20.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (onBackClick != null) {
@@ -1466,26 +1433,25 @@ fun SettingsPillTopAppBar(
                             onBackClick()
                         },
                         enabled = true,
-                        shape = if (isOxygenTopBar) CircleShape else backButtonShape,
+                        shape = backButtonShape,
                         modifier = Modifier
-                            .size((44.dp * iconBgShapeScale).coerceIn(36.dp, 50.dp))
+                            .size((42.dp * iconBgShapeScale).coerceIn(36.dp, 48.dp))
                             .then(
-                                if (isOxygenTopBar) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true)
-                                else if (shouldAnimateBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() }
+                                if (shouldAnimateBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() }
                                 else Modifier
                             ),
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = if (isOxygenTopBar) Color.Transparent else backBtnBg,
-                            contentColor = if (isOxygenTopBar) OxygenOsColors.primaryTextColor(isDark) else backBtnFg,
-                            disabledContainerColor = if (isOxygenTopBar) Color.Transparent else backBtnBg,
-                            disabledContentColor = if (isOxygenTopBar) OxygenOsColors.primaryTextColor(isDark) else backBtnFg
+                            containerColor = backBtnBg,
+                            contentColor = backBtnFg,
+                            disabledContainerColor = backBtnBg,
+                            disabledContentColor = backBtnFg
                         )
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
                             modifier = Modifier
-                                .size((22.dp * iconSizeScale).coerceIn(16.dp, 26.dp))
+                                .size((21.dp * iconSizeScale).coerceIn(16.dp, 26.dp))
                                 .then(if (shouldAnimateBack) Modifier.graphicsLayer {
                                     rotationZ = -rotationAngleProvider()
                                     scaleX = 1.18f
@@ -1504,7 +1470,7 @@ fun SettingsPillTopAppBar(
                     ProvideTextStyle(
                         MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 20.sp,
+                            fontSize = 19.sp,
                             color = rivoHeadingColor()
                         )
                     ) {
@@ -1539,8 +1505,8 @@ fun SettingsPillTopAppBar(
                 Row(
                     modifier = Modifier
                         .wrapContentWidth()
-                        .heightIn(min = 58.dp)
-                        .padding(horizontal = 7.dp, vertical = 6.dp),
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     endActions()
@@ -1559,8 +1525,15 @@ fun SettingsPillTopAppBar(
         } else {
             modifier
                 .fillMaxWidth()
+                .then(
+                    if (!topBarBlurState.isFeatureToggledOn) {
+                        Modifier.background(MaterialTheme.colorScheme.background)
+                    } else {
+                        Modifier
+                    }
+                )
                 .statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         },
         contentAlignment = if (isAtBottom) Alignment.Center else Alignment.CenterStart
     ) {
@@ -1591,10 +1564,8 @@ fun SettingsPillTopAppBar(
     actions: @Composable (RowScope.() -> Unit)? = null,
     endActions: @Composable (RowScope.() -> Unit)? = null
 ) {
-    val useHeroHeader = !LocalSettingsPillAtBottom.current && (
-        LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE ||
-            LocalAppBarMode.current == AppBarMode.ONE_HANDED
-        )
+    val useHeroHeader = !LocalSettingsPillAtBottom.current &&
+        LocalAppBarMode.current == AppBarMode.ONE_HANDED
     if (useHeroHeader) {
         ExpressiveCollapsibleHeader(
             title = title,

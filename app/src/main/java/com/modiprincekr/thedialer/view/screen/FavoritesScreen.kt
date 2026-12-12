@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
@@ -329,7 +330,7 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
         CompositionLocalProvider(
             com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides avatarConfig
         ) {
-        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+        Box(modifier = Modifier.padding(innerPadding).fillMaxSize().clipToBounds()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (favorites.isEmpty()) {
                 if (isLandscape) {

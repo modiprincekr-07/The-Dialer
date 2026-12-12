@@ -287,9 +287,25 @@ class MainActivity : FragmentActivity() {
                 val isExpressivePfp = remember(activePfpShape) {
                     activePfpShape != "circle" && activePfpShape != "square" && PfpShapeRegistry.isExpressive(activePfpShape)
                 }
-                val shouldAnimatePfp = animatePfpShape && isExpressivePfp
+                val activeIconShape = remember(settingsVer) { prefs.getIconShape() }
+                val animateIconShape = remember(settingsVer) { prefs.getIconShapeAnimate() }
+                val isExpressiveIcon = remember(activeIconShape) {
+                    com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
+                        .parseShapeKeys(activeIconShape)
+                        .any { com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry.isExpressive(it) }
+                }
+                val dialpadCustomShape = remember(settingsVer) { prefs.getDialpadCustomShape() }
+                val dialpadCustomAnimate = remember(settingsVer) { prefs.getDialpadCustomShapeAnimate() }
+                val isExpressiveDialpad = remember(dialpadCustomShape) {
+                    com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
+                        .parseShapeKeys(dialpadCustomShape)
+                        .any { com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry.isExpressive(it) }
+                }
+                val shouldAnimateGlobal = (animatePfpShape && isExpressivePfp) ||
+                    (animateIconShape && isExpressiveIcon) ||
+                    (dialpadCustomAnimate && isExpressiveDialpad)
 
-                val rot = if (shouldAnimatePfp) {
+                val rot = if (shouldAnimateGlobal) {
                     val transition = rememberInfiniteTransition(label = "globalPfpRotation")
                     transition.animateFloat(
                         initialValue = 0f,

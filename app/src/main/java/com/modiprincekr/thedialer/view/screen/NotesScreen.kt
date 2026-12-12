@@ -25,6 +25,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -300,7 +301,7 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+        Box(modifier = Modifier.padding(innerPadding).fillMaxSize().clipToBounds()) {
             Column(modifier = Modifier.fillMaxSize()) {
             if (notes.isEmpty()) {
                 if (isLandscape && !isSearchResultView) {

@@ -42,6 +42,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.graphics.toArgb
@@ -141,6 +145,13 @@ fun HomeScreen(
         mutableStateOf(rivoPrefs.getString("app_bar_mode", "one_handed") ?: "one_handed")
     }
 
+    var isLiquidGlassOn by remember {
+        mutableStateOf(
+            rivoPrefs.getBoolean("liquid_glass_ui", false) ||
+                rivoPrefs.getBoolean("blur_effects_ui", false)
+        )
+    }
+
     DisposableEffect(rivoPrefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             when (key) {
@@ -148,6 +159,7 @@ fun HomeScreen(
                 "contact_info_pfp_shape_animate" -> animatePfpShape = sp.getBoolean("contact_info_pfp_shape_animate", true)
                 "app_look" -> appLookId = sp.getString("app_look", "the_dialer") ?: "the_dialer"
                 "app_bar_mode" -> appBarModeId = sp.getString("app_bar_mode", "one_handed") ?: "one_handed"
+                "liquid_glass_ui", "blur_effects_ui" -> isLiquidGlassOn = sp.getBoolean("liquid_glass_ui", false) || sp.getBoolean("blur_effects_ui", false)
             }
         }
         rivoPrefs.registerOnSharedPreferenceChangeListener(listener)
@@ -157,6 +169,7 @@ fun HomeScreen(
     }
 
     val isOxygenOs = appLookId == "oxygen_os"
+    val useGlassButtons = isLiquidGlassOn
     val isEffectiveExpressive = isMaterialExpressive || appLookId == "material_expressive"
     val effectiveOneHanded = isOneHanded && appBarModeId == "one_handed"
     val useHeroHeader = isEffectiveExpressive || effectiveOneHanded
@@ -188,7 +201,7 @@ fun HomeScreen(
 
     val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val localDensity = LocalDensity.current
-    val collapseRangePx = remember(localDensity) { with(localDensity) { 180.dp.toPx() }.coerceAtLeast(1f) }
+    val collapseRangePx = remember(localDensity) { with(localDensity) { 160.dp.toPx() }.coerceAtLeast(1f) }
     var collapseOffsetPx by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(effectiveOneHanded) {
         if (!effectiveOneHanded) collapseOffsetPx = 0f
@@ -230,108 +243,148 @@ fun HomeScreen(
         topBar = {
             if (useHeroHeader) {
                 val effectiveCollapse = if (!effectiveOneHanded) 1f else rawCollapseFraction
-                val expandedHeight = if (!effectiveOneHanded) 60.dp else 240.dp
-                val collapsedHeight = 60.dp
+                val expandedHeight = if (!effectiveOneHanded) 56.dp else 168.dp
+                val collapsedHeight = 56.dp
                 val headerHeight = lerp(expandedHeight, collapsedHeight, effectiveCollapse)
-                val expandedAlpha = (1f - effectiveCollapse * 2.2f).coerceIn(0f, 1f)
-                val collapsedAlpha = if (!effectiveOneHanded) 1f else ((effectiveCollapse - 0.52f) / 0.38f).coerceIn(0f, 1f)
+                val titleSizeSp = (50f + (21f - 50f) * effectiveCollapse).sp
+                val titleLineHeightSp = (56f + (26f - 56f) * effectiveCollapse).sp
+                val titleLetterSpacingSp = (-1.0f + (-0.3f - (-1.0f)) * effectiveCollapse).sp
+
+                var containerWidthPx by remember { mutableFloatStateOf(0f) }
+                var actionsWidthPx by remember { mutableFloatStateOf(0f) }
+                var actionsHeightPx by remember { mutableFloatStateOf(with(localDensity) { 40.dp.toPx() }) }
+                var titleHeightPx by remember { mutableFloatStateOf(with(localDensity) { 56.dp.toPx() }) }
+
+                val hasBack = onBackClick != null && !isSelectionMode
+                val backSizePx = with(localDensity) { 40.dp.toPx() }
+                val backGapPx = with(localDensity) { 12.dp.toPx() }
+                val collapsedBarHeightPx = with(localDensity) { collapsedHeight.toPx() }
+                val expandedTitleTopPx = with(localDensity) { 46.dp.toPx() }
+                val expandedActionRowTopPx = with(localDensity) { 114.dp.toPx() }
+                val actionsReserveGapPx = with(localDensity) { 8.dp.toPx() }
+
+                val collapsedTitleX = if (hasBack) backSizePx + backGapPx else 0f
+                val titleX = collapsedTitleX * effectiveCollapse
+                val collapsedTitleY = ((collapsedBarHeightPx - titleHeightPx) * 0.5f).coerceAtLeast(0f)
+                val titleY = expandedTitleTopPx + (collapsedTitleY - expandedTitleTopPx) * effectiveCollapse
+                val collapsedBackY = ((collapsedBarHeightPx - backSizePx) * 0.5f).coerceAtLeast(0f)
+                val backY = expandedActionRowTopPx + (collapsedBackY - expandedActionRowTopPx) * effectiveCollapse
+                val collapsedActionsY = ((collapsedBarHeightPx - actionsHeightPx) * 0.5f).coerceAtLeast(0f)
+                val actionsY = expandedActionRowTopPx + (collapsedActionsY - expandedActionRowTopPx) * effectiveCollapse
+                val hasActions = !isSelectionMode
+                val maxCollapsedTitleWidthPx = (containerWidthPx - collapsedTitleX -
+                    (if (hasActions) actionsWidthPx + actionsReserveGapPx else 0f)).coerceAtLeast(1f)
+                val currentTitleMaxWidthPx = if (containerWidthPx > 0f) {
+                    containerWidthPx + (maxCollapsedTitleWidthPx - containerWidthPx) * effectiveCollapse
+                } else {
+                    Float.MAX_VALUE
+                }
+                val currentTitleMaxWidthDp = with(localDensity) {
+                    if (currentTitleMaxWidthPx == Float.MAX_VALUE) Dp.Unspecified else currentTitleMaxWidthPx.toDp()
+                }
+
                 Surface(
-                    modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = if (!effectiveOneHanded) 0.97f else (effectiveCollapse * 1.45f).coerceIn(0f, 0.97f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.statusBars),
+                    color = MaterialTheme.colorScheme.background,
                     shadowElevation = 0.dp
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().height(headerHeight).clipToBounds().padding(horizontal = 16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().height(collapsedHeight).align(Alignment.TopStart),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (onBackClick != null && !isSelectionMode) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(headerHeight)
+                            .clipToBounds()
+                            .padding(horizontal = 16.dp)
+                            .onSizeChanged { containerWidthPx = it.width.toFloat() }
+                    ) {
+                        if (hasBack) {
+                            Box(modifier = Modifier.offset { IntOffset(0, backY.roundToInt()) }) {
                                 Surface(
-                                    onClick = onBackClick,
+                                    onClick = onBackClick!!,
                                     shape = CircleShape,
-                                    color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
-                                    border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null,
+                                    color = if (useGlassButtons) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (useGlassButtons) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                    border = if (useGlassButtons) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null,
                                     modifier = Modifier.size(40.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
                                     }
                                 }
-                                Spacer(Modifier.width(12.dp))
-                            }
-                            Text(
-                                text = "Call Recorder",
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .graphicsLayer {
-                                        alpha = collapsedAlpha
-                                        translationY = (1f - collapsedAlpha) * 14f
-                                    }
-                            )
-                            AnimatedVisibility(visible = !isSelectionMode, enter = fadeIn(), exit = fadeOut()) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (!isLandscape && onBackClick == null) {
-                                        if (everDialerSettingsButton != null) {
-                                            everDialerSettingsButton()
-                                        } else {
-                                            Surface(
-                                                onClick = onEverDialerSettingsClick,
-                                                modifier = Modifier.size(40.dp),
-                                                shape = CircleShape,
-                                                color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
-                                                border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(Icons.Default.Tune, contentDescription = "The Dialer Settings", modifier = Modifier.size(20.dp))
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Surface(
-                                        onClick = onSettingsClick,
-                                        modifier = Modifier.size(40.dp),
-                                        shape = CircleShape,
-                                        color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
-                                        border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Outlined.Settings, contentDescription = "Settings", modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                }
                             }
                         }
-                        if (effectiveOneHanded && expandedAlpha > 0.01f) {
+
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(titleX.roundToInt(), titleY.roundToInt()) }
+                                .then(
+                                    if (currentTitleMaxWidthDp != Dp.Unspecified) Modifier.widthIn(max = currentTitleMaxWidthDp)
+                                    else Modifier
+                                )
+                                .onSizeChanged { titleHeightPx = it.height.toFloat() },
+                            contentAlignment = Alignment.CenterStart
+                        ) {
                             Text(
                                 text = "Call Recorder",
                                 style = MaterialTheme.typography.displaySmall.copy(
-                                    fontSize = 42.sp,
-                                    lineHeight = 46.sp,
+                                    fontSize = titleSizeSp,
+                                    lineHeight = titleLineHeightSp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.8).sp
+                                    letterSpacing = titleLetterSpacingSp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 4.dp, bottom = 18.dp)
-                                    .graphicsLayer {
-                                        alpha = expandedAlpha
-                                        val s = 1f - (effectiveCollapse * 0.18f)
-                                        scaleX = s
-                                        scaleY = s
-                                        translationY = -effectiveCollapse * 28f
-                                    }
+                                overflow = TextOverflow.Ellipsis
                             )
+                        }
+
+                        AnimatedVisibility(
+                            visible = !isSelectionMode,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset { IntOffset(0, actionsY.roundToInt()) }
+                                .onSizeChanged {
+                                    actionsWidthPx = it.width.toFloat()
+                                    actionsHeightPx = it.height.toFloat()
+                                }
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!isLandscape && onBackClick == null) {
+                                    if (everDialerSettingsButton != null) {
+                                        everDialerSettingsButton()
+                                    } else {
+                                        Surface(
+                                            onClick = onEverDialerSettingsClick,
+                                            modifier = Modifier.size(40.dp),
+                                            shape = CircleShape,
+                                            color = if (useGlassButtons) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = if (useGlassButtons) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                            border = if (useGlassButtons) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Default.Tune, contentDescription = "The Dialer Settings", modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    onClick = onSettingsClick,
+                                    modifier = Modifier.size(40.dp),
+                                    shape = CircleShape,
+                                    color = if (useGlassButtons) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (useGlassButtons) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                    border = if (useGlassButtons) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.Settings, contentDescription = "Settings", modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -360,9 +413,9 @@ fun HomeScreen(
                                         onClick = onEverDialerSettingsClick,
                                         modifier = Modifier.size(40.dp),
                                         shape = if (isOxygenOs) CircleShape else RoundedCornerShape(14.dp),
-                                        color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
-                                        border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
+                                        color = if (useGlassButtons) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = if (useGlassButtons) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                        border = if (useGlassButtons) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
@@ -378,9 +431,9 @@ fun HomeScreen(
                                 onClick = onSettingsClick,
                                 modifier = Modifier.padding(end = 8.dp).size(40.dp),
                                 shape = CircleShape,
-                                color = if (isOxygenOs) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = if (isOxygenOs) buttonContentFg else MaterialTheme.colorScheme.onSurface,
-                                border = if (isOxygenOs) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
+                                color = if (useGlassButtons) oxygenGlassBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (useGlassButtons) buttonContentFg else MaterialTheme.colorScheme.onSurface,
+                                border = if (useGlassButtons) androidx.compose.foundation.BorderStroke(1.dp, oxygenGlassBorder) else null
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(Icons.Outlined.Settings, contentDescription = "Settings", modifier = Modifier.size(20.dp))
@@ -389,22 +442,22 @@ fun HomeScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
             }
         },
-        containerColor = if (isEffectiveExpressive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
 
         val grouped: Map<String, List<com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem>> = remember(recordings) {
             recordings.groupBy { groupLabel(it.date) }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding).clipToBounds()) {
             com.coolappstore.evercallrecorder.by.svhp.ui.common.ScrollHapticsEffect(listState = homeListState)
             LazyColumn(
                 state = homeListState,
-                modifier = Modifier.fillMaxSize().padding(innerPadding),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 100.dp)
             ) {
                 if (!recordingEnabledState) {

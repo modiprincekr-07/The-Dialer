@@ -59,6 +59,7 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import kotlinx.coroutines.isActive
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
@@ -485,12 +486,12 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             val isDynamic = remember(settingsVer) { prefs.getBoolean(com.modiprincekr.thedialer.controller.util.PreferenceManager.KEY_DYNAMIC_COLORS, true) }
             val usePrimary = isSaturatedActive || !isDynamic
             val fabBg = when {
-                isOxygenOsLook -> OxygenOsColors.EmeraldGreen
+                isOxygenOsLook -> MaterialTheme.colorScheme.primary
                 isEyeOsGlass -> EyeOsColors.CallGreen
                 usePrimary -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.primaryContainer
             }
-            val fabFg = if (isEyeOsGlass || isOxygenOsLook) Color.White else if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
+            val fabFg = if (isOxygenOsLook) MaterialTheme.colorScheme.onPrimary else if (isEyeOsGlass) Color.White else if (isSaturatedActive && isDark) Color.Black else if (usePrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
             val fabShape = if (isEyeOsGlass || isOxygenOsLook) CircleShape else RoundedCornerShape(17.dp)
             val useLiquidGlass = recentsBlurState.useLiquidGlass
             val useBlur = recentsBlurState.useBlur
@@ -609,6 +610,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .clipToBounds()
                 .then(if (needBackdropContent) Modifier.layerBackdrop(recentsBackdrop) else Modifier)
         ) {
             CallLogFullContent(
@@ -2503,8 +2505,9 @@ private fun EyeOsRecentsFilterBar(
 ) {
     if (visibleCategories.isEmpty()) return
     val isOxygenOsBar = LocalAppLook.current == AppLook.OXYGEN_OS
+    val isGlassActive = com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass.current
     val isDark = eyeOsIsDark()
-    val trackBg = if (isOxygenOsBar) Color.Transparent else if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
+    val trackBg = if (isOxygenOsBar && isGlassActive) Color.Transparent else if (isOxygenOsBar) MaterialTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
     val activeSegmentBg = if (isOxygenOsBar) {
         if (isDark) Color(0xFF323236) else Color.White
     } else if (isDark) Color(0xFF2C2C2E) else Color.White
@@ -2523,7 +2526,7 @@ private fun EyeOsRecentsFilterBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .then(if (isOxygenOsBar) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark) else Modifier)
+            .then(if (isOxygenOsBar && isGlassActive) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, useGlass = true) else Modifier)
     ) {
         LazyRow(
             state = rowListState,

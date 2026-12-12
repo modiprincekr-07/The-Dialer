@@ -683,7 +683,7 @@ fun BottomBar(navController: NavController) {
                 val isDynamic = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
                 val usePrimary = isSaturatedActive || !isDynamic
                 val activeNavBg = when {
-                    isOxygenOsDock -> if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+                    isOxygenOsDock -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     isEyeOsGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                     usePrimary -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.primaryContainer
@@ -845,13 +845,14 @@ fun BottomBar(navController: NavController) {
                             )
                             pillContent()
                         }
-                    } else if (isOxygenOsLook) {
+                    } else if (isOxygenOsLook && bottomNavBlurState.isFeatureToggledOn) {
                         val isOxygenDark = oxygenOsIsDark()
                         Box(
                             modifier = dockModifier.oxygenGlass(
                                 shape = pillShape,
                                 isDark = isOxygenDark,
                                 elevated = true,
+                                useGlass = true,
                                 tintColor = if (isOxygenDark) {
                                     Color(0xFF222224).copy(alpha = 0.88f)
                                 } else {
@@ -861,7 +862,7 @@ fun BottomBar(navController: NavController) {
                         ) {
                             pillContent()
                         }
-                    } else if (isEyeOsLiquidGlass) {
+                    } else if (isEyeOsLiquidGlass && bottomNavBlurState.isFeatureToggledOn) {
                         Box(
                             modifier = dockModifier.eyeOsGlassPill(elevated = true, useLiquidGlass = true)
                         ) {
@@ -1374,7 +1375,7 @@ fun BottomBar(navController: NavController) {
                     )
                     standardBarContent()
                 }
-            } else if (isEyeOsLiquidGlass) {
+            } else if (isEyeOsLiquidGlass && bottomNavBlurState.isFeatureToggledOn) {
                 Box(
                     modifier = standardBarModifier.eyeOsGlassSurface(
                         shape = standardBarShape,
@@ -1710,13 +1711,13 @@ private fun PillNavItem(
     val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val usePrimary = isSaturatedActive || !isDynamic
     val activeNavBg = when {
-        isOxygenOsLook -> if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+        isOxygenOsLook -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
         isEyeOsGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
         usePrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeNavFg = when {
-        isOxygenOsLook -> if (isDark) Color.White else Color(0xFF111113)
+        isOxygenOsLook -> MaterialTheme.colorScheme.primary
         isEyeOsGlass -> MaterialTheme.colorScheme.primary
         isSaturatedActive && isDark -> Color.Black
         usePrimary -> MaterialTheme.colorScheme.onPrimary

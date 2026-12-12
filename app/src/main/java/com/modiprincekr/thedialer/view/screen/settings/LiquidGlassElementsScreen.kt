@@ -172,22 +172,23 @@ fun LiquidGlassElementsScreen(
 ) {
     val prefs = koinInject<PreferenceManager>()
     val context = LocalContext.current
+    val settingsVer by prefs.settingsChanged.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(initialTab) }
 
-    var isLgMainEnabled by remember {
+    var isLgMainEnabled by remember(settingsVer) {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false))
     }
-    var isBlurMainEnabled by remember {
+    var isBlurMainEnabled by remember(settingsVer) {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false))
     }
 
-    val lgStates = remember {
+    val lgStates = remember(settingsVer) {
         LG_ELEMENTS.associate { el ->
             el.key to mutableStateOf(prefs.getBoolean(el.key, true))
         } + (LG_SETTINGS_ELEMENT.key to mutableStateOf(prefs.getBoolean(LG_SETTINGS_ELEMENT.key, false)))
     }
-    val blurStates = remember {
+    val blurStates = remember(settingsVer) {
         BLUR_ELEMENTS.associate { el ->
             el.key to mutableStateOf(prefs.getBoolean(el.key, true))
         } + (BLUR_SETTINGS_ELEMENT.key to mutableStateOf(prefs.getBoolean(BLUR_SETTINGS_ELEMENT.key, false)))

@@ -461,8 +461,21 @@ fun Modifier.oxygenGlass(
     elevated: Boolean = false,
     borderWidth: Dp = 1.dp,
     tintColor: Color? = null,
-    glowStrength: Float = 1f
+    glowStrength: Float = 1f,
+    useGlass: Boolean? = null,
+    solidColor: Color? = null
 ): Modifier = composed {
+    val resolvedGlass = useGlass ?: LocalEyeOsLiquidGlass.current
+    if (!resolvedGlass) {
+        val solidBg = solidColor ?: if (elevated) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
+        return@composed this
+            .clip(shape)
+            .background(color = solidBg, shape = shape)
+    }
     val dark = isDark ?: oxygenOsIsDark()
     val fillColor = tintColor ?: if (dark) {
         Color(0xFF242426).copy(alpha = if (elevated) 0.88f else 0.82f)
