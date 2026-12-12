@@ -1711,7 +1711,7 @@ fun ContactQrScannerScreen(
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
                 val reader = MultiFormatReader().apply {
                     setHints(
-                        EnumMap<DecodeHintType, Any>(DecodeHintType.class.java).apply {
+                        EnumMap<DecodeHintType, Any>(DecodeHintType::class.java).apply {
                             put(DecodeHintType.POSSIBLE_FORMATS, listOf(BarcodeFormat.QR_CODE))
                         }
                     )
