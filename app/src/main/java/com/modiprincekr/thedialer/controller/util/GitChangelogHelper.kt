@@ -52,10 +52,11 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Unified One-Handed Hero Headers:** True One-Handed Mode across `The-Dialer`, `EyeOS UI`, `Material Expressive`, and `OxygenOS` with smooth 240dp->60dp `NestedScrollConnection` collapse and 44sp hero titles")
-            appendLine("- **OxygenOS & Cross-Skin UI Fixes:** Fixed solid green nav tab obscuring icon/label, frosted Light/Dark button & Dialpad pill contrast, multi-tab pill ellipsis protection, SMS double header spacing, and Appearance header scroll collapse")
-            appendLine("- **Dialpad & VoIP Recorder Fixes:** Resolved \"Unknown\" names in Dialpad recents from saved contacts and prevented WhatsApp text/media notifications from false-triggering call recording")
-            appendLine("- **Previous v15.8 Highlights:** Isolated per-skin preset profiles with per-skin reset on App Look screen")
+            appendLine("- **Liquid Metaball Punch-Hole Merge:** Tap any contact profile picture in View Contact to shrink & flow through a tangential cubic-Bezier liquid silhouette into the front camera cutout (tap cutout or pull down to emerge)")
+            appendLine("- **Interactive Contact QR Studio:** 30 gradient theme swatches with color-matched QR modules (Dots, Soft Squares, Diamond Matrix), vCard/Phone toggle, and high-res PNG Share & Save to Pictures/The-Dialer")
+            appendLine("- **Orbital Emoji Particle Physics:** 28 multi-ring breathing emojis with curl/parallax drag kinematics, curated presets, and full category picker")
+            appendLine("- **Integrated CameraX QR Scanner:** Live viewfinder scanner with flashlight & gallery QR decoding and one-tap Save Contact or Call")
+            appendLine("- **Previous v15.9 Highlights:** Unified One-Handed Hero Headers across all skins, OxygenOS & cross-skin color fixes, and WhatsApp VoIP recording trigger fix")
         }.trim()
     }
 }

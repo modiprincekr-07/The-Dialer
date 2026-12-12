@@ -216,6 +216,54 @@ class PreferenceManager(context: Context) {
         }
     }
 
+    // Contact QR Studio customization persistence
+    fun getContactQrSwatchIndex(): Int =
+        getInt(KEY_CONTACT_QR_SWATCH_INDEX, 0).coerceIn(0, 29)
+
+    fun setContactQrSwatchIndex(index: Int) =
+        setInt(KEY_CONTACT_QR_SWATCH_INDEX, index.coerceIn(0, 29))
+
+    fun getContactQrEmojis(): List<String> {
+        val raw = getString(KEY_CONTACT_QR_EMOJIS, null)
+        if (raw.isNullOrBlank()) return DEFAULT_CONTACT_QR_EMOJIS
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }.take(6)
+            .ifEmpty { DEFAULT_CONTACT_QR_EMOJIS }
+    }
+
+    fun setContactQrEmojis(emojis: List<String>) {
+        val cleaned = emojis.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(6)
+        setString(KEY_CONTACT_QR_EMOJIS, cleaned.joinToString("|"))
+    }
+
+    fun getContactQrRecentEmojis(): List<String> {
+        val raw = getString(KEY_CONTACT_QR_RECENT_EMOJIS, null)
+        if (raw.isNullOrBlank()) return DEFAULT_CONTACT_QR_RECENT_EMOJIS
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }.take(16)
+            .ifEmpty { DEFAULT_CONTACT_QR_RECENT_EMOJIS }
+    }
+
+    fun recordContactQrRecentEmoji(emoji: String) {
+        val clean = emoji.trim()
+        if (clean.isEmpty()) return
+        val current = getContactQrRecentEmojis().toMutableList()
+        current.remove(clean)
+        current.add(0, clean)
+        setString(KEY_CONTACT_QR_RECENT_EMOJIS, current.take(16).joinToString("|"))
+    }
+
+    fun getContactQrStyle(): Int =
+        getInt(KEY_CONTACT_QR_STYLE, 0).coerceIn(0, 2)
+
+    fun setContactQrStyle(style: Int) =
+        setInt(KEY_CONTACT_QR_STYLE, style.coerceIn(0, 2))
+
+    fun getContactQrPayloadMode(): String =
+        getString(KEY_CONTACT_QR_PAYLOAD_MODE, "vcard")
+            ?.takeIf { it == "vcard" || it == "tel" } ?: "vcard"
+
+    fun setContactQrPayloadMode(mode: String) =
+        setString(KEY_CONTACT_QR_PAYLOAD_MODE, if (mode == "tel") "tel" else "vcard")
+
     fun getRingHapticCustomSequence(): com.modiprincekr.thedialer.haptics.CustomHapticSequence {
         val raw = getString(KEY_RING_HAPTIC_CUSTOM_SEQUENCE, "")
         if (raw.isNullOrBlank()) return com.modiprincekr.thedialer.haptics.CustomHapticSequence()
@@ -3295,6 +3343,15 @@ class PreferenceManager(context: Context) {
         const val TEXT_ANIM_CURSOR_COLOR_THEME     = "theme"
         const val TEXT_ANIM_CURSOR_COLOR_ACCENT    = "accent"
         const val TEXT_ANIM_CURSOR_COLOR_RAINBOW   = "rainbow"
+
+        // Contact QR Customization Studio
+        const val KEY_CONTACT_QR_SWATCH_INDEX      = "contact_qr_swatch_index"
+        const val KEY_CONTACT_QR_EMOJIS            = "contact_qr_emojis"
+        const val KEY_CONTACT_QR_RECENT_EMOJIS     = "contact_qr_recent_emojis"
+        const val KEY_CONTACT_QR_STYLE             = "contact_qr_style"
+        const val KEY_CONTACT_QR_PAYLOAD_MODE      = "contact_qr_payload_mode"
+        val DEFAULT_CONTACT_QR_EMOJIS              = listOf("✨", "💛", "🌟", "💫")
+        val DEFAULT_CONTACT_QR_RECENT_EMOJIS       = listOf("✨", "💛", "🌟", "💫", "🔥", "💎", "🦋", "🌸")
     }
 }
 

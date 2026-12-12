@@ -379,6 +379,72 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
                                 }
                                 Column {
                                     Text(
+                                        text = "The Dialer v16.0",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Latest Release Highlights",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                            val v160Highlights = remember {
+                                listOf(
+                                    "Liquid Metaball Profile Merge in View Contact: tap any contact's profile picture to shrink and flow seamlessly through a tangential cubic-Bezier liquid bridge into the camera punch-hole, with tap-to-emerge or pull-down reversal",
+                                    "Interactive Contact QR Customization Studio: theme-matched QR card with 30 gradient swatches, 3 QR module styles (Dots, Squares, Diamonds), vCard/Phone payload toggle, Share & Save to Pictures/The-Dialer",
+                                    "Living Orbital Emoji Physics: 28 multi-ring breathing emojis with continuous size oscillation and multi-directional curl/parallax swipe kinematics plus preset & category emoji picker",
+                                    "Integrated CameraX + ZXing QR Scanner: live viewfinder laser scanner, flashlight toggle, and gallery image QR decoding with one-tap Save Contact or Call actions"
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                v160Highlights.forEach { bullet ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            text = "•",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = bullet,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    RivoExpressiveCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
                                         text = "The Dialer v15.9",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,

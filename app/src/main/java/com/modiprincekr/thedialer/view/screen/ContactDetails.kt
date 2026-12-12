@@ -26,6 +26,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -39,6 +40,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.modiprincekr.thedialer.modal.data.getPhoneTypeLabel
 import com.modiprincekr.thedialer.modal.data.ContactAccountInfo
@@ -88,8 +90,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -104,9 +108,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.zIndex
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -180,7 +191,7 @@ import com.modiprincekr.thedialer.controller.util.ContactMediaManager
 import com.modiprincekr.thedialer.controller.util.ContactMediaBackground
 import com.modiprincekr.thedialer.controller.util.rememberGifImageLoader
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
 @Composable
 fun ContactDetailsScreen(
@@ -787,9 +798,6 @@ fun ContactDetailsScreen(
             },
             onDismiss = { showAppQuickActions = null }
         )
-    }
-    if (showQrDialog) {
-        QrCodeDialog(name = displayName, phone = displayPhone, email = contact?.emails?.firstOrNull(), onDismiss = { showQrDialog = false })
     }
     val shortcutNumbers = remember(contactPhoneNumbers, phoneNumber) {
         contactPhoneNumbers.takeIf { it.isNotEmpty() }
@@ -1404,6 +1412,25 @@ fun ContactDetailsScreen(
         val density = LocalDensity.current
         val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val overscrollAnim = remember(contactId, phoneNumber) { Animatable(0f) }
+        val avatarMergeAnim = remember(contactId, phoneNumber) { Animatable(0f) }
+        var isAvatarMerged by remember(contactId, phoneNumber) { mutableStateOf(false) }
+        var avatarMergeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+        fun triggerAvatarMerge(merge: Boolean) {
+            if (isAvatarMerged == merge) return
+            isAvatarMerged = merge
+            avatarMergeJob?.cancel()
+            avatarMergeJob = scope.launch {
+                avatarMergeAnim.animateTo(
+                    targetValue = if (merge) 1f else 0f,
+                    animationSpec = tween(
+                        durationMillis = 580,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            }
+        }
+        val mergeProgress = avatarMergeAnim.value.coerceIn(0f, 1f)
         val maxPullPx = remember(density) { with(density) { 260.dp.toPx() } }
         val expandRangePx = remember(density) { with(density) { 180.dp.toPx() } }
         val collapseRangePx = remember(density) { with(density) { 156.dp.toPx() } }
@@ -1442,7 +1469,8 @@ fun ContactDetailsScreen(
         val easeExpand = FastOutSlowInEasing.transform(expandProgress)
         val collapseProgress = if (overscrollPx > 1f) 0f else (rawScrollPx / collapseRangePx).coerceIn(0f, 1f)
 
-        val heroNestedScrollConnection = remember(listState, overscrollAnim, maxPullPx, collapseRangePx) {
+        val currentAvatarMerged by rememberUpdatedState(isAvatarMerged)
+        val heroNestedScrollConnection = remember(listState, overscrollAnim, avatarMergeAnim, maxPullPx, collapseRangePx) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (source == NestedScrollSource.UserInput && available.y < 0f && overscrollAnim.value > 0f) {
@@ -1465,6 +1493,10 @@ fun ContactDetailsScreen(
                         listState.firstVisibleItemIndex == 0 &&
                         listState.firstVisibleItemScrollOffset == 0
                     ) {
+                        if (currentAvatarMerged || avatarMergeAnim.value > 0.15f) {
+                            triggerAvatarMerge(false)
+                            return Offset(0f, available.y)
+                        }
                         overscrollSpringJob?.cancel()
                         overscrollSpringJob = null
                         val dragFrac = (overscrollAnim.value / maxPullPx).coerceIn(0f, 1f)
@@ -1670,13 +1702,17 @@ fun ContactDetailsScreen(
                                 .align(Alignment.TopCenter)
                                 .padding(top = statusBarTopDp + 24.dp)
                                 .size(108.dp)
-                                .clickable(
-                                    enabled = expandProgress < 0.08f && collapseProgress < 0.25f,
+                                .combinedClickable(
+                                    enabled = expandProgress < 0.08f && collapseProgress < 0.25f && mergeProgress < 0.15f,
                                     interactionSource = pfpHitInteraction,
-                                    indication = null
-                                ) {
-                                    showPfpPreview = true
-                                }
+                                    indication = null,
+                                    onClick = {
+                                        triggerAvatarMerge(true)
+                                    },
+                                    onLongClick = {
+                                        showPfpPreview = true
+                                    }
+                                )
                         )
                     }
                 }
@@ -3404,6 +3440,8 @@ fun ContactDetailsScreen(
             isCustomBgBright = isCustomBgBright,
             isSaturatedActive = isSaturatedActive,
             showTopActionMenu = showTopActionMenu,
+            mergeProgress = mergeProgress,
+            onToggleAvatarMerge = { merge -> triggerAvatarMerge(merge) },
             onBackClick = { closeWithAnimation() },
             onToggleActionMenu = { showTopActionMenu = !showTopActionMenu },
             onPfpPositioned = { origin -> pfpTransformOrigin = origin },
@@ -3547,6 +3585,28 @@ fun ContactDetailsScreen(
             shape = pfpShape,
             onDismissRequest = { showPfpPreview = false }
         )
+
+        ContactQrStudioOverlay(
+            visible = showQrDialog,
+            name = displayName,
+            phone = headerNumber ?: displayPhone.takeIf { it != "Unknown" },
+            email = contact?.emails?.firstOrNull(),
+            onDismiss = { showQrDialog = false },
+            onSaveContact = { scannedName, scannedPhone, _ ->
+                navigator.navigate(
+                    ContactEditScreenDestination(
+                        initialName = scannedName,
+                        initialPhone = scannedPhone
+                    )
+                )
+            },
+            onCallNumber = { number ->
+                placeCallWithSimPreference(context, number, simPref) {
+                    pendingNumber = number
+                    showSimPicker = true
+                }
+            }
+        )
     }
     }
 
@@ -3594,6 +3654,8 @@ private fun TelegramContactHeader(
     isCustomBgBright: Boolean,
     isSaturatedActive: Boolean,
     showTopActionMenu: Boolean,
+    mergeProgress: Float = 0f,
+    onToggleAvatarMerge: (Boolean) -> Unit = {},
     onBackClick: () -> Unit,
     onToggleActionMenu: () -> Unit,
     onPfpPositioned: (TransformOrigin) -> Unit,
@@ -3619,7 +3681,7 @@ private fun TelegramContactHeader(
     val restingPfpTopPx = with(density) { restingPfpTopDp.toPx() }
     val restingPfpSizePx = with(density) { restingPfpSizeDp.toPx() }
 
-    val tuckTarget = remember(
+    val cutoutGeometry = remember(
         view,
         displayCutoutTopDp,
         statusBarTopDp,
@@ -3628,7 +3690,9 @@ private fun TelegramContactHeader(
         headerTopInWindowPx
     ) {
         val defaultCenterX = screenWidthPx / 2f
-        val defaultCenterY = (statusBarTopPx * 0.48f).coerceAtLeast(with(density) { 10.dp.toPx() })
+        val defaultTuckCenterY = (statusBarTopPx * 0.48f).coerceAtLeast(with(density) { 10.dp.toPx() })
+        val fallbackCutoutCenterY = with(density) { (statusBarTopDp + 18.dp).toPx() }
+        val fallbackRadiusPx = with(density) { 15.dp.toPx() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val cutout = view.rootWindowInsets?.displayCutout
             val topCutoutLimit = (statusBarTopPx + with(density) { 28.dp.toPx() }).toInt().coerceAtLeast(120)
@@ -3636,17 +3700,31 @@ private fun TelegramContactHeader(
                 ?.filter { !it.isEmpty && it.top <= topCutoutLimit }
                 ?.minByOrNull { kotlin.math.abs(it.exactCenterX() - defaultCenterX) }
             if (topRect != null) {
-                Offset(
+                val center = Offset(
                     x = (topRect.exactCenterX() - headerLeftInWindowPx).coerceIn(0f, screenWidthPx),
                     y = (topRect.exactCenterY() - headerTopInWindowPx).coerceAtLeast(with(density) { 8.dp.toPx() })
                 )
+                val radius = (minOf(topRect.width(), topRect.height()) / 2f)
+                    .coerceIn(with(density) { 11.dp.toPx() }, with(density) { 22.dp.toPx() })
+                Triple(center, center, radius)
             } else {
-                Offset(defaultCenterX, defaultCenterY)
+                Triple(
+                    Offset(defaultCenterX, defaultTuckCenterY),
+                    Offset(defaultCenterX, fallbackCutoutCenterY),
+                    fallbackRadiusPx
+                )
             }
         } else {
-            Offset(defaultCenterX, defaultCenterY)
+            Triple(
+                Offset(defaultCenterX, defaultTuckCenterY),
+                Offset(defaultCenterX, fallbackCutoutCenterY),
+                fallbackRadiusPx
+            )
         }
     }
+    val tuckTarget = cutoutGeometry.first
+    val metaballCutoutCenter = cutoutGeometry.second
+    val cutoutRadiusPx = cutoutGeometry.third
 
     val topFloatingBg = if (hasCustomBg) {
         if (isCustomBgBright) Color.White.copy(alpha = 0.85f)
@@ -3764,7 +3842,7 @@ private fun TelegramContactHeader(
         }
 
         // ── Stage A Soft Radial Glow Behind Shaped PFP at Rest ──────────────────────
-        if (collapseProgress < 0.55f && expandProgress < 0.28f) {
+        if (collapseProgress < 0.55f && expandProgress < 0.28f && mergeProgress < 0.85f) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -3773,7 +3851,8 @@ private fun TelegramContactHeader(
                     .zIndex(2f)
                     .graphicsLayer {
                         alpha = (1f - collapseProgress * 2.0f).coerceIn(0f, 1f) *
-                            (1f - (expandProgress / 0.24f).coerceIn(0f, 1f))
+                            (1f - (expandProgress / 0.24f).coerceIn(0f, 1f)) *
+                            (1f - (mergeProgress / 0.5f).coerceIn(0f, 1f))
                     }
                     .background(
                         brush = Brush.radialGradient(
@@ -3785,7 +3864,7 @@ private fun TelegramContactHeader(
         }
 
         // ── Stage A & Stage C: Shaped & Animated 108.dp Hero PFP with Magnetic Tuck ──
-        if (collapseProgress < 0.995f && expandProgress < 0.32f) {
+        if (collapseProgress < 0.995f && expandProgress < 0.32f && mergeProgress <= 0.001f) {
             val p = collapseProgress
             val elongationBell = if (p in 0.55f..0.90f) {
                 sin(((p - 0.55f) / 0.35f) * PI).toFloat().coerceIn(0f, 1f)
@@ -3871,6 +3950,139 @@ private fun TelegramContactHeader(
                         )
                     }
                 }
+            }
+        }
+
+        // ── Liquid Metaball Shrink & Merge into Camera Punch-Hole ──────────────────
+        if (mergeProgress > 0.001f && expandProgress <= 0.002f && collapseProgress < 0.995f) {
+            val restCenterX = screenWidthPx / 2f
+            val restCenterY = restingPfpTopPx + restingPfpSizePx / 2f
+            val restRadiusPx = restingPfpSizePx / 2f
+            val travelP = CubicBezierEasing(0.36f, 0.0f, 0.18f, 1.0f).transform(mergeProgress)
+            val avatarCenter = Offset(
+                x = androidx.compose.ui.util.lerp(restCenterX, metaballCutoutCenter.x, travelP),
+                y = androidx.compose.ui.util.lerp(restCenterY, metaballCutoutCenter.y, travelP)
+            )
+            val mergedDiameterRadiusPx = minOf(cutoutRadiusPx, with(density) { 14.dp.toPx() })
+            val avatarRadiusPx = if (mergeProgress <= 0.78f) {
+                androidx.compose.ui.util.lerp(restRadiusPx, mergedDiameterRadiusPx, mergeProgress / 0.78f)
+            } else {
+                androidx.compose.ui.util.lerp(mergedDiameterRadiusPx, 0f, (mergeProgress - 0.78f) / 0.22f)
+            }.coerceAtLeast(0f)
+
+            val neckSwell = if (mergeProgress in 0.05f..0.92f) {
+                sin(((mergeProgress - 0.05f) / 0.87f) * PI).toFloat().coerceIn(0f, 1f)
+            } else 0f
+            val cutoutBlobRadiusPx = if (mergeProgress < 0.95f) {
+                cutoutRadiusPx * (0.90f + 0.18f * neckSwell)
+            } else {
+                cutoutRadiusPx * (1f - ((mergeProgress - 0.95f) / 0.05f).coerceIn(0f, 1f) * 0.12f)
+            }
+            val bridgeStrength = when {
+                mergeProgress < 0.05f -> 0f
+                mergeProgress < 0.14f -> (mergeProgress - 0.05f) / 0.09f
+                mergeProgress <= 0.84f -> 1f
+                mergeProgress <= 0.92f -> 1f - ((mergeProgress - 0.84f) / 0.08f)
+                else -> 0f
+            }.coerceIn(0f, 1f)
+
+            val metaballPath = buildLiquidMetaballPath(
+                cA = metaballCutoutCenter,
+                rA = cutoutBlobRadiusPx,
+                cB = avatarCenter,
+                rB = avatarRadiusPx,
+                bridgeStrength = bridgeStrength
+            )
+            val metaballShape = GenericShape { _, _ ->
+                addPath(metaballPath)
+            }
+
+            // Stationary black camera punch-hole droplet anchor
+            if (mergeProgress < 0.98f) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(18f)
+                ) {
+                    val holeAlpha = (mergeProgress / 0.10f).coerceIn(0f, 1f)
+                    drawCircle(
+                        color = Color.Black.copy(alpha = holeAlpha),
+                        radius = cutoutBlobRadiusPx,
+                        center = metaballCutoutCenter
+                    )
+                }
+            }
+
+            // Unified metaball liquid silhouette clipping the contact photo/monogram itself
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(19f)
+                    .clip(metaballShape)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Black,
+                            0.45f to Color.Black.copy(alpha = 0.88f),
+                            1.0f to avatarGlowColor.copy(alpha = 0.80f),
+                            startY = (metaballCutoutCenter.y - cutoutBlobRadiusPx).coerceAtLeast(0f),
+                            endY = (avatarCenter.y + avatarRadiusPx).coerceAtLeast(metaballCutoutCenter.y + 1f)
+                        )
+                    )
+                }
+                val diameterRatio = (avatarRadiusPx * 2f / restingPfpSizePx).coerceIn(0f, 1.1f)
+                val photoAlpha = if (mergeProgress <= 0.78f) 1f else (1f - (mergeProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
+                if (photoAlpha > 0.01f && diameterRatio > 0.01f) {
+                    CompositionLocalProvider(
+                        com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .size(restingPfpSizeDp)
+                                .graphicsLayer {
+                                    scaleX = diameterRatio * (1f - 0.10f * neckSwell)
+                                    scaleY = diameterRatio * (1f + 0.30f * neckSwell)
+                                    translationX = avatarCenter.x - restCenterX
+                                    translationY = avatarCenter.y - (restingPfpSizePx / 2f)
+                                    alpha = photoAlpha
+                                }
+                        ) {
+                            RivoAvatar(
+                                name = displayName,
+                                photoUri = photoUri,
+                                forcePersonIcon = false,
+                                size = restingPfpSizeDp,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = androidx.compose.ui.graphics.RectangleShape
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Reverse-emergence tap hit-zone over the camera punch-hole when merged
+            if (mergeProgress > 0.8f) {
+                val hitSizeDp = 48.dp
+                val hitHalfPx = with(density) { (hitSizeDp / 2f).toPx() }
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (metaballCutoutCenter.x - hitHalfPx).roundToInt(),
+                                (metaballCutoutCenter.y - hitHalfPx).roundToInt()
+                            )
+                        }
+                        .size(hitSizeDp)
+                        .zIndex(25f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            onToggleAvatarMerge(false)
+                        }
+                )
             }
         }
 
@@ -4096,28 +4308,110 @@ private fun TelegramContactHeader(
     }
 }
 
-@Composable
-fun QrCodeDialog(name: String, phone: String?, email: String?, onDismiss: () -> Unit) {
-    val vCard = remember(name, phone, email) { QrCodeUtils.generateVCard(name, phone, email) }
-    val qrBitmap = remember(vCard) { QrCodeUtils.generateQrCode(vCard, 600) }
-    Dialog(onDismissRequest = onDismiss) {
-        com.modiprincekr.thedialer.view.theme.ProvideScaledDensity {
-            Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Contact QR", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(16.dp))
-                    qrBitmap?.let {
-                        Image(bitmap = it.asImageBitmap(), contentDescription = "QR Code", modifier = Modifier.size(240.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(12.dp))
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-                    Text(phone ?: "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(24.dp))
-                    Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Close") }
-                }
-            }
-        }
+/**
+ * Builds a watertight tangential cubic-Bezier metaball silhouette path connecting
+ * stationary circle A ([cA], [rA]) and moving circle B ([cB], [rB]).
+ */
+private fun buildLiquidMetaballPath(
+    cA: Offset,
+    rA: Float,
+    cB: Offset,
+    rB: Float,
+    bridgeStrength: Float
+): Path {
+    val path = Path()
+    val dx = cB.x - cA.x
+    val dy = cB.y - cA.y
+    val d = hypot(dx, dy)
+
+    if (rA <= 0.5f && rB <= 0.5f) return path
+    if (rA <= 0.5f) {
+        path.addOval(Rect(cB.x - rB, cB.y - rB, cB.x + rB, cB.y + rB))
+        return path
     }
+    if (rB <= 0.5f) {
+        path.addOval(Rect(cA.x - rA, cA.y - rA, cA.x + rA, cA.y + rA))
+        return path
+    }
+    if (d <= abs(rA - rB) + 0.8f) {
+        val bigC = if (rA >= rB) cA else cB
+        val bigR = maxOf(rA, rB)
+        path.addOval(Rect(bigC.x - bigR, bigC.y - bigR, bigC.x + bigR, bigC.y + bigR))
+        return path
+    }
+
+    val maxDist = maxOf((rA + rB) * 3.4f, d * 1.05f)
+    if (bridgeStrength <= 0.01f || d >= maxDist) {
+        path.addOval(Rect(cA.x - rA, cA.y - rA, cA.x + rA, cA.y + rA))
+        path.addOval(Rect(cB.x - rB, cB.y - rB, cB.x + rB, cB.y + rB))
+        return path
+    }
+
+    val v = 0.5f * bridgeStrength.coerceIn(0f, 1f)
+    val handleSize = 2.2f
+    val piF = PI.toFloat()
+
+    val u1: Float
+    val u2: Float
+    if (d < rA + rB) {
+        u1 = acos(((rA * rA + d * d - rB * rB) / (2f * rA * d)).coerceIn(-1f, 1f))
+        u2 = acos(((rB * rB + d * d - rA * rA) / (2f * rB * d)).coerceIn(-1f, 1f))
+    } else {
+        u1 = 0f
+        u2 = 0f
+    }
+
+    val angleBetween = atan2(dy, dx)
+    val maxSpread = acos(((rA - rB) / d).coerceIn(-1f, 1f))
+
+    val offsetA = (u1 + (maxSpread - u1) * v).coerceIn(0.01f, piF - 0.01f)
+    val offsetB = (u2 + (piF - u2 - maxSpread) * v).coerceIn(0.01f, piF - 0.01f)
+
+    val angle1 = angleBetween + offsetA
+    val angle2 = angleBetween - offsetA
+    val angle3 = angleBetween + piF - offsetB
+    val angle4 = angleBetween - piF + offsetB
+
+    val p1a = Offset(cA.x + cos(angle1) * rA, cA.y + sin(angle1) * rA)
+    val p2a = Offset(cA.x + cos(angle2) * rA, cA.y + sin(angle2) * rA)
+    val p1b = Offset(cB.x + cos(angle3) * rB, cB.y + sin(angle3) * rB)
+    val p2b = Offset(cB.x + cos(angle4) * rB, cB.y + sin(angle4) * rB)
+
+    val totalRadius = (rA + rB).coerceAtLeast(1f)
+    val d2Base = minOf(v * handleSize, hypot(p1a.x - p1b.x, p1a.y - p1b.y) / totalRadius)
+    val d2 = d2Base * minOf(1f, (d * 2f) / totalRadius)
+    val r1 = rA * d2
+    val r2 = rB * d2
+
+    val halfPi = piF / 2f
+    val h1 = Offset(p1a.x + cos(angle1 - halfPi) * r1, p1a.y + sin(angle1 - halfPi) * r1)
+    val h2 = Offset(p1b.x + cos(angle3 + halfPi) * r2, p1b.y + sin(angle3 + halfPi) * r2)
+    val h3 = Offset(p2b.x + cos(angle4 - halfPi) * r2, p2b.y + sin(angle4 - halfPi) * r2)
+    val h4 = Offset(p2a.x + cos(angle2 + halfPi) * r1, p2a.y + sin(angle2 + halfPi) * r1)
+
+    val radToDeg = 180f / piF
+    val startB = angle3 * radToDeg
+    val sweepB = (-2f * (piF - offsetB) * radToDeg).coerceIn(-359.5f, -0.5f)
+    val startA = angle2 * radToDeg
+    val sweepA = (-2f * (piF - offsetA) * radToDeg).coerceIn(-359.5f, -0.5f)
+
+    path.moveTo(p1a.x, p1a.y)
+    path.cubicTo(h1.x, h1.y, h2.x, h2.y, p1b.x, p1b.y)
+    path.arcTo(
+        rect = Rect(cB.x - rB, cB.y - rB, cB.x + rB, cB.y + rB),
+        startAngleDegrees = startB,
+        sweepAngleDegrees = sweepB,
+        forceMoveTo = false
+    )
+    path.cubicTo(h3.x, h3.y, h4.x, h4.y, p2a.x, p2a.y)
+    path.arcTo(
+        rect = Rect(cA.x - rA, cA.y - rA, cA.x + rA, cA.y + rA),
+        startAngleDegrees = startA,
+        sweepAngleDegrees = sweepA,
+        forceMoveTo = false
+    )
+    path.close()
+    return path
 }
 
 private fun buildClickableAnnotatedString(text: String): AnnotatedString {
