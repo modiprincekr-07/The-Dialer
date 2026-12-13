@@ -1799,26 +1799,29 @@ fun CustomBackgroundPickerScreen(
                 item {
                     RivoAnimatedSection(delayMs = 10L) {
                         Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Outlined.FormatColorText,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    "Caller Info Font Color",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
+                            Text(
+                                "Caller Info Typography & Color",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = rivoHeadingColor(),
+                                modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
+                            )
 
-                            RivoExpressiveCard {
-                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            RivoCollapsibleCard(
+                                title = "Caller Info Font Color",
+                                summary = "${if (fontColorMode == "custom") "Custom Color" else "Default (Adaptive)"}${if (fontShadow) " • Shadow" else ""} • ${(fontSizeScale * 100).roundToInt()}%",
+                                icon = Icons.Outlined.FormatColorText,
+                                iconContainerColor = Color(0xFF3F51B5),
+                                onReset = {
+                                    fontColorMode = "default"
+                                    prefs.setString(fontColorModeKey, "default")
+                                    fontShadow = false
+                                    prefs.setBoolean(fontShadowKey, false)
+                                    fontSizeScale = 1.0f
+                                    prefs.setFloat(fontSizeScaleKey, 1.0f)
+                                },
+                                resetContentDescription = "Reset caller font settings"
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                     // 2 Options: Default vs Custom
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2050,43 +2053,73 @@ fun CustomBackgroundPickerScreen(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
 
-                                // Checkbox 1: Override if contact has a PFP (default: checked)
-                                RivoCheckboxListItem(
-                                    headline = "Override if the contact has a PFP",
-                                    supporting = "Show custom contact PFP or apply custom styles even when the contact has their own photo",
-                                    leadingIcon = Icons.Outlined.AccountCircle,
+                                val pfpOptionsSummary = buildList {
+                                    if (overrideExisting) add(if (exceptPfp) "Style Contact PFP" else "Override PFP")
+                                    if (showForNoPfp) add("Show When Missing")
+                                }.ifEmpty { listOf("None") }.joinToString(" • ")
+                                RivoCollapsibleCard(
+                                    title = "Contact PFP Options",
+                                    summary = pfpOptionsSummary,
+                                    icon = Icons.Outlined.Tune,
                                     iconContainerColor = Color(0xFF9C27B0),
-                                    checked = overrideExisting,
-                                    onCheckedChange = {
-                                        overrideExisting = it
-                                        prefs.setBoolean("${prefix}_custom_pfp_override_existing", it)
-                                    }
-                                )
-
-                                // Indented Sub-Checkbox: All configurations Except the custom pfp
-                                AnimatedVisibility(
-                                    visible = overrideExisting,
-                                    enter = fadeIn() + expandVertically(),
-                                    exit = fadeOut() + shrinkVertically()
+                                    wrapInCard = false
                                 ) {
-                                    Column {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = 32.dp, end = 16.dp),
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                                        )
-                                        RivoCheckboxListItem(
-                                            headline = "All configurations Except the custom pfp",
-                                            supporting = "Apply size, shape, zoom, blur, and font styling to the contact's original photo without replacing it",
-                                            leadingIcon = Icons.Outlined.AutoAwesome,
-                                            iconContainerColor = Color(0xFF009688),
-                                            checked = exceptPfp,
-                                            onCheckedChange = {
-                                                exceptPfp = it
-                                                prefs.setBoolean("${prefix}_custom_pfp_except_pfp", it)
-                                            },
-                                            modifier = Modifier.padding(start = 24.dp)
-                                        )
+                                    // Checkbox 1: Override if contact has a PFP (default: checked)
+                                    RivoCheckboxListItem(
+                                        headline = "Override if the contact has a PFP",
+                                        supporting = "Show custom contact PFP or apply custom styles even when the contact has their own photo",
+                                        leadingIcon = Icons.Outlined.AccountCircle,
+                                        iconContainerColor = Color(0xFF9C27B0),
+                                        checked = overrideExisting,
+                                        onCheckedChange = {
+                                            overrideExisting = it
+                                            prefs.setBoolean("${prefix}_custom_pfp_override_existing", it)
+                                        }
+                                    )
+
+                                    // Indented Sub-Checkbox: All configurations Except the custom pfp
+                                    AnimatedVisibility(
+                                        visible = overrideExisting,
+                                        enter = fadeIn() + expandVertically(),
+                                        exit = fadeOut() + shrinkVertically()
+                                    ) {
+                                        Column {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 32.dp, end = 16.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                            )
+                                            RivoCheckboxListItem(
+                                                headline = "All configurations Except the custom pfp",
+                                                supporting = "Apply size, shape, zoom, blur, and font styling to the contact's original photo without replacing it",
+                                                leadingIcon = Icons.Outlined.AutoAwesome,
+                                                iconContainerColor = Color(0xFF009688),
+                                                checked = exceptPfp,
+                                                onCheckedChange = {
+                                                    exceptPfp = it
+                                                    prefs.setBoolean("${prefix}_custom_pfp_except_pfp", it)
+                                                },
+                                                modifier = Modifier.padding(start = 24.dp)
+                                            )
+                                        }
                                     }
+
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    )
+
+                                    // Checkbox 2: If contact/number has no PFP then show custom contact PFP
+                                    RivoCheckboxListItem(
+                                        headline = "If the number or contact has no PFP then show the custom contact PFP",
+                                        supporting = "Apply custom contact PFP for callers and numbers without a profile photo",
+                                        leadingIcon = Icons.Outlined.Face,
+                                        iconContainerColor = Color(0xFF4CAF50),
+                                        checked = showForNoPfp,
+                                        onCheckedChange = {
+                                            showForNoPfp = it
+                                            prefs.setBoolean("${prefix}_custom_pfp_show_for_no_pfp", it)
+                                        }
+                                    )
                                 }
 
                                 HorizontalDivider(
@@ -2094,51 +2127,32 @@ fun CustomBackgroundPickerScreen(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
 
-                                // Checkbox 2: If contact/number has no PFP then show custom contact PFP
-                                RivoCheckboxListItem(
-                                    headline = "If the number or contact has no PFP then show the custom contact PFP",
-                                    supporting = "Apply custom contact PFP for callers and numbers without a profile photo",
-                                    leadingIcon = Icons.Outlined.Face,
-                                    iconContainerColor = Color(0xFF4CAF50),
-                                    checked = showForNoPfp,
-                                    onCheckedChange = {
-                                        showForNoPfp = it
-                                        prefs.setBoolean("${prefix}_custom_pfp_show_for_no_pfp", it)
+                                // Feature 3: PFP Size Slider (Collapsible)
+                                RivoCollapsibleCard(
+                                    title = "PFP Size",
+                                    summary = "${(pfpSize * 100).roundToInt()}%",
+                                    icon = Icons.Default.PhotoSizeSelectLarge,
+                                    iconContainerColor = Color(0xFF00BCD4),
+                                    wrapInCard = false,
+                                    onReset = {
+                                        pfpSize = 0.50f
+                                        prefs.setFloat("${prefix}_custom_pfp_size", 0.50f)
                                     }
-                                )
-
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-
-                                // Feature 3: PFP Size Slider
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                "PFP Size",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                "Adjust display size (50% is standard, 100% touches screen edges)",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        Text(
+                                            "Adjust display size (50% is standard, 100% touches screen edges)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                        )
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                            modifier = Modifier.padding(start = 8.dp)
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                                         ) {
                                             Text(
                                                 "${(pfpSize * 100).roundToInt()}%",

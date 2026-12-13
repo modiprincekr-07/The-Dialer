@@ -25,6 +25,7 @@ import com.modiprincekr.thedialer.controller.util.MissedCallBadgeManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleSwitchItem
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
@@ -117,7 +118,7 @@ fun NotificationsSettingsScreen(
                         modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                     )
                     RivoExpressiveCard {
-                        RivoSwitchListItem(
+                        RivoCollapsibleSwitchItem(
                             headline = "Missed Call Notification",
                             supporting = if (missedCallNotification) {
                                 if (missedCallProvider == PreferenceManager.MISSED_CALL_PROVIDER_EVER_DIALER) {
@@ -145,70 +146,69 @@ fun NotificationsSettingsScreen(
                                     MissedCallBadgeManager.cancelSystemMissedCallNotification(context)
                                     MissedCallBadgeManager.markMissedCallsAsRead(context)
                                 }
-                            }
-                        )
-
-                        AnimatedVisibility(visible = missedCallNotification) {
-                            Column {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                                ) {
-                                    Text(
-                                        text = "Notification Provider",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(bottom = 8.dp)
+                            },
+                            subContent = if (missedCallNotification) {
+                                {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                     )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 8.dp)
                                     ) {
-                                        FilterChip(
-                                            selected = missedCallProvider == PreferenceManager.MISSED_CALL_PROVIDER_SYSTEM,
-                                            onClick = {
-                                                missedCallProvider = PreferenceManager.MISSED_CALL_PROVIDER_SYSTEM
-                                                prefs.setString(
-                                                    PreferenceManager.KEY_MISSED_CALL_NOTIFICATION_PROVIDER,
-                                                    PreferenceManager.MISSED_CALL_PROVIDER_SYSTEM
-                                                )
-                                                (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(
-                                                    MissedCallBadgeManager.MISSED_CALLS_NOTIF_ID
-                                                )
-                                                prefs.setInt("active_ever_dialer_missed_count", 0)
-                                            },
-                                            label = { Text("System") },
-                                            leadingIcon = if (missedCallProvider == PreferenceManager.MISSED_CALL_PROVIDER_SYSTEM) {
-                                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                            } else null,
-                                            shape = CircleShape
+                                        Text(
+                                            text = "Notification Provider",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(bottom = 8.dp)
                                         )
-                                        FilterChip(
-                                            selected = missedCallProvider == PreferenceManager.MISSED_CALL_PROVIDER_EVER_DIALER,
-                                            onClick = {
-                                                missedCallProvider = PreferenceManager.MISSED_CALL_PROVIDER_EVER_DIALER
-                                                prefs.setString(
-                                                    PreferenceManager.KEY_MISSED_CALL_NOTIFICATION_PROVIDER,
-                                                    PreferenceManager.MISSED_CALL_PROVIDER_EVER_DIALER
-                                                )
-                                                MissedCallBadgeManager.cancelSystemMissedCallNotification(context)
-                                                MissedCallBadgeManager.updateBadge(context)
-                                            },
-                                            label = { Text("The Dialer") },
-                                            leadingIcon = if (missedCallProvider == PreferenceManager.MISSED_CALL_PROVIDER_EVER_DIALER) {
-                                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                            } else null,
-                                            shape = CircleShape
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = missedCallProvider == PreferenceManager.MISSED_CALL_PROVIDER_SYSTEM,
+                                                onClick = {
+                                                    missedCallProvider = PreferenceManager.MISSED_CALL_PROVIDER_SYSTEM
+                                                    prefs.setString(
+                                                        PreferenceManager.KEY_MISSED_CALL_NOTIFICATION_PROVIDER,
+                                                        PreferenceManager.MISSED_CALL_PROVIDER_SYSTEM
+                                                    )
+                                                    (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(
+                                                        MissedCallBadgeManager.MISSED_CALLS_NOTIF_ID
+                                                    )
+                                                    prefs.setInt("active_ever_dialer_missed_count", 0)
+                                                },
+                                                label = { Text("System") },
+                                                leadingIcon = if (missedCallProvider == PreferenceManager.MISSED_CALL_PROVIDER_SYSTEM) {
+                                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                                } else null,
+                                                shape = CircleShape
+                                            )
+                                            FilterChip(
+                                                selected = missedCallProvider == PreferenceManager.MISSED_CALL_PROVIDER_EVER_DIALER,
+                                                onClick = {
+                                                    missedCallProvider = PreferenceManager.MISSED_CALL_PROVIDER_EVER_DIALER
+                                                    prefs.setString(
+                                                        PreferenceManager.KEY_MISSED_CALL_NOTIFICATION_PROVIDER,
+                                                        PreferenceManager.MISSED_CALL_PROVIDER_EVER_DIALER
+                                                    )
+                                                    MissedCallBadgeManager.cancelSystemMissedCallNotification(context)
+                                                    MissedCallBadgeManager.updateBadge(context)
+                                                },
+                                                label = { Text("The Dialer") },
+                                                leadingIcon = if (missedCallProvider == PreferenceManager.MISSED_CALL_PROVIDER_EVER_DIALER) {
+                                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                                } else null,
+                                                shape = CircleShape
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                        }
+                            } else null
+                        )
                     }
                 }
             }

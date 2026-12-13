@@ -29,6 +29,7 @@ import androidx.compose.ui.zIndex
 import com.modiprincekr.thedialer.controller.util.CallButtonPrefs
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleCard
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoIconBox
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
@@ -226,35 +227,25 @@ fun ActionButtonsSettingsScreen(
                             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                         )
                         RivoExpressiveCard {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                // 1. Container Height Slider
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    RivoIconBox(
-                                        icon = Icons.Default.Height,
-                                        iconContainerColor = Color(0xFF009688),
-                                        size = 40.dp,
-                                        iconSize = 22.dp
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "Container Height",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            "Adjust the height of the container in the ongoing call screen",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                Spacer(Modifier.height(14.dp))
-
+                            // 1. Container Height Slider (Collapsible)
+                            RivoCollapsibleCard(
+                                title = "Container Height",
+                                summary = "${(containerHeight * 100).toInt()}%",
+                                icon = Icons.Default.Height,
+                                iconContainerColor = Color(0xFF009688),
+                                wrapInCard = false,
+                                onReset = {
+                                    containerHeight = CallButtonPrefs.CONTAINER_HEIGHT_DEFAULT
+                                    CallButtonPrefs.setContainerHeight(prefs, CallButtonPrefs.CONTAINER_HEIGHT_DEFAULT)
+                                },
+                                resetContentDescription = "Reset container height"
+                            ) {
+                                Text(
+                                    "Adjust the height of the container in the ongoing call screen",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(10.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +264,6 @@ fun ActionButtonsSettingsScreen(
                                     )
                                     Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -282,40 +272,27 @@ fun ActionButtonsSettingsScreen(
                                     Text("${(containerHeight * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                     Text("Tall", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                            }
 
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+
+                            // 2. Icon Size Slider (Collapsible)
+                            RivoCollapsibleCard(
+                                title = "Icon Size",
+                                summary = "${(elementSize * 100).toInt()}%",
+                                icon = Icons.Default.PhotoSizeSelectLarge,
+                                iconContainerColor = Color(0xFF2196F3),
+                                wrapInCard = false
+                            ) {
+                                Text(
+                                    "Adjust the size of the ongoing call icons",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-
-                                // 2. Icon Size Slider
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    RivoIconBox(
-                                        icon = Icons.Default.PhotoSizeSelectLarge,
-                                        iconContainerColor = Color(0xFF2196F3),
-                                        size = 40.dp,
-                                        iconSize = 22.dp
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "Icon Size",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            "Adjust the size of the ongoing call icons",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                Spacer(Modifier.height(14.dp))
-
+                                Spacer(Modifier.height(10.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -334,7 +311,6 @@ fun ActionButtonsSettingsScreen(
                                     )
                                     Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -343,39 +319,31 @@ fun ActionButtonsSettingsScreen(
                                     Text("${(elementSize * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                     Text("Large", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                            }
 
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
 
-                                // 3. Hang Up Button Width
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    RivoIconBox(
-                                        icon = Icons.Default.CallEnd,
-                                        iconContainerColor = Color(0xFFD32F2F),
-                                        size = 40.dp,
-                                        iconSize = 22.dp
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "Hang Up Button Width",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            "Adjust the width of the hang up button",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                            // 3. Hang Up Button Width (Collapsible)
+                            RivoCollapsibleCard(
+                                title = "Hang Up Button Width",
+                                summary = "${(hangupWidth * 100).toInt()}%",
+                                icon = Icons.Default.CallEnd,
+                                iconContainerColor = Color(0xFFD32F2F),
+                                wrapInCard = false,
+                                onReset = {
+                                    hangupWidth = 0.5f
+                                    prefs.setFloat(PreferenceManager.KEY_HANGUP_WIDTH, 0.5f)
                                 }
-
-                                Spacer(Modifier.height(16.dp))
+                            ) {
+                                Text(
+                                    "Adjust the width of the hang up button",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(12.dp))
 
                                 // Live mini preview of hang up
                                 Box(
@@ -413,7 +381,7 @@ fun ActionButtonsSettingsScreen(
                                     }
                                 }
 
-                                Spacer(Modifier.height(14.dp))
+                                Spacer(Modifier.height(12.dp))
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -785,6 +786,12 @@ fun SmsChatScreen(
         val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
         val isEyeOsDark = eyeOsIsDark()
         val hasChatWallpaper = !customWallpaperUri.isNullOrBlank() || customBgColorInt != null
+        val density = LocalDensity.current
+        var topBarHeightPx by remember { mutableIntStateOf(0) }
+        val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val fallbackTopOffsetDp = statusTopDp + (if (isEyeOsGlass) 78.dp else 68.dp) + (if (pinnedMessages.isNotEmpty()) 56.dp else 0.dp)
+        val topViewportPaddingDp = if (topBarHeightPx > 0) with(density) { topBarHeightPx.toDp() } else fallbackTopOffsetDp
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -813,6 +820,12 @@ fun SmsChatScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topViewportPaddingDp)
+                    .clipToBounds()
+            ) {
             if (messages.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -838,10 +851,11 @@ fun SmsChatScreen(
                     reverseLayout = true,
                     modifier = Modifier
                         .fillMaxSize()
+                        .clipToBounds()
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
                     contentPadding = PaddingValues(
-                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (isEyeOsGlass) 78.dp else 68.dp) + (if (pinnedMessages.isNotEmpty()) 56.dp else 0.dp),
+                        top = 8.dp,
                         bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 84.dp + (if (attachedUri != null) 64.dp else 0.dp) + (if (pendingCountdown > 0) 52.dp else 0.dp)
                     )
                 ) {
@@ -910,6 +924,7 @@ fun SmsChatScreen(
                     }
                 }
             }
+            } // end clipped chat viewport Box
             } // end layerBackdrop(chatBackdrop) Box
 
             val topGlassContainerColor = if (useLgTopBar || useBlurTopBar) {
@@ -923,11 +938,24 @@ fun SmsChatScreen(
                 MaterialTheme.colorScheme.surfaceContainerHigh
             }
 
-            // Floating Top Section (true floating liquid glass pills with zero full-width gray bar or divider)
+            // Floating Top Section (cleanly below status bar with clipped message viewport beneath)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
+                    .then(
+                        if (!hasChatWallpaper && !isEyeOsGlass) {
+                            Modifier.background(
+                                MaterialTheme.colorScheme.background.copy(
+                                    alpha = if (useLgTopBar || useBlurTopBar) 0.78f else 0.96f
+                                )
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .onSizeChanged { topBarHeightPx = it.height }
+                    .then(if (isEyeOsGlass && !useLgTopBar && !useBlurTopBar) Modifier else Modifier.statusBarsPadding())
             ) {
                 AnimatedContent(
                     targetState = isSelectionMode,
@@ -939,6 +967,7 @@ fun SmsChatScreen(
                 ) { selectionMode ->
                 if (selectionMode) {
                 TopAppBar(
+                    windowInsets = WindowInsets(0, 0, 0, 0),
                     title = {
                         Text(
                             text = "${selectedMessageIds.size} selected",
@@ -1542,6 +1571,7 @@ fun SmsChatScreen(
                 } else {
                 val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
                 TopAppBar(
+                    windowInsets = WindowInsets(0, 0, 0, 0),
                     title = {
                         var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                         Surface(

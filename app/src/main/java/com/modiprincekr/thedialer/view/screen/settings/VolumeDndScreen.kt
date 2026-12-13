@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.modiprincekr.thedialer.controller.VolumeDndAccessibilityService
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleCard
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
@@ -460,61 +461,20 @@ fun VolumeDndScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                             }
                         }
 
-                        // Delay Timeout Settings Card
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth()
+                        // Delay Timeout Settings Card (Collapsible)
+                        RivoCollapsibleCard(
+                            title = "Trigger Delay Timeout",
+                            summary = "${volumeDndTimeoutMs.ifEmpty { "600" }} ms",
+                            icon = Icons.Outlined.Timer,
+                            iconContainerColor = MaterialTheme.colorScheme.primary,
+                            onReset = {
+                                volumeDndTimeoutMs = "600"
+                                prefs.setInt(PreferenceManager.KEY_VOLUME_DND_TIMEOUT_MS, 600)
+                            }
                         ) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primaryContainer),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                Icons.Outlined.Timer,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        Text(
-                                            text = "Trigger Delay Timeout",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(50.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                    ) {
-                                        Text(
-                                            text = "${volumeDndTimeoutMs.ifEmpty { "600" }} ms",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-
                                 Text(
                                     text = "Maximum delay in milliseconds between button clicks. Smaller numbers require faster clicks.",
                                     style = MaterialTheme.typography.bodySmall,

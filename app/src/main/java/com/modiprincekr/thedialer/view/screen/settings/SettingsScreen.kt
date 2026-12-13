@@ -88,6 +88,7 @@ import com.modiprincekr.thedialer.view.components.AnimatedTypingTextField
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.SearchHistorySection
 import com.modiprincekr.thedialer.view.components.RivoAvatar
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleSwitchItem
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
@@ -1133,7 +1134,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 }
                             )
                             CardDivider()
-                            RivoSwitchListItem(
+                            RivoCollapsibleSwitchItem(
                                 headline   = "Scroll Haptics",
                                 supporting = "Vibrate on scroll gestures across the app",
                                 leadingIcon = Icons.Outlined.SwipeVertical,
@@ -1143,87 +1144,88 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 onCheckedChange = {
                                     scrollHapticsEnabled = it
                                     prefs.setBoolean(PreferenceManager.KEY_SCROLL_HAPTICS, it)
-                                }
-                            )
-                            AnimatedVisibility(visible = scrollHapticsEnabled) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    // ── Slider: Haptic Interval ──
-                                    // 1 haptic per X cm. Range 0.5–5.0 cm.
-                                    val cmLabel = "1 per %.1f cm".format(scrollCmPerHaptic)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Haptic Interval",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = MaterialTheme.colorScheme.primaryContainer
+                                },
+                                subContent = if (scrollHapticsEnabled) {
+                                    {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Text(
-                                                text = cmLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                            // ── Slider: Haptic Interval ──
+                                            val cmLabel = "1 per %.1f cm".format(scrollCmPerHaptic)
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = "Haptic Interval",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = MaterialTheme.colorScheme.primaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = cmLabel,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                            Slider(
+                                                value = scrollCmPerHaptic,
+                                                onValueChange = { v ->
+                                                    val snapped = (v * 10f).roundToInt() / 10f
+                                                    scrollCmPerHaptic = snapped
+                                                    prefs.setFloat(PreferenceManager.KEY_SCROLL_CM_PER_HAPTIC, snapped)
+                                                },
+                                                valueRange = 0.5f..5.0f,
+                                                steps = 44,
+                                                modifier = Modifier.fillMaxWidth()
                                             )
-                                        }
-                                    }
-                                    Slider(
-                                        value = scrollCmPerHaptic,
-                                        onValueChange = { v ->
-                                            val snapped = (v * 10f).roundToInt() / 10f
-                                            scrollCmPerHaptic = snapped
-                                            prefs.setFloat(PreferenceManager.KEY_SCROLL_CM_PER_HAPTIC, snapped)
-                                        },
-                                        valueRange = 0.5f..5.0f,
-                                        steps = 44,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
 
-                                    // ── Slider: Haptic Strength ──
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Haptic Strength",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = MaterialTheme.colorScheme.primaryContainer
-                                        ) {
-                                            Text(
-                                                text = scrollHapticStrength.toString(),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                            // ── Slider: Haptic Strength ──
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = "Haptic Strength",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = MaterialTheme.colorScheme.primaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = scrollHapticStrength.toString(),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                            Slider(
+                                                value = scrollHapticStrength.toFloat(),
+                                                onValueChange = { v ->
+                                                    val snapped = v.roundToInt().coerceIn(1, 255)
+                                                    scrollHapticStrength = snapped
+                                                    prefs.setInt(PreferenceManager.KEY_SCROLL_HAPTIC_STRENGTH, snapped)
+                                                },
+                                                valueRange = 1f..255f,
+                                                modifier = Modifier.fillMaxWidth()
                                             )
                                         }
                                     }
-                                    Slider(
-                                        value = scrollHapticStrength.toFloat(),
-                                        onValueChange = { v ->
-                                            val snapped = v.roundToInt().coerceIn(1, 255)
-                                            scrollHapticStrength = snapped
-                                            prefs.setInt(PreferenceManager.KEY_SCROLL_HAPTIC_STRENGTH, snapped)
-                                        },
-                                        valueRange = 1f..255f,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
+                                } else null
+                            )
                         }
                     }
                 }

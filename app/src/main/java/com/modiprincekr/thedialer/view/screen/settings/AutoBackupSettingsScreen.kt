@@ -42,6 +42,7 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.LocalCardCornerRadius
 import com.modiprincekr.thedialer.view.components.NavBarVisibilityState
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleSwitchItem
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
@@ -387,121 +388,89 @@ fun AutoBackupSettingsScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     // ── Time-based auto delete ──
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(24.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    Icons.Outlined.Timer,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-                                            Text(
-                                                "Auto Delete With Respect To Time",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Switch(
-                                                checked = autoDeleteTimeEnabled,
-                                                enabled = lowerFeaturesEnabled,
-                                                onCheckedChange = { checked ->
-                                                    autoDeleteTimeEnabled = checked
-                                                    prefs.setAutoDeleteBackupsTimeEnabled(checked)
-                                                }
-                                            )
-                                        }
-
-                                        AnimatedVisibility(
-                                            visible = autoDeleteTimeEnabled,
-                                            enter = expandVertically(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)) + fadeIn(tween(220)),
-                                            exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
-                                        ) {
-                                            Column(
-                                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                                modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)
-                                            ) {
-                                                Text(
-                                                    "Delete backups older than:",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
+                                    RivoCollapsibleSwitchItem(
+                                        headline = "Auto Delete With Respect To Time",
+                                        supporting = if (autoDeleteTimeEnabled && autoDeleteTimeValueText.isNotBlank()) "Older than $autoDeleteTimeValueText $autoDeleteTimeUnit" else "Time-based backup pruning",
+                                        leadingIcon = Icons.Outlined.Timer,
+                                        checked = autoDeleteTimeEnabled,
+                                        enabled = lowerFeaturesEnabled,
+                                        onCheckedChange = { checked ->
+                                            autoDeleteTimeEnabled = checked
+                                            prefs.setAutoDeleteBackupsTimeEnabled(checked)
+                                        },
+                                        subContent = if (autoDeleteTimeEnabled) {
+                                            {
+                                                Column(
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                    modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)
                                                 ) {
-                                                    OutlinedTextField(
-                                                        value = autoDeleteTimeValueText,
-                                                        onValueChange = { v ->
-                                                            if (lowerFeaturesEnabled) {
-                                                                val d = v.filter { it.isDigit() }.take(4)
-                                                                autoDeleteTimeValueText = d
-                                                                d.toIntOrNull()?.let { prefs.setAutoDeleteBackupsTimeValue(it) }
-                                                            }
-                                                        },
-                                                        modifier = Modifier.width(88.dp),
-                                                        singleLine = true,
-                                                        enabled = lowerFeaturesEnabled,
-                                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        label = { Text("Amount", style = MaterialTheme.typography.labelSmall) }
+                                                    Text(
+                                                        "Delete backups older than:",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        listOf("hours", "days").forEach { opt ->
-                                                            val sel = autoDeleteTimeUnit == opt
-                                                            Surface(
-                                                                onClick = {
-                                                                    if (lowerFeaturesEnabled) {
-                                                                        autoDeleteTimeUnit = opt
-                                                                        prefs.setAutoDeleteBackupsTimeUnit(opt)
-                                                                    }
-                                                                },
-                                                                enabled = lowerFeaturesEnabled,
-                                                                shape = CircleShape,
-                                                                color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                                border = if (sel) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                                                                modifier = Modifier.height(40.dp)
-                                                            ) {
-                                                                Box(
-                                                                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                                                    Alignment.Center
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        OutlinedTextField(
+                                                            value = autoDeleteTimeValueText,
+                                                            onValueChange = { v ->
+                                                                if (lowerFeaturesEnabled) {
+                                                                    val d = v.filter { it.isDigit() }.take(4)
+                                                                    autoDeleteTimeValueText = d
+                                                                    d.toIntOrNull()?.let { prefs.setAutoDeleteBackupsTimeValue(it) }
+                                                                }
+                                                            },
+                                                            modifier = Modifier.width(88.dp),
+                                                            singleLine = true,
+                                                            enabled = lowerFeaturesEnabled,
+                                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            label = { Text("Amount", style = MaterialTheme.typography.labelSmall) }
+                                                        )
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            listOf("hours", "days").forEach { opt ->
+                                                                val sel = autoDeleteTimeUnit == opt
+                                                                Surface(
+                                                                    onClick = {
+                                                                        if (lowerFeaturesEnabled) {
+                                                                            autoDeleteTimeUnit = opt
+                                                                            prefs.setAutoDeleteBackupsTimeUnit(opt)
+                                                                        }
+                                                                    },
+                                                                    enabled = lowerFeaturesEnabled,
+                                                                    shape = CircleShape,
+                                                                    color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                                    border = if (sel) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                                                    modifier = Modifier.height(40.dp)
                                                                 ) {
-                                                                    Text(
-                                                                        opt.replaceFirstChar { it.uppercase() },
-                                                                        style = MaterialTheme.typography.labelMedium,
-                                                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                                                        color = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                                                    )
+                                                                    Box(
+                                                                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                                                        Alignment.Center
+                                                                    ) {
+                                                                        Text(
+                                                                            opt.replaceFirstChar { it.uppercase() },
+                                                                            style = MaterialTheme.typography.labelMedium,
+                                                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                                            color = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                                                        )
+                                                                    }
                                                                 }
                                                             }
                                                         }
                                                     }
-                                                }
-                                                if (autoDeleteTimeValueText.isNotBlank()) {
-                                                    Text(
-                                                        "Backups older than $autoDeleteTimeValueText $autoDeleteTimeUnit will be deleted automatically",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
+                                                    if (autoDeleteTimeValueText.isNotBlank()) {
+                                                        Text(
+                                                            "Backups older than $autoDeleteTimeValueText $autoDeleteTimeUnit will be deleted automatically",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        }
-                                    }
+                                        } else null
+                                    )
 
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -510,96 +479,64 @@ fun AutoBackupSettingsScreen(
                                     )
 
                                     // ── Count-based auto delete ──
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(24.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    Icons.Outlined.Storage,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-                                            Text(
-                                                "Auto Delete With Respect To Backup Count",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Switch(
-                                                checked = autoDeleteCountEnabled,
-                                                enabled = lowerFeaturesEnabled,
-                                                onCheckedChange = { checked ->
-                                                    autoDeleteCountEnabled = checked
-                                                    prefs.setAutoDeleteBackupsCountEnabled(checked)
-                                                }
-                                            )
-                                        }
-
-                                        AnimatedVisibility(
-                                            visible = autoDeleteCountEnabled,
-                                            enter = expandVertically(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)) + fadeIn(tween(220)),
-                                            exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
-                                        ) {
-                                            Column(
-                                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                                modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)
-                                            ) {
-                                                Text(
-                                                    "Maximum number of backups to keep:",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
+                                    RivoCollapsibleSwitchItem(
+                                        headline = "Auto Delete With Respect To Backup Count",
+                                        supporting = if (autoDeleteCountEnabled && autoDeleteCountValueText.isNotBlank()) "Keep at most $autoDeleteCountValueText backups" else "Count-based backup pruning",
+                                        leadingIcon = Icons.Outlined.Storage,
+                                        checked = autoDeleteCountEnabled,
+                                        enabled = lowerFeaturesEnabled,
+                                        onCheckedChange = { checked ->
+                                            autoDeleteCountEnabled = checked
+                                            prefs.setAutoDeleteBackupsCountEnabled(checked)
+                                        },
+                                        subContent = if (autoDeleteCountEnabled) {
+                                            {
+                                                Column(
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                    modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)
                                                 ) {
-                                                    OutlinedTextField(
-                                                        value = autoDeleteCountValueText,
-                                                        onValueChange = { v ->
-                                                            if (lowerFeaturesEnabled) {
-                                                                val d = v.filter { it.isDigit() }.take(3)
-                                                                autoDeleteCountValueText = d
-                                                                d.toIntOrNull()?.let { prefs.setAutoDeleteBackupsCountValue(it) }
-                                                            }
-                                                        },
-                                                        modifier = Modifier.width(96.dp),
-                                                        singleLine = true,
-                                                        enabled = lowerFeaturesEnabled,
-                                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        label = { Text("Count", style = MaterialTheme.typography.labelSmall) }
-                                                    )
                                                     Text(
-                                                        "backups",
-                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        "Maximum number of backups to keep:",
+                                                        style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
-                                                }
-                                                if (autoDeleteCountValueText.isNotBlank()) {
-                                                    Text(
-                                                        "Oldest backups exceeding $autoDeleteCountValueText files will be deleted automatically",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        OutlinedTextField(
+                                                            value = autoDeleteCountValueText,
+                                                            onValueChange = { v ->
+                                                                if (lowerFeaturesEnabled) {
+                                                                    val d = v.filter { it.isDigit() }.take(3)
+                                                                    autoDeleteCountValueText = d
+                                                                    d.toIntOrNull()?.let { prefs.setAutoDeleteBackupsCountValue(it) }
+                                                                }
+                                                            },
+                                                            modifier = Modifier.width(96.dp),
+                                                            singleLine = true,
+                                                            enabled = lowerFeaturesEnabled,
+                                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            label = { Text("Count", style = MaterialTheme.typography.labelSmall) }
+                                                        )
+                                                        Text(
+                                                            "backups",
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    if (autoDeleteCountValueText.isNotBlank()) {
+                                                        Text(
+                                                            "Oldest backups exceeding $autoDeleteCountValueText files will be deleted automatically",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        }
-                                    }
+                                        } else null
+                                    )
                                 }
                             }
                         }

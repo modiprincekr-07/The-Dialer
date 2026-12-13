@@ -1077,127 +1077,83 @@ fun DialpadCustomizationScreen(
                         color = rivoHeadingColor(),
                         modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                     )
-                    RivoExpressiveCard {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                    RivoCollapsibleCard(
+                        title = "Dialpad Container Height",
+                        summary = "${(heightScale * 100).roundToInt()}%",
+                        icon = Icons.Outlined.Height,
+                        iconContainerColor = Color(0xFF2196F3),
+                        onReset = {
+                            heightScale = 1.0f
+                            prefs.setFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, 1.0f)
+                        },
+                        resetContentDescription = "Reset height to 100%"
+                    ) {
+                        Text(
+                            "Scale dialpad buttons and container",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    val newScale = (((heightScale * 100f).roundToInt() - 1) / 100f).coerceIn(0.80f, 1.30f)
+                                    heightScale = newScale
+                                    prefs.setFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, newScale)
+                                },
+                                enabled = heightScale > 0.80f,
+                                modifier = Modifier.size(32.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(Color(0xFF2196F3).copy(alpha = 0.15f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Height,
-                                            contentDescription = null,
-                                            tint = Color(0xFF2196F3),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(
-                                            "Dialpad Container Height",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Text(
-                                            "Scale dialpad buttons and container",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                // Reset button on top right corner of the container with icon only
-                                IconButton(
-                                    onClick = {
-                                        heightScale = 1.0f
-                                        prefs.setFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, 1.0f)
-                                    },
-                                    enabled = heightScale != 1.0f,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.RestartAlt,
-                                        contentDescription = "Reset height to 100%",
-                                        tint = if (heightScale != 1.0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
+                                Icon(Icons.Default.Remove, contentDescription = "Decrease height by 1%", modifier = Modifier.size(16.dp))
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Slider(
+                                value = heightScale,
+                                onValueChange = {
+                                    val rounded = (it * 100f).roundToInt() / 100f
+                                    heightScale = rounded
+                                    prefs.setFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, rounded)
+                                },
+                                valueRange = 0.80f..1.30f,
+                                modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                            )
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                            IconButton(
+                                onClick = {
+                                    val newScale = (((heightScale * 100f).roundToInt() + 1) / 100f).coerceIn(0.80f, 1.30f)
+                                    heightScale = newScale
+                                    prefs.setFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, newScale)
+                                },
+                                enabled = heightScale < 1.30f,
+                                modifier = Modifier.size(32.dp)
                             ) {
-                                IconButton(
-                                    onClick = {
-                                        val newScale = (((heightScale * 100f).roundToInt() - 1) / 100f).coerceIn(0.80f, 1.30f)
-                                        heightScale = newScale
-                                        prefs.setFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, newScale)
-                                    },
-                                    enabled = heightScale > 0.80f,
-                                    modifier = Modifier.size(32.dp)
+                                Icon(Icons.Default.Add, contentDescription = "Increase height by 1%", modifier = Modifier.size(16.dp))
+                            }
+
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Decrease height by 1%", modifier = Modifier.size(16.dp))
-                                }
-
-                                Slider(
-                                    value = heightScale,
-                                    onValueChange = {
-                                        val rounded = (it * 100f).roundToInt() / 100f
-                                        heightScale = rounded
-                                        prefs.setFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, rounded)
-                                    },
-                                    valueRange = 0.80f..1.30f,
-                                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
-                                )
-
-                                IconButton(
-                                    onClick = {
-                                        val newScale = (((heightScale * 100f).roundToInt() + 1) / 100f).coerceIn(0.80f, 1.30f)
-                                        heightScale = newScale
-                                        prefs.setFloat(PreferenceManager.KEY_DIALPAD_HEIGHT_SCALE, newScale)
-                                    },
-                                    enabled = heightScale < 1.30f,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Increase height by 1%", modifier = Modifier.size(16.dp))
-                                }
-
-                                Spacer(modifier = Modifier.width(6.dp))
-
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "${(heightScale * 100).roundToInt()}%",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
+                                    Text(
+                                        text = "${(heightScale * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }

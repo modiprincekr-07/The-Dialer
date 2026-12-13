@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleSwitchItem
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoIconBox
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
@@ -125,95 +126,90 @@ fun FavouritesSettingsScreen(
                         modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                     )
                     RivoExpressiveCard {
-                        RivoSwitchListItem(
+                        RivoCollapsibleSwitchItem(
                             headline = "Hide favourite contacts from Recents",
                             supporting = "Completely hide the Favourites strip on the Recents screen",
                             leadingIcon = Icons.Outlined.VisibilityOff,
                             iconContainerColor = Color(0xFFE91E63),
                             checked = hideRecentsFavourites,
                             modifier = Modifier.settingsSearchHighlight("hide_recents_favourites", highlightedKey) { highlightedKey = null },
-                            onCheckedChange = { prefs.setHideRecentsFavourites(it) }
-                        )
-
-                        AnimatedVisibility(
-                            visible = !hideRecentsFavourites,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
-                        ) {
-                            Column {
-                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsSearchHighlight("recents_favourites_startup_state", highlightedKey) { highlightedKey = null }
-                                        .padding(top = 12.dp, bottom = 4.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            onCheckedChange = { prefs.setHideRecentsFavourites(it) },
+                            subContent = if (!hideRecentsFavourites) {
+                                {
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .settingsSearchHighlight("recents_favourites_startup_state", highlightedKey) { highlightedKey = null }
+                                            .padding(top = 12.dp, bottom = 4.dp)
                                     ) {
-                                        RivoIconBox(
-                                            icon = Icons.Outlined.UnfoldLess,
-                                            iconContainerColor = Color(0xFFFF9800)
-                                        )
-                                        Spacer(Modifier.width(14.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Recents Favourites startup state",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                        ) {
+                                            RivoIconBox(
+                                                icon = Icons.Outlined.UnfoldLess,
+                                                iconContainerColor = Color(0xFFFF9800)
                                             )
-                                            Text(
-                                                text = when (recentsStartupState) {
-                                                    PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED -> "Always collapsed"
-                                                    PreferenceManager.RECENTS_FAVS_STARTUP_REMEMBER_LAST -> "Remember last state"
-                                                    else -> "Always expanded"
-                                                },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            Spacer(Modifier.width(14.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Recents Favourites startup state",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = when (recentsStartupState) {
+                                                        PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED -> "Always collapsed"
+                                                        PreferenceManager.RECENTS_FAVS_STARTUP_REMEMBER_LAST -> "Remember last state"
+                                                        else -> "Always expanded"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
+
+                                        RecentsFavouritesRadioRow(
+                                            title = "Always expanded",
+                                            subtitle = "Favourites bar opens expanded every time the app launches",
+                                            selected = recentsStartupState == PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED,
+                                            onClick = {
+                                                prefs.setRecentsFavouritesStartupState(PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED)
+                                            }
+                                        )
+                                        RecentsFavouritesRadioRow(
+                                            title = "Always collapsed",
+                                            subtitle = "Favourites bar starts collapsed on launch and expands when tapped",
+                                            selected = recentsStartupState == PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED,
+                                            onClick = {
+                                                prefs.setRecentsFavouritesStartupState(PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED)
+                                            }
+                                        )
+                                        RecentsFavouritesRadioRow(
+                                            title = "Remember last state",
+                                            subtitle = "Restore your last expanded or collapsed state on next launch",
+                                            selected = recentsStartupState == PreferenceManager.RECENTS_FAVS_STARTUP_REMEMBER_LAST,
+                                            onClick = {
+                                                prefs.setRecentsFavouritesStartupState(PreferenceManager.RECENTS_FAVS_STARTUP_REMEMBER_LAST)
+                                            }
+                                        )
                                     }
 
-                                    RecentsFavouritesRadioRow(
-                                        title = "Always expanded",
-                                        subtitle = "Favourites bar opens expanded every time the app launches",
-                                        selected = recentsStartupState == PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED,
-                                        onClick = {
-                                            prefs.setRecentsFavouritesStartupState(PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_EXPANDED)
-                                        }
-                                    )
-                                    RecentsFavouritesRadioRow(
-                                        title = "Always collapsed",
-                                        subtitle = "Favourites bar starts collapsed on launch and expands when tapped",
-                                        selected = recentsStartupState == PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED,
-                                        onClick = {
-                                            prefs.setRecentsFavouritesStartupState(PreferenceManager.RECENTS_FAVS_STARTUP_ALWAYS_COLLAPSED)
-                                        }
-                                    )
-                                    RecentsFavouritesRadioRow(
-                                        title = "Remember last state",
-                                        subtitle = "Restore your last expanded or collapsed state on next launch",
-                                        selected = recentsStartupState == PreferenceManager.RECENTS_FAVS_STARTUP_REMEMBER_LAST,
-                                        onClick = {
-                                            prefs.setRecentsFavouritesStartupState(PreferenceManager.RECENTS_FAVS_STARTUP_REMEMBER_LAST)
-                                        }
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                    RivoSwitchListItem(
+                                        headline = "Horizontally moving favourite contacts",
+                                        supporting = "Smoothly auto-scroll Recents favourites from right to left",
+                                        leadingIcon = Icons.Outlined.Animation,
+                                        iconContainerColor = Color(0xFF9C27B0),
+                                        checked = recentsAutoScroll,
+                                        modifier = Modifier.settingsSearchHighlight("recents_favourites_auto_scroll", highlightedKey) { highlightedKey = null },
+                                        onCheckedChange = { prefs.setRecentsFavouritesAutoScroll(it) }
                                     )
                                 }
-
-                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                RivoSwitchListItem(
-                                    headline = "Horizontally moving favourite contacts",
-                                    supporting = "Smoothly auto-scroll Recents favourites from right to left",
-                                    leadingIcon = Icons.Outlined.Animation,
-                                    iconContainerColor = Color(0xFF9C27B0),
-                                    checked = recentsAutoScroll,
-                                    modifier = Modifier.settingsSearchHighlight("recents_favourites_auto_scroll", highlightedKey) { highlightedKey = null },
-                                    onCheckedChange = { prefs.setRecentsFavouritesAutoScroll(it) }
-                                )
-                            }
-                        }
+                            } else null
+                        )
                     }
                 }
             }

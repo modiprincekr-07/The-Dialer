@@ -224,7 +224,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                 Column {
                     AppSettingsSectionLabel("Call Behavior")
                     RivoExpressiveCard {
-                        RivoSwitchListItem(
+                        RivoCollapsibleSwitchItem(
                             headline   = "Device Orientation with Proximity Sensor",
                             supporting = "Uses raise-to-ear orientation together with the proximity sensor to turn off the screen, preventing false screen-offs (e.g. on earpiece speaker or when opening the status bar) on phones with sensitive proximity sensors",
                             leadingIcon = Icons.Outlined.ScreenLockPortrait,
@@ -234,66 +234,68 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                             onCheckedChange = {
                                 proximityOrientationBg = it
                                 prefs.setBoolean(PreferenceManager.KEY_PROXIMITY_ORIENTATION_BG, it)
-                            }
-                        )
-                        AnimatedVisibility(visible = proximityOrientationBg) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Slant sensitivity",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    TextButton(
-                                        onClick = {
-                                            slantThreshold = PreferenceManager.DEFAULT_PROXIMITY_ORIENTATION_SLANT_THRESHOLD
-                                            prefs.setFloat(PreferenceManager.KEY_PROXIMITY_ORIENTATION_SLANT_THRESHOLD, slantThreshold)
-                                        }
+                            },
+                            subContent = if (proximityOrientationBg) {
+                                {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 6.dp)
                                     ) {
-                                        Text("Reset")
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Slant sensitivity",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    slantThreshold = PreferenceManager.DEFAULT_PROXIMITY_ORIENTATION_SLANT_THRESHOLD
+                                                    prefs.setFloat(PreferenceManager.KEY_PROXIMITY_ORIENTATION_SLANT_THRESHOLD, slantThreshold)
+                                                }
+                                            ) {
+                                                Text("Reset")
+                                            }
+                                        }
+                                        Slider(
+                                            value = 115f - slantThreshold,
+                                            onValueChange = { slantThreshold = 115f - it },
+                                            onValueChangeFinished = {
+                                                prefs.setFloat(PreferenceManager.KEY_PROXIMITY_ORIENTATION_SLANT_THRESHOLD, slantThreshold)
+                                            },
+                                            valueRange = 30f..85f,
+                                            steps = 10
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (previewWouldTurnOff) Color(0xFF2ECC71) else Color(0xFFE74C3C))
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = if (previewWouldTurnOff)
+                                                    "Live test: screen would turn OFF right now"
+                                                else
+                                                    "Live test: screen stays ON right now",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
-                                Slider(
-                                    value = 115f - slantThreshold,
-                                    onValueChange = { slantThreshold = 115f - it },
-                                    onValueChangeFinished = {
-                                        prefs.setFloat(PreferenceManager.KEY_PROXIMITY_ORIENTATION_SLANT_THRESHOLD, slantThreshold)
-                                    },
-                                    valueRange = 30f..85f,
-                                    steps = 10
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(if (previewWouldTurnOff) Color(0xFF2ECC71) else Color(0xFFE74C3C))
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (previewWouldTurnOff)
-                                            "Live test: screen would turn OFF right now"
-                                        else
-                                            "Live test: screen stays ON right now",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
+                            } else null
+                        )
                         CardDivider()
                         RivoSwitchListItem(
                             headline   = "Proximity Sensor on in background",
@@ -414,7 +416,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                             }
                         )
                         CardDivider()
-                        RivoSwitchListItem(
+                        RivoCollapsibleSwitchItem(
                             headline   = "Call Popup Card",
                             supporting = "Show an interactive popup card over other apps with caller info, quick responses, contact actions, and social apps when a call is missed or ends",
                             leadingIcon = Icons.AutoMirrored.Filled.CallMissed,
@@ -433,153 +435,151 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     missedCallPopupEnabled = false
                                     prefs.setBoolean(PreferenceManager.KEY_MISSED_CALL_POPUP_ENABLED, false)
                                 }
-                            }
-                        )
-                        AnimatedVisibility(
-                            visible = missedCallPopupEnabled && canDrawOverlays,
-                            enter = expandVertically(animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)),
-                            exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(250))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(
-                                    text = "Custom Quick Responses",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "Customize the 3 quick reply messages shown in the call popup card. Leave a box empty to hide that response.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                AnimatedTypingOutlinedTextField(
-                                    value = quickReply1,
-                                    onValueChange = {
-                                        quickReply1 = it
-                                        prefs.setString(PreferenceManager.KEY_MISSED_CALL_QUICK_REPLY_1, it)
-                                    },
-                                    label = { Text("Response 1") },
-                                    placeholder = { Text(PreferenceManager.DEFAULT_MISSED_CALL_REPLY_1) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                AnimatedTypingOutlinedTextField(
-                                    value = quickReply2,
-                                    onValueChange = {
-                                        quickReply2 = it
-                                        prefs.setString(PreferenceManager.KEY_MISSED_CALL_QUICK_REPLY_2, it)
-                                    },
-                                    label = { Text("Response 2") },
-                                    placeholder = { Text(PreferenceManager.DEFAULT_MISSED_CALL_REPLY_2) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                AnimatedTypingOutlinedTextField(
-                                    value = quickReply3,
-                                    onValueChange = {
-                                        quickReply3 = it
-                                        prefs.setString(PreferenceManager.KEY_MISSED_CALL_QUICK_REPLY_3, it)
-                                    },
-                                    label = { Text("Response 3") },
-                                    placeholder = { Text(PreferenceManager.DEFAULT_MISSED_CALL_REPLY_3) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            customFirst = !customFirst
-                                            prefs.setBoolean(PreferenceManager.KEY_MISSED_CALL_CUSTOM_FIRST, customFirst)
-                                        }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Checkbox(
-                                        checked = customFirst,
-                                        onCheckedChange = {
-                                            customFirst = it
-                                            prefs.setBoolean(PreferenceManager.KEY_MISSED_CALL_CUSTOM_FIRST, it)
-                                        }
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "Put \"Type custom\" first",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Show the custom message button first in the response list",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            alwaysShowAfterCallEnds = !alwaysShowAfterCallEnds
-                                            prefs.setBoolean(PreferenceManager.KEY_ALWAYS_SHOW_MISSED_CALL_POPUP_AFTER_CALL_END, alwaysShowAfterCallEnds)
-                                        }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Checkbox(
-                                        checked = alwaysShowAfterCallEnds,
-                                        onCheckedChange = {
-                                            alwaysShowAfterCallEnds = it
-                                            prefs.setBoolean(PreferenceManager.KEY_ALWAYS_SHOW_MISSED_CALL_POPUP_AFTER_CALL_END, it)
-                                        }
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "Always show call popup card after every call ends",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Show popup card after every call ends with only the custom response option",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            MissedCallPopupService.previewLastMissedCall(context)
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                            },
+                            subContent = if (missedCallPopupEnabled && canDrawOverlays) {
+                                {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(Icons.Outlined.Visibility, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Preview Popup Card", fontSize = 12.sp)
+                                        Text(
+                                            text = "Custom Quick Responses",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "Customize the 3 quick reply messages shown in the call popup card. Leave a box empty to hide that response.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+
+                                        AnimatedTypingOutlinedTextField(
+                                            value = quickReply1,
+                                            onValueChange = {
+                                                quickReply1 = it
+                                                prefs.setString(PreferenceManager.KEY_MISSED_CALL_QUICK_REPLY_1, it)
+                                            },
+                                            label = { Text("Response 1") },
+                                            placeholder = { Text(PreferenceManager.DEFAULT_MISSED_CALL_REPLY_1) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+
+                                        AnimatedTypingOutlinedTextField(
+                                            value = quickReply2,
+                                            onValueChange = {
+                                                quickReply2 = it
+                                                prefs.setString(PreferenceManager.KEY_MISSED_CALL_QUICK_REPLY_2, it)
+                                            },
+                                            label = { Text("Response 2") },
+                                            placeholder = { Text(PreferenceManager.DEFAULT_MISSED_CALL_REPLY_2) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+
+                                        AnimatedTypingOutlinedTextField(
+                                            value = quickReply3,
+                                            onValueChange = {
+                                                quickReply3 = it
+                                                prefs.setString(PreferenceManager.KEY_MISSED_CALL_QUICK_REPLY_3, it)
+                                            },
+                                            label = { Text("Response 3") },
+                                            placeholder = { Text(PreferenceManager.DEFAULT_MISSED_CALL_REPLY_3) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    customFirst = !customFirst
+                                                    prefs.setBoolean(PreferenceManager.KEY_MISSED_CALL_CUSTOM_FIRST, customFirst)
+                                                }
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Checkbox(
+                                                checked = customFirst,
+                                                onCheckedChange = {
+                                                    customFirst = it
+                                                    prefs.setBoolean(PreferenceManager.KEY_MISSED_CALL_CUSTOM_FIRST, it)
+                                                }
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column {
+                                                Text(
+                                                    text = "Put \"Type custom\" first",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Show the custom message button first in the response list",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    alwaysShowAfterCallEnds = !alwaysShowAfterCallEnds
+                                                    prefs.setBoolean(PreferenceManager.KEY_ALWAYS_SHOW_MISSED_CALL_POPUP_AFTER_CALL_END, alwaysShowAfterCallEnds)
+                                                }
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Checkbox(
+                                                checked = alwaysShowAfterCallEnds,
+                                                onCheckedChange = {
+                                                    alwaysShowAfterCallEnds = it
+                                                    prefs.setBoolean(PreferenceManager.KEY_ALWAYS_SHOW_MISSED_CALL_POPUP_AFTER_CALL_END, it)
+                                                }
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column {
+                                                Text(
+                                                    text = "Always show call popup card after every call ends",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Show popup card after every call ends with only the custom response option",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    MissedCallPopupService.previewLastMissedCall(context)
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(Icons.Outlined.Visibility, null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Preview Popup Card", fontSize = 12.sp)
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                        }
+                            } else null
+                        )
                     }
                 }
             }
@@ -645,7 +645,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
 
                             if (AppFeatures.isCallRecorderAvailable) {
                                 if (needsDivider) CardDivider()
-                                RivoSwitchListItem(
+                                RivoCollapsibleSwitchItem(
                                     headline   = "Integrate Notes Section",
                                     supporting = if (integrateNotes)
                                         "Call recording notes stay separate from the app's Notes section"
@@ -658,25 +658,25 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                     onCheckedChange = {
                                         integrateNotes = it
                                         prefs.setBoolean(PreferenceManager.KEY_INTEGRATE_NOTES, it)
-                                    }
+                                    },
+                                    subContent = if (integrateNotes) {
+                                        {
+                                            CardDivider()
+                                            RivoSwitchListItem(
+                                                headline   = "Delete Notes With Recording",
+                                                supporting = "Also delete the linked note in Notes when its call recording is deleted",
+                                                leadingIcon = Icons.Default.DeleteSweep,
+                                                iconContainerColor = Color(0xFF6D4C41),
+                                                checked = deleteNotesWithRecording,
+                                                modifier = Modifier.settingsSearchHighlight("delete_notes_with_recording", highlightedKey) { highlightedKey = null },
+                                                onCheckedChange = {
+                                                    deleteNotesWithRecording = it
+                                                    prefs.setBoolean(PreferenceManager.KEY_DELETE_NOTES_WITH_RECORDING, it)
+                                                }
+                                            )
+                                        }
+                                    } else null
                                 )
-                                AnimatedVisibility(visible = integrateNotes) {
-                                    Column {
-                                        CardDivider()
-                                        RivoSwitchListItem(
-                                            headline   = "Delete Notes With Recording",
-                                            supporting = "Also delete the linked note in Notes when its call recording is deleted",
-                                            leadingIcon = Icons.Default.DeleteSweep,
-                                            iconContainerColor = Color(0xFF6D4C41),
-                                            checked = deleteNotesWithRecording,
-                                            modifier = Modifier.settingsSearchHighlight("delete_notes_with_recording", highlightedKey) { highlightedKey = null },
-                                            onCheckedChange = {
-                                                deleteNotesWithRecording = it
-                                                prefs.setBoolean(PreferenceManager.KEY_DELETE_NOTES_WITH_RECORDING, it)
-                                            }
-                                        )
-                                    }
-                                }
                             }
                         }
                     }

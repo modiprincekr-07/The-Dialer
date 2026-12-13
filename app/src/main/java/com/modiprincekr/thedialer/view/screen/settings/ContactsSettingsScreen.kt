@@ -141,7 +141,7 @@ fun ContactsSettingsScreen(
                             alphabetScrollbarStyle == PreferenceManager.ALPHABET_SCROLLBAR_STYLE_SNAKEY -> "Snakey scroll bar"
                             else -> "Normal scroll bar"
                         }
-                        RivoSwitchListItem(
+                        RivoCollapsibleSwitchItem(
                             headline = "Alphabet scroll bar style",
                             supporting = scrollbarSubtitle,
                             leadingIcon = Icons.Outlined.SwipeVertical,
@@ -151,14 +151,8 @@ fun ContactsSettingsScreen(
                             onCheckedChange = { enabled ->
                                 alphabetScrollbarEnabled = enabled
                                 prefs.setAlphabetScrollbarEnabled(enabled)
-                            }
-                        )
-                        AnimatedVisibility(
-                            visible = alphabetScrollbarEnabled,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            Column {
+                            },
+                            subContent = {
                                 CardDivider()
                                 AlphabetScrollbarStyleOptionRow(
                                     title = "Normal scroll bar",
@@ -180,7 +174,7 @@ fun ContactsSettingsScreen(
                                     }
                                 )
                             }
-                        }
+                        )
                     }
                 )
             }

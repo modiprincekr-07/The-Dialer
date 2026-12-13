@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoCheckboxListItem
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleCard
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleSwitchItem
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
@@ -324,42 +326,26 @@ fun IconShapesScreen(
                             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                         )
                         RivoExpressiveCard {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                            RivoCollapsibleCard(
+                                title = "Icon Size",
+                                summary = "${(iconSize * 100).roundToInt()}%",
+                                icon = Icons.Outlined.PhotoSizeSelectLarge,
+                                iconContainerColor = Color(0xFF00BCD4),
+                                wrapInCard = false
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = Color(0xFF00BCD4).copy(alpha = 0.15f),
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    Icons.Outlined.PhotoSizeSelectLarge,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFF00BCD4),
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            "Icon Size",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
+                                    Text(
+                                        "Inner icon scale",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                        modifier = Modifier.padding(start = 8.dp)
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                                     ) {
                                         Text(
                                             "${(iconSize * 100).roundToInt()}%",
@@ -380,46 +366,33 @@ fun IconShapesScreen(
                                     steps = 17,
                                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                                 )
+                            }
 
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                                )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            )
 
-                                // Icon Background Shape Slider
+                            RivoCollapsibleCard(
+                                title = "Icon Background Shape",
+                                summary = "${(iconBgShapeSize * 100).roundToInt()}%",
+                                icon = Icons.Outlined.Category,
+                                iconContainerColor = Color(0xFF9C27B0),
+                                wrapInCard = false
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = Color(0xFF9C27B0).copy(alpha = 0.15f),
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    Icons.Outlined.Category,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFF9C27B0),
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            "Icon Background Shape",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
+                                    Text(
+                                        "Shape container scale",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                        modifier = Modifier.padding(start = 8.dp)
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                                     ) {
                                         Text(
                                             "${(iconBgShapeSize * 100).roundToInt()}%",
@@ -457,7 +430,7 @@ fun IconShapesScreen(
                             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                         )
                         RivoExpressiveCard {
-                            RivoSwitchListItem(
+                            RivoCollapsibleSwitchItem(
                                 headline = "Solid Icons",
                                 supporting = "Use solid colorful backgrounds behind icons",
                                 leadingIcon = Icons.Outlined.Layers,
@@ -467,73 +440,69 @@ fun IconShapesScreen(
                                     solidIcons = isChecked
                                     prefs.setBoolean(PreferenceManager.KEY_SOLID_ICONS, isChecked)
                                     triggerHaptic()
-                                }
-                            )
-                            AnimatedVisibility(
-                                visible = solidIcons,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
-                            ) {
-                                Column {
-                                    RivoCheckboxListItem(
-                                        headline = "Dynamic Colored Icons",
-                                        supporting = "Use theme accent colors instead of per-icon colors",
-                                        leadingIcon = Icons.Outlined.Palette,
-                                        iconContainerColor = Color(0xFF2196F3),
-                                        checked = solidIconsDynamic,
-                                        onCheckedChange = { isChecked ->
-                                            solidIconsDynamic = isChecked
-                                            prefs.setBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, isChecked)
-                                            triggerHaptic()
-                                        }
-                                    )
-                                    AnimatedVisibility(
-                                        visible = solidIconsDynamic,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                },
+                                subContent = if (solidIcons) {
+                                    {
+                                        RivoCheckboxListItem(
+                                            headline = "Dynamic Colored Icons",
+                                            supporting = "Use theme accent colors instead of per-icon colors",
+                                            leadingIcon = Icons.Outlined.Palette,
+                                            iconContainerColor = Color(0xFF2196F3),
+                                            checked = solidIconsDynamic,
+                                            onCheckedChange = { isChecked ->
+                                                solidIconsDynamic = isChecked
+                                                prefs.setBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, isChecked)
+                                                triggerHaptic()
+                                            }
+                                        )
+                                        AnimatedVisibility(
+                                            visible = solidIconsDynamic,
+                                            enter = expandVertically() + fadeIn(),
+                                            exit = shrinkVertically() + fadeOut()
                                         ) {
-                                            FilterChip(
-                                                selected = true,
-                                                onClick = { showSolidIconsLightDialog = true },
-                                                label = {
-                                                    val labelStr = if (solidIconsLightStyle == PreferenceManager.SOLID_ICONS_STYLE_BRIGHT) "Bright" else "Dim"
-                                                    Text("Light: $labelStr")
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.LightMode,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            FilterChip(
-                                                selected = true,
-                                                onClick = { showSolidIconsDarkDialog = true },
-                                                label = {
-                                                    val labelStr = if (solidIconsDarkStyle == PreferenceManager.SOLID_ICONS_STYLE_BRIGHT) "Bright" else "Dim"
-                                                    Text("Dark: $labelStr")
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.DarkMode,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                FilterChip(
+                                                    selected = true,
+                                                    onClick = { showSolidIconsLightDialog = true },
+                                                    label = {
+                                                        val labelStr = if (solidIconsLightStyle == PreferenceManager.SOLID_ICONS_STYLE_BRIGHT) "Bright" else "Dim"
+                                                        Text("Light: $labelStr")
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.LightMode,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                FilterChip(
+                                                    selected = true,
+                                                    onClick = { showSolidIconsDarkDialog = true },
+                                                    label = {
+                                                        val labelStr = if (solidIconsDarkStyle == PreferenceManager.SOLID_ICONS_STYLE_BRIGHT) "Bright" else "Dim"
+                                                        Text("Dark: $labelStr")
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.DarkMode,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
                                         }
                                     }
-                                }
-                            }
+                                } else null
+                            )
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)

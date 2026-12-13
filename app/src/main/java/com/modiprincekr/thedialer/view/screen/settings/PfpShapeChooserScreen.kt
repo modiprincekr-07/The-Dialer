@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleCard
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
@@ -260,42 +261,26 @@ fun PfpShapeChooserScreen(
                             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                         )
                         RivoExpressiveCard {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                            RivoCollapsibleCard(
+                                title = "PFP Size",
+                                summary = "${(pfpSize * 100).roundToInt()}%",
+                                icon = Icons.Outlined.PhotoSizeSelectLarge,
+                                iconContainerColor = Color(0xFF00BCD4),
+                                wrapInCard = false
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = Color(0xFF00BCD4).copy(alpha = 0.15f),
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    Icons.Outlined.PhotoSizeSelectLarge,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFF00BCD4),
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            "PFP Size",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
+                                    Text(
+                                        "Avatar display scale",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                        modifier = Modifier.padding(start = 8.dp)
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                                     ) {
                                         Text(
                                             "${(pfpSize * 100).roundToInt()}%",
@@ -316,46 +301,33 @@ fun PfpShapeChooserScreen(
                                     steps = 17,
                                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                                 )
+                            }
 
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                                )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            )
 
-                                // PFP Background Shape Slider
+                            RivoCollapsibleCard(
+                                title = "PFP Background Shape",
+                                summary = "${(pfpBgShapeSize * 100).roundToInt()}%",
+                                icon = Icons.Outlined.AspectRatio,
+                                iconContainerColor = Color(0xFF9C27B0),
+                                wrapInCard = false
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = Color(0xFF9C27B0).copy(alpha = 0.15f),
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    Icons.Outlined.AspectRatio,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFF9C27B0),
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            "PFP Background Shape",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
+                                    Text(
+                                        "Background shape scale",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                        modifier = Modifier.padding(start = 8.dp)
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                                     ) {
                                         Text(
                                             "${(pfpBgShapeSize * 100).roundToInt()}%",

@@ -203,51 +203,28 @@ fun RainModeScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         // ── Shake Intensity Adjustment ──────────────────────
                         Column {
                             RainModeSectionLabel("Shake Sensitivity")
-                            RivoExpressiveCard {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column {
-                                            Text(
-                                                text = "Shake Intensity",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            val percent = (shakeIntensity * 100).toInt()
-                                            val threshold = RainModeManager.calculateThresholdG(shakeIntensity)
-                                            val thresholdFormatted = String.format(java.util.Locale.US, "%.1f", threshold)
-                                            val sensitivityLabel = when {
-                                                shakeIntensity < 0.34f -> "Firm shake ($percent% • ~${thresholdFormatted}g)"
-                                                shakeIntensity < 0.67f -> "Moderate shake ($percent% • ~${thresholdFormatted}g)"
-                                                else -> "Gentle shake ($percent% • ~${thresholdFormatted}g)"
-                                            }
-                                            Text(
-                                                text = sensitivityLabel,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        TextButton(
-                                            onClick = {
-                                                shakeIntensity = PreferenceManager.DEFAULT_RAIN_MODE_SHAKE_INTENSITY
-                                                prefs.setFloat(
-                                                    PreferenceManager.KEY_RAIN_MODE_SHAKE_INTENSITY,
-                                                    shakeIntensity
-                                                )
-                                            }
-                                        ) {
-                                            Text("Reset")
-                                        }
-                                    }
-
+                            val percent = (shakeIntensity * 100).toInt()
+                            val threshold = RainModeManager.calculateThresholdG(shakeIntensity)
+                            val thresholdFormatted = String.format(java.util.Locale.US, "%.1f", threshold)
+                            val sensitivityLabel = when {
+                                shakeIntensity < 0.34f -> "Firm shake ($percent% • ~${thresholdFormatted}g)"
+                                shakeIntensity < 0.67f -> "Moderate shake ($percent% • ~${thresholdFormatted}g)"
+                                else -> "Gentle shake ($percent% • ~${thresholdFormatted}g)"
+                            }
+                            RivoCollapsibleCard(
+                                title = "Shake Intensity",
+                                summary = sensitivityLabel,
+                                icon = Icons.Outlined.Vibration,
+                                iconContainerColor = Color(0xFF0288D1),
+                                onReset = {
+                                    shakeIntensity = PreferenceManager.DEFAULT_RAIN_MODE_SHAKE_INTENSITY
+                                    prefs.setFloat(
+                                        PreferenceManager.KEY_RAIN_MODE_SHAKE_INTENSITY,
+                                        shakeIntensity
+                                    )
+                                }
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Slider(
                                         value = shakeIntensity,
                                         onValueChange = { shakeIntensity = it },

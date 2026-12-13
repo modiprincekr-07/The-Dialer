@@ -52,9 +52,9 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Ghost Mode Crash Fix & Gesture Polish:** Fixed `GhostViewModel` initialization crash when opening Ghost Mode and wired Press & Hold on the Recents Ghost button directly to Ghost Mode settings")
-            appendLine("- **Main-Tab Title Press & Hold:** Press & hold main tab titles (`Recents`, `Contacts`, `Messages`, `Favourites`, `Call Recorder`) to jump directly to their respective Settings pages")
-            appendLine("- **Single-Line Marquee Descriptions:** Replaced `...` truncated single-line descriptions in Settings with smooth horizontal right-to-left marquee scrolling without expanding card height")
+            appendLine("- **Unified Collapsible Settings Accordions:** Converted permanently expanded slider groups and switch sub-options across Appearance, Call Logs, Contact Info, Ongoing/Incoming Call PFP Customisation, Dialpad Customization, Call Recording, SMS, Notifications, Volume DND, Rain Mode, and more into clean collapsed-by-default accordion cards with rotating chevrons (`RivoCollapsibleCard` & `RivoCollapsibleSwitchItem`)")
+            appendLine("- **SMS Chat Top-Bar & Keyboard Clipping Fix:** Anchored the thread header cleanly below status bars with a clipped `LazyColumn` viewport so messages never scroll behind the clock, camera punch-hole, or top bar when the keyboard opens")
+            appendLine("- **Previous v16.4 Highlights:** Ghost Mode crash fix + Recents long-press, Main-Tab title Press & Hold -> Settings, and single-line marquee subtitles")
             appendLine("- **Previous v16.3 Highlights:** Native Ghost Mode (Shizuku) engine, Recents Ghost quick toggle button, and full Ghost Mode Settings suite")
             appendLine("- **Previous v16.2 Highlights:** Unified One-Handed Mode across all tabs & skins, Settings/Compact Pill overlap fixes, 100% Liquid Glass & Blur controls, and unlocked customization + per-skin reset")
             appendLine("- **Previous v16.1 Highlights:** 330+ searchable QR Studio emojis with endless 360° swipe and Magnetic Sand-Clock PFP Punch-Hole Merge + latched pull-down expansion")

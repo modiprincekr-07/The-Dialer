@@ -32,12 +32,16 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +58,8 @@ import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
@@ -2128,5 +2134,298 @@ fun RivoExpressiveSlider(
             valueRange = valueRange,
             modifier = modifier
         )
+    }
+}
+
+// ─── Collapsible Accordion Cards ──────────────────────────────────────────────
+
+@Composable
+fun RivoCollapsibleCard(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    iconContainerColor: Color? = null,
+    modifier: Modifier = Modifier,
+    onReset: (() -> Unit)? = null,
+    resetContentDescription: String = "Reset",
+    initiallyExpanded: Boolean = false,
+    wrapInCard: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val context = LocalContext.current
+    val prefs = koinInject<PreferenceManager>()
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "CollapsibleCardChevron"
+    )
+    val toggleExpand: () -> Unit = {
+        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+            performAppHaptic(
+                context,
+                prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+            )
+        }
+        expanded = !expanded
+    }
+    val innerContent: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = toggleExpand)
+            ) {
+                RivoIconBox(
+                    icon = icon,
+                    iconContainerColor = iconContainerColor
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = com.modiprincekr.thedialer.controller.util.tr(title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (summary.isNotBlank()) {
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                repeatDelayMillis = 1200,
+                                velocity = 36.dp
+                            )
+                        )
+                    }
+                }
+                if (onReset != null) {
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalIconButton(
+                        onClick = {
+                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                performAppHaptic(
+                                    context,
+                                    prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                    prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                )
+                            }
+                            onReset()
+                        },
+                        modifier = Modifier.size(30.dp),
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestartAlt,
+                            contentDescription = resetContentDescription,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                IconButton(
+                    onClick = toggleExpand,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .rotate(chevronRotation)
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)) + fadeIn(),
+                exit = shrinkVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)) + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                    content = content
+                )
+            }
+        }
+    }
+
+    if (wrapInCard) {
+        RivoExpressiveCard(modifier = modifier) {
+            innerContent()
+        }
+    } else {
+        Column(modifier = modifier.fillMaxWidth()) {
+            innerContent()
+        }
+    }
+}
+
+@Composable
+fun RivoCollapsibleSwitchItem(
+    headline: String,
+    supporting: String? = null,
+    leadingIcon: ImageVector? = null,
+    iconContainerColor: Color? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    initiallyExpanded: Boolean = false,
+    subContent: (@Composable ColumnScope.() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVersion by prefs.settingsChanged.collectAsState()
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "CollapsibleSwitchChevron"
+    )
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    val isInteractive = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+
+    val triggerHaptic: () -> Unit = {
+        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+            performAppHaptic(
+                context,
+                prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+            )
+        }
+    }
+
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+    val isSaturatedActive = remember(settingsVersion, isDark) { prefs.isSaturatedForTheme(isDark) }
+    val solidIcons = remember(settingsVersion) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
+    val solidStyle = remember(settingsVersion, isDark) { prefs.getSolidIconsStyle(isDark) }
+    val isSaturatedSolidBrightDark = isDark && isSaturatedActive && solidIcons && (solidStyle == PreferenceManager.SOLID_ICONS_STYLE_BRIGHT)
+    val isTrackBright = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.primary.toArgb()) > 0.40
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (!enabled) Modifier.alpha(0.38f) else Modifier)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape((LocalCardCornerRadius.current.value.coerceAtLeast(0f) * (16f / 28f)).dp))
+                .then(
+                    if (isInteractive && subContent != null) {
+                        Modifier.clickable {
+                            triggerHaptic()
+                            expanded = !expanded
+                        }
+                    } else if (isInteractive && enabled) {
+                        Modifier.clickable {
+                            triggerHaptic()
+                            onCheckedChange(!checked)
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leadingIcon != null) {
+                RivoIconBox(
+                    icon = leadingIcon,
+                    iconContainerColor = iconContainerColor
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = com.modiprincekr.thedialer.controller.util.tr(headline),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (!supporting.isNullOrBlank()) {
+                    Text(
+                        text = com.modiprincekr.thedialer.controller.util.tr(supporting),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier.basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            repeatDelayMillis = 1200,
+                            velocity = 36.dp
+                        )
+                    )
+                }
+            }
+
+            if (subContent != null) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse options" else "Expand options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(20.dp)
+                        .rotate(chevronRotation)
+                )
+            }
+
+            Switch(
+                checked = checked && enabled,
+                onCheckedChange = {
+                    triggerHaptic()
+                    onCheckedChange(it)
+                },
+                enabled = enabled,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = if (isSaturatedSolidBrightDark) Color.Black else if (isTrackBright) Color(0xFF1C1B1F) else Color.White,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = if (isDark) Color(0xFFB0B0B5) else Color(0xFF6B7280),
+                    uncheckedTrackColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E7EB),
+                    uncheckedBorderColor = if (isDark) Color(0xFF48484A) else Color(0xFF9CA3AF)
+                )
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded && subContent != null,
+            enter = expandVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)) + fadeIn(),
+            exit = shrinkVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)) + fadeOut()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+            ) {
+                subContent?.invoke(this)
+            }
+        }
     }
 }

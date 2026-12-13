@@ -53,6 +53,7 @@ import androidx.compose.ui.zIndex
 import com.modiprincekr.thedialer.controller.util.MissedCallDurationStore
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
+import com.modiprincekr.thedialer.view.components.RivoCollapsibleSwitchItem
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
@@ -541,7 +542,7 @@ fun CallLogsSettingsScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                         )
-                        RivoSwitchListItem(
+                        RivoCollapsibleSwitchItem(
                             headline = "Call Overview Card",
                             supporting = "Show call summary cards at the top of call logs",
                             leadingIcon = Icons.Outlined.DashboardCustomize,
@@ -551,32 +552,28 @@ fun CallLogsSettingsScreen(
                             onCheckedChange = {
                                 showCallOverviewCard = it
                                 prefs.setBoolean(PreferenceManager.KEY_SHOW_CALL_OVERVIEW_CARD, it)
-                            }
+                            },
+                            subContent = if (showCallOverviewCard) {
+                                {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                    )
+                                    RivoSwitchListItem(
+                                        headline = "Call Overview Animation",
+                                        supporting = "Animate Call Overview cards with an expressive elastic carousel effect while sliding",
+                                        leadingIcon = Icons.Outlined.Animation,
+                                        iconContainerColor = ColorPurple,
+                                        checked = callOverviewAnimation,
+                                        modifier = Modifier.settingsSearchHighlight("call_overview_animation", highlightedKey) { highlightedKey = null },
+                                        onCheckedChange = {
+                                            callOverviewAnimation = it
+                                            prefs.setCallOverviewAnimationEnabled(it)
+                                        }
+                                    )
+                                }
+                            } else null
                         )
-                        AnimatedVisibility(
-                            visible = showCallOverviewCard,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
-                        ) {
-                            Column {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                                )
-                                RivoSwitchListItem(
-                                    headline = "Call Overview Animation",
-                                    supporting = "Animate Call Overview cards with an expressive elastic carousel effect while sliding",
-                                    leadingIcon = Icons.Outlined.Animation,
-                                    iconContainerColor = ColorPurple,
-                                    checked = callOverviewAnimation,
-                                    modifier = Modifier.settingsSearchHighlight("call_overview_animation", highlightedKey) { highlightedKey = null },
-                                    onCheckedChange = {
-                                        callOverviewAnimation = it
-                                        prefs.setCallOverviewAnimationEnabled(it)
-                                    }
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -722,7 +719,7 @@ fun CallLogsSettingsScreen(
                             Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
-                        RivoSwitchListItem(
+                        RivoCollapsibleSwitchItem(
                             headline = "Show WhatsApp calls",
                             supporting = "Display incoming, missed, and outgoing WhatsApp & WhatsApp Business calls in Call Logs",
                             leadingIcon = Icons.Outlined.Call,
@@ -743,35 +740,37 @@ fun CallLogsSettingsScreen(
                                     showWhatsAppCalls = false
                                     prefs.setBoolean(PreferenceManager.KEY_SHOW_WHATSAPP_CALLS, false)
                                 }
-                            }
-                        )
-                        if (showWhatsAppCalls) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 68.dp, end = 16.dp, bottom = 12.dp, top = 2.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        com.modiprincekr.thedialer.controller.util.WhatsAppCallRepository.clearLogs(context)
-                                        Toast.makeText(context, "WhatsApp call logs cleared", Toast.LENGTH_SHORT).show()
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Delete,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Clear WhatsApp call logs")
+                            },
+                            subContent = if (showWhatsAppCalls) {
+                                {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 56.dp, end = 4.dp, top = 4.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                com.modiprincekr.thedialer.controller.util.WhatsAppCallRepository.clearLogs(context)
+                                                Toast.makeText(context, "WhatsApp call logs cleared", Toast.LENGTH_SHORT).show()
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error
+                                            ),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Delete,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Clear WhatsApp call logs")
+                                        }
+                                    }
                                 }
-                            }
-                        }
+                            } else null
+                        )
                         HorizontalDivider(
                             Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -808,7 +807,7 @@ fun CallLogsSettingsScreen(
                             Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
-                        RivoSwitchListItem(
+                        RivoCollapsibleSwitchItem(
                             headline = "Missed Call Duration",
                             supporting = if (showMissedCallDuration) "Showing ringing duration for missed calls below the time" else "Missed call duration hidden in call logs",
                             leadingIcon = Icons.AutoMirrored.Filled.CallMissed,
@@ -818,123 +817,125 @@ fun CallLogsSettingsScreen(
                             onCheckedChange = {
                                 showMissedCallDuration = it
                                 prefs.setBoolean(PreferenceManager.KEY_SHOW_MISSED_CALL_DURATION, it)
+                            },
+                            subContent = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            autoResetMissedCallDurationEnabled = !autoResetMissedCallDurationEnabled
+                                            prefs.setBoolean(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_ENABLED, autoResetMissedCallDurationEnabled)
+                                            if (autoResetMissedCallDurationEnabled) {
+                                                val n = autoResetMissedCallDurationValue.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                                                autoResetMissedCallDurationValue = n.toString()
+                                                prefs.setInt(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_VALUE, n)
+                                                prefs.setString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, autoResetMissedCallDurationUnit)
+                                            }
+                                        }
+                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 4.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = autoResetMissedCallDurationEnabled,
+                                        onCheckedChange = { checked ->
+                                            autoResetMissedCallDurationEnabled = checked
+                                            prefs.setBoolean(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_ENABLED, checked)
+                                            if (checked) {
+                                                val n = autoResetMissedCallDurationValue.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                                                autoResetMissedCallDurationValue = n.toString()
+                                                prefs.setInt(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_VALUE, n)
+                                                prefs.setString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, autoResetMissedCallDurationUnit)
+                                            }
+                                        }
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Reset missed call duration every",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 56.dp, end = 4.dp, bottom = 8.dp, top = 2.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = autoResetMissedCallDurationValue,
+                                        onValueChange = { raw ->
+                                            val digitsOnly = raw.filter { it.isDigit() }.take(4)
+                                            autoResetMissedCallDurationValue = digitsOnly
+                                            val n = digitsOnly.toIntOrNull()
+                                            if (n != null && n > 0) {
+                                                prefs.setInt(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_VALUE, n)
+                                            }
+                                        },
+                                        enabled = autoResetMissedCallDurationEnabled,
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.width(90.dp)
+                                    )
+                                    FilterChip(
+                                        selected = autoResetMissedCallDurationUnit == "hours",
+                                        onClick = {
+                                            autoResetMissedCallDurationUnit = "hours"
+                                            prefs.setString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, "hours")
+                                        },
+                                        enabled = autoResetMissedCallDurationEnabled,
+                                        label = { Text("Hours") }
+                                    )
+                                    FilterChip(
+                                        selected = autoResetMissedCallDurationUnit == "days",
+                                        onClick = {
+                                            autoResetMissedCallDurationUnit = "days"
+                                            prefs.setString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, "days")
+                                        },
+                                        enabled = autoResetMissedCallDurationEnabled,
+                                        label = { Text("Days") }
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 56.dp, end = 4.dp, bottom = 2.dp, top = 4.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            MissedCallDurationStore.clear(context)
+                                            prefs.setLong(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_LAST_RESET, System.currentTimeMillis())
+                                            prefs.notifyChanged()
+                                            Toast.makeText(context, "Missed call duration reset", Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error
+                                        ),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Reset right now")
+                                    }
+                                }
                             }
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    autoResetMissedCallDurationEnabled = !autoResetMissedCallDurationEnabled
-                                    prefs.setBoolean(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_ENABLED, autoResetMissedCallDurationEnabled)
-                                    if (autoResetMissedCallDurationEnabled) {
-                                        val n = autoResetMissedCallDurationValue.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                                        autoResetMissedCallDurationValue = n.toString()
-                                        prefs.setInt(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_VALUE, n)
-                                        prefs.setString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, autoResetMissedCallDurationUnit)
-                                    }
-                                }
-                                .padding(start = 24.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)
-                        ) {
-                            Checkbox(
-                                checked = autoResetMissedCallDurationEnabled,
-                                onCheckedChange = { checked ->
-                                    autoResetMissedCallDurationEnabled = checked
-                                    prefs.setBoolean(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_ENABLED, checked)
-                                    if (checked) {
-                                        val n = autoResetMissedCallDurationValue.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                                        autoResetMissedCallDurationValue = n.toString()
-                                        prefs.setInt(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_VALUE, n)
-                                        prefs.setString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, autoResetMissedCallDurationUnit)
-                                    }
-                                }
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Reset missed call duration every",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 68.dp, end = 16.dp, bottom = 8.dp, top = 2.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = autoResetMissedCallDurationValue,
-                                onValueChange = { raw ->
-                                    val digitsOnly = raw.filter { it.isDigit() }.take(4)
-                                    autoResetMissedCallDurationValue = digitsOnly
-                                    val n = digitsOnly.toIntOrNull()
-                                    if (n != null && n > 0) {
-                                        prefs.setInt(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_VALUE, n)
-                                    }
-                                },
-                                enabled = autoResetMissedCallDurationEnabled,
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.width(90.dp)
-                            )
-                            FilterChip(
-                                selected = autoResetMissedCallDurationUnit == "hours",
-                                onClick = {
-                                    autoResetMissedCallDurationUnit = "hours"
-                                    prefs.setString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, "hours")
-                                },
-                                enabled = autoResetMissedCallDurationEnabled,
-                                label = { Text("Hours") }
-                            )
-                            FilterChip(
-                                selected = autoResetMissedCallDurationUnit == "days",
-                                onClick = {
-                                    autoResetMissedCallDurationUnit = "days"
-                                    prefs.setString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, "days")
-                                },
-                                enabled = autoResetMissedCallDurationEnabled,
-                                label = { Text("Days") }
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 68.dp, end = 16.dp, bottom = 14.dp, top = 4.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    MissedCallDurationStore.clear(context)
-                                    prefs.setLong(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_LAST_RESET, System.currentTimeMillis())
-                                    prefs.notifyChanged()
-                                    Toast.makeText(context, "Missed call duration reset", Toast.LENGTH_SHORT).show()
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Reset right now")
-                            }
-                        }
                         HorizontalDivider(
                             Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
-                        RivoSwitchListItem(
+                        RivoCollapsibleSwitchItem(
                             headline = "Auto Delete Unknown No in call log",
                             supporting = if (autoDeleteUnknownEnabled)
                                 "Deletes call log entries from unsaved numbers older than $autoDeleteUnknownValue ${if (autoDeleteUnknownUnit == "hours") "hour(s)" else "day(s)"}"
-                            else "Set a duration below, then turn this on to remove old call log entries from numbers not in your contacts",
+                            else "Set duration: $autoDeleteUnknownValue ${if (autoDeleteUnknownUnit == "hours") "Hours" else "Days"}",
                             leadingIcon = Icons.Outlined.AutoDelete,
                             iconContainerColor = ColorRed,
                             checked = autoDeleteUnknownEnabled,
@@ -949,46 +950,48 @@ fun CallLogsSettingsScreen(
                                     prefs.setString(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_UNIT, autoDeleteUnknownUnit)
                                     prefs.setLong(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_ENABLED_AT, System.currentTimeMillis())
                                 }
+                            },
+                            subContent = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 4.dp, bottom = 2.dp, top = 4.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = autoDeleteUnknownValue,
+                                        onValueChange = { raw ->
+                                            val digitsOnly = raw.filter { it.isDigit() }.take(4)
+                                            autoDeleteUnknownValue = digitsOnly
+                                            val n = digitsOnly.toIntOrNull()
+                                            if (n != null && n > 0) {
+                                                prefs.setInt(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_VALUE, n)
+                                            }
+                                        },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.width(90.dp)
+                                    )
+                                    FilterChip(
+                                        selected = autoDeleteUnknownUnit == "days",
+                                        onClick = {
+                                            autoDeleteUnknownUnit = "days"
+                                            prefs.setString(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_UNIT, "days")
+                                        },
+                                        label = { Text("Days") }
+                                    )
+                                    FilterChip(
+                                        selected = autoDeleteUnknownUnit == "hours",
+                                        onClick = {
+                                            autoDeleteUnknownUnit = "hours"
+                                            prefs.setString(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_UNIT, "hours")
+                                        },
+                                        label = { Text("Hours") }
+                                    )
+                                }
                             }
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth().padding(start = 68.dp, end = 16.dp, bottom = 14.dp, top = 2.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = autoDeleteUnknownValue,
-                                onValueChange = { raw ->
-                                    val digitsOnly = raw.filter { it.isDigit() }.take(4)
-                                    autoDeleteUnknownValue = digitsOnly
-                                    val n = digitsOnly.toIntOrNull()
-                                    if (n != null && n > 0) {
-                                        prefs.setInt(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_VALUE, n)
-                                    }
-                                },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.width(90.dp)
-                            )
-                            FilterChip(
-                                selected = autoDeleteUnknownUnit == "days",
-                                onClick = {
-                                    autoDeleteUnknownUnit = "days"
-                                    prefs.setString(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_UNIT, "days")
-                                },
-                                label = { Text("Days") }
-                            )
-                            FilterChip(
-                                selected = autoDeleteUnknownUnit == "hours",
-                                onClick = {
-                                    autoDeleteUnknownUnit = "hours"
-                                    prefs.setString(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_UNIT, "hours")
-                                },
-                                label = { Text("Hours") }
-                            )
-                        }
                     }
                 }
             }

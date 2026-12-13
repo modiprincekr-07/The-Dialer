@@ -1,6 +1,14 @@
 package com.modiprincekr.thedialer.view.screen.settings.ringhaptic
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -8,11 +16,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -126,9 +137,15 @@ fun AutoHapticsSettingsScreen(
                 }
             }
 
-            // Sliders
+            // Sliders (Collapsible)
             PetalGroup {
                 row { position ->
+                    var sensitivityExpanded by rememberSaveable { mutableStateOf(false) }
+                    val sensitivityChevron by animateFloatAsState(
+                        targetValue = if (sensitivityExpanded) 180f else 0f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                        label = "BeatSensChevron"
+                    )
                     Surface(
                         shape = petalGroupShape(position),
                         color = petalGroupColor(),
@@ -136,14 +153,16 @@ fun AutoHapticsSettingsScreen(
                     ) {
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(
-                                Modifier.fillMaxWidth(),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { sensitivityExpanded = !sensitivityExpanded },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("Beat Sensitivity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Beat Sensitivity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                                 Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = CircleShape) {
                                     Text(
                                         "${(sensitivityDraft * 100f).roundToInt()}%",
@@ -153,28 +172,52 @@ fun AutoHapticsSettingsScreen(
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = if (sensitivityExpanded) "Collapse" else "Expand",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp).rotate(sensitivityChevron)
+                                )
                             }
-                            Text("How aggressively beats are detected from ringtone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            PetalSlider(
-                                value = sensitivityDraft,
-                                onValueChange = { v ->
-                                    sensitivityDraft = v
-                                    val t = slider01ToTickIndex(v)
-                                    if (t != sensitivityTick) {
-                                        sensitivityTick = t
-                                        performScrollHaptic(ctx, 40)
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    prefs.setFloat(PreferenceManager.KEY_RING_HAPTIC_AUTO_SENSITIVITY, sensitivityDraft)
-                                },
-                                enabled = isEnabled,
-                                steps = SliderTickStepsDefault,
-                            )
+                            AnimatedVisibility(
+                                visible = sensitivityExpanded,
+                                enter = expandVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)) + fadeIn(),
+                                exit = shrinkVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)) + fadeOut()
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("How aggressively beats are detected from ringtone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    PetalSlider(
+                                        value = sensitivityDraft,
+                                        onValueChange = { v ->
+                                            sensitivityDraft = v
+                                            val t = slider01ToTickIndex(v)
+                                            if (t != sensitivityTick) {
+                                                sensitivityTick = t
+                                                performScrollHaptic(ctx, 40)
+                                            }
+                                        },
+                                        onValueChangeFinished = {
+                                            prefs.setFloat(PreferenceManager.KEY_RING_HAPTIC_AUTO_SENSITIVITY, sensitivityDraft)
+                                        },
+                                        enabled = isEnabled,
+                                        steps = SliderTickStepsDefault,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 row { position ->
+                    var strengthExpanded by rememberSaveable { mutableStateOf(false) }
+                    val strengthChevron by animateFloatAsState(
+                        targetValue = if (strengthExpanded) 180f else 0f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+                        label = "HapticStrengthChevron"
+                    )
                     Surface(
                         shape = petalGroupShape(position),
                         color = petalGroupColor(),
@@ -182,14 +225,16 @@ fun AutoHapticsSettingsScreen(
                     ) {
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(
-                                Modifier.fillMaxWidth(),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { strengthExpanded = !strengthExpanded },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("Haptic Strength", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Haptic Strength", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                                 Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = CircleShape) {
                                     Text(
                                         "${(strengthDraft * 100f).roundToInt()}%",
@@ -199,24 +244,42 @@ fun AutoHapticsSettingsScreen(
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = if (strengthExpanded) "Collapse" else "Expand",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp).rotate(strengthChevron)
+                                )
                             }
-                            Text("Intensity of each vibration pulse", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            PetalSlider(
-                                value = strengthDraft,
-                                onValueChange = { v ->
-                                    strengthDraft = v
-                                    val t = slider01ToTickIndex(v)
-                                    if (t != strengthTick) {
-                                        strengthTick = t
-                                        performScrollHaptic(ctx, 40)
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    prefs.setFloat(PreferenceManager.KEY_RING_HAPTIC_AUTO_STRENGTH, strengthDraft)
-                                },
-                                enabled = isEnabled,
-                                steps = SliderTickStepsDefault,
-                            )
+                            AnimatedVisibility(
+                                visible = strengthExpanded,
+                                enter = expandVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)) + fadeIn(),
+                                exit = shrinkVertically(animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)) + fadeOut()
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("Intensity of each vibration pulse", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    PetalSlider(
+                                        value = strengthDraft,
+                                        onValueChange = { v ->
+                                            strengthDraft = v
+                                            val t = slider01ToTickIndex(v)
+                                            if (t != strengthTick) {
+                                                strengthTick = t
+                                                performScrollHaptic(ctx, 40)
+                                            }
+                                        },
+                                        onValueChangeFinished = {
+                                            prefs.setFloat(PreferenceManager.KEY_RING_HAPTIC_AUTO_STRENGTH, strengthDraft)
+                                        },
+                                        enabled = isEnabled,
+                                        steps = SliderTickStepsDefault,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
