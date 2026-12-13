@@ -7,19 +7,39 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.lerp
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.EyeOsColors
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
+import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
+import com.modiprincekr.thedialer.view.theme.oxygenGlass
+import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -66,10 +86,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -504,11 +526,9 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Languages", "Change app language (System, English, Arabic, Hindi, Tamil)", "app_language", Icons.Outlined.Translate, GsColorTeal) { it.navigate(LanguageSettingsScreenDestination()) },
 
         // ── About screen ──────────────────────────────────────────────────────────
-        GlobalSettingsSearchEntry("Made By Hari", "Developer info", "made_by_hari", Icons.Outlined.Info, GsColorBluGrey) { it.navigate(AboutAppScreenDestination(highlightKey = "made_by_hari")) },
-        GlobalSettingsSearchEntry("Source Code", "View The Dialer's source on GitHub", "source_code", Icons.Outlined.Info, GsColorBluGrey) { it.navigate(AboutAppScreenDestination(highlightKey = "source_code")) },
-        GlobalSettingsSearchEntry("Telegram App Support Group", "Get help and discuss the app", "telegram_support", Icons.Outlined.Info, GsColorBlue) { it.navigate(AboutAppScreenDestination(highlightKey = "telegram_support")) },
-        GlobalSettingsSearchEntry("App Recommending Channel in Telegram", "Follow for app announcements", "telegram_channel", Icons.Outlined.Info, GsColorBlue) { it.navigate(AboutAppScreenDestination(highlightKey = "telegram_channel")) },
-        GlobalSettingsSearchEntry("My Other App (Everlasting Android Tweak)", "Check out the developer's other app", "other_app_link", Icons.Outlined.Info, GsColorIndigo) { it.navigate(AboutAppScreenDestination(highlightKey = "other_app_link")) },
+        GlobalSettingsSearchEntry("Prince Kumar Modi (@modiprincekr)", "About: Creator & Lead Maintainer • GitHub, Telegram & Portfolio", "developer_prince", Icons.Outlined.Info, GsColorBluGrey) { it.navigate(AboutAppScreenDestination(highlightKey = "developer_prince")) },
+        GlobalSettingsSearchEntry("Source Code", "About: View The Dialer repository on GitHub (GNU GPL v3)", "source_code", Icons.Outlined.Info, GsColorBluGrey) { it.navigate(AboutAppScreenDestination(highlightKey = "source_code")) },
+        GlobalSettingsSearchEntry("Donate & UPI Support", "About: Support via UPI QR, Buy Me a Coffee, or GitHub", "donate", Icons.Default.Favorite, GsColorPink) { it.navigate(AboutAppScreenDestination(highlightKey = "donate")) },
 
         // ── PC Connect & PC Sync ─────────────────────────────────────────────────
         GlobalSettingsSearchEntry("PC Connect", "Connect and sync with Ever Dialer PC over Bluetooth", "pc_connect", Icons.Outlined.Devices, GsColorBlue) { it.navigate(PcConnectScreenDestination()) },
@@ -563,11 +583,83 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
 fun buildGlobalSettingsSearchEntries(): List<GlobalSettingsSearchEntry> = globalSettingsSearchEntries
 
 /**
+ * Shared animated wrapper that smoothly shrinks a full-width Settings search pill horizontally
+ * toward the trailing edge and up into the pinned top-right search button as [collapseProgress]
+ * advances from `0f` to `1f`.
+ */
+@Composable
+fun CollapsibleSettingsSearchPillContainer(
+    collapseProgress: Float,
+    shape: Shape,
+    containerColor: Color,
+    border: BorderStroke? = null,
+    surfaceModifier: Modifier = Modifier,
+    leadingIconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier: Modifier = Modifier,
+    content: @Composable (textAndMicAlpha: Float) -> Unit
+) {
+    val p = collapseProgress.coerceIn(0f, 1f)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val fullWidth = maxWidth
+        val widthProgress = (p / 0.82f).coerceIn(0f, 1f)
+        val currentWidth = lerp(fullWidth, 44.dp, widthProgress)
+        val textAndMicAlpha = (1f - p / 0.38f).coerceIn(0f, 1f)
+        val verticalFactor = (1f - ((p - 0.25f) / 0.75f)).coerceIn(0f, 1f)
+        val pillAlpha = (1f - ((p - 0.56f) / 0.36f)).coerceIn(0f, 1f)
+        val activeShape = if (p > 0.30f) CircleShape else shape
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val h = if (p <= 0.001f) {
+                        placeable.height
+                    } else {
+                        (placeable.height * verticalFactor).roundToInt().coerceAtLeast(0)
+                    }
+                    layout(placeable.width, h) {
+                        placeable.placeRelative(0, h - placeable.height)
+                    }
+                },
+            contentAlignment = Alignment.TopEnd
+        ) {
+            Surface(
+                shape = activeShape,
+                color = containerColor,
+                border = border,
+                modifier = Modifier
+                    .width(currentWidth)
+                    .graphicsLayer { alpha = pillAlpha }
+                    .clip(activeShape)
+                    .then(surfaceModifier)
+            ) {
+                Box(contentAlignment = Alignment.CenterStart) {
+                    content(textAndMicAlpha)
+                    if (p > 0.005f) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = leadingIconTint,
+                            modifier = Modifier
+                                .padding(start = lerp(16.dp, 12.dp, widthProgress))
+                                .size(20.dp)
+                                .graphicsLayer { alpha = 1f - textAndMicAlpha }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * A "Search settings" box that can be dropped as the first item on any settings page (main
  * Settings screen included, in principle, though it has its own richer local search). Typing
  * here searches every setting across every settings page; tapping a result navigates straight
  * to it (or back to the main Settings screen with that row highlighted, if it lives there).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifier = Modifier) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -585,6 +677,32 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
     val context = androidx.compose.ui.platform.LocalContext.current
 
     var isFocused by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    val searchController = LocalSettingsSearchController.current
+    val collapseProgress = LocalSettingsSearchCollapseProgress.current
+
+    DisposableEffect(searchController) {
+        searchController?.hasSearchBar = true
+        searchController?.focusSearchAction = {
+            scope.launch {
+                searchController.resetScroll(smoothHero = true)
+                runCatching { bringIntoViewRequester.bringIntoView() }
+                runCatching { focusRequester.requestFocus() }
+                keyboardController?.show()
+            }
+        }
+        onDispose {
+            searchController?.hasSearchBar = false
+            searchController?.isSearchActive = false
+            searchController?.focusSearchAction = null
+        }
+    }
+    LaunchedEffect(isFocused, query) {
+        searchController?.isSearchActive = isFocused || query.isNotBlank()
+    }
+
     val prefs: PreferenceManager = koinInject()
     val settingsState by prefs.settingsChanged.collectAsState()
     val settingsSearchHistory = remember(settingsState) {
@@ -601,21 +719,48 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
         saveQuery(spokenText)
     }
 
+    val appLook = LocalAppLook.current
+    val useGlass = LocalEyeOsLiquidGlass.current
+    val isDarkSystem = androidx.compose.foundation.isSystemInDarkTheme()
+    val isOxygenGlass = appLook == AppLook.OXYGEN_OS && useGlass
+    val isEyeOsGlass = appLook == AppLook.FROSTED_EYEOS_GLASS
+    val isEyeOsDark = eyeOsIsDark()
+    val isOxygenDark = oxygenOsIsDark()
     val appRoundness = LocalCardCornerRadius.current.value.coerceAtLeast(0f).dp
     val searchShape = RoundedCornerShape(appRoundness)
+    val activeGlassShape = if (collapseProgress > 0.30f) CircleShape else searchShape
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Surface(
+    val containerBg = when {
+        isOxygenGlass -> Color.Transparent
+        isEyeOsGlass && useGlass -> Color.Transparent
+        isEyeOsGlass -> if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val glassModifier = when {
+        isOxygenGlass -> Modifier.oxygenGlass(shape = activeGlassShape, isDark = isOxygenDark, elevated = isFocused)
+        isEyeOsGlass && useGlass -> Modifier.eyeOsGlassSurface(shape = activeGlassShape)
+        else -> Modifier
+    }
+    val surfaceBorder = if (isOxygenGlass || (isEyeOsGlass && useGlass)) null
+    else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+
+    Column(modifier = modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester)) {
+        CollapsibleSettingsSearchPillContainer(
+            collapseProgress = collapseProgress,
             shape = searchShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth().clip(searchShape)
-        ) {
+            containerColor = containerBg,
+            border = surfaceBorder,
+            surfaceModifier = glassModifier,
+            leadingIconTint = MaterialTheme.colorScheme.onSurfaceVariant
+        ) { textAndMicAlpha ->
             AnimatedTypingBasicTextField(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { isFocused = it.isFocused },
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { isFocused = it.isFocused }
+                    .graphicsLayer { alpha = textAndMicAlpha },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onSurface
                 ),
@@ -651,7 +796,8 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
                                 Text(
                                     "Search settings",
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                             }
                             innerTextField()

@@ -4,14 +4,22 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.provider.ContactsContract
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.launch
@@ -1415,12 +1423,62 @@ fun SettingsBackIconButton(
 
 val LocalSettingsTopBarBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 val LocalSettingsPillAtBottom = compositionLocalOf { false }
+val LocalSettingsSearchController = compositionLocalOf<SettingsSearchCollapseController?> { null }
+val LocalSettingsSearchCollapseProgress = compositionLocalOf { 0f }
+
+@Stable
+class SettingsSearchCollapseController(
+    heroCollapseRangePx: Float,
+    searchCollapseRangePx: Float
+) {
+    var heroCollapseRangePx by mutableFloatStateOf(heroCollapseRangePx)
+    var searchCollapseRangePx by mutableFloatStateOf(searchCollapseRangePx)
+    var useCollapsibleHero by mutableStateOf(false)
+    var hasSearchBar by mutableStateOf(false)
+    var heroOffsetPx by mutableFloatStateOf(0f)
+    var bodyScrollPx by mutableFloatStateOf(0f)
+    var isSearchActive by mutableStateOf(false)
+    var focusSearchAction: (() -> Unit)? = null
+    var scrollToTopAction: (() -> Unit)? = null
+    internal var animateHeroResetAction: (() -> Unit)? = null
+
+    val rawTotalScrollPx: Float
+        get() = ((if (useCollapsibleHero) heroOffsetPx else 0f) + bodyScrollPx).coerceAtLeast(0f)
+
+    val targetCollapseFraction: Float
+        get() {
+            if (!hasSearchBar || isSearchActive) return 0f
+            val range = searchCollapseRangePx.coerceAtLeast(1f)
+            return (rawTotalScrollPx / range).coerceIn(0f, 1f)
+        }
+
+    fun resetScroll(smoothHero: Boolean = true) {
+        bodyScrollPx = 0f
+        if (smoothHero && animateHeroResetAction != null) {
+            animateHeroResetAction?.invoke()
+        } else {
+            heroOffsetPx = 0f
+        }
+    }
+
+    fun requestExpandAndFocus() {
+        isSearchActive = true
+        val customScroll = scrollToTopAction
+        if (customScroll != null) {
+            customScroll()
+        } else {
+            resetScroll(smoothHero = true)
+            focusSearchAction?.invoke()
+        }
+    }
+}
 
 /**
  * Drop-in Scaffold wrapper for Settings screens that captures body content in a [LayerBackdrop]
  * so [SettingsPillTopAppBar] can render real Liquid Glass or Blur Effects behind scrolled cards
  * without recursive RenderNode capture. Also supports relocating the floating header pill to the
- * bottom of the screen when [PreferenceManager.KEY_SETTINGS_HEADER_AT_BOTTOM] is enabled.
+ * bottom of the screen when [PreferenceManager.KEY_SETTINGS_HEADER_AT_BOTTOM] is enabled, and
+ * tracks scroll collapse progress for Settings search bars.
  */
 @Composable
 fun RivoSettingsScaffold(
@@ -1450,21 +1508,103 @@ fun RivoSettingsScaffold(
     val layoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
     val parentCollapseFraction = LocalExpressiveCollapseFraction.current
     val useCollapsibleHero = !settingsAtBottom && LocalAppBarMode.current == AppBarMode.ONE_HANDED
-    val (scaffoldCollapseFraction, heroNestedScrollConn) = rememberOneHandedCollapseState(
-        collapseRangeDp = 160.dp,
-        enabled = useCollapsibleHero
-    )
+    val density = LocalDensity.current
+    val scaffoldScope = rememberCoroutineScope()
+    val heroRangePx = remember(density) { with(density) { 160.dp.toPx() }.coerceAtLeast(1f) }
+    val searchRangePx = remember(density, useCollapsibleHero) {
+        with(density) { (if (useCollapsibleHero) 112.dp else 88.dp).toPx() }.coerceAtLeast(1f)
+    }
+    val searchController = remember {
+        SettingsSearchCollapseController(
+            heroCollapseRangePx = heroRangePx,
+            searchCollapseRangePx = searchRangePx
+        )
+    }
+    searchController.heroCollapseRangePx = heroRangePx
+    searchController.searchCollapseRangePx = searchRangePx
+    searchController.useCollapsibleHero = useCollapsibleHero
+    searchController.animateHeroResetAction = {
+        val start = searchController.heroOffsetPx
+        if (start > 0.5f) {
+            scaffoldScope.launch {
+                animate(
+                    initialValue = start,
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                ) { value, _ ->
+                    searchController.heroOffsetPx = value
+                }
+            }
+        } else {
+            searchController.heroOffsetPx = 0f
+        }
+    }
+    LaunchedEffect(useCollapsibleHero) {
+        if (!useCollapsibleHero) {
+            searchController.heroOffsetPx = 0f
+        }
+    }
+
+    val heroNestedScrollConn = remember(searchController) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (searchController.useCollapsibleHero) {
+                    val delta = available.y
+                    if (delta < 0f && searchController.heroOffsetPx < searchController.heroCollapseRangePx) {
+                        val prev = searchController.heroOffsetPx
+                        searchController.heroOffsetPx = (searchController.heroOffsetPx - delta)
+                            .coerceIn(0f, searchController.heroCollapseRangePx)
+                        return Offset(0f, -(searchController.heroOffsetPx - prev))
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (consumed.y != 0f) {
+                    searchController.bodyScrollPx = (searchController.bodyScrollPx - consumed.y).coerceAtLeast(0f)
+                }
+                val leftoverY = available.y
+                if (leftoverY > 0f) {
+                    searchController.bodyScrollPx = 0f
+                    if (searchController.useCollapsibleHero && searchController.heroOffsetPx > 0f) {
+                        val prev = searchController.heroOffsetPx
+                        searchController.heroOffsetPx = (searchController.heroOffsetPx - leftoverY)
+                            .coerceIn(0f, searchController.heroCollapseRangePx)
+                        return Offset(0f, prev - searchController.heroOffsetPx)
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    val scaffoldCollapseFraction = if (!useCollapsibleHero) {
+        1f
+    } else {
+        (searchController.heroOffsetPx / searchController.heroCollapseRangePx).coerceIn(0f, 1f)
+    }
     val effectiveCollapseFraction = if (useCollapsibleHero) {
         maxOf(parentCollapseFraction, scaffoldCollapseFraction)
     } else {
         parentCollapseFraction
     }
+    val animatedSearchCollapse by animateFloatAsState(
+        targetValue = searchController.targetCollapseFraction,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 520f),
+        label = "settingsSearchCollapse"
+    )
     val useInlineLayoutFlow = !settingsAtBottom && (useCollapsibleHero || !needTopBarBackdrop)
 
     CompositionLocalProvider(
         LocalSettingsTopBarBackdrop provides if (needTopBarBackdrop) topBarBackdrop else null,
         LocalSettingsPillAtBottom provides settingsAtBottom,
-        LocalExpressiveCollapseFraction provides effectiveCollapseFraction
+        LocalExpressiveCollapseFraction provides effectiveCollapseFraction,
+        LocalSettingsSearchController provides searchController,
+        LocalSettingsSearchCollapseProgress provides animatedSearchCollapse
     ) {
         if (useInlineLayoutFlow) {
             Scaffold(
@@ -1555,6 +1695,59 @@ fun RivoSettingsScaffold(
  * when enabled in Liquid & Blur Effects -> Settings.
  */
 @Composable
+private fun SettingsCollapsedSearchActionButton(
+    visible: Boolean,
+    onClick: () -> Unit
+) {
+    val prefs = koinInject<PreferenceManager>()
+    val context = LocalContext.current
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isLiquidGlassActive = LocalEyeOsLiquidGlass.current
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+    val isEyeOsDark = eyeOsIsDark()
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(180)) + scaleIn(
+            initialScale = 0.7f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f)
+        ) + expandHorizontally(expandFrom = Alignment.End),
+        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.7f) +
+            shrinkHorizontally(shrinkTowards = Alignment.End)
+    ) {
+        ExpressiveTonalIconButton(
+            onClick = {
+                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                    performAppHaptic(
+                        context,
+                        prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                        prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                    )
+                }
+                onClick()
+            },
+            containerColor = if (isEyeOsGlass) {
+                if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = if (isLiquidGlassActive) {
+                Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
+            } else {
+                Modifier
+            }
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = "Search settings",
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
 fun SettingsPillTopAppBar(
     title: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -1562,23 +1755,12 @@ fun SettingsPillTopAppBar(
     actions: @Composable (RowScope.() -> Unit)? = null,
     endActions: @Composable (RowScope.() -> Unit)? = null
 ) {
-    val useHeroHeader = !LocalSettingsPillAtBottom.current &&
-        LocalAppBarMode.current == AppBarMode.ONE_HANDED
-    if (useHeroHeader) {
-        ExpressiveCollapsibleHeader(
-            title = "",
-            modifier = modifier,
-            onBackClick = onBackClick,
-            actions = if (actions != null || endActions != null) {
-                {
-                    actions?.invoke(this)
-                    endActions?.invoke(this)
-                }
-            } else null,
-            titleContent = title
-        )
-        return
-    }
+    val searchController = LocalSettingsSearchController.current
+    val searchCollapseProgress = LocalSettingsSearchCollapseProgress.current
+    val showCollapsedSearchBtn = searchController != null &&
+        searchController.hasSearchBar &&
+        searchCollapseProgress >= 0.48f
+
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
@@ -1588,6 +1770,30 @@ fun SettingsPillTopAppBar(
     val solidIcons = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
     val solidIconsDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false) }
     val solidStyle = remember(settingsVer, isDark) { prefs.getSolidIconsStyle(isDark) }
+    val context = LocalContext.current
+
+    val useHeroHeader = !LocalSettingsPillAtBottom.current &&
+        LocalAppBarMode.current == AppBarMode.ONE_HANDED
+    if (useHeroHeader) {
+        val hasAnyHeroActions = actions != null || endActions != null || (searchController?.hasSearchBar == true)
+        ExpressiveCollapsibleHeader(
+            title = "",
+            modifier = modifier,
+            onBackClick = onBackClick,
+            actions = if (hasAnyHeroActions) {
+                {
+                    actions?.invoke(this)
+                    endActions?.invoke(this)
+                    SettingsCollapsedSearchActionButton(
+                        visible = showCollapsedSearchBtn,
+                        onClick = { searchController?.requestExpandAndFocus() }
+                    )
+                }
+            } else null,
+            titleContent = title
+        )
+        return
+    }
 
     val settingsBackdrop = LocalSettingsTopBarBackdrop.current
     val isAtBottom = LocalSettingsPillAtBottom.current
@@ -1600,7 +1806,6 @@ fun SettingsPillTopAppBar(
     val useLgPill = topBarBlurState.useLiquidGlass
     val useBlurPill = topBarBlurState.useBlur
 
-    val context = LocalContext.current
     val solidPillBackground = if (isSaturatedActive && isBackgroundTarget) {
         if (isDark) Color.Black else Color.White
     } else {
@@ -1736,10 +1941,28 @@ fun SettingsPillTopAppBar(
         }
     }
 
+    val (compactActionBg, compactActionFg) = resolveSettingsActionButtonColors(
+        solidIcons = solidIcons,
+        solidIconsDynamic = solidIconsDynamic,
+        solidStyle = solidStyle,
+        isDark = isDark,
+        isSaturatedActive = isSaturatedActive,
+        isBackgroundTarget = isBackgroundTarget,
+        fallbackUsePrimary = isSaturatedActive || !isDynamic
+    )
+    val hasRightPillContent = endActions != null || showCollapsedSearchBtn
     val endActionsPill: @Composable (Modifier) -> Unit = { pillModifier ->
-        if (endActions != null) {
+        AnimatedVisibility(
+            visible = hasRightPillContent,
+            modifier = pillModifier,
+            enter = fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.72f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f)
+            ),
+            exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.72f)
+        ) {
             Surface(
-                modifier = pillModifier
+                modifier = Modifier
                     .wrapContentSize()
                     .then(pillEffectModifier),
                 shape = pillShape,
@@ -1752,10 +1975,62 @@ fun SettingsPillTopAppBar(
                     modifier = Modifier
                         .wrapContentWidth()
                         .heightIn(min = 52.dp)
-                        .padding(horizontal = 7.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = if (endActions != null) 7.dp else 5.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    endActions()
+                    endActions?.invoke(this)
+                    if (showCollapsedSearchBtn) {
+                        val iconSizeScale = remember(settingsVer) { prefs.getIconSizeScale() }
+                        val iconBgShapeScale = remember(settingsVer) { prefs.getIconBgShapeScale() }
+                        val iconShape = remember(settingsVer) { prefs.getIconShape() }
+                        val iconAnimate = remember(settingsVer) { prefs.getIconShapeAnimate() }
+                        val searchShapeKey = remember(iconShape) {
+                            IconShapeRegistry.resolveShapeKey(iconShape, "settings_pill_search")
+                        }
+                        val searchButtonShape = remember(searchShapeKey) {
+                            IconShapeRegistry.resolveShape(searchShapeKey, CircleShape, 0.dp)
+                        }
+                        val shouldAnimateSearch = iconAnimate && IconShapeRegistry.isExpressive(searchShapeKey)
+                        val rotationAngleProvider = LocalPfpRotationAngle.current
+                        FilledIconButton(
+                            onClick = {
+                                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                    performAppHaptic(
+                                        context,
+                                        prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                        prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                    )
+                                }
+                                searchController?.requestExpandAndFocus()
+                            },
+                            shape = searchButtonShape,
+                            modifier = Modifier
+                                .size((42.dp * iconBgShapeScale).coerceIn(36.dp, 48.dp))
+                                .then(
+                                    if (shouldAnimateSearch) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() }
+                                    else Modifier
+                                ),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = compactActionBg,
+                                contentColor = compactActionFg,
+                                disabledContainerColor = compactActionBg,
+                                disabledContentColor = compactActionFg
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search settings",
+                                modifier = Modifier
+                                    .size((21.dp * iconSizeScale).coerceIn(16.dp, 26.dp))
+                                    .then(if (shouldAnimateSearch) Modifier.graphicsLayer {
+                                        rotationZ = -rotationAngleProvider()
+                                        scaleX = 1.18f
+                                        scaleY = 1.18f
+                                    } else Modifier)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1784,7 +2059,7 @@ fun SettingsPillTopAppBar(
         contentAlignment = if (isAtBottom) Alignment.Center else Alignment.CenterStart
     ) {
         if (isAtBottom) {
-            if (endActions == null) {
+            if (!hasRightPillContent) {
                 mainPill(Modifier)
             } else {
                 Row(
@@ -1796,8 +2071,17 @@ fun SettingsPillTopAppBar(
                 }
             }
         } else {
-            mainPill(Modifier)
-            endActionsPill(Modifier.align(Alignment.CenterEnd))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                mainPill(Modifier.weight(1f, fill = false))
+                if (hasRightPillContent) {
+                    Spacer(Modifier.width(8.dp))
+                    endActionsPill(Modifier)
+                }
+            }
         }
     }
 }
@@ -1810,17 +2094,27 @@ fun SettingsPillTopAppBar(
     actions: @Composable (RowScope.() -> Unit)? = null,
     endActions: @Composable (RowScope.() -> Unit)? = null
 ) {
+    val searchController = LocalSettingsSearchController.current
+    val searchCollapseProgress = LocalSettingsSearchCollapseProgress.current
+    val showCollapsedSearchBtn = searchController != null &&
+        searchController.hasSearchBar &&
+        searchCollapseProgress >= 0.48f
     val useHeroHeader = !LocalSettingsPillAtBottom.current &&
         LocalAppBarMode.current == AppBarMode.ONE_HANDED
     if (useHeroHeader) {
+        val hasAnyHeroActions = actions != null || endActions != null || (searchController?.hasSearchBar == true)
         ExpressiveCollapsibleHeader(
             title = title,
             modifier = modifier,
             onBackClick = onBackClick,
-            actions = if (actions != null || endActions != null) {
+            actions = if (hasAnyHeroActions) {
                 {
                     actions?.invoke(this)
                     endActions?.invoke(this)
+                    SettingsCollapsedSearchActionButton(
+                        visible = showCollapsedSearchBtn,
+                        onClick = { searchController?.requestExpandAndFocus() }
+                    )
                 }
             } else null
         )

@@ -38,9 +38,9 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 
 object DonateWebViewConfig {
-    const val DEFAULT_DONATE_URL = "https://hariprabhu.com/#donate"
-    const val BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/hariprabhu"
-    const val GITHUB_SPONSORS_URL = "https://github.com/sponsors/hari161008"
+    const val DEFAULT_DONATE_URL = "https://modiprincekr-portfolio.vercel.app/#donate"
+    const val BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/modiprince5"
+    const val GITHUB_SPONSORS_URL = "https://github.com/modiprincekr-07/The-Dialer"
 
     var targetUrl: String = DEFAULT_DONATE_URL
     var targetTitle: String = "Donate"

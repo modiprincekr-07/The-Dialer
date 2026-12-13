@@ -379,13 +379,79 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
                                 }
                                 Column {
                                     Text(
-                                        text = "The Dialer v16.6",
+                                        text = "The Dialer v16.7",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = "Latest Release Highlights",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                            val v167Highlights = remember {
+                                listOf(
+                                    "Scroll-Collapsing Settings Search Bar: Smoothly shrinks the Search settings pill horizontally into a pinned top-right Search icon button aligned with Back on scroll down across all Settings screens (and smoothly expands back on tap or scroll to top)",
+                                    "Rebranded About Screen: Highlighted Prince Kumar Modi (@modiprincekr) as Creator & Lead Maintainer with direct GitHub, Telegram, and Portfolio links, pointed Source Code to github.com/modiprincekr-07/The-Dialer, added clean GNU GPL v3 upstream attribution, and removed legacy ecosystem links",
+                                    "Native UPI Support Bottom Sheet & Remote donate.json Sync: Dynamic ZXing QR code on a pure white card, quick amount chips (Any, ₹50, ₹100, ₹250, ₹500), 1-tap UPI ID copy, direct UPI app chooser, plus instant browser links for Buy Me a Coffee and GitHub"
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                v167Highlights.forEach { bullet ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            text = "•",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = bullet,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    RivoExpressiveCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = "The Dialer v16.6",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Previous Release Highlights",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary

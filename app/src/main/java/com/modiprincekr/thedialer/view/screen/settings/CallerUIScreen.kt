@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -89,10 +91,29 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
         val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
+        val listState = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val searchController = com.modiprincekr.thedialer.view.components.LocalSettingsSearchController.current
+        DisposableEffect(searchController) {
+            searchController?.scrollToTopAction = {
+                scope.launch {
+                    searchController.resetScroll(smoothHero = true)
+                    listState.animateScrollToItem(0)
+                    searchController.focusSearchAction?.invoke()
+                }
+            }
+            onDispose { searchController?.scrollToTopAction = null }
+        }
+        LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                searchController?.bodyScrollPx = 0f
+            }
+        }
         Box(
             modifier = Modifier.fillMaxSize()
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding() + 16.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
                 verticalArrangement = Arrangement.spacedBy(20.dp)

@@ -52,9 +52,10 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **7-Category Grouped Settings Redesign:** Reorganized all Settings into 7 calm, unified category cards (Calling & SIM, Call Screens & Floating UI, Privacy/Stealth & Spam, Messages/Contacts & Notes, Appearance & Navigation, Sounds/Haptics & Alerts, Connected Tools/Backup & App) with a \"7 categories • 246 features\" summary and zero features removed")
-            appendLine("- **SMS Appearance & Crisp Titles:** Renamed SMS's appearance screen to \"SMS Appearance\" to separate it cleanly from main \"Appearance\", converted \"Interesting Settings !\" into \"Call Sensors & Gestures\", and shortened long sentence titles to crisp 2-4 word labels with full marquee explanations")
-            appendLine("- **Section Reset Buttons:** Added top-right Reset to Defaults buttons with confirmation dialogs in Call Logs, Incoming Call UI, and Ongoing Call UI")
+            appendLine("- **Scroll-Collapsing Settings Search Bar:** Smoothly shrinks `Search settings` into a pinned top-right Search icon button aligned with Back across all Settings screens, expanding back smoothly on tap or scroll to top")
+            appendLine("- **Rebranded About Screen:** Featured Prince Kumar Modi (`@modiprincekr`) with GitHub, Telegram, and Portfolio links, pointed Source Code to `modiprincekr-07/The-Dialer`, added clean GNU GPL v3 attribution, and removed legacy ecosystem links")
+            appendLine("- **Native UPI Support Sheet & Remote `donate.json` Sync:** Added a Material 3 UPI Support bottom sheet with dynamic ZXing QR code, quick amount chips, 1-tap UPI ID copy, direct UPI app chooser, and one-tap Buy Me a Coffee & GitHub browser links")
+            appendLine("- **Previous v16.6 Highlights:** 7-category grouped Settings redesign, `SMS Appearance`, `Call Sensors & Gestures`, crisp 2–4 word titles, and section Reset buttons")
             appendLine("- **Previous v16.5 Highlights:** Unified collapsible settings accordions across every screen (`RivoCollapsibleCard` & `RivoCollapsibleSwitchItem`) and SMS chat keyboard/status-bar clipping fix")
             appendLine("- **Previous v16.4 Highlights:** Ghost Mode crash fix + Recents long-press, Main-Tab title Press & Hold -> Settings, and single-line marquee subtitles")
             appendLine("- **Previous v16.3 Highlights:** Native Ghost Mode (Shizuku) engine, Recents Ghost quick toggle button, and full Ghost Mode Settings suite")

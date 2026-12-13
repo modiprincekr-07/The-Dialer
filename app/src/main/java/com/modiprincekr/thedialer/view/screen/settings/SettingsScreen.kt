@@ -46,8 +46,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -234,7 +236,6 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
     var showRestoreDialog by remember { mutableStateOf(false) }
     var pendingRestoreFile by remember { mutableStateOf<File?>(null) }
     var pendingRestoreContents by remember { mutableStateOf<BackupManager.BackupContents?>(null) }
-    var showDonateDialog by remember { mutableStateOf(false) }
 
     // Save backup file picker
     val saveBackupLauncher = rememberLauncherForActivityResult(
@@ -312,23 +313,6 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
         onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
-    }
-
-    if (showDonateDialog) {
-        com.modiprincekr.thedialer.view.components.DonateOptionDialog(
-            onDismiss = { showDonateDialog = false },
-            onOpenBrowser = {
-                showDonateDialog = false
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://hariprabhu.com/Ever-Dialer/#donate")).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-            },
-            onOpenInApp = {
-                showDonateDialog = false
-                navigator.navigate(com.ramcosta.composedestinations.generated.destinations.DonateWebViewScreenDestination)
-            }
-        )
     }
 
     // ── Haptics Dialog ────────────────────────────────────────────────────────
@@ -754,6 +738,33 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
         ) { padding ->
             ScrollHapticsEffect(listState = listState)
             val isScrollingDown = com.modiprincekr.thedialer.view.components.rememberIsScrollingDown(listState)
+            val searchController = com.modiprincekr.thedialer.view.components.LocalSettingsSearchController.current
+            val searchCollapseProgress = com.modiprincekr.thedialer.view.components.LocalSettingsSearchCollapseProgress.current
+            val searchFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+            DisposableEffect(searchController) {
+                searchController?.hasSearchBar = true
+                searchController?.scrollToTopAction = {
+                    scope.launch {
+                        searchController.resetScroll(smoothHero = true)
+                        listState.animateScrollToItem(0)
+                        runCatching { searchFocusRequester.requestFocus() }
+                        keyboardController?.show()
+                    }
+                }
+                onDispose {
+                    searchController?.hasSearchBar = false
+                    searchController?.isSearchActive = false
+                    searchController?.scrollToTopAction = null
+                }
+            }
+            LaunchedEffect(isSearchFocused, settingsSearchQuery) {
+                searchController?.isSearchActive = isSearchFocused || settingsSearchQuery.isNotBlank()
+            }
+            LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+                if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                    searchController?.bodyScrollPx = 0f
+                }
+            }
         val navBarBottom = maxOf(
             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
             padding.calculateBottomPadding()
@@ -819,27 +830,29 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
 
-                    // Main Search Box
-                    Surface(
+                    val activeSearchShape = if (searchCollapseProgress > 0.30f) CircleShape else RoundedCornerShape(28.dp)
+
+                    // Main Search Box (Smoothly shrinks to top-right circular Search icon on scroll)
+                    com.modiprincekr.thedialer.view.components.CollapsibleSettingsSearchPillContainer(
+                        collapseProgress = searchCollapseProgress,
                         shape = RoundedCornerShape(28.dp),
-                        color = searchContainerBg,
+                        containerColor = searchContainerBg,
                         border = if (isOxygenSettings) null else BorderStroke(1.dp, if (isSaturatedActive && (isBackgroundTarget || isSaturatedContainer)) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (isOxygenSettings) Modifier.oxygenGlass(
-                                    shape = RoundedCornerShape(28.dp),
-                                    isDark = isOxygenDark,
-                                    elevated = isSearchFocused
-                                ) else Modifier
-                            )
-                    ) {
+                        surfaceModifier = if (isOxygenSettings) Modifier.oxygenGlass(
+                            shape = activeSearchShape,
+                            isDark = isOxygenDark,
+                            elevated = isSearchFocused
+                        ) else Modifier,
+                        leadingIconTint = searchIconColor
+                    ) { textAndMicAlpha ->
                         AnimatedTypingTextField(
                             value = settingsSearchQuery,
                             onValueChange = { settingsSearchQuery = it },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onFocusChanged { isSearchFocused = it.isFocused },
+                                .focusRequester(searchFocusRequester)
+                                .onFocusChanged { isSearchFocused = it.isFocused }
+                                .graphicsLayer { alpha = textAndMicAlpha },
                             placeholder = { Text(com.modiprincekr.thedialer.controller.util.tr("Search settings"), color = searchPlaceholderColor) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = searchIconColor) },
                             trailingIcon = {

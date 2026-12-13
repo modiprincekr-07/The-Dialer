@@ -1,7 +1,9 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.animation.expandVertically
@@ -25,28 +27,28 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Dialpad
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.*
 import com.modiprincekr.thedialer.controller.util.GitChangelogHelper
@@ -62,22 +64,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.modiprincekr.thedialer.APP_VERSION
-import com.modiprincekr.thedialer.view.components.DonateOptionDialog
-import com.modiprincekr.thedialer.EVERLASTING_TWEAK_URL
-import com.modiprincekr.thedialer.GITHUB_URL
-import com.modiprincekr.thedialer.R
-import com.modiprincekr.thedialer.TELEGRAM_CHANNEL_URL
-import com.modiprincekr.thedialer.TELEGRAM_DEV_URL
-import com.modiprincekr.thedialer.TELEGRAM_SUPPORT_URL
+import com.modiprincekr.thedialer.controller.util.DonateConfig
+import com.modiprincekr.thedialer.controller.util.DonateConfigRepository
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.openLink
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
@@ -110,13 +108,12 @@ private val ColorPurple   = Color(0xFF9C27B0)
 fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = null) {
     val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
-
-    // Hidden easter egg: tapping "Made By Hari :)" 3 times quickly toggles a secret flag that hides
-    // the Rate and Review section (and its heading) from Settings, and also hides the manual
-    // "Hide Rate And Review" toggle in Appearance so there's no visible trace of it :)
-    var hariTapCount by remember { mutableStateOf(0) }
-    var lastHariTapTime by remember { mutableStateOf(0L) }
     val settingsVer by prefs.settingsChanged.collectAsState()
+    var donateConfig by remember { mutableStateOf(DonateConfigRepository.loadCached(context)) }
+    LaunchedEffect(Unit) {
+        donateConfig = DonateConfigRepository.fetchLatest(context)
+    }
+
     val selectedAppNameKey = remember(settingsVer) {
         prefs.getString(PreferenceManager.KEY_APP_NAME_PRESET, "default") ?: "default"
     }
@@ -129,9 +126,7 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
         resolveSelectedAppIconEntry(context, prefs)
     }
     var highlightedKey by remember { mutableStateOf(highlightKey) }
-    var showDonateDialog by remember { mutableStateOf(false) }
-    var showBmacDialog by remember { mutableStateOf(false) }
-    var showGithubSponsorDialog by remember { mutableStateOf(false) }
+    var showUpiSheet by remember { mutableStateOf(false) }
     var whatsNewExpanded by remember { mutableStateOf(false) }
 
     var visible by remember { mutableStateOf(false) }
@@ -319,80 +314,41 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
             RivoAnimatedSection(delayMs = 120L) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     RivoSectionHeader(title = "Developer & Source")
-                    RivoExpressiveCard {
-                        RivoListItem(
-                            headline = "Made By Hari :)",
-                            supporting = "Lead Developer · Contact on Telegram",
-                            leadingIcon = Icons.Outlined.Person,
-                            iconContainerColor = ColorBlue,
-                            modifier = Modifier.settingsSearchHighlight("made_by_hari", highlightedKey) { highlightedKey = null },
-                            onClick = {
-                                val now = System.currentTimeMillis()
-                                if (now - lastHariTapTime > 1500L) hariTapCount = 0
-                                lastHariTapTime = now
-                                hariTapCount++
-                                if (hariTapCount >= 3) {
-                                    hariTapCount = 0
-                                    val newSecretState = !prefs.getBoolean(
-                                        PreferenceManager.KEY_RATE_REVIEW_HIDDEN_SECRET,
-                                        false
-                                    )
-                                    prefs.setBoolean(
-                                        PreferenceManager.KEY_RATE_REVIEW_HIDDEN_SECRET,
-                                        newSecretState
-                                    )
-                                }
-                                openLink(context, TELEGRAM_DEV_URL)
-                            }
-                        )
-                    }
-
-                    var socialExpanded by remember { mutableStateOf(false) }
 
                     RivoExpressiveCard(
-                        modifier = Modifier.settingsSearchHighlight("co_developer_prince", highlightedKey) { highlightedKey = null }
+                        modifier = Modifier.settingsSearchHighlight("developer_prince", highlightedKey) { highlightedKey = null }
                     ) {
                         RivoListItem(
-                            headline = "@modiprincekr",
-                            supporting = "Co-Developer • UI/UX Architect",
-                            leadingIcon = Icons.Outlined.Code,
-                            iconContainerColor = ColorDeepPurp,
-                            trailingIcon = if (socialExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                            trailingIconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            onClick = { socialExpanded = !socialExpanded }
+                            headline = donateConfig.creatorName,
+                            supporting = "${donateConfig.handle} • Creator & Lead Maintainer",
+                            leadingIcon = Icons.Outlined.Person,
+                            iconContainerColor = ColorDeepPurp
                         )
-
-                        AnimatedVisibility(
-                            visible = socialExpanded,
-                            enter = expandVertically(animationSpec = tween(200, easing = FastOutSlowInEasing)) + fadeIn(animationSpec = tween(160)),
-                            exit = shrinkVertically(animationSpec = tween(150, easing = FastOutLinearInEasing)) + fadeOut(animationSpec = tween(110))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SocialPlatformPill(
-                                    label = "Instagram",
-                                    icon = Icons.Rounded.CameraAlt,
-                                    url = "https://instagram.com/modiprincekr",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                SocialPlatformPill(
-                                    label = "Telegram",
-                                    icon = Icons.AutoMirrored.Rounded.Send,
-                                    url = "https://t.me/modiprincekr",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                SocialPlatformPill(
-                                    label = "GitHub",
-                                    icon = Icons.Rounded.Code,
-                                    url = "https://github.com/modiprincekr-07",
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                            SocialPlatformPill(
+                                label = "GitHub",
+                                icon = Icons.Rounded.Code,
+                                url = donateConfig.githubProfileUrl,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SocialPlatformPill(
+                                label = "Telegram",
+                                icon = Icons.AutoMirrored.Rounded.Send,
+                                url = donateConfig.telegramUrl,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SocialPlatformPill(
+                                label = "Portfolio",
+                                icon = Icons.Rounded.Language,
+                                url = donateConfig.portfolioUrl,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
 
@@ -411,12 +367,12 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                     RivoExpressiveCard {
                         RivoListItem(
                             headline = "Source Code",
-                            supporting = "GitHub Repository · Free & Open Source",
+                            supporting = "GitHub Repository • GNU GPL v3",
                             leadingIcon = Icons.Outlined.Code,
                             iconContainerColor = ColorGreen,
                             trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
                             modifier = Modifier.settingsSearchHighlight("source_code", highlightedKey) { highlightedKey = null },
-                            onClick = { openLink(context, GITHUB_URL) }
+                            onClick = { openLink(context, donateConfig.githubRepoUrl) }
                         )
                     }
 
@@ -550,139 +506,226 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                     // Huge modern Donate container with animated Mount Fuji vector elements in the background
                     DonateContainer(
                         modifier = Modifier.settingsSearchHighlight("donate", highlightedKey) { highlightedKey = null },
-                        onDonateClick = { showDonateDialog = true },
-                        onBuyMeACoffeeClick = { showBmacDialog = true },
-                        onGitHubSponsorClick = { showGithubSponsorDialog = true }
+                        onDonateClick = { showUpiSheet = true },
+                        onBuyMeACoffeeClick = { openLink(context, donateConfig.buyMeACoffeeUrl) },
+                        onGitHubSponsorClick = { openLink(context, donateConfig.githubRepoUrl) }
                     )
                 }
             }
 
-            // ── Community & Support Links Section ───────────────────────
-            RivoAnimatedSection(delayMs = 190L) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RivoSectionHeader(title = "Community & Ecosystem")
-                    RivoExpressiveCard {
-                        RivoListItem(
-                            headline = "Telegram App Support Group",
-                            supporting = "Bug Reports | Feature Requests | Announcements | Support",
-                            leadingIcon = Icons.Outlined.Groups,
-                            iconContainerColor = ColorDeepPurp,
-                            trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
-                            modifier = Modifier.settingsSearchHighlight("telegram_support", highlightedKey) { highlightedKey = null },
-                            onClick = { openLink(context, TELEGRAM_SUPPORT_URL) }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        )
-                        RivoListItem(
-                            headline = "App Recommending Channel in Telegram",
-                            supporting = "Discover | Explore | Cool Apps | Updates",
-                            leadingIcon = Icons.Outlined.StarOutline,
-                            iconContainerColor = ColorCyan,
-                            trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
-                            modifier = Modifier.settingsSearchHighlight("telegram_channel", highlightedKey) { highlightedKey = null },
-                            onClick = { openLink(context, TELEGRAM_CHANNEL_URL) }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        )
-                        RivoListItem(
-                            headline = "My Other App (Everlasting Android Tweak)",
-                            supporting = "Tweaks | System Tools | Modify | Customize",
-                            leadingIcon = Icons.Outlined.Build,
-                            iconContainerColor = ColorTeal,
-                            trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
-                            modifier = Modifier.settingsSearchHighlight("other_app_link", highlightedKey) { highlightedKey = null },
-                            onClick = { openLink(context, EVERLASTING_TWEAK_URL) }
-                        )
-                    }
-                }
-            }
-
-            // ── Subtle Footer ─────────────────────────────────────────
+            // ── Subtle Honest GPL-3.0 Attribution Footer ──────────────
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 14.dp, horizontal = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "The Dialer • Material You • Built with ♥",
+                    text = "Licensed under GNU GPL v3 • Based on open-source Ever Dialer",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center
                 )
             }
         }
 
-        if (showDonateDialog) {
-            DonateOptionDialog(
-                title = "Donate",
-                description = "Choose how you'd like to open the donation page:",
-                icon = Icons.Default.Favorite,
-                iconTint = MaterialTheme.colorScheme.primary,
-                onDismiss = { showDonateDialog = false },
-                onOpenBrowser = {
-                    showDonateDialog = false
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(DonateWebViewConfig.DEFAULT_DONATE_URL)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                },
-                onOpenInApp = {
-                    showDonateDialog = false
-                    DonateWebViewConfig.targetUrl = DonateWebViewConfig.DEFAULT_DONATE_URL
-                    DonateWebViewConfig.targetTitle = "Donate"
-                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.DonateWebViewScreenDestination)
-                }
+        if (showUpiSheet) {
+            UpiDonateBottomSheet(
+                config = donateConfig,
+                onDismiss = { showUpiSheet = false }
             )
         }
+    }
+}
 
-        if (showBmacDialog) {
-            DonateOptionDialog(
-                title = "Buy Me A Coffee",
-                description = "Choose how you'd like to open Buy Me A Coffee:",
-                icon = Icons.Filled.LocalCafe,
-                iconTint = Color(0xFFFF9800),
-                onDismiss = { showBmacDialog = false },
-                onOpenBrowser = {
-                    showBmacDialog = false
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(DonateWebViewConfig.BUY_ME_A_COFFEE_URL)).apply {
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun UpiDonateBottomSheet(
+    config: DonateConfig,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedAmount by remember { mutableStateOf<Int?>(null) }
+
+    val amountOptions = remember {
+        listOf(
+            null to "Any",
+            50 to "₹50",
+            100 to "₹100",
+            250 to "₹250",
+            500 to "₹500"
+        )
+    }
+
+    val upiUri = remember(config.upiId, config.upiPayeeName, selectedAmount) {
+        DonateConfigRepository.buildUpiUri(config.upiId, config.upiPayeeName, selectedAmount)
+    }
+    val qrBitmap = remember(upiUri) {
+        DonateConfigRepository.generateUpiQrBitmap(upiUri, sizePx = 560)
+    }
+
+    fun copyUpiId(message: String) {
+        clipboard.setText(AnnotatedString(config.upiId))
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Support via UPI",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = config.upiPayeeName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Live UPI ID Pill with 1-Tap Copy
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.QrCode2,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = config.upiId,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(
+                        onClick = { copyUpiId("UPI ID copied") },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = "Copy UPI ID",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            // Pure White Card for reliable scannability in all themes including AMOLED
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = Color.White,
+                tonalElevation = 0.dp,
+                shadowElevation = 2.dp
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .size(210.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "UPI Payment QR Code",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCode2,
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(72.dp)
+                        )
+                    }
+                }
+            }
+
+            // Quick Amount Chips
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                amountOptions.forEach { (amount, label) ->
+                    val isSelected = selectedAmount == amount
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { selectedAmount = amount },
+                        label = {
+                            Text(
+                                text = label,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    )
+                }
+            }
+
+            // Direct Pay via UPI App button
+            Button(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(upiUri)).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    context.startActivity(intent)
-                },
-                onOpenInApp = {
-                    showBmacDialog = false
-                    DonateWebViewConfig.targetUrl = DonateWebViewConfig.BUY_ME_A_COFFEE_URL
-                    DonateWebViewConfig.targetTitle = "Buy Me A Coffee"
-                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.DonateWebViewScreenDestination)
-                }
-            )
-        }
-
-        if (showGithubSponsorDialog) {
-            DonateOptionDialog(
-                title = "GitHub Sponsors",
-                description = "Choose how you'd like to open GitHub Sponsors:",
-                icon = Icons.Default.Favorite,
-                iconTint = Color(0xFFEA4AAA),
-                onDismiss = { showGithubSponsorDialog = false },
-                onOpenBrowser = {
-                    showGithubSponsorDialog = false
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(DonateWebViewConfig.GITHUB_SPONSORS_URL)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        val chooser = Intent.createChooser(intent, "Pay with UPI app").apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(chooser)
+                    } catch (_: ActivityNotFoundException) {
+                        copyUpiId("No UPI app found — UPI ID copied!")
+                    } catch (_: Exception) {
+                        copyUpiId("No UPI app found — UPI ID copied!")
                     }
-                    context.startActivity(intent)
                 },
-                onOpenInApp = {
-                    showGithubSponsorDialog = false
-                    DonateWebViewConfig.targetUrl = DonateWebViewConfig.GITHUB_SPONSORS_URL
-                    DonateWebViewConfig.targetTitle = "GitHub Sponsors"
-                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.DonateWebViewScreenDestination)
-                }
-            )
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.OpenInBrowser,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (selectedAmount != null) "Pay ₹$selectedAmount via UPI App" else "Pay via UPI App",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
@@ -1109,13 +1152,13 @@ private fun DonateContainer(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Favorite,
+                            imageVector = Icons.Outlined.QrCode2,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Contribute",
+                            text = "UPI Instant Support",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )
