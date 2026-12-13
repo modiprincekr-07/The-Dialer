@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -886,12 +887,14 @@ fun PetalFeatureHero(
  */
 @Composable
 fun RivoIconBox(
-    icon: ImageVector,
+    icon: ImageVector?,
     iconContainerColor: Color?,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     iconSize: Dp = 24.dp,
-    shape: androidx.compose.ui.graphics.Shape? = null
+    shape: androidx.compose.ui.graphics.Shape? = null,
+    painter: Painter? = null,
+    shapeSeed: String? = null
 ) {
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
@@ -956,8 +959,8 @@ fun RivoIconBox(
         }
         else -> RoundedCornerShape(cornerRadius)
     }
-    val effectiveShapeKey = remember(iconShape, icon.name) {
-        IconShapeRegistry.resolveShapeKey(iconShape, icon.name)
+    val effectiveShapeKey = remember(iconShape, icon?.name, shapeSeed) {
+        IconShapeRegistry.resolveShapeKey(iconShape, shapeSeed ?: icon?.name ?: "ghost_icon")
     }
     val resolvedShape = IconShapeRegistry.resolveShape(effectiveShapeKey, defaultShape, 0.dp)
     val shouldAnimate = iconAnimate && IconShapeRegistry.isExpressive(effectiveShapeKey)
@@ -1004,11 +1007,20 @@ fun RivoIconBox(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                icon, null,
-                tint = finalFgColor,
-                modifier = Modifier.size(effectiveIconSize)
-            )
+            if (painter != null) {
+                Icon(
+                    painter = painter,
+                    contentDescription = null,
+                    tint = finalFgColor,
+                    modifier = Modifier.size(effectiveIconSize)
+                )
+            } else if (icon != null) {
+                Icon(
+                    icon, null,
+                    tint = finalFgColor,
+                    modifier = Modifier.size(effectiveIconSize)
+                )
+            }
         }
     }
 }
@@ -1022,6 +1034,7 @@ fun RivoListItem(
     supporting: String? = null,
     headlineMaxLines: Int = 1,
     leadingIcon: ImageVector? = null,
+    leadingPainter: Painter? = null,
     iconContainerColor: Color? = null,
     trailingIcon: ImageVector? = null,
     trailingIconTint: Color? = null,
@@ -1184,9 +1197,11 @@ fun RivoListItem(
                         )
                 )
                 Spacer(modifier = Modifier.width(16.dp))
-            } else if (leadingIcon != null) {
+            } else if (leadingPainter != null || leadingIcon != null) {
                 RivoIconBox(
                     icon = leadingIcon,
+                    painter = leadingPainter,
+                    shapeSeed = headline,
                     iconContainerColor = iconContainerColor,
                     size = if (isCompactDensity) 36.dp else 44.dp,
                     iconSize = if (isCompactDensity) 18.dp else 24.dp

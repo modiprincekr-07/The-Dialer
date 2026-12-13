@@ -36,8 +36,8 @@ android {
         applicationId = "com.modiprincekr.thedialer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1432 + gitCommitCount
-        versionName = "16.2"
+        versionCode = 1433 + gitCommitCount
+        versionName = "16.3"
         buildConfigField "String", "GIT_CHANGELOG", gitChangelogLiteral
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -106,6 +106,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     lint {
@@ -162,6 +163,10 @@ dependencies {
     // Media3 (ExoPlayer)
     implementation 'androidx.media3:media3-exoplayer:1.6.1'
     implementation 'androidx.media3:media3-ui:1.6.1'
+
+    // Shizuku (Ghost Mode & privileged shell execution across all flavors)
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
 
 
     testImplementation 'junit:junit:4.13.2'

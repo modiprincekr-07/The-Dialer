@@ -11,4 +11,5 @@
     <color name="white">#FFFFFFFF</color>
     <!-- Splash background matches Material3 surface (light) -->
     <color name="splash_bg">#FFFBFE</color>
+    <color name="ghost_accent">#FF7B5CFF</color>
 </resources>

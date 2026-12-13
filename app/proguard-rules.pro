@@ -97,3 +97,11 @@
 -dontwarn com.topjohnwu.superuser.**
 -dontwarn com.mikepenz.aboutlibraries.**
 -dontwarn org.bouncycastle.**
+
+# 7. Ghost Mode Shizuku UserService
+-keep class com.modiprincekr.thedialer.ghost.shell.UserService { *; }
+-keepclassmembers class com.modiprincekr.thedialer.ghost.shell.UserService {
+    public <init>(...);
+}
+-keep interface com.modiprincekr.thedialer.ghost.shell.IUserService { *; }
+-keep class com.modiprincekr.thedialer.ghost.shell.IUserService$** { *; }

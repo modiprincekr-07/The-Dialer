@@ -57,6 +57,8 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:node="remove"/>
@@ -106,6 +108,9 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="rikka.sui" />
+        <package android:name="kerneldroid.nightzuku" />
     </queries>
 
     <application
@@ -2387,6 +2392,83 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Ghost Mode: Quick Settings tile, receivers, work profile watcher, and Shizuku provider -->
+        <service
+            android:name=".ghost.tile.GhostTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_ghost"
+            android:label="@string/ghost_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".ghost.service.WorkProfileService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="ghost_mode_work_profile_watch" />
+        </service>
+
+        <receiver
+            android:name=".ghost.service.NotificationActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ghost.service.TimerReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ghost.automation.AutomationReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="com.modiprincekr.thedialer.ghost.action.TURN_ON" />
+                <action android:name="com.modiprincekr.thedialer.ghost.action.TURN_OFF" />
+                <action android:name="com.modiprincekr.thedialer.ghost.action.TOGGLE" />
+                <action android:name="com.ghostmode.app.action.TURN_ON" />
+                <action android:name="com.ghostmode.app.action.TURN_OFF" />
+                <action android:name="com.ghostmode.app.action.TOGGLE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".ghost.automation.WorkProfileReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".ghost.scheduling.ScheduleReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
     </application>
 

@@ -16,8 +16,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import com.modiprincekr.thedialer.R
+import com.modiprincekr.thedialer.ghost.GhostEngine
+import com.modiprincekr.thedialer.ghost.domain.FailureReason
+import com.modiprincekr.thedialer.ghost.domain.TurnOutcome
+import com.ramcosta.composedestinations.generated.destinations.GhostModeScreenDestination
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.modiprincekr.thedialer.liquidglass.backdrops.LayerBackdrop
 import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
 import com.modiprincekr.thedialer.liquidglass.backdrops.rememberLayerBackdrop
@@ -44,6 +56,7 @@ import androidx.compose.material.icons.filled.Tune
 import com.modiprincekr.thedialer.controller.util.VoiceSearchHelper
 import com.modiprincekr.thedialer.controller.util.rememberVoiceSearchLauncher
 import androidx.compose.material3.*
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -576,6 +589,63 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
     }
 
     val isRecentsTab = currentRoute.startsWith("recent_screen", ignoreCase = true)
+    val ghostGraph = remember(context) { GhostEngine.get(context) }
+    val isGhostOn by ghostGraph.state.isOn.collectAsState()
+    val isGhostBusy by ghostGraph.controller.isBusy.collectAsState()
+    val ghostBackend by ghostGraph.shell.backend.collectAsState()
+    val onGhostQuickToggle: () -> Unit = {
+        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+            performAppHaptic(
+                context,
+                prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+            )
+        }
+        if (isGhostBusy) {
+            android.widget.Toast.makeText(
+                context,
+                context.getString(R.string.ghost_message_busy),
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        } else if (ghostBackend == null && !isGhostOn) {
+            navigator.navigate(GhostModeScreenDestination)
+        } else {
+            val wasOn = isGhostOn
+            ghostGraph.actions.launch {
+                val outcome = ghostGraph.actions.toggle()
+                withContext(Dispatchers.Main) {
+                    val toastText = when (outcome) {
+                        is TurnOutcome.Success -> if (wasOn) "Ghost Mode turned OFF" else "Ghost Mode ON — calls appear unavailable"
+                        is TurnOutcome.Partial -> context.getString(
+                            if (wasOn) R.string.ghost_message_partial_off else R.string.ghost_message_partial_on
+                        )
+                        is TurnOutcome.Failure -> when (outcome.reason) {
+                            FailureReason.NOT_READY -> {
+                                navigator.navigate(GhostModeScreenDestination)
+                                context.getString(R.string.ghost_message_not_ready)
+                            }
+                            FailureReason.BUSY -> context.getString(R.string.ghost_message_busy)
+                            FailureReason.NO_PRESET -> context.getString(R.string.ghost_message_no_preset)
+                            FailureReason.ALL_COMMANDS_FAILED -> context.getString(R.string.ghost_message_all_failed)
+                            FailureReason.PENDING_RESTORE -> context.getString(R.string.ghost_message_restore_pending)
+                        }
+                    }
+                    android.widget.Toast.makeText(context, toastText, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val onGhostOpenScreen: () -> Unit = {
+        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+            performAppHaptic(
+                context,
+                prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+            )
+        }
+        navigator.navigate(GhostModeScreenDestination)
+    }
+
     if (sectionTitle != null && (isMaterialExpressiveLook || isOneHandedMode)) {
         val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
         val isEyeOsDark = eyeOsIsDark()
@@ -586,6 +656,19 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                 .zIndex(if (isSettingsRunning) 1000f else 1f)
                 .alpha(alpha),
             actions = {
+                if (isRecentsTab) {
+                    GhostModeTopActionButton(
+                        isActive = isGhostOn,
+                        isBusy = isGhostBusy,
+                        isGlass = isGlass,
+                        isEyeOsGlass = isEyeOsGlass,
+                        isDark = isDark,
+                        isEyeOsDark = isEyeOsDark,
+                        size = 40.dp,
+                        onClick = onGhostQuickToggle,
+                        onLongClick = onGhostOpenScreen
+                    )
+                }
                 val onSearchClick: () -> Unit = {
                     if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                         performAppHaptic(
@@ -820,6 +903,19 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (isRecentsTab) {
+                            GhostModeTopActionButton(
+                                isActive = isGhostOn,
+                                isBusy = isGhostBusy,
+                                isGlass = LocalEyeOsLiquidGlass.current,
+                                isEyeOsGlass = isEyeOsGlass,
+                                isDark = isDark,
+                                isEyeOsDark = eyeOsIsDark(),
+                                size = 44.dp,
+                                onClick = onGhostQuickToggle,
+                                onLongClick = onGhostOpenScreen
+                            )
+                        }
                         // Search bar
                         SearchBarPill(
                             navigator = navigator,
@@ -843,6 +939,87 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GhostModeTopActionButton(
+    isActive: Boolean,
+    isBusy: Boolean,
+    isGlass: Boolean,
+    isEyeOsGlass: Boolean,
+    isDark: Boolean,
+    isEyeOsDark: Boolean,
+    size: Dp,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        label = "ghostBtnScale"
+    )
+    val containerColor = when {
+        isActive -> Color(0xFFE53935)
+        isGlass -> Color.Transparent
+        isEyeOsGlass -> if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (isActive) Color.White else MaterialTheme.colorScheme.onSurface
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(CircleShape)
+            .background(containerColor, CircleShape)
+            .then(
+                if (isGlass && !isActive) {
+                    Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
+                } else {
+                    Modifier
+                }
+            )
+            .combinedClickable(
+                interactionSource = source,
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isBusy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(size - 6.dp),
+                strokeWidth = 2.dp,
+                color = contentColor,
+                trackColor = Color.Transparent
+            )
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_ghost),
+            contentDescription = "Ghost Mode",
+            tint = contentColor,
+            modifier = Modifier.size(20.dp)
+        )
+        if (isActive && !isBusy) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF4ADE80), CircleShape)
+                    .border(1.dp, Color(0xFFE53935), CircleShape)
+            )
         }
     }
 }

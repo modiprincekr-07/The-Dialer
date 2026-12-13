@@ -40,4 +40,5 @@ val appModule = module {
     viewModel { ContactsViewModel(androidApplication(), get(), get()) }
     viewModel { CallLogViewModel(androidApplication(), get(), get()) }
     viewModel { SmsViewModel(androidApplication(), get(), get()) }
+    viewModel { com.modiprincekr.thedialer.ghost.GhostViewModel(androidApplication()) }
 }

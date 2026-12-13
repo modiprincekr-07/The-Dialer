@@ -52,10 +52,9 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Unified One-Handed Mode:** Extra-large top-shifted hero headers with thumb-reachable action icons positioned cleanly underneath across every tab and all 4 skins")
-            appendLine("- **Clean Layout & Compact Pill Fix:** Eliminated header/card overlap across Settings & sub-screens and refined Compact Mode's stadium top heading pill")
-            appendLine("- **100% Liquid Glass & Blur Control:** Toggles in Liquid & Blur Effects now cleanly switch between liquid glass/blur and crisp solid theme surfaces across all skins")
-            appendLine("- **Unlocked Skin Customization + Per-Skin Reset:** Full color, icon shape, 360° shape rotation, and font customization in OxygenOS and every skin, plus a one-tap Reset icon beside each skin")
+            appendLine("- **Ghost Mode (Shizuku):** Native Shizuku & Root integration making incoming calls appear Unavailable / Out of Reach per SIM slot while keeping mobile data online and restoring original modem/IMS snapshots cleanly")
+            appendLine("- **Recents & Settings Integration:** Quick Ghost Mode toggle button directly in the Recents action bar next to Search, plus full Ghost Mode suite in Settings -> Calls & System (7 OEM presets, Schedules, Auto-off timer, Statistics, Diagnostics, Command Log, and Quick Settings Tile)")
+            appendLine("- **Previous v16.2 Highlights:** Unified One-Handed Mode across all tabs & skins, Settings/Compact Pill overlap fixes, 100% Liquid Glass & Blur controls, and unlocked customization + per-skin reset")
             appendLine("- **Previous v16.1 Highlights:** 330+ searchable QR Studio emojis with endless 360° swipe and Magnetic Sand-Clock PFP Punch-Hole Merge + latched pull-down expansion")
             appendLine("- **Previous v15.9 Highlights:** Unified One-Handed Hero Headers across all skins, OxygenOS & cross-skin color fixes, and WhatsApp VoIP recording trigger fix")
         }.trim()

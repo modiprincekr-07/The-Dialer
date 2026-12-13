@@ -54,7 +54,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import com.modiprincekr.thedialer.R
+import com.modiprincekr.thedialer.ghost.GhostEngine
+import com.modiprincekr.thedialer.ghost.GhostFormat
+import com.modiprincekr.thedialer.ghost.data.SimSlotMode
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -133,7 +138,7 @@ private val settingsSectionKeyGroups: List<List<String>> = listOf(
     listOf("tap_haptics", "scroll_haptics"),
     listOf("authentication"),
     listOf("sms_settings_link"),
-    listOf("app_settings", "pc_connect", "sim_and_call_placement", "contacts_hider", "fake_call", "call_recording"),
+    listOf("app_settings", "pc_connect", "sim_and_call_placement", "contacts_hider", "alternate_numbers", "fake_call", "ghost_mode", "call_recording"),
     listOf("silence_unknown", "blocked_numbers"),
     listOf("create_backup", "restore_backup"),
     listOf("app_language"),
@@ -1356,14 +1361,34 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 onClick = { navigator.navigate(FakeCallScreenDestination) }
                             )
                             CardDivider()
+                            val ghostGraph = remember(context) { GhostEngine.get(context) }
+                            val isGhostOn by ghostGraph.state.isOn.collectAsState()
+                            val ghostPresets by ghostGraph.presets.presets.collectAsState()
+                            val ghostPresetId by ghostGraph.state.activePresetId.collectAsState()
+                            val ghostSnapshot by ghostGraph.state.appliedSnapshot.collectAsState()
+                            val ghostSimMode by ghostGraph.state.simSlotMode.collectAsState()
+                            val ghostActivePreset = ghostPresets.firstOrNull {
+                                it.id == (if (isGhostOn) ghostSnapshot?.presetId ?: ghostPresetId else ghostPresetId)
+                            }
+                            val ghostSimLabel = when (ghostSimMode) {
+                                SimSlotMode.ALL -> "All SIMs"
+                                SimSlotMode.SIM_1 -> "SIM 1"
+                                SimSlotMode.SIM_2 -> "SIM 2"
+                            }
+                            val ghostSupporting = if (isGhostOn) {
+                                val presetLabel = ghostActivePreset?.let { GhostFormat.presetTitle(context, it) } ?: "Universal"
+                                "Active • $presetLabel • $ghostSimLabel"
+                            } else {
+                                "Make incoming calls appear unavailable via Shizuku"
+                            }
                             RivoListItem(
-                                headline = "Hardware Buttons",
-                                supporting = "In-call & ringing Volume and Power button shortcuts",
-                                leadingIcon = Icons.Outlined.PowerSettingsNew,
-                                iconContainerColor = Color(0xFF009688),
+                                headline = "Ghost Mode",
+                                supporting = ghostSupporting,
+                                leadingPainter = painterResource(R.drawable.ic_ghost),
+                                iconContainerColor = if (isGhostOn) Color(0xFFE53935) else Color(0xFF7B5CFF),
                                 trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("hardware_buttons_link", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(com.ramcosta.composedestinations.generated.destinations.HardwareButtonsScreenDestination()) }
+                                modifier = Modifier.settingsSearchHighlight("ghost_mode", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(GhostModeScreenDestination) }
                             )
                         }
 

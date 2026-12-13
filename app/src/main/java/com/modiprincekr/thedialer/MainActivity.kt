@@ -1342,6 +1342,13 @@ class MainActivity : FragmentActivity() {
         val data = intent.data
         val action = intent.action
 
+        if (intent.getBooleanExtra(com.modiprincekr.thedialer.ghost.GhostEngine.EXTRA_OPEN_GHOST_MODE, false)) {
+            navController.navigate(com.ramcosta.composedestinations.generated.destinations.GhostModeScreenDestination.route) {
+                launchSingleTop = true
+            }
+            return
+        }
+
         if (intent.getBooleanExtra("NAV_TO_RECENTS", false) && action != "com.modiprincekr.thedialer.OPEN_CALL_LOGS_DETAIL") {
             navController.navigate(RecentScreenDestination.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
