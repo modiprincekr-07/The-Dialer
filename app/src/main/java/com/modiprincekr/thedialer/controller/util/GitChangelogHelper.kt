@@ -52,8 +52,10 @@ object GitChangelogHelper {
                 appendLine()
             }
             appendLine("### Highlights in v$versionName")
-            appendLine("- **Ghost Mode (Shizuku):** Native Shizuku & Root integration making incoming calls appear Unavailable / Out of Reach per SIM slot while keeping mobile data online and restoring original modem/IMS snapshots cleanly")
-            appendLine("- **Recents & Settings Integration:** Quick Ghost Mode toggle button directly in the Recents action bar next to Search, plus full Ghost Mode suite in Settings -> Calls & System (7 OEM presets, Schedules, Auto-off timer, Statistics, Diagnostics, Command Log, and Quick Settings Tile)")
+            appendLine("- **Ghost Mode Crash Fix & Gesture Polish:** Fixed `GhostViewModel` initialization crash when opening Ghost Mode and wired Press & Hold on the Recents Ghost button directly to Ghost Mode settings")
+            appendLine("- **Main-Tab Title Press & Hold:** Press & hold main tab titles (`Recents`, `Contacts`, `Messages`, `Favourites`, `Call Recorder`) to jump directly to their respective Settings pages")
+            appendLine("- **Single-Line Marquee Descriptions:** Replaced `...` truncated single-line descriptions in Settings with smooth horizontal right-to-left marquee scrolling without expanding card height")
+            appendLine("- **Previous v16.3 Highlights:** Native Ghost Mode (Shizuku) engine, Recents Ghost quick toggle button, and full Ghost Mode Settings suite")
             appendLine("- **Previous v16.2 Highlights:** Unified One-Handed Mode across all tabs & skins, Settings/Compact Pill overlap fixes, 100% Liquid Glass & Blur controls, and unlocked customization + per-skin reset")
             appendLine("- **Previous v16.1 Highlights:** 330+ searchable QR Studio emojis with endless 360° swipe and Magnetic Sand-Clock PFP Punch-Hole Merge + latched pull-down expansion")
             appendLine("- **Previous v15.9 Highlights:** Unified One-Handed Hero Headers across all skins, OxygenOS & cross-skin color fixes, and WhatsApp VoIP recording trigger fix")

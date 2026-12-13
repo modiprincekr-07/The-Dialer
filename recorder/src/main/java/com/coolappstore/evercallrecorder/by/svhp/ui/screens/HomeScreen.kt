@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,9 +50,11 @@ import kotlin.math.roundToInt
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -70,7 +73,7 @@ import com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.*
 import java.text.SimpleDateFormat
 import java.util.*
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     appVersion: String,
@@ -326,6 +329,7 @@ fun HomeScreen(
                                 .onSizeChanged { titleHeightPx = it.height.toFloat() },
                             contentAlignment = Alignment.CenterStart
                         ) {
+                            val titleHaptic = LocalHapticFeedback.current
                             Text(
                                 text = "Call Recorder",
                                 style = MaterialTheme.typography.displaySmall.copy(
@@ -337,7 +341,20 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = if (!hasBack) {
+                                    Modifier.combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                        onLongClick = {
+                                            titleHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onSettingsClick()
+                                        }
+                                    )
+                                } else {
+                                    Modifier
+                                }
                             )
                         }
 
@@ -390,7 +407,28 @@ fun HomeScreen(
                 }
             } else {
             TopAppBar(
-                title = { Text("Call Recorder", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    val titleHaptic = LocalHapticFeedback.current
+                    Text(
+                        text = "Call Recorder",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (onBackClick == null) {
+                            Modifier.combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                                onLongClick = {
+                                    titleHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSettingsClick()
+                                }
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                },
                 navigationIcon = {
                     if (onBackClick != null && !isSelectionMode) {
                         IconButton(onClick = onBackClick) {

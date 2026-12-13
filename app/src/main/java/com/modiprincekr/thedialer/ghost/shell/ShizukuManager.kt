@@ -214,7 +214,7 @@ open class ShizukuManager(
             action()
         } catch (_: IllegalStateException) {
             refresh()
-        } catch (_: RuntimeException) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -227,18 +227,20 @@ open class ShizukuManager(
 
     private fun isShizukuInstalled(): Boolean {
         val pm = context?.packageManager ?: return false
-        return SHIZUKU_PACKAGES.any { pkg -> pm.getLaunchIntentForPackage(pkg) != null }
+        return runCatching {
+            SHIZUKU_PACKAGES.any { pkg -> pm.getLaunchIntentForPackage(pkg) != null }
+        }.getOrDefault(false)
     }
 
     private fun isBinderAlive(): Boolean = try {
         Shizuku.pingBinder()
-    } catch (_: RuntimeException) {
+    } catch (_: Throwable) {
         false
     }
 
     private fun isPermissionGranted(): Boolean = try {
         !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-    } catch (_: RuntimeException) {
+    } catch (_: Throwable) {
         false
     }
 

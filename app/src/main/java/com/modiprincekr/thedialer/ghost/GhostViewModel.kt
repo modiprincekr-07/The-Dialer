@@ -1,6 +1,7 @@
 package com.modiprincekr.thedialer.ghost
 
 import android.app.Application
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -77,10 +78,26 @@ private const val TILE_ADDED = 2
 
 class GhostViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val graph = application.ghostGraph
+    private val appCtx: Context = application.applicationContext ?: application
+    private val graph = GhostEngine.get(appCtx)
     private val state = graph.state
     private val actions = graph.actions
     private val controller = graph.controller
+
+    private val diagnosticsFlow = MutableStateFlow(DiagnosticsUiState())
+    val diagnostics: StateFlow<DiagnosticsUiState> = diagnosticsFlow.asStateFlow()
+
+    private val systemStatusFlow = MutableStateFlow(GhostSystemStatus())
+    val systemStatus: StateFlow<GhostSystemStatus> = systemStatusFlow.asStateFlow()
+
+    private val simCardsFlow = MutableStateFlow<List<SimCard>>(emptyList())
+    val simCards: StateFlow<List<SimCard>> = simCardsFlow.asStateFlow()
+
+    private val pendingImportFlow = MutableStateFlow<List<Preset>?>(null)
+    val pendingImport: StateFlow<List<Preset>?> = pendingImportFlow.asStateFlow()
+
+    private val messageChannel = Channel<GhostUiMessage>(Channel.BUFFERED)
+    val messages = messageChannel.receiveAsFlow()
 
     val isOn = state.isOn
     val isOnSinceMs = state.isOnTimestampMs
@@ -113,8 +130,7 @@ class GhostViewModel(application: Application) : AndroidViewModel(application) {
     val imsUnbindPolicy: StateFlow<ImsUnbindPolicy> = state.imsUnbindPolicy
 
     init {
-        controller.checkRebootWhileUnbound()
-        onResume()
+        runCatching { controller.checkRebootWhileUnbound() }
     }
 
     fun answerRebootQuestion(restartedByUser: Boolean) = controller.answerRebootQuestion(restartedByUser)
@@ -133,36 +149,26 @@ class GhostViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val diagnosticsFlow = MutableStateFlow(DiagnosticsUiState())
-    val diagnostics: StateFlow<DiagnosticsUiState> = diagnosticsFlow.asStateFlow()
-
-    private val systemStatusFlow = MutableStateFlow(GhostSystemStatus())
-    val systemStatus: StateFlow<GhostSystemStatus> = systemStatusFlow.asStateFlow()
-
-    private val simCardsFlow = MutableStateFlow<List<SimCard>>(emptyList())
-    val simCards: StateFlow<List<SimCard>> = simCardsFlow.asStateFlow()
-
-    private val pendingImportFlow = MutableStateFlow<List<Preset>?>(null)
-    val pendingImport: StateFlow<List<Preset>?> = pendingImportFlow.asStateFlow()
-
-    private val messageChannel = Channel<GhostUiMessage>(Channel.BUFFERED)
-    val messages = messageChannel.receiveAsFlow()
-
     fun onResume() {
-        graph.shizuku.refresh()
-        viewModelScope.launch { graph.root.probeRoot() }
+        runCatching { graph.shizuku.refresh() }
+        viewModelScope.launch { runCatching { graph.root.probeRoot() } }
         refreshSystemStatus()
-        viewModelScope.launch { simCardsFlow.value = withContext(Dispatchers.IO) { SimCarriers.read() } }
+        viewModelScope.launch {
+            simCardsFlow.value = withContext(Dispatchers.IO) {
+                runCatching { SimCarriers.read() }.getOrDefault(emptyList())
+            }
+        }
     }
 
     fun refreshSystemStatus() {
-        val app = getApplication<Application>()
-        val power = app.getSystemService(PowerManager::class.java)
-        systemStatusFlow.value = GhostSystemStatus(
-            isBatteryExempt = power?.isIgnoringBatteryOptimizations(app.packageName) ?: true,
-            canScheduleExact = ScheduleManager.canScheduleExact(app),
-            hasWorkProfile = WorkProfile.exists(app)
-        )
+        runCatching {
+            val power = appCtx.getSystemService(PowerManager::class.java)
+            systemStatusFlow.value = GhostSystemStatus(
+                isBatteryExempt = power?.isIgnoringBatteryOptimizations(appCtx.packageName) ?: true,
+                canScheduleExact = ScheduleManager.canScheduleExact(appCtx),
+                hasWorkProfile = WorkProfile.exists(appCtx)
+            )
+        }
     }
 
     fun onTileRequestResult(result: Int) {
@@ -375,7 +381,7 @@ class GhostViewModel(application: Application) : AndroidViewModel(application) {
     ).joinToString("\n")
 
     private fun readMobileDataStatus(): MobileDataStatus {
-        val connectivity = getApplication<Application>().getSystemService(ConnectivityManager::class.java)
+        val connectivity = appCtx.getSystemService(ConnectivityManager::class.java)
             ?: return MobileDataStatus.UNAVAILABLE
         val active = connectivity.activeNetwork?.let(connectivity::getNetworkCapabilities)
         val cellularActive = active?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true &&
@@ -396,8 +402,8 @@ class GhostViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun isMobileDataSwitchedOn(): Boolean = try {
-        getApplication<Application>().getSystemService(TelephonyManager::class.java)?.isDataEnabled == true
-    } catch (_: SecurityException) {
+        appCtx.getSystemService(TelephonyManager::class.java)?.isDataEnabled == true
+    } catch (_: Throwable) {
         false
     }
 }

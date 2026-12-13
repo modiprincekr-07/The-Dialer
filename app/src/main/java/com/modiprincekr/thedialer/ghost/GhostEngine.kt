@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.launchIn
  */
 class GhostGraph(context: Context) {
 
-    private val appContext = context.applicationContext
+    private val appContext = context.applicationContext ?: context
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -38,7 +38,9 @@ class GhostGraph(context: Context) {
     )
 
     init {
-        state.selectDetectedPresetOnFreshInstall(isFreshInstall(), BuiltInPresetDetector::detectCurrentDevice)
+        runCatching {
+            state.selectDetectedPresetOnFreshInstall(isFreshInstall(), BuiltInPresetDetector::detectCurrentDevice)
+        }
     }
 
     val presets = PresetRepository(
@@ -100,7 +102,7 @@ object GhostEngine {
 
     fun get(context: Context): GhostGraph =
         graph ?: synchronized(this) {
-            graph ?: GhostGraph(context.applicationContext).also { graph = it }
+            graph ?: GhostGraph(context.applicationContext ?: context).also { graph = it }
         }
 
     fun init(context: Context) {

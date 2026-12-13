@@ -172,6 +172,10 @@ fun GhostModeScreen(navigator: DestinationsNavigator) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    LaunchedEffect(vm) {
+        vm.onResume()
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) vm.onResume()

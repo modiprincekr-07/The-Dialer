@@ -27,7 +27,15 @@ import com.modiprincekr.thedialer.R
 import com.modiprincekr.thedialer.ghost.GhostEngine
 import com.modiprincekr.thedialer.ghost.domain.FailureReason
 import com.modiprincekr.thedialer.ghost.domain.TurnOutcome
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.ramcosta.composedestinations.generated.destinations.CallLogsSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.CallRecordingSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ContactsSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.FavouritesSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.GhostModeScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.NotesSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SmsSettingsScreenDestination
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.modiprincekr.thedialer.liquidglass.backdrops.LayerBackdrop
@@ -361,6 +369,7 @@ fun ExpressiveTonalIconButton(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExpressiveCollapsibleHeader(
     title: String,
@@ -368,9 +377,11 @@ fun ExpressiveCollapsibleHeader(
     collapseFraction: Float = LocalExpressiveCollapseFraction.current,
     appBarMode: AppBarMode = LocalAppBarMode.current,
     onBackClick: (() -> Unit)? = null,
+    onTitleLongClick: (() -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     titleContent: (@Composable () -> Unit)? = null
 ) {
+    val haptic = LocalHapticFeedback.current
     val isCompact = appBarMode == AppBarMode.COMPACT
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isLiquidGlassActive = LocalEyeOsLiquidGlass.current
@@ -466,6 +477,19 @@ fun ExpressiveCollapsibleHeader(
                 }
             }
 
+            val titleGestureModifier = if (onTitleLongClick != null) {
+                Modifier.combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onTitleLongClick()
+                    }
+                )
+            } else {
+                Modifier
+            }
             Box(
                 modifier = Modifier
                     .offset { IntOffset(titleX.roundToInt(), titleY.roundToInt()) }
@@ -476,6 +500,7 @@ fun ExpressiveCollapsibleHeader(
                             Modifier
                         }
                     )
+                    .then(titleGestureModifier)
                     .onSizeChanged { titleHeightPx = it.height.toFloat() },
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -526,9 +551,11 @@ fun ExpressiveCollapsibleHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val prefs = koinInject<PreferenceManager>()
@@ -636,6 +663,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
         }
     }
     val onGhostOpenScreen: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
             performAppHaptic(
                 context,
@@ -644,6 +672,30 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
             )
         }
         navigator.navigate(GhostModeScreenDestination)
+    }
+
+    val onSectionTitleLongClick: (() -> Unit)? = remember(currentRoute, navigator) {
+        when {
+            currentRoute.startsWith("recent_screen", ignoreCase = true) -> {
+                { navigator.navigate(CallLogsSettingsScreenDestination()) }
+            }
+            currentRoute.startsWith("contact_screen", ignoreCase = true) -> {
+                { navigator.navigate(ContactsSettingsScreenDestination()) }
+            }
+            currentRoute.startsWith("sms_screen", ignoreCase = true) -> {
+                { navigator.navigate(SmsSettingsScreenDestination()) }
+            }
+            currentRoute.startsWith("favorites_screen", ignoreCase = true) -> {
+                { navigator.navigate(FavouritesSettingsScreenDestination()) }
+            }
+            currentRoute.startsWith("recordings_screen", ignoreCase = true) -> {
+                { navigator.navigate(CallRecordingSettingsScreenDestination()) }
+            }
+            currentRoute.startsWith("notes_screen", ignoreCase = true) -> {
+                { navigator.navigate(NotesSettingsScreenDestination()) }
+            }
+            else -> null
+        }
     }
 
     if (sectionTitle != null && (isMaterialExpressiveLook || isOneHandedMode)) {
@@ -655,6 +707,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
             modifier = Modifier
                 .zIndex(if (isSettingsRunning) 1000f else 1f)
                 .alpha(alpha),
+            onTitleLongClick = onSectionTitleLongClick,
             actions = {
                 if (isRecentsTab) {
                     GhostModeTopActionButton(
@@ -778,7 +831,23 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (onSectionTitleLongClick != null) {
+                                        Modifier.combinedClickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {},
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onSectionTitleLongClick()
+                                            }
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         )
                         if (isContactsTab) {
                             if (isOxygenOsLook) {
