@@ -196,7 +196,7 @@ fun SmsAppearanceSettingsScreen(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 SettingsPillTopAppBar(
-                    title = "Appearance",
+                    title = "SMS Appearance",
                     onBackClick = { closeWithAnimation() }
                 )
             }

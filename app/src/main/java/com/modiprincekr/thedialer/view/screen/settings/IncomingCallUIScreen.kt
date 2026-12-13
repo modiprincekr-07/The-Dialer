@@ -1,5 +1,6 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
@@ -34,9 +36,11 @@ import org.koin.compose.koinInject
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
 @Composable
 fun IncomingCallUIScreen(navigator: DestinationsNavigator, highlightKey: String? = null) {
+    val context = LocalContext.current
     val prefs: PreferenceManager = koinInject()
     val settingsVersion by prefs.settingsChanged.collectAsState()
     var highlightedKey by remember { mutableStateOf(highlightKey) }
+    var showResetDialog by remember { mutableStateOf(false) }
     var showFullScreenCallUIOnAnyApps by remember {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_FULL_SCREEN_INCOMING_ON_ANY_APPS, false))
     }
@@ -78,7 +82,18 @@ fun IncomingCallUIScreen(navigator: DestinationsNavigator, highlightKey: String?
         topBar = {
             com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar(
                 title = "Incoming Call UI",
-                onBackClick = { navigator.navigateUp() }
+                onBackClick = { navigator.navigateUp() },
+                endActions = {
+                    IconButton(
+                        onClick = { showResetDialog = true },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.RestartAlt,
+                            contentDescription = "Reset Incoming Call UI"
+                        )
+                    }
+                }
             )
         },
         containerColor = MaterialTheme.colorScheme.surface
@@ -105,8 +120,8 @@ fun IncomingCallUIScreen(navigator: DestinationsNavigator, highlightKey: String?
                     )
                     RivoExpressiveCard {
                         RivoSwitchListItem(
-                            headline = "Show Full screen call UI on any apps",
-                            supporting = "Open full screen incoming call UI over any app when a call rings",
+                            headline = "Full-Screen Incoming Call",
+                            supporting = "Show Full screen call UI on any apps when a call rings",
                             leadingIcon = Icons.Default.Call,
                             iconContainerColor = Color(0xFF4CAF50),
                             checked = showFullScreenCallUIOnAnyApps,
@@ -121,7 +136,7 @@ fun IncomingCallUIScreen(navigator: DestinationsNavigator, highlightKey: String?
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoSwitchListItem(
-                            headline = "Show Mute button",
+                            headline = "Show Mute Button",
                             supporting = "Show a button to silence ringtone during incoming calls",
                             leadingIcon = Icons.Default.VolumeOff,
                             iconContainerColor = Color(0xFFFF9800),
@@ -157,7 +172,7 @@ fun IncomingCallUIScreen(navigator: DestinationsNavigator, highlightKey: String?
                         }
 
                         RivoListItem(
-                            headline = "Answer style",
+                            headline = "Answer Style",
                             supporting = "Currently: $answerStyleLabel",
                             leadingIcon = Icons.Outlined.SwipeVertical,
                             iconContainerColor = Color(0xFF4CAF50),
@@ -170,7 +185,7 @@ fun IncomingCallUIScreen(navigator: DestinationsNavigator, highlightKey: String?
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoListItem(
-                            headline = "Background And Contact PFP Customisation",
+                            headline = "Background & Contact PFP",
                             supporting = "Currently: $bgLabel",
                             leadingIcon = Icons.Outlined.Wallpaper,
                             iconContainerColor = Color(0xFF9C27B0),
@@ -199,8 +214,8 @@ fun IncomingCallUIScreen(navigator: DestinationsNavigator, highlightKey: String?
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         com.modiprincekr.thedialer.view.components.RivoCheckboxListItem(
-                            headline = "Show PFP for non-contacts or non-PFP contacts",
-                            supporting = "Display custom contact PFP or default avatar for callers without a contact photo",
+                            headline = "Fallback Contact Photo",
+                            supporting = "Show PFP for non-contacts or contacts without a profile picture",
                             leadingIcon = Icons.Outlined.Face,
                             iconContainerColor = Color(0xFF4CAF50),
                             checked = showForNoPfp,
@@ -279,6 +294,62 @@ fun IncomingCallUIScreen(navigator: DestinationsNavigator, highlightKey: String?
                     }
             }
         }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            icon = { Icon(Icons.Outlined.RestartAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Reset Incoming Call UI?") },
+            text = { Text("Restore all Incoming Call UI layout, answer style, background, and contact photo settings to defaults.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showFullScreenCallUIOnAnyApps = false
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_FULL_SCREEN_INCOMING_ON_ANY_APPS, false)
+                        showIncomingMuteButton = false
+                        prefs.setBoolean(PreferenceManager.KEY_INCOMING_SHOW_MUTE_BUTTON, false)
+                        prefs.setString(PreferenceManager.KEY_INCOMING_ANSWER_STYLE, PreferenceManager.ANSWER_STYLE_MODERN)
+                        prefs.setString(PreferenceManager.KEY_INCOMING_BG_TYPE, "none")
+                        prefs.setString(PreferenceManager.KEY_INCOMING_BG_PATH, "")
+                        prefs.setFloat(PreferenceManager.KEY_INCOMING_BG_ZOOM, 1f)
+                        prefs.setFloat(PreferenceManager.KEY_INCOMING_BG_PAN_X, 0f)
+                        prefs.setFloat(PreferenceManager.KEY_INCOMING_BG_PAN_Y, 0f)
+                        prefs.setFloat(PreferenceManager.KEY_INCOMING_BG_DIM, 0.25f)
+                        prefs.setFloat(PreferenceManager.KEY_INCOMING_BG_BLUR, 0f)
+                        prefs.setFloat(PreferenceManager.KEY_INCOMING_BG_VIDEO_SPEED, 1f)
+                        prefs.setBoolean(PreferenceManager.KEY_INCOMING_AUTO_REFRESH_WALLPAPER, false)
+                        prefs.setString(PreferenceManager.KEY_INCOMING_FONT_COLOR_MODE, "default")
+                        prefs.setBoolean(PreferenceManager.KEY_INCOMING_FONT_SHADOW, false)
+                        prefs.setFloat(PreferenceManager.KEY_INCOMING_FONT_SIZE_SCALE, 1.0f)
+                        prefs.setString(PreferenceManager.KEY_INCOMING_ELEMENTS_THEME, "auto")
+                        showContactPfp = true
+                        prefs.setBoolean(PreferenceManager.KEY_INCOMING_SHOW_CONTACT_PFP, true)
+                        showForNoPfp = true
+                        prefs.setBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHOW_FOR_NO_PFP, true)
+                        prefs.setBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_OVERRIDE_EXISTING, true)
+                        prefs.setBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_EXCEPT_PFP, false)
+                        prefs.setString(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_TYPE, "none")
+                        prefs.setString(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_PATH, "")
+                        prefs.setFloat(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SIZE, 0.5f)
+                        prefs.setString(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE, "circle")
+                        prefs.setBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE, false)
+                        showPhoneNumber = true
+                        prefs.setBoolean(PreferenceManager.KEY_INCOMING_SHOW_PHONE_NUMBER, true)
+                        prefs.setString(PreferenceManager.KEY_DEFAULT_MESSAGE_APP, "calling_card")
+                        showResetDialog = false
+                        Toast.makeText(context, "Incoming Call UI reset to defaults", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

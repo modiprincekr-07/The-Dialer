@@ -379,13 +379,79 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
                                 }
                                 Column {
                                     Text(
-                                        text = "The Dialer v16.5",
+                                        text = "The Dialer v16.6",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = "Latest Release Highlights",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                            val v166Highlights = remember {
+                                listOf(
+                                    "7-Category Grouped Settings Redesign: Reorganized all Settings into 7 calm, unified category cards (Calling & SIM, Call Screens & Floating UI, Privacy/Stealth & Spam, Messages/Contacts & Notes, Appearance & Navigation, Sounds/Haptics & Alerts, Connected Tools/Backup & App) with a \"7 categories • 246 features\" summary and zero features removed",
+                                    "Clear Screen Naming & Crisp Titles: Renamed SMS's appearance screen to \"SMS Appearance\" (keeping main \"Appearance\" purely visual), converted \"Interesting Settings !\" into \"Call Sensors & Gestures\", and shortened long sentence titles to crisp 2-4 word labels with full marquee explanations",
+                                    "Section Reset Buttons: Added top-right Reset to Defaults buttons with confirmation dialogs in Call Logs, Incoming Call UI, and Ongoing Call UI"
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                v166Highlights.forEach { bullet ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            text = "•",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = bullet,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    RivoExpressiveCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = "The Dialer v16.5",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Previous Release Highlights",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary

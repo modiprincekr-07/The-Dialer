@@ -134,16 +134,13 @@ private val ColorCyan    = Color(0xFF00BCD4)
  * LazyColumn item index needs to be scrolled to before that row can be brought into view.
  */
 private val settingsSectionKeyGroups: List<List<String>> = listOf(
-    listOf("check_for_updates", "call_recording", "rate_and_review", "check_ratings", "more_apps", "donate"),
-    listOf("interface"),
-    listOf("tap_haptics", "scroll_haptics"),
-    listOf("authentication"),
-    listOf("sms_settings_link"),
-    listOf("app_settings", "pc_connect", "sim_and_call_placement", "contacts_hider", "alternate_numbers", "fake_call", "ghost_mode", "call_recording"),
-    listOf("silence_unknown", "blocked_numbers"),
-    listOf("create_backup", "restore_backup"),
-    listOf("app_language"),
-    listOf("about_app")
+    listOf("sim_and_call_placement", "call_logs_settings_link", "dialpad_settings_link", "app_settings", "call_recording"),
+    listOf("incoming_call_ui_link", "caller_ui_link", "floating_ongoing_call", "missed_call_popup"),
+    listOf("ghost_mode", "contacts_hider", "alternate_numbers", "fake_call", "silence_unknown", "blocked_numbers", "passwords_and_security", "authentication"),
+    listOf("sms_settings_link", "contacts_settings_link", "contact_info_settings_link", "favourites_settings_link", "notes_settings_link"),
+    listOf("appearance", "interface", "navigation_settings_link", "swipe_actions", "app_icon_and_name"),
+    listOf("sound_vibration_link", "tap_haptics", "ring_haptic", "scroll_haptics", "notifications"),
+    listOf("pc_connect", "network_switcher", "volume_dnd", "backup_and_restore", "create_backup", "restore_backup", "app_language", "check_for_updates", "about_app")
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -780,37 +777,14 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                     modifier = Modifier.fillMaxWidth().wpTurnstileControl(delayMs = 30),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Feature count pill badge above search bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Start,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                            tonalElevation = 1.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Widgets,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Total features: ${settingsSearchEntries.size}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
-                    }
+                    // Calm category & feature summary subtitle above search bar
+                    Text(
+                        text = "7 categories • ${settingsSearchEntries.size} features",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
 
                     val isOxygenSettings = LocalAppLook.current == AppLook.OXYGEN_OS && LocalEyeOsLiquidGlass.current
                     val isOxygenDark = oxygenOsIsDark()
@@ -1033,60 +1007,305 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                 }
             }
 
-            // ── Updates ──────────────────────────────────────────────────────
-            if (AppFeatures.isUpdaterAvailable) item {
+            // ── 1. Calling & SIM ───────────────────────────────────────────────
+            item {
                 RivoAnimatedSection(delayMs = 0L) {
                     Column {
-                        SectionLabel("Updates")
+                        SectionLabel("Calling & SIM")
                         RivoExpressiveCard {
                             RivoListItem(
-                                headline  = "Check For Updates",
-                                supporting = "Current version: v$APP_VERSION",
-                                leadingIcon = Icons.Default.SystemUpdate,
+                                headline = "SIM & Call Placement",
+                                supporting = "Default SIM, confirm call, SIM buttons, colors & accounts",
+                                leadingIcon = Icons.Outlined.SimCard,
+                                iconContainerColor = ColorGreen,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("sim_and_call_placement", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(SimAndCallPlacementScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Call Logs & History",
+                                supporting = "Call Overview, grouping, SIM icons, WhatsApp calls & duration",
+                                leadingIcon = Icons.Outlined.History,
+                                iconContainerColor = ColorBlue,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("call_logs_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(CallLogsSettingsScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Dialpad",
+                                supporting = "Container height, spacing, button shapes, speed dial & USSD",
+                                leadingIcon = Icons.Outlined.Dialpad,
+                                iconContainerColor = ColorPurple,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("dialpad_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(DialpadSettingsScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Call Sensors & Gestures",
+                                supporting = "Raise to Answer, Rain Mode, proximity, auto speaker & buttons",
+                                leadingIcon = Icons.Outlined.Sensors,
+                                iconContainerColor = ColorTeal,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("app_settings", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(AppSettingsScreenDestination()) }
+                            )
+                            if (AppFeatures.isCallRecorderAvailable) {
+                                CardDivider()
+                                RivoListItem(
+                                    headline = "Call Recording",
+                                    supporting = "Auto-record rules, audio format, auto-delete, Shizuku & WhatsApp",
+                                    leadingIcon = Icons.Default.FiberManualRecord,
+                                    iconContainerColor = Color(0xFFE53935),
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("call_recording", highlightedSettingKey) { highlightedSettingKey = null },
+                                    onClick = {
+                                        NavBarVisibilityState.hideForSettingsEntry = true
+                                        navigator.navigate(com.ramcosta.composedestinations.generated.destinations.CallRecordingSettingsScreenDestination())
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── 2. Call Screens & Floating UI ──────────────────────────────────
+            item {
+                RivoAnimatedSection(delayMs = 35L) {
+                    Column {
+                        SectionLabel("Call Screens & Floating UI")
+                        RivoExpressiveCard {
+                            RivoListItem(
+                                headline = "Incoming Call UI",
+                                supporting = "Full-screen display, mute button, answer style & Contact PFP",
+                                leadingIcon = Icons.Outlined.CallReceived,
+                                iconContainerColor = ColorGreen,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("incoming_call_ui_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(IncomingCallUIScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Ongoing Call UI",
+                                supporting = "Unlocked & lockscreen call UI, background, PFP & action buttons",
+                                leadingIcon = Icons.Outlined.PhoneInTalk,
+                                iconContainerColor = ColorBlue,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("caller_ui_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(CallerUIScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Floating Call & Popups",
+                                supporting = "Floating Ongoing Call bubble & interactive Call Popup Card",
+                                leadingIcon = Icons.Outlined.PictureInPicture,
                                 iconContainerColor = ColorAmber,
                                 trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("check_for_updates", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = {
-                                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.UpdatesScreenDestination)
-                                }
+                                modifier = Modifier
+                                    .settingsSearchHighlight("floating_ongoing_call", highlightedSettingKey) { highlightedSettingKey = null }
+                                    .settingsSearchHighlight("missed_call_popup", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(AppSettingsScreenDestination(highlightKey = "floating_ongoing_call")) }
                             )
                         }
                     }
                 }
             }
 
-            // ── Call Recording (moved here via "Show Recording Menu Below Updates") ──
-            if (AppFeatures.isCallRecorderAvailable && showRecordingMenuBelowUpdates) item {
-                RivoAnimatedSection(delayMs = 10L) {
+            // ── 3. Privacy, Stealth & Spam ─────────────────────────────────────
+            item {
+                RivoAnimatedSection(delayMs = 70L) {
                     Column {
-                        SectionLabel("Call Recording")
+                        SectionLabel("Privacy, Stealth & Spam")
+                        RivoExpressiveCard {
+                            val ghostGraph = remember(context) { GhostEngine.get(context) }
+                            val isGhostOn by ghostGraph.state.isOn.collectAsState()
+                            val ghostPresets by ghostGraph.presets.presets.collectAsState()
+                            val ghostPresetId by ghostGraph.state.activePresetId.collectAsState()
+                            val ghostSnapshot by ghostGraph.state.appliedSnapshot.collectAsState()
+                            val ghostSimMode by ghostGraph.state.simSlotMode.collectAsState()
+                            val ghostActivePreset = ghostPresets.firstOrNull {
+                                it.id == (if (isGhostOn) ghostSnapshot?.presetId ?: ghostPresetId else ghostPresetId)
+                            }
+                            val ghostSimLabel = when (ghostSimMode) {
+                                SimSlotMode.ALL -> "All SIMs"
+                                SimSlotMode.SIM_1 -> "SIM 1"
+                                SimSlotMode.SIM_2 -> "SIM 2"
+                            }
+                            val ghostSupporting = if (isGhostOn) {
+                                val presetLabel = ghostActivePreset?.let { GhostFormat.presetTitle(context, it) } ?: "Universal"
+                                "Active • $presetLabel • $ghostSimLabel"
+                            } else {
+                                "Make incoming calls appear unavailable via Shizuku"
+                            }
+                            RivoListItem(
+                                headline = "Ghost Mode",
+                                supporting = ghostSupporting,
+                                leadingPainter = painterResource(R.drawable.ic_ghost),
+                                iconContainerColor = if (isGhostOn) Color(0xFFE53935) else Color(0xFF7B5CFF),
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("ghost_mode", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(GhostModeScreenDestination) }
+                            )
+                            CardDivider()
+                            val hiderMenuHidden = remember(prefs.settingsChanged.collectAsState().value) {
+                                prefs.getBoolean(PreferenceManager.KEY_CONTACTS_HIDER_HIDE_MENU, false)
+                            }
+                            AnimatedVisibility(visible = !hiderMenuHidden) {
+                                Column {
+                                    RivoListItem(
+                                        headline = "Contacts Hider",
+                                        supporting = "Hide contacts behind a secret code",
+                                        leadingIcon = Icons.Outlined.Lock,
+                                        iconContainerColor = Color(0xFF5E35B1),
+                                        trailingIcon = Icons.Default.ChevronRight,
+                                        modifier = Modifier.settingsSearchHighlight("contacts_hider", highlightedSettingKey) { highlightedSettingKey = null },
+                                        onClick = { navigator.navigate(ContactsHiderScreenDestination) }
+                                    )
+                                    CardDivider()
+                                }
+                            }
+                            RivoListItem(
+                                headline = "Alternate Numbers",
+                                supporting = "Save numbers in-app without syncing to device contacts",
+                                leadingIcon = Icons.Outlined.ContactPhone,
+                                iconContainerColor = Color(0xFF00897B),
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("alternate_numbers", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(com.ramcosta.composedestinations.generated.destinations.AlternateNumbersScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Fake Call",
+                                supporting = "Schedule fake incoming call profiles",
+                                leadingIcon = Icons.Outlined.PhoneCallback,
+                                iconContainerColor = ColorRed,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("fake_call", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(FakeCallScreenDestination) }
+                            )
+                            CardDivider()
+                            RivoSwitchListItem(
+                                headline = "Silence Unknown Callers",
+                                supporting = "Automatically decline calls from unknown numbers",
+                                leadingIcon = Icons.Outlined.PhoneDisabled,
+                                iconContainerColor = ColorRed,
+                                checked = silenceUnknown,
+                                modifier = Modifier.settingsSearchHighlight("silence_unknown", highlightedSettingKey) { highlightedSettingKey = null },
+                                onCheckedChange = {
+                                    silenceUnknown = it
+                                    prefs.setBoolean(PreferenceManager.KEY_SILENCE_UNKNOWN, it)
+                                }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Blocked Numbers",
+                                supporting = if (blockedContactsList.isEmpty()) "No numbers blocked"
+                                else "${blockedContactsList.size} number(s) blocked",
+                                leadingIcon = Icons.Outlined.PersonOff,
+                                iconContainerColor = ColorBluGrey,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("blocked_numbers", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(BlockedNumbersScreenDestination()) }
+                            )
+                            CardDivider()
+                            val biometricsType = remember(prefs.settingsChanged.collectAsState().value) {
+                                prefs.getString(PreferenceManager.KEY_BIOMETRICS_TYPE, "") ?: ""
+                            }
+                            val biometricsLabel = when (biometricsType) {
+                                "system" -> "System Biometrics"
+                                "pin" -> "PIN"
+                                "password" -> "Password"
+                                "pattern" -> "Pattern"
+                                else -> "Not configured"
+                            }
+                            RivoListItem(
+                                headline = "Passwords & Security",
+                                supporting = biometricsLabel,
+                                leadingIcon = Icons.Default.Security,
+                                iconContainerColor = Color(0xFF6750A4),
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier
+                                    .settingsSearchHighlight("passwords_and_security", highlightedSettingKey) { highlightedSettingKey = null }
+                                    .settingsSearchHighlight("authentication", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(BiometricScreenDestination()) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── 4. Messages, Contacts & Notes ──────────────────────────────────
+            item {
+                RivoAnimatedSection(delayMs = 105L) {
+                    Column {
+                        SectionLabel("Messages, Contacts & Notes")
                         RivoExpressiveCard {
                             RivoListItem(
-                                headline = "Call Recording",
-                                supporting = "Configure call recording options & WhatsApp bubble",
-                                leadingIcon = Icons.Default.FiberManualRecord,
-                                iconContainerColor = Color(0xFFE53935),
+                                headline = "SMS & Messages",
+                                supporting = "SMS Appearance, chat customisation, MMS, archive & blocked SMS",
+                                leadingIcon = Icons.Outlined.Sms,
+                                iconContainerColor = ColorPurple,
                                 trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("call_recording", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = {
-                                    NavBarVisibilityState.hideForSettingsEntry = true
-                                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.CallRecordingSettingsScreenDestination())
-                                }
+                                modifier = Modifier.settingsSearchHighlight("sms_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(SmsSettingsScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Contacts",
+                                supporting = "Accounts to display, contacts list & alphabet scrollbar",
+                                leadingIcon = Icons.Outlined.Contacts,
+                                iconContainerColor = ColorTeal,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("contacts_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(ContactsSettingsScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Contact Info",
+                                supporting = "Hide duplicates, info elements, PFP size & custom header",
+                                leadingIcon = Icons.Outlined.Person,
+                                iconContainerColor = ColorBlue,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("contact_info_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(ContactInfoSettingsScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Favourites",
+                                supporting = "List/Grid layout, Recents bar startup state & auto-scroll",
+                                leadingIcon = Icons.Outlined.Star,
+                                iconContainerColor = ColorRed,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("favourites_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(FavouritesSettingsScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Notes",
+                                supporting = "Notes integration toggle & Notes swipe actions",
+                                leadingIcon = Icons.Outlined.Description,
+                                iconContainerColor = ColorOrange,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("notes_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(NotesSettingsScreenDestination()) }
                             )
                         }
                     }
                 }
             }
 
-            // ── Appearance ───────────────────────────────────────────────────
+            // ── 5. Appearance & Navigation ─────────────────────────────────────
             item {
-                RivoAnimatedSection(delayMs = 60L) {
+                RivoAnimatedSection(delayMs = 140L) {
                     Column {
-                        SectionLabel("Appearance")
+                        SectionLabel("Appearance & Navigation")
                         RivoExpressiveCard {
                             RivoListItem(
                                 headline = "Appearance",
-                                supporting = "Themes, colors, and layout",
+                                supporting = "Color Mode, skins, display & font size, shapes, animations & Liquid Glass",
                                 leadingIcon = Icons.Outlined.Palette,
                                 iconContainerColor = ColorPurple,
                                 trailingIcon = Icons.Default.ChevronRight,
@@ -1095,19 +1314,51 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     .settingsSearchHighlight("interface", highlightedSettingKey) { highlightedSettingKey = null },
                                 onClick = { navigator.navigate(InterfaceScreenDestination()) }
                             )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Navigation & Swipe Actions",
+                                supporting = "Tab order, default tab, pill nav, slide-to-open & swipe gestures",
+                                leadingIcon = Icons.Default.ViewWeek,
+                                iconContainerColor = ColorIndigo,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier
+                                    .settingsSearchHighlight("navigation_settings_link", highlightedSettingKey) { highlightedSettingKey = null }
+                                    .settingsSearchHighlight("swipe_actions", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(NavigationSettingsScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "App Icon & Name",
+                                supporting = "Launcher icons, labels & drawer shortcuts for Phone, SMS & Contacts",
+                                leadingIcon = Icons.Outlined.Apps,
+                                iconContainerColor = ColorTeal,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("app_icon_and_name", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(InterfaceScreenDestination(highlightKey = "app_icon_and_name")) }
+                            )
                         }
                     }
                 }
             }
 
-            // ── Haptics Across App ───────────────────────────────────────────
+            // ── 6. Sounds, Haptics & Alerts ────────────────────────────────────
             item {
-                RivoAnimatedSection(delayMs = 80L) {
+                RivoAnimatedSection(delayMs = 175L) {
                     Column {
-                        SectionLabel("Haptics Across App")
+                        SectionLabel("Sounds, Haptics & Alerts")
                         RivoExpressiveCard {
                             RivoListItem(
-                                headline   = "Tap Haptics",
+                                headline = "Sounds & Vibration",
+                                supporting = "Ringtones, DTMF & dialpad tones, and DND access",
+                                leadingIcon = Icons.Outlined.VolumeUp,
+                                iconContainerColor = ColorBlue,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("sound_vibration_link", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(SoundVibrationScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Tap Haptics",
                                 supporting = if (tapHapticsEnabled) "On · ${hapticsStrength.replaceFirstChar { it.uppercase() }}" else "Off",
                                 leadingIcon = Icons.Outlined.Vibration,
                                 iconContainerColor = ColorPurple,
@@ -1135,7 +1386,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                             )
                             CardDivider()
                             RivoCollapsibleSwitchItem(
-                                headline   = "Scroll Haptics",
+                                headline = "Scroll Haptics",
                                 supporting = "Vibrate on scroll gestures across the app",
                                 leadingIcon = Icons.Outlined.SwipeVertical,
                                 iconContainerColor = ColorIndigo,
@@ -1226,234 +1477,10 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     }
                                 } else null
                             )
-                        }
-                    }
-                }
-            }
-
-            // ── Passwords & Security ─────────────────────────────────────────
-            item {
-                RivoAnimatedSection(delayMs = 110L) {
-                    Column {
-                        SectionLabel("Passwords & Security")
-                        RivoExpressiveCard {
-                            val biometricsType = remember(prefs.settingsChanged.collectAsState().value) {
-                                prefs.getString(PreferenceManager.KEY_BIOMETRICS_TYPE, "") ?: ""
-                            }
-                            val biometricsLabel = when (biometricsType) {
-                                "system"   -> "System Biometrics"
-                                "pin"      -> "PIN"
-                                "password" -> "Password"
-                                "pattern"  -> "Pattern"
-                                else       -> "Not configured"
-                            }
-                            RivoListItem(
-                                headline   = "Passwords & Security",
-                                supporting = biometricsLabel,
-                                leadingIcon = Icons.Default.Security,
-                                iconContainerColor = Color(0xFF6750A4),
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("passwords_and_security", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(BiometricScreenDestination()) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ── Message ───────────────────────────────────────────────────────
-            item {
-                RivoAnimatedSection(delayMs = 125L) {
-                    Column {
-                        SectionLabel("Message")
-                        RivoExpressiveCard {
-                            RivoListItem(
-                                headline = "SMS",
-                                supporting = "Quik SMS settings, appearance, sending, and gestures",
-                                leadingIcon = Icons.Outlined.Sms,
-                                iconContainerColor = ColorPurple,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("sms_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(SmsSettingsScreenDestination()) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ── Calls & System ───────────────────────────────────────────────
-            item {
-                RivoAnimatedSection(delayMs = 140L) {
-                    Column {
-                        SectionLabel("Calls & System")
-
-                        RivoExpressiveCard {
-                            RivoListItem(
-                                headline = "Interesting Settings !",
-                                supporting = "Call features, network switcher, and notes",
-                                leadingIcon = Icons.Outlined.Tune,
-                                iconContainerColor = ColorTeal,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("app_settings", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(AppSettingsScreenDestination()) }
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        RivoExpressiveCard {
-                            RivoListItem(
-                                headline = "PC Connect",
-                                supporting = "Connect and sync with Ever Dialer PC over Bluetooth",
-                                leadingIcon = Icons.Outlined.Devices,
-                                iconContainerColor = Color(0xFF1E88E5),
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("pc_connect", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(com.ramcosta.composedestinations.generated.destinations.PcConnectScreenDestination()) }
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        RivoExpressiveCard {
-                            RivoListItem(
-                                headline = "Sim And Call Placement",
-                                supporting = "Default SIM, SIM colors, confirm calls, and contacts",
-                                leadingIcon = Icons.Outlined.SimCard,
-                                iconContainerColor = ColorGreen,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("sim_and_call_placement", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(SimAndCallPlacementScreenDestination()) }
-                            )
                             CardDivider()
-                            val hiderMenuHidden = remember(prefs.settingsChanged.collectAsState().value) {
-                                prefs.getBoolean(PreferenceManager.KEY_CONTACTS_HIDER_HIDE_MENU, false)
-                            }
-                            AnimatedVisibility(visible = !hiderMenuHidden) {
-                                Column {
-                                    RivoListItem(
-                                        headline = "Contacts Hider",
-                                        supporting = "Hide contacts behind a secret code",
-                                        leadingIcon = Icons.Outlined.Lock,
-                                        iconContainerColor = Color(0xFF5E35B1),
-                                        trailingIcon = Icons.Default.ChevronRight,
-                                        modifier = Modifier.settingsSearchHighlight("contacts_hider", highlightedSettingKey) { highlightedSettingKey = null },
-                                        onClick = { navigator.navigate(ContactsHiderScreenDestination) }
-                                    )
-                                    CardDivider()
-                                }
-                            }
-                            RivoListItem(
-                                headline = "Alternate Numbers",
-                                supporting = "Save numbers in-app without syncing to device contacts",
-                                leadingIcon = Icons.Outlined.ContactPhone,
-                                iconContainerColor = Color(0xFF00897B),
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("alternate_numbers", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(com.ramcosta.composedestinations.generated.destinations.AlternateNumbersScreenDestination()) }
-                            )
-                            CardDivider()
-                            RivoListItem(
-                                headline = "Fake Call",
-                                supporting = "Schedule fake incoming calls without calling the real person",
-                                leadingIcon = Icons.Outlined.PhoneCallback,
-                                iconContainerColor = ColorRed,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("fake_call", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(FakeCallScreenDestination) }
-                            )
-                            CardDivider()
-                            val ghostGraph = remember(context) { GhostEngine.get(context) }
-                            val isGhostOn by ghostGraph.state.isOn.collectAsState()
-                            val ghostPresets by ghostGraph.presets.presets.collectAsState()
-                            val ghostPresetId by ghostGraph.state.activePresetId.collectAsState()
-                            val ghostSnapshot by ghostGraph.state.appliedSnapshot.collectAsState()
-                            val ghostSimMode by ghostGraph.state.simSlotMode.collectAsState()
-                            val ghostActivePreset = ghostPresets.firstOrNull {
-                                it.id == (if (isGhostOn) ghostSnapshot?.presetId ?: ghostPresetId else ghostPresetId)
-                            }
-                            val ghostSimLabel = when (ghostSimMode) {
-                                SimSlotMode.ALL -> "All SIMs"
-                                SimSlotMode.SIM_1 -> "SIM 1"
-                                SimSlotMode.SIM_2 -> "SIM 2"
-                            }
-                            val ghostSupporting = if (isGhostOn) {
-                                val presetLabel = ghostActivePreset?.let { GhostFormat.presetTitle(context, it) } ?: "Universal"
-                                "Active • $presetLabel • $ghostSimLabel"
-                            } else {
-                                "Make incoming calls appear unavailable via Shizuku"
-                            }
-                            RivoListItem(
-                                headline = "Ghost Mode",
-                                supporting = ghostSupporting,
-                                leadingPainter = painterResource(R.drawable.ic_ghost),
-                                iconContainerColor = if (isGhostOn) Color(0xFFE53935) else Color(0xFF7B5CFF),
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("ghost_mode", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(GhostModeScreenDestination) }
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // ── Call Recording (bundled Ever Call Recorder app) ────
-                        if (AppFeatures.isCallRecorderAvailable && !showRecordingMenuBelowUpdates) {
-                        RivoExpressiveCard {
-                            RivoListItem(
-                                headline = "Call Recording",
-                                supporting = "Configure call recording options & WhatsApp bubble",
-                                leadingIcon = Icons.Default.FiberManualRecord,
-                                iconContainerColor = Color(0xFFE53935),
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("call_recording", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = {
-                                    NavBarVisibilityState.hideForSettingsEntry = true
-                                    navigator.navigate(com.ramcosta.composedestinations.generated.destinations.CallRecordingSettingsScreenDestination())
-                                }
-                            )
-                        }
-                        }
-                    }
-                }
-            }
-
-            // ── Spam ─────────────────────────────────────────────────────────
-            item {
-                RivoAnimatedSection(delayMs = 180L) {
-                    Column {
-                        SectionLabel("Spam")
-                        RivoExpressiveCard {
-                            RivoSwitchListItem(
-                                headline   = "Silence Unknown Callers",
-                                supporting = "Automatically decline calls from unknown numbers",
-                                leadingIcon = Icons.Outlined.PhoneDisabled,
-                                iconContainerColor = ColorRed,
-                                checked = silenceUnknown,
-                                modifier = Modifier.settingsSearchHighlight("silence_unknown", highlightedSettingKey) { highlightedSettingKey = null },
-                                onCheckedChange = {
-                                    silenceUnknown = it
-                                    prefs.setBoolean(PreferenceManager.KEY_SILENCE_UNKNOWN, it)
-                                }
-                            )
-                            CardDivider()
-                            RivoListItem(
-                                headline = "Blocked Numbers",
-                                supporting = if (blockedContactsList.isEmpty()) "No numbers blocked"
-                                             else "${blockedContactsList.size} number(s) blocked",
-                                leadingIcon = Icons.Outlined.PersonOff,
-                                iconContainerColor = ColorBluGrey,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("blocked_numbers", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(BlockedNumbersScreenDestination()) }
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        RivoExpressiveCard {
                             RivoListItem(
                                 headline = "Notifications",
-                                supporting = "PC Connect, Call Recording, and 4G/5G Switcher notifications",
+                                supporting = "Missed Call, PC Connect, Call Recording & Automation alerts",
                                 leadingIcon = Icons.Outlined.Notifications,
                                 iconContainerColor = ColorOrange,
                                 trailingIcon = Icons.Default.ChevronRight,
@@ -1465,30 +1492,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                 }
             }
 
-
-            // ── Backup & Restore ─────────────────────────────────────────────
-            item {
-                RivoAnimatedSection(delayMs = 260L) {
-                    Column {
-                        SectionLabel("Backup & Restore")
-                        RivoExpressiveCard {
-                            RivoListItem(
-                                headline   = "Backup And Restore",
-                                supporting = "Save or restore app configuration, liquid glass, settings and calling cards",
-                                leadingIcon = Icons.Default.Backup,
-                                iconContainerColor = ColorGreen,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("backup_and_restore", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = {
-                                    navigator.navigate(BackupSettingsScreenDestination(initialTab = 0))
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ── Languages ────────────────────────────────────────────────────
+            // ── 7. Connected Tools, Backup & App ───────────────────────────────
             item {
                 val currentLangCode = prefs.getAppLanguage()
                 val currentLang = com.modiprincekr.thedialer.controller.util.AppLanguageManager.getLanguageByCode(currentLangCode)
@@ -1497,10 +1501,59 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                 } else {
                     "${currentLang.nativeTitle} (${currentLang.title})"
                 }
-                RivoAnimatedSection(delayMs = 280L) {
+                RivoAnimatedSection(delayMs = 210L) {
                     Column {
-                        SectionLabel("Languages")
+                        SectionLabel("Connected Tools, Backup & App")
                         RivoExpressiveCard {
+                            RivoListItem(
+                                headline = "PC Connect",
+                                supporting = "Bluetooth sync with Ever Dialer PC",
+                                leadingIcon = Icons.Outlined.Devices,
+                                iconContainerColor = Color(0xFF1E88E5),
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("pc_connect", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(com.ramcosta.composedestinations.generated.destinations.PcConnectScreenDestination()) }
+                            )
+                            if (AppFeatures.isNetworkSwitchAvailable) {
+                                CardDivider()
+                                RivoListItem(
+                                    headline = "4G/5G Switcher",
+                                    supporting = "Quickly switch preferred network mode",
+                                    leadingIcon = Icons.Outlined.SignalCellularAlt,
+                                    iconContainerColor = Color(0xFF00897B),
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("network_switcher", highlightedSettingKey) { highlightedSettingKey = null },
+                                    onClick = { AppFeatures.openNetworkSwitch(context) }
+                                )
+                            }
+                            if (AppFeatures.isVolumeDndAvailable) {
+                                CardDivider()
+                                RivoListItem(
+                                    headline = "Volume DND",
+                                    supporting = "Toggle Do Not Disturb via volume button sequence",
+                                    leadingIcon = Icons.Outlined.DoNotDisturbOn,
+                                    iconContainerColor = Color(0xFF7C4DFF),
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("volume_dnd", highlightedSettingKey) { highlightedSettingKey = null },
+                                    onClick = { navigator.navigate(VolumeDndScreenDestination()) }
+                                )
+                            }
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Backup & Restore",
+                                supporting = "Manual and auto backup of settings, calling cards & data",
+                                leadingIcon = Icons.Default.Backup,
+                                iconContainerColor = ColorGreen,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier
+                                    .settingsSearchHighlight("backup_and_restore", highlightedSettingKey) { highlightedSettingKey = null }
+                                    .settingsSearchHighlight("create_backup", highlightedSettingKey) { highlightedSettingKey = null }
+                                    .settingsSearchHighlight("restore_backup", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = {
+                                    navigator.navigate(BackupSettingsScreenDestination(initialTab = 0))
+                                }
+                            )
+                            CardDivider()
                             RivoListItem(
                                 headline = "Languages",
                                 supporting = langSupporting,
@@ -1510,18 +1563,30 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 modifier = Modifier.settingsSearchHighlight("app_language", highlightedSettingKey) { highlightedSettingKey = null },
                                 onClick = { navigator.navigate(LanguageSettingsScreenDestination()) }
                             )
-                        }
-                    }
-                }
-            }
-
-            // ── About ────────────────────────────────────────────────────────
-            item {
-                RivoAnimatedSection(delayMs = 300L) {
-                    Column {
-                        SectionLabel("About")
-                        RivoExpressiveCard {
-                            RivoListItem(headline = "About The Dialer", supporting = "Version $APP_VERSION · Developer info", leadingIcon = Icons.Outlined.Info, iconContainerColor = ColorBluGrey, trailingIcon = Icons.Default.ChevronRight, modifier = Modifier.settingsSearchHighlight("about_app", highlightedSettingKey) { highlightedSettingKey = null }, onClick = { navigator.navigate(AboutAppScreenDestination()) })
+                            if (AppFeatures.isUpdaterAvailable) {
+                                CardDivider()
+                                RivoListItem(
+                                    headline = "Check For Updates",
+                                    supporting = "Current version: v$APP_VERSION",
+                                    leadingIcon = Icons.Default.SystemUpdate,
+                                    iconContainerColor = ColorAmber,
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    modifier = Modifier.settingsSearchHighlight("check_for_updates", highlightedSettingKey) { highlightedSettingKey = null },
+                                    onClick = {
+                                        navigator.navigate(com.ramcosta.composedestinations.generated.destinations.UpdatesScreenDestination)
+                                    }
+                                )
+                            }
+                            CardDivider()
+                            RivoListItem(
+                                headline = "About The Dialer",
+                                supporting = "Version $APP_VERSION · Developer info",
+                                leadingIcon = Icons.Outlined.Info,
+                                iconContainerColor = ColorBluGrey,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("about_app", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(AboutAppScreenDestination()) }
+                            )
                         }
                     }
                 }

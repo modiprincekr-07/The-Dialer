@@ -343,8 +343,8 @@ fun ContactInfoSettingsScreen(
                     )
                     RivoExpressiveCard {
                         RivoSwitchListItem(
-                            headline = "Hide Duplicate Numbers In A Contact",
-                            supporting = "Show only one of multiple identical or matching numbers saved under the same contact",
+                            headline = "Hide Duplicate Numbers",
+                            supporting = "Hide duplicate numbers in a contact and show only one matching entry",
                             leadingIcon = Icons.Outlined.FilterNone,
                             iconContainerColor = ColorPurple,
                             checked = hideDuplicateNumbersInContact,

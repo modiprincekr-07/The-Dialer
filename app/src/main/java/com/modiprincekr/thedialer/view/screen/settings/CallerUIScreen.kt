@@ -1,5 +1,6 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -10,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
@@ -31,9 +33,11 @@ import org.koin.compose.koinInject
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
 @Composable
 fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = null) {
+    val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
     val settingsVersion by prefs.settingsChanged.collectAsState()
     var highlightedKey by remember { mutableStateOf(highlightKey) }
+    var showResetDialog by remember { mutableStateOf(false) }
 
     var showOngoingCallUIWhenAnswered by remember {
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_ONGOING_CALL_UI_WHEN_ANSWERED, true))
@@ -68,7 +72,18 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
         topBar = {
             com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar(
                 title = "Ongoing Call UI",
-                onBackClick = { navigator.navigateUp() }
+                onBackClick = { navigator.navigateUp() },
+                endActions = {
+                    IconButton(
+                        onClick = { showResetDialog = true },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.RestartAlt,
+                            contentDescription = "Reset Ongoing Call UI"
+                        )
+                    }
+                }
             )
         },
         containerColor = MaterialTheme.colorScheme.surface
@@ -98,8 +113,8 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                             )
                             RivoExpressiveCard {
                                 RivoSwitchListItem(
-                                    headline = "Show ongoing call UI when the call is answered when phone is unlocked",
-                                    supporting = "Display the full screen in-call screen when a call is answered",
+                                    headline = "Unlocked Full-Screen Call",
+                                    supporting = "Show ongoing call UI when the call is answered while unlocked",
                                     leadingIcon = Icons.Outlined.Call,
                                     iconContainerColor = Color(0xFF2196F3),
                                     checked = showOngoingCallUIWhenAnswered,
@@ -114,8 +129,8 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
                                 RivoSwitchListItem(
-                                    headline = "Show ongoing call UI screen in lockscreen when the call is answered",
-                                    supporting = "Display the full screen in-call screen on lock screen after answering",
+                                    headline = "Lockscreen Full-Screen Call",
+                                    supporting = "Show ongoing call UI on the lock screen when a call is answered",
                                     leadingIcon = Icons.Outlined.Lock,
                                     iconContainerColor = Color(0xFF3F51B5),
                                     checked = showOngoingCallUIOnLockscreenWhenAnswered,
@@ -142,7 +157,7 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                             )
                             RivoExpressiveCard {
                                 RivoListItem(
-                                    headline = "Background And Contact PFP Customisation",
+                                    headline = "Background & Contact PFP",
                                     supporting = "Currently: $bgLabel",
                                     leadingIcon = Icons.Outlined.Wallpaper,
                                     iconContainerColor = Color(0xFF9C27B0),
@@ -157,7 +172,7 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
                                 RivoSwitchListItem(
-                                    headline = "Show Contact Profile Picture",
+                                    headline = "Show Contact PFP",
                                     supporting = "Display the caller's avatar or profile picture on the ongoing call screen",
                                     leadingIcon = Icons.Outlined.AccountCircle,
                                     iconContainerColor = Color(0xFF00BCD4),
@@ -173,8 +188,8 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
                                 com.modiprincekr.thedialer.view.components.RivoCheckboxListItem(
-                                    headline = "Show PFP for non-contacts or non-PFP contacts",
-                                    supporting = "Display custom contact PFP or default avatar for callers without a contact photo",
+                                    headline = "Fallback Contact Photo",
+                                    supporting = "Show PFP for non-contacts or contacts without a profile picture",
                                     leadingIcon = Icons.Outlined.Face,
                                     iconContainerColor = Color(0xFF4CAF50),
                                     checked = showForNoPfp,
@@ -233,5 +248,58 @@ fun CallerUIScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                 }
             }
         }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            icon = { Icon(Icons.Outlined.RestartAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Reset Ongoing Call UI?") },
+            text = { Text("Restore all Ongoing Call UI display, background, and contact photo settings to defaults.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showOngoingCallUIWhenAnswered = true
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_ONGOING_CALL_UI_WHEN_ANSWERED, true)
+                        showOngoingCallUIOnLockscreenWhenAnswered = true
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_ONGOING_CALL_UI_ON_LOCKSCREEN_WHEN_ANSWERED, true)
+                        prefs.setString(PreferenceManager.KEY_ONGOING_BG_TYPE, "none")
+                        prefs.setString(PreferenceManager.KEY_ONGOING_BG_PATH, "")
+                        prefs.setFloat(PreferenceManager.KEY_ONGOING_BG_ZOOM, 1f)
+                        prefs.setFloat(PreferenceManager.KEY_ONGOING_BG_PAN_X, 0f)
+                        prefs.setFloat(PreferenceManager.KEY_ONGOING_BG_PAN_Y, 0f)
+                        prefs.setFloat(PreferenceManager.KEY_ONGOING_BG_DIM, 0.25f)
+                        prefs.setFloat(PreferenceManager.KEY_ONGOING_BG_BLUR, 0f)
+                        prefs.setFloat(PreferenceManager.KEY_ONGOING_BG_VIDEO_SPEED, 1f)
+                        prefs.setBoolean(PreferenceManager.KEY_ONGOING_AUTO_REFRESH_WALLPAPER, false)
+                        prefs.setString(PreferenceManager.KEY_ONGOING_FONT_COLOR_MODE, "default")
+                        prefs.setBoolean(PreferenceManager.KEY_ONGOING_FONT_SHADOW, false)
+                        prefs.setFloat(PreferenceManager.KEY_ONGOING_FONT_SIZE_SCALE, 1.0f)
+                        showContactPfp = true
+                        prefs.setBoolean(PreferenceManager.KEY_ONGOING_SHOW_CONTACT_PFP, true)
+                        showForNoPfp = true
+                        prefs.setBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHOW_FOR_NO_PFP, true)
+                        prefs.setBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_OVERRIDE_EXISTING, true)
+                        prefs.setBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_EXCEPT_PFP, false)
+                        prefs.setString(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_TYPE, "none")
+                        prefs.setString(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_PATH, "")
+                        prefs.setFloat(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SIZE, 0.5f)
+                        prefs.setString(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE, "circle")
+                        prefs.setBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE, false)
+                        showPhoneNumber = true
+                        prefs.setBoolean(PreferenceManager.KEY_ONGOING_SHOW_PHONE_NUMBER, true)
+                        showResetDialog = false
+                        Toast.makeText(context, "Ongoing Call UI reset to defaults", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

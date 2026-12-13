@@ -104,6 +104,7 @@ fun CallLogsSettingsScreen(
     var autoResetMissedCallDurationUnit by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, "hours") ?: "hours") }
     var showWhatsAppCalls by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_WHATSAPP_CALLS, false)) }
     var showWhatsAppPermissionDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -473,7 +474,18 @@ fun CallLogsSettingsScreen(
         topBar = {
             SettingsPillTopAppBar(
                 title = "Call Logs",
-                onBackClick = { navigator.navigateUp() }
+                onBackClick = { navigator.navigateUp() },
+                endActions = {
+                    IconButton(
+                        onClick = { showResetDialog = true },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.RestartAlt,
+                            contentDescription = "Reset Call Logs"
+                        )
+                    }
+                }
             )
         }
     ) { padding ->
@@ -592,7 +604,7 @@ fun CallLogsSettingsScreen(
                     )
                     RivoExpressiveCard {
                         RivoSwitchListItem(
-                            headline = "Group numbers in call logs based on latest calls",
+                            headline = "Group By Latest Calls",
                             supporting = "Sort call logs by latest calls made and group numbers, showing total call count",
                             leadingIcon = Icons.Outlined.Layers,
                             iconContainerColor = ColorBlue,
@@ -640,7 +652,7 @@ fun CallLogsSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoSwitchListItem(
-                            headline = "Show Sims In Call Logs",
+                            headline = "Show SIM Icons",
                             supporting = "Show a SIM icon with its number on calls in Call Logs",
                             leadingIcon = Icons.Outlined.SimCard,
                             iconContainerColor = ColorGreen,
@@ -656,7 +668,7 @@ fun CallLogsSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoSwitchListItem(
-                            headline = "Show total number of calls made",
+                            headline = "Show Call Count",
                             supporting = "Show the total call count for each contact or number in Call Logs",
                             leadingIcon = Icons.Outlined.Call,
                             iconContainerColor = ColorPurple,
@@ -672,7 +684,7 @@ fun CallLogsSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoSwitchListItem(
-                            headline = "Combine and show group calls",
+                            headline = "Combine Group Calls",
                             supporting = "Merge simultaneous or conference calls into one entry instead of showing them separately",
                             leadingIcon = Icons.Outlined.Group,
                             iconContainerColor = ColorTeal,
@@ -688,7 +700,7 @@ fun CallLogsSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoSwitchListItem(
-                            headline = "Name non contacts as Unknown",
+                            headline = "Label Unsaved as Unknown",
                             supporting = if (nameNonContactsAsUnknown) "Show \"Unknown\" as the name for numbers not in your contacts" else "Directly show the phone number instead of \"Unknown\"",
                             leadingIcon = Icons.Outlined.PersonOff,
                             iconContainerColor = ColorTeal,
@@ -704,7 +716,7 @@ fun CallLogsSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoSwitchListItem(
-                            headline = "Show numbers in call logs",
+                            headline = "Show Phone Numbers",
                             supporting = "Show phone numbers below contact names in call logs. When disabled, numbers are hidden for saved contacts",
                             leadingIcon = Icons.Outlined.Numbers,
                             iconContainerColor = ColorBlue,
@@ -720,7 +732,7 @@ fun CallLogsSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoCollapsibleSwitchItem(
-                            headline = "Show WhatsApp calls",
+                            headline = "Show WhatsApp Calls",
                             supporting = "Display incoming, missed, and outgoing WhatsApp & WhatsApp Business calls in Call Logs",
                             leadingIcon = Icons.Outlined.Call,
                             iconContainerColor = ColorGreen,
@@ -776,7 +788,7 @@ fun CallLogsSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoSwitchListItem(
-                            headline = "Call Time Format in call logs",
+                            headline = "24-Hour Time Format",
                             supporting = if (callTimeFormat24h) "Showing call times in 24-hour format" else "Showing call times in 12-hour format",
                             leadingIcon = Icons.Outlined.Schedule,
                             iconContainerColor = ColorAmber,
@@ -792,7 +804,7 @@ fun CallLogsSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoSwitchListItem(
-                            headline = "Talk time in call logs",
+                            headline = "Show Talk Time",
                             supporting = if (showTalkTimeInCallLogs) "Showing call duration for answered calls below the time" else "Call duration hidden in call logs",
                             leadingIcon = Icons.Outlined.Timer,
                             iconContainerColor = ColorGreen,
@@ -932,7 +944,7 @@ fun CallLogsSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         RivoCollapsibleSwitchItem(
-                            headline = "Auto Delete Unknown No in call log",
+                            headline = "Auto-Delete Unknown",
                             supporting = if (autoDeleteUnknownEnabled)
                                 "Deletes call log entries from unsaved numbers older than $autoDeleteUnknownValue ${if (autoDeleteUnknownUnit == "hours") "hour(s)" else "day(s)"}"
                             else "Set duration: $autoDeleteUnknownValue ${if (autoDeleteUnknownUnit == "hours") "Hours" else "Days"}",
@@ -996,5 +1008,69 @@ fun CallLogsSettingsScreen(
                 }
             }
         }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            icon = { Icon(Icons.Outlined.RestartAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Reset Call Logs?") },
+            text = { Text("Restore all Call Logs settings and visible categories back to their default values.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        groupCallsByLatest = false
+                        prefs.setBoolean(PreferenceManager.KEY_GROUP_CALLS_BY_LATEST, false)
+                        combineGroupCalls = true
+                        prefs.setBoolean(PreferenceManager.KEY_COMBINE_GROUP_CALLS, true)
+                        val defaultShowSims = prefs.getShowSimsInCallLogsDefault()
+                        showSimsInCallLogs = defaultShowSims
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_SIMS_IN_CALL_LOGS, defaultShowSims)
+                        showTotalCallsMade = false
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_TOTAL_CALLS_MADE, false)
+                        nameNonContactsAsUnknown = true
+                        prefs.setBoolean(PreferenceManager.KEY_NAME_NON_CONTACTS_AS_UNKNOWN, true)
+                        showNumbersInCallLogs = true
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_NUMBERS_IN_CALL_LOGS, true)
+                        autoDeleteUnknownEnabled = false
+                        prefs.setBoolean(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_ENABLED, false)
+                        autoDeleteUnknownValue = "1"
+                        prefs.setInt(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_VALUE, 1)
+                        autoDeleteUnknownUnit = "days"
+                        prefs.setString(PreferenceManager.KEY_AUTO_DELETE_UNKNOWN_CALLS_UNIT, "days")
+                        callTimeFormat24h = false
+                        prefs.setBoolean(PreferenceManager.KEY_CALL_TIME_FORMAT_24H, false)
+                        showTalkTimeInCallLogs = false
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_TALK_TIME_IN_CALL_LOGS, false)
+                        showMissedCallDuration = false
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_MISSED_CALL_DURATION, false)
+                        autoResetMissedCallDurationEnabled = false
+                        prefs.setBoolean(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_ENABLED, false)
+                        autoResetMissedCallDurationValue = "24"
+                        prefs.setInt(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_VALUE, 24)
+                        autoResetMissedCallDurationUnit = "hours"
+                        prefs.setString(PreferenceManager.KEY_AUTO_RESET_MISSED_CALL_DURATION_UNIT, "hours")
+                        showWhatsAppCalls = false
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_WHATSAPP_CALLS, false)
+                        showCallOverviewCard = true
+                        prefs.setBoolean(PreferenceManager.KEY_SHOW_CALL_OVERVIEW_CARD, true)
+                        callOverviewAnimation = false
+                        prefs.setCallOverviewAnimationEnabled(false)
+                        defaultCallCategory = "all"
+                        prefs.setDefaultCallCategory("all")
+                        resetCallUIToDefault()
+                        showResetDialog = false
+                        Toast.makeText(context, "Call Logs settings reset to defaults", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

@@ -142,7 +142,7 @@ fun ContactsSettingsScreen(
                             else -> "Normal scroll bar"
                         }
                         RivoCollapsibleSwitchItem(
-                            headline = "Alphabet scroll bar style",
+                            headline = "Alphabet Scroll Bar",
                             supporting = scrollbarSubtitle,
                             leadingIcon = Icons.Outlined.SwipeVertical,
                             iconContainerColor = ColorTeal,

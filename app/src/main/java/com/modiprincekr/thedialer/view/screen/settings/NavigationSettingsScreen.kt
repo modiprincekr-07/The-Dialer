@@ -22,6 +22,7 @@ import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.generated.destinations.SwipeActionsScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -222,6 +223,19 @@ fun NavigationSettingsScreen(
                                 iconOnlyNav = it
                                 prefs.setBoolean(PreferenceManager.KEY_ICON_ONLY_NAV, it)
                             }
+                        )
+                        HorizontalDivider(
+                            Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        RivoListItem(
+                            headline = "Swipe Actions",
+                            supporting = "Configure left and right swipe gestures for Call Logs, Contacts, Call Recordings, Notes, and Messages",
+                            leadingIcon = Icons.Outlined.Swipe,
+                            iconContainerColor = ColorIndigo,
+                            trailingIcon = Icons.Default.ChevronRight,
+                            modifier = Modifier.settingsSearchHighlight("swipe_actions", highlightedKey) { highlightedKey = null },
+                            onClick = { navigator.navigate(SwipeActionsScreenDestination()) }
                         )
                     }
                 }

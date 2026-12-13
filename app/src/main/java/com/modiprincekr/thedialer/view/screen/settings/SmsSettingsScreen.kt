@@ -195,15 +195,16 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                 item {
                     RivoAnimatedSection(delayMs = 40L) {
                         Column {
-                            RivoSectionHeader("Appearance")
+                            RivoSectionHeader("SMS Appearance")
                             RivoExpressiveCard {
                                 Column {
                                     RivoListItem(
-                                        headline = "Appearance",
+                                        headline = "SMS Appearance",
                                         supporting = "Categories, SIM badge in chat, unread on top, avatars, Floating SMS & app drawer icon",
                                         leadingIcon = Icons.Outlined.Palette,
                                         iconContainerColor = ColorPurple,
                                         trailingIcon = Icons.Default.ChevronRight,
+                                        modifier = Modifier.settingsSearchHighlight("sms_appearance", highlightedKey) { highlightedKey = null },
                                         onClick = {
                                             navigator.navigate(SmsAppearanceSettingsScreenDestination())
                                         }

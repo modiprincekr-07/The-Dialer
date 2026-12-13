@@ -1670,8 +1670,8 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
                                 RivoSwitchListItem(
-                                    headline = "Show Back button and settings heading at bottom",
-                                    supporting = "Move header pill to bottom center",
+                                    headline = "Bottom Settings Header",
+                                    supporting = "Show Back button and settings heading at bottom center",
                                     leadingIcon = Icons.Outlined.VerticalAlignBottom,
                                     iconContainerColor = ColorTeal,
                                     checked = settingsHeaderAtBottom,
@@ -2201,61 +2201,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 RivoListItem(
-                                    headline = "Call Logs",
-                                    supporting = "Customize call log grouping, SIM icons, call counts, formatting and auto-deletion",
-                                    leadingIcon = Icons.Outlined.Call,
-                                    iconContainerColor = ColorGreen,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("call_logs_settings_link", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(CallLogsSettingsScreenDestination()) }
-                                )
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                RivoListItem(
-                                    headline = "Contacts",
-                                    supporting = "Customize contacts to display, swipe actions, and app drawer shortcut",
-                                    leadingIcon = Icons.Outlined.Contacts,
-                                    iconContainerColor = ColorTeal,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("contacts_settings_link", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(ContactsSettingsScreenDestination()) }
-                                )
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                RivoListItem(
-                                    headline = "Dialpad",
-                                    supporting = "Customize dialpad memory, search list call logs, and startup behavior",
-                                    leadingIcon = Icons.Outlined.Dialpad,
-                                    iconContainerColor = ColorBlue,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("dialpad_settings_link", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(DialpadSettingsScreenDestination()) }
-                                )
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                RivoListItem(
-                                    headline = "Contact info",
-                                    supporting = "Customize contact info display and duplicate numbers",
-                                    leadingIcon = Icons.Outlined.Person,
-                                    iconContainerColor = ColorPurple,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("contact_info_settings_link", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(ContactInfoSettingsScreenDestination()) }
-                                )
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                RivoListItem(
-                                    headline = "Favourites",
-                                    supporting = "Customize favourites layout and view mode",
-                                    leadingIcon = Icons.Outlined.Star,
-                                    iconContainerColor = Color(0xFFE91E63),
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("favourites_settings_link", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(FavouritesSettingsScreenDestination()) }
-                                )
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                RivoListItem(
                                     headline = "PFP Shapes",
                                     supporting = "Customize profile picture shapes across all screens",
                                     leadingIcon = Icons.Outlined.AccountCircle,
@@ -2263,39 +2208,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     trailingIcon = Icons.Default.ChevronRight,
                                     modifier = Modifier.settingsSearchHighlight("pfp_shapes_settings_link", highlightedKey) { highlightedKey = null },
                                     onClick = { navigator.navigate(PfpShapesSettingsScreenDestination()) }
-                                )
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                RivoListItem(
-                                    headline = "Notes",
-                                    supporting = "Customize swipe actions and settings for notes",
-                                    leadingIcon = Icons.Outlined.Description,
-                                    iconContainerColor = ColorOrange,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("notes_settings_link", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(NotesSettingsScreenDestination()) }
-                                )
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                RivoListItem(
-                                    headline = "Navigation",
-                                    supporting = "Customize tab sections, default tab, and bottom bar appearance",
-                                    leadingIcon = Icons.Default.ViewWeek,
-                                    iconContainerColor = ColorIndigo,
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("navigation_settings_link", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(NavigationSettingsScreenDestination()) }
-                                )
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                RivoListItem(
-                                    headline = "Swipe Actions",
-                                    supporting = "Configure left and right swipe gestures for Call Logs, Contacts, Call Recordings, Notes, and Messages",
-                                    leadingIcon = Icons.Outlined.Swipe,
-                                    iconContainerColor = Color(0xFF673AB7),
-                                    trailingIcon = Icons.Default.ChevronRight,
-                                    modifier = Modifier.settingsSearchHighlight("swipe_actions", highlightedKey) { highlightedKey = null },
-                                    onClick = { navigator.navigate(SwipeActionsScreenDestination()) }
                                 )
                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

@@ -2066,8 +2066,8 @@ fun CustomBackgroundPickerScreen(
                                 ) {
                                     // Checkbox 1: Override if contact has a PFP (default: checked)
                                     RivoCheckboxListItem(
-                                        headline = "Override if the contact has a PFP",
-                                        supporting = "Show custom contact PFP or apply custom styles even when the contact has their own photo",
+                                        headline = "Override Existing Photo",
+                                        supporting = "Override if contact has a PFP or apply custom styles to it",
                                         leadingIcon = Icons.Outlined.AccountCircle,
                                         iconContainerColor = Color(0xFF9C27B0),
                                         checked = overrideExisting,
@@ -2089,8 +2089,8 @@ fun CustomBackgroundPickerScreen(
                                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                                             )
                                             RivoCheckboxListItem(
-                                                headline = "All configurations Except the custom pfp",
-                                                supporting = "Apply size, shape, zoom, blur, and font styling to the contact's original photo without replacing it",
+                                                headline = "Style Existing Photos",
+                                                supporting = "Apply all configurations except replacing the contact's own PFP",
                                                 leadingIcon = Icons.Outlined.AutoAwesome,
                                                 iconContainerColor = Color(0xFF009688),
                                                 checked = exceptPfp,
@@ -2110,8 +2110,8 @@ fun CustomBackgroundPickerScreen(
 
                                     // Checkbox 2: If contact/number has no PFP then show custom contact PFP
                                     RivoCheckboxListItem(
-                                        headline = "If the number or contact has no PFP then show the custom contact PFP",
-                                        supporting = "Apply custom contact PFP for callers and numbers without a profile photo",
+                                        headline = "Fallback Contact Photo",
+                                        supporting = "If the number or contact has no PFP then show the custom contact PFP",
                                         leadingIcon = Icons.Outlined.Face,
                                         iconContainerColor = Color(0xFF4CAF50),
                                         checked = showForNoPfp,

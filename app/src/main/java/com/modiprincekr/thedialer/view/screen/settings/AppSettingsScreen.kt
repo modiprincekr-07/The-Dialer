@@ -203,7 +203,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             SettingsPillTopAppBar(
-                title = "Interesting Settings !",
+                title = "Call Sensors & Gestures",
                 onBackClick = { navigator.navigateUp() }
             )
         }
@@ -225,7 +225,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                     AppSettingsSectionLabel("Call Behavior")
                     RivoExpressiveCard {
                         RivoCollapsibleSwitchItem(
-                            headline   = "Device Orientation with Proximity Sensor",
+                            headline   = "Proximity & Orientation",
                             supporting = "Uses raise-to-ear orientation together with the proximity sensor to turn off the screen, preventing false screen-offs (e.g. on earpiece speaker or when opening the status bar) on phones with sensitive proximity sensors",
                             leadingIcon = Icons.Outlined.ScreenLockPortrait,
                             iconContainerColor = ColorPink,
@@ -298,7 +298,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                         )
                         CardDivider()
                         RivoSwitchListItem(
-                            headline   = "Proximity Sensor on in background",
+                            headline   = "Background Proximity",
                             supporting = "Turn off screen when phone is near ear during a call",
                             leadingIcon = Icons.Outlined.Sensors,
                             iconContainerColor = ColorTeal,
@@ -311,7 +311,7 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                         )
                         CardDivider()
                         RivoSwitchListItem(
-                            headline   = "Pocket Mode Prevention",
+                            headline   = "Pocket Mode",
                             supporting = "Block accidental answer/decline when phone is in pocket",
                             leadingIcon = Icons.Outlined.Sensors,
                             iconContainerColor = ColorAmber,
@@ -548,12 +548,12 @@ fun AppSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Column {
                                                 Text(
-                                                    text = "Always show call popup card after every call ends",
+                                                    text = "Show After Every Call",
                                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
                                                 Text(
-                                                    text = "Show popup card after every call ends with only the custom response option",
+                                                    text = "Always show popup card after every call ends with only the custom response option",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
