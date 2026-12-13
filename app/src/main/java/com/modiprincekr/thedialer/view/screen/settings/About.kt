@@ -322,7 +322,8 @@ fun AboutAppScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                             headline = donateConfig.creatorName,
                             supporting = "${donateConfig.handle} • Creator & Lead Maintainer",
                             leadingIcon = Icons.Outlined.Person,
-                            iconContainerColor = ColorDeepPurp
+                            iconContainerColor = ColorDeepPurp,
+                            onClick = { openLink(context, donateConfig.portfolioUrl) }
                         )
                         Row(
                             modifier = Modifier
