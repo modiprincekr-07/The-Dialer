@@ -253,12 +253,8 @@ class MainActivity : FragmentActivity() {
         com.modiprincekr.thedialer.view.screen.settings.syncTaskDescription(this, prefs)
 
         setContent {
-            val rootView = androidx.compose.ui.platform.LocalView.current
             Rivo4Theme {
                 val navController = rememberNavController()
-                SideEffect {
-                    rootView.isSoundEffectsEnabled = !com.modiprincekr.thedialer.controller.util.UiSoundManager.shouldSuppressSystemClickSounds(this@MainActivity)
-                }
 
                 // Eagerly create CallLogViewModel here, at the top of the compose tree, instead
                 // of letting it lazily spin up the first time the Calls/Recents screen (or any
@@ -978,7 +974,6 @@ class MainActivity : FragmentActivity() {
                                 }
 
                                 if (showTabSectionsDialog) {
-                                    com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect()
                                     TabSectionsDialog(
                                         onDismissRequest = { showTabSectionsDialog = false }
                                     )

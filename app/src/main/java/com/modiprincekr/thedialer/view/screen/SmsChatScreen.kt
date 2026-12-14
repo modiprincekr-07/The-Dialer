@@ -82,10 +82,7 @@ import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.SmsViewModel
 import com.modiprincekr.thedialer.controller.sms.SmsEventBus
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.controller.util.VoiceSearchHelper
-import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.getPhoneAccountForSimSlot
 import com.modiprincekr.thedialer.view.components.SimSlotBadge
@@ -1026,7 +1023,6 @@ fun SmsChatScreen(
                                     .joinToString("\n") { it.body }
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText("SMS Messages", selectedBodies))
-                                UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                                 Toast.makeText(context, "${selectedMessageIds.size} message(s) copied", Toast.LENGTH_SHORT).show()
                                 selectedMessageIds.clear()
                             },
@@ -2324,7 +2320,6 @@ fun SmsChatScreen(
 
     // Attachment bottom sheet
     if (showAttachmentSheet) {
-        SheetDialogSoundEffect()
         ModalBottomSheet(
             onDismissRequest = { showAttachmentSheet = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2459,7 +2454,6 @@ fun SmsChatScreen(
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("SMS Message", msg.body))
-                        UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                         Toast.makeText(context, "Copied all", Toast.LENGTH_SHORT).show()
                         messageToSelect = null
                     }

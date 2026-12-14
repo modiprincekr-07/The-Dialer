@@ -78,8 +78,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.view.components.PagerScrollSound
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -591,7 +589,6 @@ fun OnboardingSetupScreen(
             }
 
             // Main Horizontal Pager (userScrollEnabled = false so right-to-left forward swipe is blocked)
-            PagerScrollSound(pagerState, UiSoundEvent.CAROUSEL_SWIPE)
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = false,

@@ -37,8 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.view.theme.SettingsClickTracker
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
@@ -131,7 +129,6 @@ fun SingleTile(
                             )
                         }
                         recordAvatarClick()
-                        UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                         onClick()
                     },
                     onLongClick       = onLongClick
@@ -281,7 +278,6 @@ fun SingleTile(
                         showMenu = false
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Phone number", numberForMenu))
-                        UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                         Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
                     }
                 )

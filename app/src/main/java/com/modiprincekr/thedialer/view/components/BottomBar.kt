@@ -102,8 +102,6 @@ import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.ramcosta.composedestinations.generated.destinations.ContactScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.DialPadScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.FavoritesScreenDestination
@@ -294,7 +292,7 @@ fun BottomBar(navController: NavController) {
                 .mapNotNull { TabNavigationHelper.routeForTabKey(it) }
                 .firstOrNull { it in visibleTabRoutes }
                 ?: RecentScreenDestination.route
-            TabNavigationHelper.navigateToTab(navController, firstVisible, playSound = false)
+            TabNavigationHelper.navigateToTab(navController, firstVisible)
         }
     }
 
@@ -610,7 +608,6 @@ fun BottomBar(navController: NavController) {
                     if (isSliding && closestKey != null && closestKey != hoveredTabKey) {
                         hoveredTabKey = closestKey
                         doHaptic()
-                        UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                     }
                 }
 
@@ -911,7 +908,6 @@ fun BottomBar(navController: NavController) {
                         Surface(
                             onClick = {
                                 doHaptic()
-                                UiSoundManager.play(context, UiSoundEvent.SHEET_DIALOG_POP)
                                 navController.navigate(DialPadScreenDestination().route) {
                                     launchSingleTop = true
                                 }
@@ -1120,7 +1116,6 @@ fun BottomBar(navController: NavController) {
             if (standardIsSliding && standardClosestKey != null && standardClosestKey != standardHoveredTabKey) {
                 standardHoveredTabKey = standardClosestKey
                 doHaptic()
-                UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
             }
         }
 

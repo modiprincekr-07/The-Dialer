@@ -79,7 +79,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import android.os.Build
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -2382,7 +2381,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
             }
 
             if (showAppModeSheet) {
-                SheetDialogSoundEffect()
                 val appModeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                 ModalBottomSheet(
                     onDismissRequest = { showAppModeSheet = false },

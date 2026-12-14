@@ -33,9 +33,7 @@ import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.generated.destinations.UiSoundsScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
-import kotlin.math.roundToInt
 import org.koin.compose.koinInject
 
 private val ColorGreen  = Color(0xFF4CAF50)
@@ -49,11 +47,6 @@ private val ColorPurple = Color(0xFF9C27B0)
 fun SoundVibrationScreen(navigator: DestinationsNavigator, highlightKey: String? = null) {
     val prefs = koinInject<PreferenceManager>()
     val context = LocalContext.current
-    val settingsVer by prefs.settingsChanged.collectAsState()
-    val uiSoundEnabled = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_UI_SOUND_ENABLED, true) }
-    val uiSoundVolume = remember(settingsVer) {
-        prefs.getFloat(PreferenceManager.KEY_UI_SOUND_VOLUME, PreferenceManager.DEFAULT_UI_SOUND_VOLUME).coerceIn(0f, 1f)
-    }
 
     var highlightedKey by remember { mutableStateOf(highlightKey) }
 
@@ -136,24 +129,6 @@ fun SoundVibrationScreen(navigator: DestinationsNavigator, highlightKey: String?
                             iconContainerColor = ColorBlue,
                             modifier = Modifier.settingsSearchHighlight("dnd_settings", highlightedKey) { highlightedKey = null },
                             onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
-                        )
-                    }
-            }
-
-            RivoAnimatedSection(delayMs = 140L) {
-                    RivoExpressiveCard {
-                        RivoListItem(
-                            headline = "UI Sound Effects",
-                            supporting = if (uiSoundEnabled) {
-                                "On · ${(uiSoundVolume * 100).roundToInt()}% volume · Tap to preview & customize"
-                            } else {
-                                "Off · Subtle audio cues across The Dialer"
-                            },
-                            leadingIcon = Icons.Outlined.MusicNote,
-                            iconContainerColor = ColorGreen,
-                            trailingIcon = Icons.Outlined.ChevronRight,
-                            modifier = Modifier.settingsSearchHighlight("ui_sound_effects_link", highlightedKey) { highlightedKey = null },
-                            onClick = { navigator.navigate(UiSoundsScreenDestination()) }
                         )
                     }
             }

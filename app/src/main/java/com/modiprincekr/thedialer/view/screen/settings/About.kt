@@ -74,9 +74,6 @@ import com.modiprincekr.thedialer.APP_VERSION
 import com.modiprincekr.thedialer.controller.util.DonateConfig
 import com.modiprincekr.thedialer.controller.util.DonateConfigRepository
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
-import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import com.modiprincekr.thedialer.controller.util.openLink
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
@@ -539,11 +536,9 @@ private fun UpiDonateBottomSheet(
 
     fun copyUpiId(message: String) {
         clipboard.setText(AnnotatedString(config.upiId))
-        UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
-    SheetDialogSoundEffect()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,

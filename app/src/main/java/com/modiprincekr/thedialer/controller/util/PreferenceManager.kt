@@ -3372,20 +3372,6 @@ class PreferenceManager(context: Context) {
         const val KEY_CONTACT_QR_PAYLOAD_MODE      = "contact_qr_payload_mode"
         val DEFAULT_CONTACT_QR_EMOJIS              = listOf("✨", "💛", "🌟", "💫")
         val DEFAULT_CONTACT_QR_RECENT_EMOJIS       = listOf("✨", "💛", "🌟", "💫", "🔥", "💎", "🦋", "🌸")
-
-        // UI Sound Effects (Orion Engine)
-        const val KEY_UI_SOUND_ENABLED             = "ui_sound_enabled"
-        const val KEY_UI_SOUND_RESPECT_SILENT_DND  = "ui_sound_respect_silent_dnd"
-        const val KEY_UI_SOUND_VOLUME              = "ui_sound_volume"
-        const val KEY_UI_SOUND_CLICK_TAP           = "ui_sound_click_tap"
-        const val KEY_UI_SOUND_TAB_PILL_SWITCH     = "ui_sound_tab_pill_switch"
-        const val KEY_UI_SOUND_CAROUSEL_SWIPE      = "ui_sound_carousel_swipe"
-        const val KEY_UI_SOUND_PULL_TO_REFRESH     = "ui_sound_pull_to_refresh"
-        const val KEY_UI_SOUND_SEARCH_FOCUS        = "ui_sound_search_focus"
-        const val KEY_UI_SOUND_SHEET_DIALOG_POP    = "ui_sound_sheet_dialog_pop"
-        const val KEY_UI_SOUND_FAVORITE_STAR       = "ui_sound_favorite_star"
-        const val KEY_UI_SOUND_ACTION_FEEDBACK     = "ui_sound_action_feedback"
-        const val DEFAULT_UI_SOUND_VOLUME          = 0.70f
     }
 }
 

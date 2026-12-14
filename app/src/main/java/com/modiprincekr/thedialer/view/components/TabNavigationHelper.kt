@@ -4,8 +4,6 @@ import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.ramcosta.composedestinations.generated.destinations.AlternateNumbersScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactsHiderScreenDestination
@@ -86,9 +84,8 @@ object TabNavigationHelper {
     /**
      * Navigates to a tab route using the standard bottom-bar / rail navigation pattern.
      */
-    fun navigateToTab(navController: NavController, targetRoute: String, playSound: Boolean = true) {
+    fun navigateToTab(navController: NavController, targetRoute: String) {
         if (targetRoute.contains(NotesScreenDestination.route, ignoreCase = true)) {
-            if (playSound) UiSoundManager.play(navController.context, UiSoundEvent.TAB_PILL_SWITCH)
             navController.enterNotesTab()
             return
         }
@@ -99,7 +96,6 @@ object TabNavigationHelper {
         } == true
         if (alreadyOnRoute) return
 
-        if (playSound) UiSoundManager.play(navController.context, UiSoundEvent.TAB_PILL_SWITCH)
         navController.navigate(targetRoute) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
@@ -137,7 +133,6 @@ object TabNavigationHelper {
         }
 
         val targetRoute = visibleRoutes[targetIdx]
-        UiSoundManager.play(navController.context, UiSoundEvent.CAROUSEL_SWIPE)
-        navigateToTab(navController, targetRoute, playSound = false)
+        navigateToTab(navController, targetRoute)
     }
 }

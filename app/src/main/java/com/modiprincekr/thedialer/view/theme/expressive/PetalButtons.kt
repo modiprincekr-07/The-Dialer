@@ -20,11 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
 
 enum class PetalButtonStyle { FILLED, TONAL, OUTLINED, TEXT }
 
@@ -54,11 +51,6 @@ fun PetalButton(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "petalButtonScale",
     )
-    val context = LocalContext.current
-    val wrappedOnClick: () -> Unit = {
-        UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
-        onClick()
-    }
     val shape = RoundedCornerShape(corner)
     val buttonModifier = modifier
         .heightIn(min = height)
@@ -69,7 +61,7 @@ fun PetalButton(
 
     when (style) {
         PetalButtonStyle.FILLED -> Button(
-            onClick = wrappedOnClick,
+            onClick = onClick,
             modifier = buttonModifier,
             enabled = enabled,
             shape = shape,
@@ -78,7 +70,7 @@ fun PetalButton(
             content = content,
         )
         PetalButtonStyle.TONAL -> FilledTonalButton(
-            onClick = wrappedOnClick,
+            onClick = onClick,
             modifier = buttonModifier,
             enabled = enabled,
             shape = shape,
@@ -87,7 +79,7 @@ fun PetalButton(
             content = content,
         )
         PetalButtonStyle.OUTLINED -> OutlinedButton(
-            onClick = wrappedOnClick,
+            onClick = onClick,
             modifier = buttonModifier,
             enabled = enabled,
             shape = shape,
@@ -95,7 +87,7 @@ fun PetalButton(
             content = content,
         )
         PetalButtonStyle.TEXT -> TextButton(
-            onClick = wrappedOnClick,
+            onClick = onClick,
             modifier = buttonModifier,
             enabled = enabled,
             shape = shape,

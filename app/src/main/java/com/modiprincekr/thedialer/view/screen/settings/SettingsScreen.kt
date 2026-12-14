@@ -75,8 +75,6 @@ import com.modiprincekr.thedialer.APP_VERSION
 import com.modiprincekr.thedialer.controller.util.BackupManager
 import com.modiprincekr.thedialer.controller.util.DefaultDialerManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.oxygenGlass
@@ -143,7 +141,7 @@ private val settingsSectionKeyGroups: List<List<String>> = listOf(
     listOf("incoming_call_ui_link", "caller_ui_link", "floating_ongoing_call", "missed_call_popup"),
     listOf("ghost_mode", "contacts_hider", "alternate_numbers", "fake_call", "silence_unknown", "blocked_numbers", "passwords_and_security", "authentication"),
     listOf("sms_settings_link", "contacts_settings_link", "contact_info_settings_link", "favourites_settings_link", "notes_settings_link"),
-    listOf("sound_vibration_link", "ui_sound_effects_link", "tap_haptics", "ring_haptic", "scroll_haptics", "notifications"),
+    listOf("sound_vibration_link", "tap_haptics", "ring_haptic", "scroll_haptics", "notifications"),
     listOf("pc_connect", "network_switcher", "volume_dnd", "backup_and_restore", "create_backup", "restore_backup", "app_language", "check_for_updates", "about_app")
 )
 
@@ -207,10 +205,6 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
     var notesEnabled by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_NOTES_ENABLED, true)) }
     var proximityBg by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_PROXIMITY_BG, true)) }
     var tapHapticsEnabled by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) }
-    val uiSoundEnabled = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_UI_SOUND_ENABLED, true) }
-    val uiSoundVolume = remember(settingsVer) {
-        prefs.getFloat(PreferenceManager.KEY_UI_SOUND_VOLUME, PreferenceManager.DEFAULT_UI_SOUND_VOLUME).coerceIn(0f, 1f)
-    }
     var triggerOnlyByTouching by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_HAPTIC_TOUCH_ONLY, false)) }
     var scrollHapticsEnabled by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SCROLL_HAPTICS, false)) }
     var scrollCmPerHaptic by remember { mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_SCROLL_CM_PER_HAPTIC, 1.5f)) }
@@ -857,12 +851,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(searchFocusRequester)
-                                .onFocusChanged { st ->
-                                    if (st.isFocused && !isSearchFocused) {
-                                        UiSoundManager.play(context, UiSoundEvent.SEARCH_FOCUS)
-                                    }
-                                    isSearchFocused = st.isFocused
-                                }
+                                .onFocusChanged { isSearchFocused = it.isFocused }
                                 .graphicsLayer { alpha = textAndMicAlpha },
                             placeholder = { Text(com.modiprincekr.thedialer.controller.util.tr("Search settings"), color = searchPlaceholderColor) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = searchIconColor) },
@@ -1379,20 +1368,6 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 trailingIcon = Icons.Default.ChevronRight,
                                 modifier = Modifier.settingsSearchHighlight("sound_vibration_link", highlightedSettingKey) { highlightedSettingKey = null },
                                 onClick = { navigator.navigate(SoundVibrationScreenDestination()) }
-                            )
-                            CardDivider()
-                            RivoListItem(
-                                headline = "UI Sound Effects",
-                                supporting = if (uiSoundEnabled) {
-                                    "On · ${(uiSoundVolume * 100).roundToInt()}% volume · Customize per action"
-                                } else {
-                                    "Off"
-                                },
-                                leadingIcon = Icons.Outlined.MusicNote,
-                                iconContainerColor = ColorTeal,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("ui_sound_effects_link", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(UiSoundsScreenDestination()) }
                             )
                             CardDivider()
                             RivoListItem(

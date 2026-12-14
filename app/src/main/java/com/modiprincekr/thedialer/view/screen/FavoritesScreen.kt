@@ -118,8 +118,6 @@ import com.modiprincekr.thedialer.controller.util.SwipeActionHelper
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import android.content.ClipData
 import android.content.ClipboardManager
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -640,7 +638,6 @@ private fun FavoriteContactCard(
                 }
             }
             "delete", "delete_contact" -> {
-                UiSoundManager.play(context, UiSoundEvent.FAVORITE_STAR)
                 contactsVM.toggleFavorite(contact)
             }
             "select" -> onSelectMode?.invoke()
@@ -655,7 +652,6 @@ private fun FavoriteContactCard(
                 if (numToCall.isNotBlank()) {
                     val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("phone_number", numToCall))
-                    UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                     Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -667,10 +663,7 @@ private fun FavoriteContactCard(
                 }
                 context.startActivity(Intent.createChooser(intent, "Share contact"))
             }
-            "toggle_favorite" -> {
-                UiSoundManager.play(context, UiSoundEvent.FAVORITE_STAR)
-                contactsVM.toggleFavorite(contact)
-            }
+            "toggle_favorite" -> contactsVM.toggleFavorite(contact)
             "block_contact" -> {
                 val num = contact.phoneNumbers.firstOrNull()
                 if (!num.isNullOrBlank()) {
@@ -1143,7 +1136,6 @@ private fun FavoriteContactCard(
                     isDestructive = true,
                     onClick = {
                         showMenu = false
-                        UiSoundManager.play(context, UiSoundEvent.FAVORITE_STAR)
                         contactsVM.toggleFavorite(contact)
                     }
                 )

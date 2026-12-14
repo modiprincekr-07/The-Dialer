@@ -91,7 +91,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1079,7 +1078,6 @@ private fun GhostSimSheet(
     onSelect: (SimSlotMode) -> Unit,
     onDismiss: () -> Unit
 ) {
-    SheetDialogSoundEffect()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(stringResource(R.string.ghost_sim_sheet_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)

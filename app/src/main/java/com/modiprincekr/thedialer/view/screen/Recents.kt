@@ -81,9 +81,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
-import com.modiprincekr.thedialer.view.components.HorizontalScrollSound
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
@@ -506,7 +503,6 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
                     )
                 } catch (_: Throwable) {}
-                UiSoundManager.play(context, UiSoundEvent.SHEET_DIALOG_POP)
                 dialpadClosing = false
                 showDialpad = true
             }
@@ -1746,7 +1742,6 @@ fun CallLogFullContent(
                             context = context,
                             onSelectCategory = { catId ->
                                 previousFilterIndex = visibleCategories.indexOfFirst { it.id == selectedCategoryId }
-                                UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                                 viewModel.setCategoryId(catId)
                                 com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
                                     context,
@@ -1807,7 +1802,6 @@ fun CallLogFullContent(
                                         .combinedClickable(
                                             onClick = {
                                                 previousFilterIndex = visibleCategories.indexOfFirst { it.id == selectedCategoryId }
-                                                UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                                                 viewModel.setCategoryId(cat.id)
                                                 com.modiprincekr.thedialer.view.components.LiquidRippleController.triggerCentered(
                                                     context,
@@ -2255,8 +2249,6 @@ private fun ExpressiveCarouselOverviewRow(
     cardKeys: List<String>,
     listState: androidx.compose.foundation.lazy.LazyListState
 ) {
-    val context = LocalContext.current
-    HorizontalScrollSound(listState, UiSoundEvent.CAROUSEL_SWIPE)
     LazyRow(
         state = listState,
         modifier = Modifier
@@ -2333,10 +2325,7 @@ private fun ExpressiveCarouselOverviewRow(
                         }
                         .clip(pillShape)
                         .combinedClickable(
-                            onClick = {
-                                UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
-                                spec.onClick()
-                            },
+                            onClick = spec.onClick,
                             onLongClick = spec.onLongClick
                         )
                 ) {
@@ -2413,7 +2402,6 @@ private fun AnimatedStatCard(
     onClick: () -> Unit = {},
     onLongClick: (() -> Unit)? = null
 ) {
-    val context = LocalContext.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(delayMs); visible = true }
@@ -2433,10 +2421,7 @@ private fun AnimatedStatCard(
                     ) else Modifier
                 )
                 .combinedClickable(
-                    onClick = {
-                        UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
-                        onClick()
-                    },
+                    onClick = onClick,
                     onLongClick = onLongClick
                 )
         ) {

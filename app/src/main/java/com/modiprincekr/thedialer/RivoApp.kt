@@ -19,7 +19,6 @@ class RivoApp : Application() {
         super.onCreate()
         instance = this
         AppFeatures.init(this)
-        com.modiprincekr.thedialer.controller.util.UiSoundManager.init(this)
         com.modiprincekr.thedialer.ghost.GhostEngine.init(this)
         startKoin {
             androidContext(this@RivoApp)

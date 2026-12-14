@@ -59,8 +59,6 @@ import androidx.compose.ui.graphics.toArgb
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -249,7 +247,6 @@ fun ContactScreen(navController: NavController, navigator: DestinationsNavigator
                     }
                 )
             val fabOnClick: () -> Unit = {
-                UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                 val intent = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
                 context.startActivity(intent)
             }
@@ -407,7 +404,6 @@ fun ContactContent(
     onSelectedContactsChange: (Set<String>) -> Unit = {},
     isLandscape: Boolean = false
 ) {
-    val context = LocalContext.current
     var visible by remember { mutableStateOf(false) }
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
@@ -563,18 +559,12 @@ fun ContactContent(
                                 EyeOsGroupChip(
                                     label = "All",
                                     isSelected = selectedGroupId == null,
-                                    onClick = {
-                                        UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
-                                        contactsVM.clearFilters()
-                                    }
+                                    onClick = { contactsVM.clearFilters() }
                                 )
                             } else {
                                 FilterChip(
                                     selected = selectedGroupId == null,
-                                    onClick = {
-                                        UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
-                                        contactsVM.clearFilters()
-                                    },
+                                    onClick = { contactsVM.clearFilters() },
                                     label = { Text("All") },
                                     leadingIcon = {
                                         Icon(
@@ -596,7 +586,6 @@ fun ContactContent(
                                     label = grp.name,
                                     isSelected = isSelected,
                                     onClick = {
-                                        UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                                         if (isSelected) contactsVM.clearFilters()
                                         else contactsVM.setGroupFilter(grp.id)
                                     }
@@ -605,7 +594,6 @@ fun ContactContent(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = {
-                                        UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                                         if (isSelected) contactsVM.clearFilters()
                                         else contactsVM.setGroupFilter(grp.id)
                                     },
@@ -630,7 +618,6 @@ fun ContactContent(
                                     label = "Ungrouped",
                                     isSelected = isSelected,
                                     onClick = {
-                                        UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                                         if (isSelected) contactsVM.clearFilters()
                                         else contactsVM.setGroupFilter(ContactsViewModel.GROUP_ID_UNGROUPED)
                                     }
@@ -639,7 +626,6 @@ fun ContactContent(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = {
-                                        UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                                         if (isSelected) contactsVM.clearFilters()
                                         else contactsVM.setGroupFilter(ContactsViewModel.GROUP_ID_UNGROUPED)
                                     },

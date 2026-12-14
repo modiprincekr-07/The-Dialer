@@ -66,8 +66,6 @@ import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import com.modiprincekr.thedialer.controller.util.UiSoundEvent
-import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.view.components.SwipeableItemContainer
 import com.modiprincekr.thedialer.controller.util.SwipeActionHelper
 import com.modiprincekr.thedialer.controller.util.deduplicatePhoneNumbers
@@ -710,7 +708,6 @@ fun ContactListItem(
                 if (numToCall.isNotBlank()) {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("phone_number", numToCall))
-                    UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                     Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -722,10 +719,7 @@ fun ContactListItem(
                 }
                 context.startActivity(Intent.createChooser(intent, "Share contact"))
             }
-            "toggle_favorite" -> {
-                UiSoundManager.play(context, UiSoundEvent.FAVORITE_STAR)
-                contactsVM.toggleFavorite(contact)
-            }
+            "toggle_favorite" -> contactsVM.toggleFavorite(contact)
             "block_contact" -> {
                 val number = contact.phoneNumbers.firstOrNull()
                 if (!number.isNullOrBlank()) {
@@ -780,7 +774,6 @@ fun ContactListItem(
                                     )
                                 }
                                 recordAvatarClick()
-                                UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                                 navigator.navigate(ContactDetailsScreenDestination(contactId = contact.id))
                             }
                         },
@@ -996,7 +989,6 @@ fun ContactListItem(
                             val primaryNum = prefs.getContactDefaultNumber(contact.id)?.takeIf { it in contact.phoneNumbers }
                             val numToCopy = primaryNum ?: contact.phoneNumbers.firstOrNull() ?: ""
                             clipboard.setPrimaryClip(ClipData.newPlainText("Phone number", numToCopy))
-                            UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                             Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
                         }
                     )
@@ -1045,7 +1037,6 @@ fun ContactListItem(
                         isDestructive = contact.isFavorite,
                         onClick  = {
                             showMenu = false
-                            UiSoundManager.play(context, UiSoundEvent.FAVORITE_STAR)
                             contactsVM.toggleFavorite(contact)
                         }
                     )
