@@ -44,7 +44,7 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 
-private const val MORE_APPS_URL = "https://hariprabhu.com"
+private const val MORE_APPS_URL = "https://modiprincekr-portfolio.vercel.app"
 
 private fun downloadFile(context: Context, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
     try {

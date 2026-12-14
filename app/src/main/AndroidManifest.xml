@@ -328,7 +328,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverSms_Custom1"
             android:targetActivity=".MainActivity"
-            android:label="Ever SMS"
+            android:label="The SMS"
             android:icon="@mipmap/ic_launcher_sms_custom_1"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_1_round"
             android:enabled="false"
@@ -342,7 +342,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverMessages_Custom1"
             android:targetActivity=".MainActivity"
-            android:label="Ever Messages"
+            android:label="The Messages"
             android:icon="@mipmap/ic_launcher_sms_custom_1"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_1_round"
             android:enabled="false"
@@ -399,7 +399,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverSms_Custom2"
             android:targetActivity=".MainActivity"
-            android:label="Ever SMS"
+            android:label="The SMS"
             android:icon="@mipmap/ic_launcher_sms_custom_2"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_2_round"
             android:enabled="false"
@@ -413,7 +413,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverMessages_Custom2"
             android:targetActivity=".MainActivity"
-            android:label="Ever Messages"
+            android:label="The Messages"
             android:icon="@mipmap/ic_launcher_sms_custom_2"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_2_round"
             android:enabled="false"
@@ -470,7 +470,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverSms_Custom3"
             android:targetActivity=".MainActivity"
-            android:label="Ever SMS"
+            android:label="The SMS"
             android:icon="@mipmap/ic_launcher_sms_custom_3"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_3_round"
             android:enabled="false"
@@ -484,7 +484,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverMessages_Custom3"
             android:targetActivity=".MainActivity"
-            android:label="Ever Messages"
+            android:label="The Messages"
             android:icon="@mipmap/ic_launcher_sms_custom_3"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_3_round"
             android:enabled="false"
@@ -541,7 +541,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverSms_Custom4"
             android:targetActivity=".MainActivity"
-            android:label="Ever SMS"
+            android:label="The SMS"
             android:icon="@mipmap/ic_launcher_sms_custom_4"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_4_round"
             android:enabled="false"
@@ -555,7 +555,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverMessages_Custom4"
             android:targetActivity=".MainActivity"
-            android:label="Ever Messages"
+            android:label="The Messages"
             android:icon="@mipmap/ic_launcher_sms_custom_4"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_4_round"
             android:enabled="false"
@@ -612,7 +612,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverSms_Custom5"
             android:targetActivity=".MainActivity"
-            android:label="Ever SMS"
+            android:label="The SMS"
             android:icon="@mipmap/ic_launcher_sms_custom_5"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_5_round"
             android:enabled="false"
@@ -626,7 +626,7 @@
         <activity-alias
             android:name=".SmsLauncherAliasEverMessages_Custom5"
             android:targetActivity=".MainActivity"
-            android:label="Ever Messages"
+            android:label="The Messages"
             android:icon="@mipmap/ic_launcher_sms_custom_5"
             android:roundIcon="@mipmap/ic_launcher_sms_custom_5_round"
             android:enabled="false"
@@ -697,7 +697,7 @@
         <activity-alias
             android:name=".ContactsLauncherAliasEverContacts_Custom1"
             android:targetActivity=".MainActivity"
-            android:label="Ever Contacts"
+            android:label="The Contacts"
             android:icon="@mipmap/ic_launcher_contact_custom_1"
             android:roundIcon="@mipmap/ic_launcher_contact_custom_1_round"
             android:enabled="false"
@@ -738,7 +738,7 @@
         <activity-alias
             android:name=".ContactsLauncherAliasEverContacts_Custom2"
             android:targetActivity=".MainActivity"
-            android:label="Ever Contacts"
+            android:label="The Contacts"
             android:icon="@mipmap/ic_launcher_contact_custom_2"
             android:roundIcon="@mipmap/ic_launcher_contact_custom_2_round"
             android:enabled="false"
@@ -779,7 +779,7 @@
         <activity-alias
             android:name=".ContactsLauncherAliasEverContacts_Custom3"
             android:targetActivity=".MainActivity"
-            android:label="Ever Contacts"
+            android:label="The Contacts"
             android:icon="@mipmap/ic_launcher_contact_custom_3"
             android:roundIcon="@mipmap/ic_launcher_contact_custom_3_round"
             android:enabled="false"
@@ -820,7 +820,7 @@
         <activity-alias
             android:name=".ContactsLauncherAliasEverContacts_Custom4"
             android:targetActivity=".MainActivity"
-            android:label="Ever Contacts"
+            android:label="The Contacts"
             android:icon="@mipmap/ic_launcher_contact_custom_4"
             android:roundIcon="@mipmap/ic_launcher_contact_custom_4_round"
             android:enabled="false"
@@ -861,7 +861,7 @@
         <activity-alias
             android:name=".ContactsLauncherAliasEverContacts_Custom5"
             android:targetActivity=".MainActivity"
-            android:label="Ever Contacts"
+            android:label="The Contacts"
             android:icon="@mipmap/ic_launcher_contact_custom_5"
             android:roundIcon="@mipmap/ic_launcher_contact_custom_5_round"
             android:enabled="false"
@@ -902,7 +902,7 @@
         <activity-alias
             android:name=".ContactsLauncherAliasEverContacts_Custom6"
             android:targetActivity=".MainActivity"
-            android:label="Ever Contacts"
+            android:label="The Contacts"
             android:icon="@mipmap/ic_launcher_contact_custom_6"
             android:roundIcon="@mipmap/ic_launcher_contact_custom_6_round"
             android:enabled="false"
@@ -943,7 +943,7 @@
         <activity-alias
             android:name=".ContactsLauncherAliasEverContacts_Custom7"
             android:targetActivity=".MainActivity"
-            android:label="Ever Contacts"
+            android:label="The Contacts"
             android:icon="@mipmap/ic_launcher_contact_custom_7"
             android:roundIcon="@mipmap/ic_launcher_contact_custom_7_round"
             android:enabled="false"

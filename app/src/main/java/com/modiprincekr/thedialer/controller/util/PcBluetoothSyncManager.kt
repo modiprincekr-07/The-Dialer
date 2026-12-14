@@ -347,7 +347,7 @@ class PcBluetoothSyncManager(
             }
 
             if (clientSocket != null) {
-                val clientDevName = clientSocket.remoteDevice?.name ?: "Ever Dialer PC"
+                val clientDevName = clientSocket.remoteDevice?.name ?: "The Dialer PC"
                 Log.i(TAG, "Accepted incoming connection from $clientDevName")
                 handleConnection(clientSocket, clientDevName)
             }

@@ -93,8 +93,8 @@ class PcSyncService : Service() {
 
         val showNotification = prefs?.getBoolean(PreferenceManager.KEY_PC_SYNC_SHOW_NOTIFICATION, true) ?: true
         val notification = buildNotification(
-            title = "Ever Dialer PC Connect",
-            content = "Waiting for Ever Dialer PC..."
+            title = "The Dialer PC Connect",
+            content = "Waiting for The Dialer PC..."
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -134,11 +134,11 @@ class PcSyncService : Service() {
                     }
                     PcSyncStatus.CONNECTING -> {
                         title = "Connecting to PC"
-                        text = "Searching for Ever Dialer PC..."
+                        text = "Searching for The Dialer PC..."
                     }
                     else -> {
-                        title = "Ever Dialer PC Connect"
-                        text = "Waiting for Ever Dialer PC..."
+                        title = "The Dialer PC Connect"
+                        text = "Waiting for The Dialer PC..."
                     }
                 }
                 updateNotification(title, text)
@@ -172,8 +172,8 @@ class PcSyncService : Service() {
                     Log.w(TAG, "Error stopping foreground notification: ${e.message}")
                 }
             } else {
-                val title = lastNotificationTitle ?: "Ever Dialer PC Connect"
-                val text = lastNotificationText ?: "Waiting for Ever Dialer PC..."
+                val title = lastNotificationTitle ?: "The Dialer PC Connect"
+                val text = lastNotificationText ?: "Waiting for The Dialer PC..."
                 val notif = buildNotification(title, text)
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -200,7 +200,7 @@ class PcSyncService : Service() {
                 "PC Connect Sync",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps Ever Dialer connected with Ever Dialer PC in the background"
+                description = "Keeps The Dialer connected with The Dialer PC in the background"
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)

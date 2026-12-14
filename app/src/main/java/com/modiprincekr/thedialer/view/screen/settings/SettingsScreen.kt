@@ -1520,7 +1520,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         RivoExpressiveCard {
                             RivoListItem(
                                 headline = "PC Connect",
-                                supporting = "Bluetooth sync with Ever Dialer PC",
+                                supporting = "Bluetooth sync with The Dialer PC",
                                 leadingIcon = Icons.Outlined.Devices,
                                 iconContainerColor = Color(0xFF1E88E5),
                                 trailingIcon = Icons.Default.ChevronRight,

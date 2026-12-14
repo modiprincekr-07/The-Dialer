@@ -282,7 +282,7 @@ fun OnboardingSetupScreen(
         prefs.isSmsLauncherIconEnabled()
     }
     val smsAppName = remember(settingsVer) {
-        prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
+        prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "The SMS") ?: "The SMS"
     }
     val smsAppIcon = remember(settingsVer) {
         normalizeSmsAppIconKey(

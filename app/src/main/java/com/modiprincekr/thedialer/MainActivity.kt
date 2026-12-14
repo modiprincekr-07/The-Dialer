@@ -384,7 +384,7 @@ class MainActivity : FragmentActivity() {
                 if (showTelegramDialog) {
                     TelegramJoinDialog(
                         onJoin = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/EverlastingAndroidTweak"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/modiprincekr"))
                             startActivity(intent)
                             prefs.setBoolean(PreferenceManager.KEY_TELEGRAM_SHOWN, true)
                             showTelegramDialog = false
@@ -545,7 +545,7 @@ class MainActivity : FragmentActivity() {
                         onDonate = {
                             prefs.setBoolean(PreferenceManager.KEY_DONATE_POPUP_SHOWN_INSTALL, true)
                             showDonateDialog = false
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://hariprabhu.com/Ever-Dialer/#donate")).apply {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://modiprincekr-portfolio.vercel.app/#donate")).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             startActivity(intent)

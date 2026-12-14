@@ -124,6 +124,8 @@ internal fun updateSmsLauncherAliasFull(
     iconKey: String
 ) {
     val nameKeyMap = mapOf(
+        "The SMS" to "EverSms",
+        "The Messages" to "EverMessages",
         "Ever SMS" to "EverSms",
         "Ever Messages" to "EverMessages",
         "SMS" to "Sms",
@@ -135,7 +137,7 @@ internal fun updateSmsLauncherAliasFull(
     val iconSuffix = SMS_ICON_ALIAS_SUFFIXES[normalizedIconKey] ?: "_Custom5"
     val targetAlias = "${context.packageName}.SmsLauncherAlias${nameSuffix}${iconSuffix}"
 
-    val allCandidates = nameKeyMap.values.flatMap { curNameSuffix ->
+    val allCandidates = nameKeyMap.values.distinct().flatMap { curNameSuffix ->
         SMS_ICON_ALIAS_SUFFIXES.values.map { curIconSuffix ->
             "${context.packageName}.SmsLauncherAlias${curNameSuffix}${curIconSuffix}"
         }
@@ -290,7 +292,7 @@ fun SmsAppIconScreen(navigator: DestinationsNavigator) {
             val smsLauncherIconEnabled =
                 prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, false)
             val smsAppName =
-                prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
+                prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "The SMS") ?: "The SMS"
             updateSmsLauncherAliasFull(context, smsLauncherIconEnabled, smsAppName, entry.key)
         }
     )

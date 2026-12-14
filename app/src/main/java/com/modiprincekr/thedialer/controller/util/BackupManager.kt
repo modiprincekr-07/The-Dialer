@@ -1432,7 +1432,7 @@ object BackupManager {
 
                     // Re-apply SMS launcher alias
                     val smsIconEnabled = prefMgr?.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, false) ?: false
-                    val smsAppName = prefMgr?.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
+                    val smsAppName = prefMgr?.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "The SMS") ?: "The SMS"
                     val smsIcon = com.modiprincekr.thedialer.view.screen.settings.normalizeSmsAppIconKey(
                         prefMgr?.getString(
                             PreferenceManager.KEY_SMS_SELECTED_APP_ICON,

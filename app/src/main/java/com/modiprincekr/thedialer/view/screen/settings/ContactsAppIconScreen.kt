@@ -60,6 +60,7 @@ internal fun updateContactsLauncherAlias(
 ) {
     val nameMap = mapOf(
         "Contacts" to "Contacts",
+        "The Contacts" to "EverContacts",
         "Ever Contacts" to "EverContacts",
         "People" to "People"
     )
@@ -68,7 +69,7 @@ internal fun updateContactsLauncherAlias(
     val targetIconSuffix = CONTACTS_ICON_ALIAS_SUFFIXES[normalizedIcon] ?: "_Custom7"
     val targetAlias = "${context.packageName}.ContactsLauncherAlias${targetNameSuffix}${targetIconSuffix}"
 
-    val allCandidates = nameMap.values.flatMap { nameSuffix ->
+    val allCandidates = nameMap.values.distinct().flatMap { nameSuffix ->
         CONTACTS_ICON_ALIAS_SUFFIXES.values.map { iconSuffix ->
             "${context.packageName}.ContactsLauncherAlias${nameSuffix}${iconSuffix}"
         }

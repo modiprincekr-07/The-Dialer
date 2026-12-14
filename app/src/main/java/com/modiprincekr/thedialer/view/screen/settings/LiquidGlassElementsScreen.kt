@@ -573,7 +573,7 @@ private fun EffectElementPreview(
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "EVER DIALER • 123 456 7890",
+                    text = "THE DIALER • 123 456 7890",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Black,
                     color = Color.White

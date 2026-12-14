@@ -27,7 +27,7 @@ fun CallRecordingSettingsScreen(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "Call recording is not available in this version of Ever Dialer.",
+                text = "Call recording is not available in this version of The Dialer.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )

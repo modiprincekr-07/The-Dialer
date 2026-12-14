@@ -40,7 +40,7 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 
-private const val RATINGS_URL = "https://hariprabhu.com/Ever-Dialer"
+private const val RATINGS_URL = "https://modiprincekr-portfolio.vercel.app"
 
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
 @Composable

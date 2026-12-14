@@ -226,7 +226,12 @@ fun SmsAppIconNameScreen(
         prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, false)
     }
     val smsAppName = remember(settingsVer) {
-        prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "Ever SMS") ?: "Ever SMS"
+        val stored = prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "The SMS") ?: "The SMS"
+        when (stored) {
+            "Ever SMS" -> "The SMS"
+            "Ever Messages" -> "The Messages"
+            else -> stored
+        }
     }
     val smsAppIcon = remember(settingsVer) {
         normalizeSmsAppIconKey(
@@ -234,7 +239,7 @@ fun SmsAppIconNameScreen(
         )
     }
     var showAppNameDialog by remember { mutableStateOf(false) }
-    val appNameOptions = remember { listOf("Ever SMS", "Ever Messages", "SMS", "Messages", "Chats") }
+    val appNameOptions = remember { listOf("The SMS", "The Messages", "SMS", "Messages", "Chats") }
 
     RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
@@ -347,7 +352,8 @@ fun ContactsAppIconNameScreen(
         mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false))
     }
     var contactsAppName by remember(settingsVer) {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts")
+        val stored = prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts"
+        mutableStateOf(if (stored == "Ever Contacts") "The Contacts" else stored)
     }
     var contactsAppIcon by remember(settingsVer) {
         mutableStateOf(
@@ -360,7 +366,7 @@ fun ContactsAppIconNameScreen(
         )
     }
     var showAppNameDialog by remember { mutableStateOf(false) }
-    val appNameOptions = remember { listOf("Contacts", "Ever Contacts", "People") }
+    val appNameOptions = remember { listOf("Contacts", "The Contacts", "People") }
 
     RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),

@@ -139,7 +139,7 @@ fun PcSyncSettingsScreen(navigator: DestinationsNavigator, highlightKey: String?
                             )
                         }
                         Text(
-                            text = "Ever Dialer requires Bluetooth connect permission to link and sync data with Ever Dialer PC.",
+                            text = "The Dialer requires Bluetooth connect permission to link and sync data with The Dialer PC.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -169,7 +169,7 @@ fun PcSyncSettingsScreen(navigator: DestinationsNavigator, highlightKey: String?
                     RivoExpressiveCard {
                         RivoSwitchListItem(
                             headline = "Bluetooth PC Sync",
-                            supporting = "Synchronize data and enable the desktop landscape view in Ever Dialer PC",
+                            supporting = "Synchronize data and enable the desktop landscape view in The Dialer PC",
                             leadingIcon = Icons.Outlined.BluetoothSearching,
                             iconContainerColor = Color(0xFF1E88E5),
                             checked = bluetoothSyncEnabled,
@@ -210,7 +210,7 @@ fun PcSyncSettingsScreen(navigator: DestinationsNavigator, highlightKey: String?
                                         PcSyncStatus.CONNECTED -> Triple(
                                             Icons.Outlined.BluetoothConnected,
                                             Color(0xFF4CAF50),
-                                            "Connected to ${connectedDevice ?: "Ever Dialer PC"}"
+                                            "Connected to ${connectedDevice ?: "The Dialer PC"}"
                                         )
                                         PcSyncStatus.SYNCING -> Triple(
                                             Icons.Outlined.Sync,
@@ -220,7 +220,7 @@ fun PcSyncSettingsScreen(navigator: DestinationsNavigator, highlightKey: String?
                                         PcSyncStatus.CONNECTING -> Triple(
                                             Icons.Outlined.BluetoothSearching,
                                             Color(0xFF2196F3),
-                                            "Connecting to Ever Dialer PC..."
+                                            "Connecting to The Dialer PC..."
                                         )
                                         PcSyncStatus.ERROR -> Triple(
                                             Icons.Outlined.ErrorOutline,
@@ -230,7 +230,7 @@ fun PcSyncSettingsScreen(navigator: DestinationsNavigator, highlightKey: String?
                                         else -> Triple(
                                             Icons.Outlined.BluetoothSearching,
                                             MaterialTheme.colorScheme.outline,
-                                            "Waiting for Ever Dialer PC..."
+                                            "Waiting for The Dialer PC..."
                                         )
                                     }
 
