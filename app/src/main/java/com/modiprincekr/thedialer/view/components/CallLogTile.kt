@@ -55,6 +55,8 @@ import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.controller.util.WHATSAPP_PACKAGES
 import com.modiprincekr.thedialer.controller.util.isAnyPackageInstalled
 import com.modiprincekr.thedialer.controller.util.isTelegramInstalled
@@ -742,6 +744,7 @@ fun CallLogTile(
                 "copy_number" -> {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("phone_number", log.number))
+                    UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                     Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
                 }
                 "view_contact" -> {
@@ -780,7 +783,10 @@ fun CallLogTile(
                 }
                 "call_chat_via" -> showCallChatViaPicker = true
                 "fake_call" -> showFakeCallSheet = true
-                "toggle_favorite" -> matchedContact?.let { contactsVM.toggleFavorite(it) }
+                "toggle_favorite" -> matchedContact?.let {
+                    UiSoundManager.play(context, UiSoundEvent.FAVORITE_STAR)
+                    contactsVM.toggleFavorite(it)
+                }
                 "block_number" -> {
                     val isNumberBlocked = BlockedNumbersManager.isBlocked(context, prefs, log.number)
                     BlockedNumbersManager.toggle(context, prefs, log.number)
@@ -887,6 +893,7 @@ fun CallLogTile(
                         .fillMaxWidth()
                         .combinedClickable(
                             onClick = {
+                                UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                                 if (selectionMode) onSelectToggle?.invoke(log)
                                 else if (log.isMultiCall && !log.secondNumber.isNullOrBlank()) {
                                     showMultiCallPicker = true
@@ -1386,6 +1393,7 @@ fun CallLogTile(
                                 showMenu = false
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText("Phone number", log.number))
+                                UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                                 Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
                             }
                         )
@@ -1498,6 +1506,7 @@ fun CallLogTile(
                                     isDestructive = isFav,
                                     onClick  = {
                                         showMenu = false
+                                        UiSoundManager.play(context, UiSoundEvent.FAVORITE_STAR)
                                         contactsVM.toggleFavorite(matchedContact)
                                     }
                                 )

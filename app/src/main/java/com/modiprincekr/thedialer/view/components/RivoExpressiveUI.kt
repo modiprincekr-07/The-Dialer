@@ -86,6 +86,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.view.theme.isWindowsPhoneAnimation
 import com.modiprincekr.thedialer.view.theme.wpTurnstileCard
 import kotlinx.coroutines.delay
@@ -570,9 +572,13 @@ fun RivoExpressiveButton(
         label = "ButtonScale"
     )
 
+    val context = LocalContext.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         Surface(
-            onClick = onClick,
+            onClick = {
+                UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
+                onClick()
+            },
             modifier = Modifier.size(size).scale(scale),
             shape = RoundedCornerShape(cornerRadius),
             color = if (iconBitmap != null) Color.Transparent else containerColor,
@@ -1138,6 +1144,7 @@ fun RivoListItem(
                                             prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
                                         )
                                     }
+                                    UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                                     onClick()
                                 },
                                 onLongClick = onLongClick
@@ -1422,6 +1429,7 @@ fun RivoSwitchListItem(
                                     prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
                                 )
                             }
+                            UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                             onCheckedChange(!checked)
                         }
                     )
@@ -1480,6 +1488,7 @@ fun RivoSwitchListItem(
                                 prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
                             )
                         }
+                        UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                         onCheckedChange(it)
                     },
                     enabled = enabled,
@@ -1503,6 +1512,7 @@ fun RivoSwitchListItem(
                                     prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
                                 )
                             }
+                            UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                             onArrowClick()
                         },
                         enabled = enabled,
@@ -1571,6 +1581,7 @@ fun RivoCheckboxListItem(
                                     prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
                                 )
                             }
+                            UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                             onCheckedChange(!checked)
                         }
                     )
@@ -1942,8 +1953,12 @@ fun RivoDropdownMenuItem(
         label = "rMenuItemScale"
     )
 
+    val menuContext = LocalContext.current
     Surface(
-        onClick = onClick,
+        onClick = {
+            UiSoundManager.play(menuContext, UiSoundEvent.CLICK_TAP)
+            onClick()
+        },
         color = Color.Transparent,
         modifier = modifier
             .fillMaxWidth()
@@ -2168,6 +2183,7 @@ fun RivoCollapsibleCard(
                 prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
             )
         }
+        UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
         expanded = !expanded
     }
     val innerContent: @Composable () -> Unit = {
@@ -2224,6 +2240,7 @@ fun RivoCollapsibleCard(
                                     prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
                                 )
                             }
+                            UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                             onReset()
                         },
                         modifier = Modifier.size(30.dp),
@@ -2338,11 +2355,13 @@ fun RivoCollapsibleSwitchItem(
                     if (isInteractive && subContent != null) {
                         Modifier.clickable {
                             triggerHaptic()
+                            UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                             expanded = !expanded
                         }
                     } else if (isInteractive && enabled) {
                         Modifier.clickable {
                             triggerHaptic()
+                            UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                             onCheckedChange(!checked)
                         }
                     } else {
@@ -2400,6 +2419,7 @@ fun RivoCollapsibleSwitchItem(
                 checked = checked && enabled,
                 onCheckedChange = {
                     triggerHaptic()
+                    UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                     onCheckedChange(it)
                 },
                 enabled = enabled,

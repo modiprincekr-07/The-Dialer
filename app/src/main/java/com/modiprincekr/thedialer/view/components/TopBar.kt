@@ -96,6 +96,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.controller.util.tr
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.OxygenOsColors
@@ -213,6 +215,7 @@ fun SearchBarPill(
             if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                 performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
             }
+            UiSoundManager.play(context, UiSoundEvent.SEARCH_FOCUS)
             SettingsClickTracker.isSearchOpening = true
             SettingsClickTracker.triggerSearchBounce()
             recordSearchClick()
@@ -222,6 +225,7 @@ fun SearchBarPill(
             if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                 performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
             }
+            UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
             VoiceSearchHelper.launchVoiceSearch(context, voiceSearchLauncher)
         },
         onGloballyPositioned = { coords -> pillCoordinates = coords }
@@ -462,8 +466,12 @@ fun ExpressiveCollapsibleHeader(
                     modifier = Modifier
                         .offset { IntOffset(0, backY.roundToInt()) }
                 ) {
+                    val ctx = LocalContext.current
                     ExpressiveTonalIconButton(
-                        onClick = onBackClick,
+                        onClick = {
+                            UiSoundManager.play(ctx, UiSoundEvent.CLICK_TAP)
+                            onBackClick()
+                        },
                         containerColor = if (isEyeOsGlass) {
                             if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
                         } else {
@@ -1881,6 +1889,7 @@ fun SettingsPillTopAppBar(
                                 )
                             }
                             LiquidRippleController.triggerCentered(context, RippleTrigger.BACK_GESTURES, prefs)
+                            UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                             onBackClick()
                         },
                         enabled = true,

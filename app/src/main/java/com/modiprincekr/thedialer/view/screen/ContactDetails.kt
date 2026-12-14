@@ -143,6 +143,9 @@ import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.placeCallWithSimPreference
 import com.modiprincekr.thedialer.controller.util.placeCallWithContactSimPreference
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
+import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import com.modiprincekr.thedialer.controller.util.WHATSAPP_PACKAGES
 import com.modiprincekr.thedialer.controller.util.isAnyPackageInstalled
 import com.modiprincekr.thedialer.controller.util.isWhatsAppInstalled
@@ -841,6 +844,7 @@ fun ContactDetailsScreen(
             initialSelectedAccount = editingTargetAccount,
             onSave = { newNote, targetAccount, updateAll ->
                 showDescriptionEditor = false
+                UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                 contactsViewModel.updateContactNote(
                     contactId = contact.id,
                     note = newNote.ifBlank { null },
@@ -2238,6 +2242,7 @@ fun ContactDetailsScreen(
                                                 selectedNumberForMenu = null
                                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Phone number", menuNum))
+                                                UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                                                 android.widget.Toast.makeText(context, "Number copied", android.widget.Toast.LENGTH_SHORT).show()
                                             }
                                         )
@@ -2371,6 +2376,7 @@ fun ContactDetailsScreen(
                                                 selectedEmailForMenu = null
                                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Email", menuEmail))
+                                                UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                                                 android.widget.Toast.makeText(context, "Email copied", android.widget.Toast.LENGTH_SHORT).show()
                                             }
                                         )
@@ -2443,6 +2449,7 @@ fun ContactDetailsScreen(
                                                 selectedAddressForMenu = null
                                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Address", menuAddress))
+                                                UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                                                 android.widget.Toast.makeText(context, "Address copied", android.widget.Toast.LENGTH_SHORT).show()
                                             }
                                         )
@@ -2712,6 +2719,7 @@ fun ContactDetailsScreen(
                                                             val number = contact.phoneNumbers.firstOrNull() ?: displayPhone
                                                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Phone number", number))
+                                                            UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                                                             android.widget.Toast.makeText(context, "Number copied", android.widget.Toast.LENGTH_SHORT).show()
                                                         }
                                                     )
@@ -3536,6 +3544,7 @@ fun ContactDetailsScreen(
                                 IconButton(
                                     onClick = {
                                         showTopActionMenu = false
+                                        UiSoundManager.play(context, UiSoundEvent.FAVORITE_STAR)
                                         contactsViewModel.toggleFavorite(contact)
                                     },
                                     modifier = Modifier.size(36.dp)
@@ -4476,6 +4485,7 @@ fun DescriptionEditorDialog(
     }
     var showAccountPickerDialog by remember { mutableStateOf(false) }
 
+    SheetDialogSoundEffect()
     ModalBottomSheet(
         onDismissRequest = {
             onSave(text.trim(), selectedTarget, updateAllLinkedAccounts)

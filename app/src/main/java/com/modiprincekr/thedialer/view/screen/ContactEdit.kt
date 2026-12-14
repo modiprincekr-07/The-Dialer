@@ -30,6 +30,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.modiprincekr.thedialer.controller.ContactsViewModel
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.modal.data.ContactAccountInfo
 import com.modiprincekr.thedialer.modal.data.ContactEvent
@@ -306,6 +308,7 @@ fun ContactEditScreen(
                 originalContact = resolvedContact
             )
         }
+        UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
         navigator.navigateUp()
     }
 

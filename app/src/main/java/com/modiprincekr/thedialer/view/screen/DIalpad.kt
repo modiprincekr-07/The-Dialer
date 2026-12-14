@@ -107,6 +107,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -431,9 +433,11 @@ fun DialPadScreen(
     var hasEnteredOnce by rememberSaveable { mutableStateOf(false) }
     val closeProgress = remember { Animatable(0f) }
     val openAlpha = remember { Animatable(if (hasEnteredOnce) 1f else 0f) }
+    val dialpadContext = LocalContext.current
     LaunchedEffect(Unit) {
         if (!hasEnteredOnce) {
             hasEnteredOnce = true
+            UiSoundManager.play(dialpadContext, UiSoundEvent.SHEET_DIALOG_POP)
             openAlpha.animateTo(1f, tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(400), easing = FastOutSlowInEasing))
         } else {
             openAlpha.snapTo(1f)
@@ -3226,6 +3230,7 @@ fun DialPadContent(
                                                     iconTint = MaterialTheme.colorScheme.primary,
                                                     onClick  = {
                                                         clipboard.setText(AnnotatedString(number))
+                                                        UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                                                         showOverflowMenu = false
                                                     }
                                                 )
@@ -5178,6 +5183,7 @@ fun UssdDialpadSuggestions(
                                 onLongClick = {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                     clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(item.code))
+                                    UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                                     android.widget.Toast.makeText(context, "Copied ${item.code}", android.widget.Toast.LENGTH_SHORT).show()
                                 }
                             )

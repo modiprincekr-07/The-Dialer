@@ -68,6 +68,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
@@ -695,6 +696,7 @@ private fun GhostScheduleSheet(
     var selectedDays by rememberSaveable { mutableIntStateOf(entry.days) }
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
 
+    SheetDialogSoundEffect()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding(),

@@ -83,6 +83,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
+import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.onSizeChanged
@@ -2820,6 +2823,7 @@ fun ExpressiveCallScreen(
                     fgColor = controlBtnFg, activeFgColor = Color.White
                 ) {
                     com.coolappstore.everdialer.by.svhp.feature.AppFeatures.toggleManualRecording(context, isRecActive)
+                    UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                     isManuallyRecording = !isRecActive
                 }
             }
@@ -4554,6 +4558,7 @@ private fun AddPersonSheet(
         }
     }
 
+    SheetDialogSoundEffect()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,

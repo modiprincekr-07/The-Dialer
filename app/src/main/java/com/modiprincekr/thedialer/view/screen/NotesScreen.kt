@@ -47,6 +47,9 @@ import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.NoteEntry
 import com.modiprincekr.thedialer.controller.util.NoteManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
+import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
 import com.modiprincekr.thedialer.view.components.SwipeableItemContainer
 import com.modiprincekr.thedialer.controller.util.SwipeActionHelper
@@ -213,6 +216,7 @@ fun NotesScreen(navController: NavController, navigator: DestinationsNavigator, 
                 if (note.phoneNumber.isNotBlank()) {
                     val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Phone Number", note.phoneNumber))
+                    UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                     android.widget.Toast.makeText(context, "Number copied", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
@@ -705,6 +709,7 @@ fun NoteEditorDialog(
         mutableStateOf(NoteManager.readNote(context, contactName, phoneNumber))
     }
 
+    SheetDialogSoundEffect()
     ModalBottomSheet(
         onDismissRequest = {
             NoteManager.writeNote(context, contactName, phoneNumber, text)
@@ -743,6 +748,7 @@ fun NoteEditorDialog(
                     Button(
                         onClick = {
                             NoteManager.writeNote(context, contactName, phoneNumber, text)
+                            UiSoundManager.play(context, UiSoundEvent.ACTION_FEEDBACK)
                             onDismiss()
                         },
                         shape = RoundedCornerShape(12.dp)

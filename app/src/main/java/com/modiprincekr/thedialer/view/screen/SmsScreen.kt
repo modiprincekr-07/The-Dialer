@@ -66,6 +66,8 @@ import com.modiprincekr.thedialer.controller.SmsViewModel
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.DefaultSmsManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.view.theme.AppBarMode
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
@@ -994,6 +996,7 @@ fun SmsScreen(
                                         if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
+                                        UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                                         if (selectedFilter == key) {
                                             coroutineScope.launch {
                                                 listStates[key]?.animateScrollToItem(0)
@@ -2026,6 +2029,7 @@ fun SmsScreen(
                                                     isMuted = isMuted,
                                                     shape = itemShape,
                                                     onClick = {
+                                                        UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                                                         if (isSelectionMode) {
                                                             if (isSelected) selectedThreadIds.remove(conv.threadId)
                                                             else selectedThreadIds.add(conv.threadId)
@@ -2325,6 +2329,7 @@ fun SmsScreen(
                                                     isMuted = isMuted,
                                                     shape = itemShape,
                                                     onClick = {
+                                                        UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                                                         if (isSelectionMode) {
                                                             if (isSelected) selectedThreadIds.remove(conv.threadId)
                                                             else selectedThreadIds.add(conv.threadId)
@@ -2511,6 +2516,7 @@ fun SmsScreen(
                                                     isMuted = isMuted,
                                                     shape = itemShape,
                                                     onClick = {
+                                                        UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
                                                         if (isSelectionMode) {
                                                             if (isSelected) selectedThreadIds.remove(conv.threadId)
                                                             else selectedThreadIds.add(conv.threadId)

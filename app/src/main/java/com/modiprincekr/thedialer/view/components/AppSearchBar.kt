@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -33,6 +35,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.controller.util.tr
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
@@ -69,6 +73,7 @@ fun AppSearchBar(
     interactionSource: MutableInteractionSource? = null,
     onGloballyPositioned: ((LayoutCoordinates) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
@@ -187,12 +192,19 @@ fun AppSearchBar(
                 }
             }
         } else {
+            var searchFieldFocused by remember { mutableStateOf(false) }
             AnimatedTypingBasicTextField(
                 value = query,
                 onValueChange = onQueryChange,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .onFocusChanged { st ->
+                        if (st.isFocused && !searchFieldFocused) {
+                            UiSoundManager.play(context, UiSoundEvent.SEARCH_FOCUS)
+                        }
+                        searchFieldFocused = st.isFocused
+                    },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = resolvedSearchFg,
                     platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -211,7 +223,10 @@ fun AppSearchBar(
                             .padding(start = 4.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { onBackClick?.invoke() }) {
+                        IconButton(onClick = {
+                            UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
+                            onBackClick?.invoke()
+                        }) {
                             val iconRotation = lerp(-90f, 0f, animProgress)
                             Icon(
                                 imageVector = if (animProgress < 0.35f) Icons.Default.Search else Icons.AutoMirrored.Filled.ArrowBack,
@@ -240,7 +255,10 @@ fun AppSearchBar(
                             innerTextField()
                         }
                         if (query.text.isNotEmpty() && onClearClick != null) {
-                            IconButton(onClick = onClearClick) {
+                            IconButton(onClick = {
+                                UiSoundManager.play(context, UiSoundEvent.CLICK_TAP)
+                                onClearClick()
+                            }) {
                                 Icon(Icons.Default.Close, contentDescription = "Clear", tint = resolvedSearchFg)
                             }
                         }

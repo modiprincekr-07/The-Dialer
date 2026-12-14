@@ -178,6 +178,7 @@ import com.ramcosta.composedestinations.generated.destinations.RecordingsScreenD
 import com.ramcosta.composedestinations.generated.destinations.SettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SimAndCallPlacementScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SoundVibrationScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.UiSoundsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SwipeActionsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.UpdatesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.VolumeDndScreenDestination
@@ -398,6 +399,11 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Dial Pad Tone", "Choose the dialpad key tone", "dialpad_tone", Icons.Outlined.VolumeUp, GsColorTeal) { it.navigate(SoundVibrationScreenDestination(highlightKey = "dialpad_tone")) },
         GlobalSettingsSearchEntry("Ringtone Settings", "Choose your incoming call ringtone", "ringtone_settings", Icons.Outlined.VolumeUp, GsColorAmber) { it.navigate(SoundVibrationScreenDestination(highlightKey = "ringtone_settings")) },
         GlobalSettingsSearchEntry("Do Not Disturb", "Manage Do Not Disturb access", "dnd_settings", Icons.Outlined.VolumeUp, GsColorIndigo) { it.navigate(SoundVibrationScreenDestination(highlightKey = "dnd_settings")) },
+
+        // ── UI Sound Effects screen ──────────────────────────────────────────────
+        GlobalSettingsSearchEntry("UI Sound Effects", "Orion-style tactile audio cues, volume & per-action toggles", "ui_sound_effects_link", Icons.Outlined.MusicNote, GsColorTeal) { it.navigate(UiSoundsScreenDestination()) },
+        GlobalSettingsSearchEntry("UI Sound Volume", "Adjust UI sound effect loudness (0%–100%)", "ui_sound_volume", Icons.Outlined.VolumeUp, GsColorPurple) { it.navigate(UiSoundsScreenDestination(highlightKey = "ui_sound_volume")) },
+        GlobalSettingsSearchEntry("Mute in Silent and Do Not Disturb", "Silence UI sound effects when phone is on silent or DND", "ui_sound_silent_dnd", Icons.Outlined.NotificationsOff, GsColorBlue) { it.navigate(UiSoundsScreenDestination(highlightKey = "ui_sound_silent_dnd")) },
 
         // ── Passwords & Security screen ────────────────────────────────────
         GlobalSettingsSearchEntry("Unlock Methods", "System biometrics, PIN, password, or pattern", "auth_method", Icons.Outlined.Security, Color(0xFF6750A4)) { it.navigate(BiometricScreenDestination(highlightKey = "auth_method")) },

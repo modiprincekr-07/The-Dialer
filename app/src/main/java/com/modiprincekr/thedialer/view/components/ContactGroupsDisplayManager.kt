@@ -38,6 +38,7 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.modal.data.ContactAccount
 import com.modiprincekr.thedialer.modal.data.ContactGroup
@@ -165,6 +166,7 @@ fun ContactsToDisplaySheet(
         )
     }
 
+    SheetDialogSoundEffect()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,

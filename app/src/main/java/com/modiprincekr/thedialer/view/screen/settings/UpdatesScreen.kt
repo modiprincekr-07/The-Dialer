@@ -72,6 +72,7 @@ import com.modiprincekr.thedialer.GITHUB_API_RELEASES_LIST
 import com.modiprincekr.thedialer.controller.util.LatestReleaseResult
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.ReleaseInfo
+import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import com.modiprincekr.thedialer.controller.util.enqueueApkDownload
 import com.modiprincekr.thedialer.controller.util.fetchLatestReleaseResult
 import com.modiprincekr.thedialer.controller.util.fetchReleaseForVersion
@@ -2787,6 +2788,7 @@ private fun CompareReleaseNotesSheet(
         }
     }
 
+    SheetDialogSoundEffect()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,

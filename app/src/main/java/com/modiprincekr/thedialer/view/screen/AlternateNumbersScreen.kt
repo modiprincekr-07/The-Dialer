@@ -33,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.controller.util.AlternateNumberRepository
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.openWhatsAppChat
 import com.modiprincekr.thedialer.modal.data.AlternateNumber
@@ -161,7 +163,10 @@ fun AlternateNumbersScreen(
                     val isSelected = selectedTag == tag
                     FilterChip(
                         selected = isSelected,
-                        onClick = { selectedTag = tag },
+                        onClick = {
+                            UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
+                            selectedTag = tag
+                        },
                         label = { Text(tag) },
                         leadingIcon = if (tag != AlternateNumber.TAG_ALL) {
                             {
@@ -579,10 +584,14 @@ fun AddEditAlternateNumberDialog(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val dialogContext = LocalContext.current
                     AlternateNumber.PRESET_TAGS.forEach { tag ->
                         FilterChip(
                             selected = selectedTag == tag,
-                            onClick = { selectedTag = tag },
+                            onClick = {
+                                UiSoundManager.play(dialogContext, UiSoundEvent.TAB_PILL_SWITCH)
+                                selectedTag = tag
+                            },
                             label = { Text(tag) },
                             leadingIcon = {
                                 Icon(

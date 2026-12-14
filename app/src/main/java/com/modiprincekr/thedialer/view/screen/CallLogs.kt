@@ -34,6 +34,8 @@ import com.modiprincekr.thedialer.controller.util.formatDateHeader
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.placeCallWithSimPreference
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import com.modiprincekr.thedialer.modal.data.CallLogFilter
 import com.modiprincekr.thedialer.view.components.*
 import com.ramcosta.composedestinations.annotation.Destination
@@ -215,7 +217,10 @@ fun CallLogFullScreen(
                     items(visibleCategories, key = { it.id }) { cat ->
                         FilterChip(
                             selected = selectedCategoryId == cat.id,
-                            onClick = { viewModel.setCategoryId(cat.id) },
+                            onClick = {
+                                UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
+                                viewModel.setCategoryId(cat.id)
+                            },
                             label = { Text(com.modiprincekr.thedialer.controller.util.tr(cat.name)) },
                             shape = RoundedCornerShape(50.dp),
                             border = null,

@@ -25,7 +25,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -64,6 +67,7 @@ fun SwipeableItemContainer(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -145,8 +149,10 @@ fun SwipeableItemContainer(
                 if (isDragging) {
                     val finalX = offsetX.value
                     if (finalX >= threshold && canDragRight) {
+                        UiSoundManager.play(context, UiSoundEvent.CAROUSEL_SWIPE)
                         onSwipeRight?.invoke()
                     } else if (finalX <= -threshold && canDragLeft) {
+                        UiSoundManager.play(context, UiSoundEvent.CAROUSEL_SWIPE)
                         onSwipeLeft?.invoke()
                     }
 

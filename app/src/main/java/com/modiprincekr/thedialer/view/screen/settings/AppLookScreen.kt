@@ -64,7 +64,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.modiprincekr.thedialer.controller.util.UiSoundEvent
+import com.modiprincekr.thedialer.controller.util.UiSoundManager
+import com.modiprincekr.thedialer.view.components.SheetDialogSoundEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,6 +99,7 @@ fun AppLookScreen(
     navigator: DestinationsNavigator,
     highlightKey: String? = null
 ) {
+    val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
     val haptic = LocalHapticFeedback.current
     val settingsVer by prefs.settingsChanged.collectAsState()
@@ -103,6 +108,7 @@ fun AppLookScreen(
     var pendingResetLook by remember { mutableStateOf<AppLook?>(null) }
 
     pendingResetLook?.let { resetLook ->
+        SheetDialogSoundEffect()
         AlertDialog(
             onDismissRequest = { pendingResetLook = null },
             icon = {
@@ -202,6 +208,7 @@ fun AppLookScreen(
                                     if (!isSelected) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
+                                    UiSoundManager.play(context, UiSoundEvent.TAB_PILL_SWITCH)
                                     prefs.switchAppLook(look)
                                 }
                             )
