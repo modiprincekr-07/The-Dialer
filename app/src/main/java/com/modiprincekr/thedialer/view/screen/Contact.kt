@@ -407,6 +407,7 @@ fun ContactContent(
     onSelectedContactsChange: (Set<String>) -> Unit = {},
     isLandscape: Boolean = false
 ) {
+    val context = LocalContext.current
     var visible by remember { mutableStateOf(false) }
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,

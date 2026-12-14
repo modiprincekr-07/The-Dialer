@@ -411,7 +411,6 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
         c as? Activity
     }
 
-    val context = LocalContext.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val (collapseFraction, heroNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState()
@@ -1134,7 +1133,6 @@ fun CallLogFullContent(
     val prefs = koinInject<com.modiprincekr.thedialer.controller.util.PreferenceManager>()
     val settingsVersion by prefs.settingsChanged.collectAsState()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val context = LocalContext.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val eyeOsPalette = rememberEyeOsGlassPalette()
 
