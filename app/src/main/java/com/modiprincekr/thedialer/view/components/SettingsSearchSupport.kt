@@ -147,6 +147,7 @@ import com.ramcosta.composedestinations.generated.destinations.LanguageSettingsS
 import com.ramcosta.composedestinations.generated.destinations.AnswerStyleScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.AppLookScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.AppSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.AppIconAndNameScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BackgroundsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BiometricScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallLogsSettingsScreenDestination
@@ -485,7 +486,7 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Show Avatars in Calls", "Display avatars in call history and logs", "avatar_calls", Icons.Outlined.Call, GsColorIndigo) { it.navigate(InterfaceScreenDestination(highlightKey = "avatar_calls")) },
         GlobalSettingsSearchEntry("Show Avatars in Contacts", "Display avatars in contacts list", "avatar_contacts", Icons.Outlined.Person, GsColorTeal) { it.navigate(InterfaceScreenDestination(highlightKey = "avatar_contacts")) },
         GlobalSettingsSearchEntry("Show Picture in Avatar", "Show a contact's photo in their avatar", "avatar_picture", Icons.Outlined.Palette, GsColorGreen) { it.navigate(InterfaceScreenDestination(highlightKey = "avatar_picture")) },
-        GlobalSettingsSearchEntry("App Icon & Name", "Appearance: Customize launcher icon, name, and app drawer shortcuts for Phone, SMS, and Contacts", "app_icon_and_name", Icons.Outlined.Apps, GsColorIndigo) { it.navigate(InterfaceScreenDestination(highlightKey = "app_icon_and_name")) },
+        GlobalSettingsSearchEntry("App Icon & Name", "Appearance & Navigation: Customize launcher icon, name, and app drawer shortcuts for Phone, SMS, and Contacts", "app_icon_and_name", Icons.Outlined.Apps, GsColorIndigo) { it.navigate(AppIconAndNameScreenDestination()) },
         GlobalSettingsSearchEntry("Phone (App Icon & Name)", "Appearance: Customize Phone app name and launcher icon", "app_icon_name_phone", Icons.Outlined.Phone, GsColorBlue) { it.navigate(PhoneAppIconNameScreenDestination()) },
         GlobalSettingsSearchEntry("SMS (App Icon & Name)", "Appearance: Toggle SMS app drawer icon, name, and launcher icon", "app_icon_name_sms", Icons.Outlined.Sms, GsColorTeal) { it.navigate(SmsAppIconNameScreenDestination()) },
         GlobalSettingsSearchEntry("Contacts (App Icon & Name)", "Appearance: Toggle Contacts app drawer icon, name, and launcher icon", "app_icon_name_contacts", Icons.Outlined.Contacts, GsColorPurple) { it.navigate(ContactsAppIconNameScreenDestination()) },

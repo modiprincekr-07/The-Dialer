@@ -14,9 +14,6 @@ import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettin
 import com.ramcosta.composedestinations.generated.destinations.FavouritesSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NotesSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NavigationSettingsScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.PhoneAppIconNameScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.SmsAppIconNameScreenDestination
-import com.ramcosta.composedestinations.generated.destinations.ContactsAppIconNameScreenDestination
 import com.modiprincekr.thedialer.view.theme.AppFontHelper
 import android.app.Activity
 import android.net.Uri
@@ -274,44 +271,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
     var appBarModeId by remember(rateReviewToggleSettingsVersion) { mutableStateOf(prefs.getAppBarMode()) }
     val activeAppBarMode = remember(appBarModeId) { AppBarMode.fromId(appBarModeId) }
     var showAppModeSheet by remember { mutableStateOf(false) }
-
-    // App Icon & Name live summaries
-    val phoneAppNameLabel = remember(rateReviewToggleSettingsVersion) {
-        val nameKey = prefs.getString(PreferenceManager.KEY_APP_NAME_PRESET, "default") ?: "default"
-        buildAppNamePresets(context).firstOrNull { it.key == nameKey }?.label ?: "The-Dialer (Default)"
-    }
-    val phoneAppIconLabel = remember(rateReviewToggleSettingsVersion) {
-        resolveSelectedAppIconEntry(context, prefs).label
-    }
-    val smsLauncherIconEnabled = remember(rateReviewToggleSettingsVersion) {
-        prefs.getBoolean(PreferenceManager.KEY_SMS_LAUNCHER_ICON_ENABLED, false)
-    }
-    val smsAppName = remember(rateReviewToggleSettingsVersion) {
-        val stored = prefs.getString(PreferenceManager.KEY_SMS_LAUNCHER_APP_NAME, "The SMS") ?: "The SMS"
-        when (stored) {
-            "Ever SMS" -> "The SMS"
-            "Ever Messages" -> "The Messages"
-            else -> stored
-        }
-    }
-    val smsAppIconLabel = remember(rateReviewToggleSettingsVersion) {
-        getSmsAppIconDisplayName(
-            prefs.getString(PreferenceManager.KEY_SMS_SELECTED_APP_ICON, DEFAULT_SMS_APP_ICON_KEY)
-        )
-    }
-    val contactsLauncherIconEnabled = remember(rateReviewToggleSettingsVersion) {
-        prefs.getBoolean(PreferenceManager.KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false)
-    }
-    val contactsAppName = remember(rateReviewToggleSettingsVersion) {
-        prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_APP_NAME, "Contacts") ?: "Contacts"
-    }
-    val contactsAppIconLabel = remember(rateReviewToggleSettingsVersion) {
-        getContactsAppIconDisplayName(
-            prefs.getString(PreferenceManager.KEY_CONTACTS_LAUNCHER_SELECTED_APP_ICON, DEFAULT_CONTACTS_APP_ICON_KEY)
-        )
-    }
-
-
 
     // Default Tab dialog
     var showDefaultTabDialog by remember { mutableStateOf(false) }
@@ -2320,55 +2279,6 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
                                     onCheckedChange = { colorfulAvatars = it; prefs.setBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, it) }
                                 )
                             }
-                        }
-                    }
-
-                // ── App Icon & Name ─────────────────────────────────────────
-                    Column(
-                        modifier = Modifier.settingsSearchHighlight("app_icon_and_name", highlightedKey) { highlightedKey = null }
-                    ) {
-                        Text(
-                            "App Icon & Name",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = rivoHeadingColor(),
-                            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
-                        )
-                        RivoExpressiveCard {
-                            RivoListItem(
-                                headline = "Phone",
-                                supporting = "$phoneAppNameLabel · $phoneAppIconLabel",
-                                leadingIcon = Icons.Outlined.Phone,
-                                iconContainerColor = ColorBlue,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("app_icon_name_phone", highlightedKey) { highlightedKey = null },
-                                onClick = { navigator.navigate(PhoneAppIconNameScreenDestination()) }
-                            )
-                            HorizontalDivider(
-                                Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
-                            RivoListItem(
-                                headline = "SMS",
-                                supporting = if (smsLauncherIconEnabled) "$smsAppName · $smsAppIconLabel" else "Hidden from app drawer",
-                                leadingIcon = Icons.Outlined.Sms,
-                                iconContainerColor = ColorTeal,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("app_icon_name_sms", highlightedKey) { highlightedKey = null },
-                                onClick = { navigator.navigate(SmsAppIconNameScreenDestination()) }
-                            )
-                            HorizontalDivider(
-                                Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
-                            RivoListItem(
-                                headline = "Contacts",
-                                supporting = if (contactsLauncherIconEnabled) "$contactsAppName · $contactsAppIconLabel" else "Hidden from app drawer",
-                                leadingIcon = Icons.Outlined.Contacts,
-                                iconContainerColor = ColorPurple,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("app_icon_name_contacts", highlightedKey) { highlightedKey = null },
-                                onClick = { navigator.navigate(ContactsAppIconNameScreenDestination()) }
-                            )
                         }
                     }
 

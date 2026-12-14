@@ -136,11 +136,11 @@ private val ColorCyan    = Color(0xFF00BCD4)
  * LazyColumn item index needs to be scrolled to before that row can be brought into view.
  */
 private val settingsSectionKeyGroups: List<List<String>> = listOf(
+    listOf("appearance", "interface", "navigation_settings_link", "swipe_actions", "app_icon_and_name"),
     listOf("sim_and_call_placement", "call_logs_settings_link", "dialpad_settings_link", "app_settings", "call_recording"),
     listOf("incoming_call_ui_link", "caller_ui_link", "floating_ongoing_call", "missed_call_popup"),
     listOf("ghost_mode", "contacts_hider", "alternate_numbers", "fake_call", "silence_unknown", "blocked_numbers", "passwords_and_security", "authentication"),
     listOf("sms_settings_link", "contacts_settings_link", "contact_info_settings_link", "favourites_settings_link", "notes_settings_link"),
-    listOf("appearance", "interface", "navigation_settings_link", "swipe_actions", "app_icon_and_name"),
     listOf("sound_vibration_link", "tap_haptics", "ring_haptic", "scroll_haptics", "notifications"),
     listOf("pc_connect", "network_switcher", "volume_dnd", "backup_and_restore", "create_backup", "restore_backup", "app_language", "check_for_updates", "about_app")
 )
@@ -1020,9 +1020,53 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                 }
             }
 
-            // ── 1. Calling & SIM ───────────────────────────────────────────────
+            // ── 1. Appearance & Navigation ─────────────────────────────────────
             item {
                 RivoAnimatedSection(delayMs = 0L) {
+                    Column {
+                        SectionLabel("Appearance & Navigation")
+                        RivoExpressiveCard {
+                            RivoListItem(
+                                headline = "Appearance",
+                                supporting = "Color Mode, skins, display & font size, shapes, animations & Liquid Glass",
+                                leadingIcon = Icons.Outlined.Palette,
+                                iconContainerColor = ColorPurple,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier
+                                    .settingsSearchHighlight("appearance", highlightedSettingKey) { highlightedSettingKey = null }
+                                    .settingsSearchHighlight("interface", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(InterfaceScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "Navigation & Swipe Actions",
+                                supporting = "Tab order, default tab, pill nav, slide-to-open & swipe gestures",
+                                leadingIcon = Icons.Default.ViewWeek,
+                                iconContainerColor = ColorIndigo,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier
+                                    .settingsSearchHighlight("navigation_settings_link", highlightedSettingKey) { highlightedSettingKey = null }
+                                    .settingsSearchHighlight("swipe_actions", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(NavigationSettingsScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
+                                headline = "App Icon & Name",
+                                supporting = "Launcher icons, labels & drawer shortcuts for Phone, SMS & Contacts",
+                                leadingIcon = Icons.Outlined.Apps,
+                                iconContainerColor = ColorTeal,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("app_icon_and_name", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(AppIconAndNameScreenDestination()) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── 2. Calling & SIM ───────────────────────────────────────────────
+            item {
+                RivoAnimatedSection(delayMs = 35L) {
                     Column {
                         SectionLabel("Calling & SIM")
                         RivoExpressiveCard {
@@ -1085,9 +1129,9 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                 }
             }
 
-            // ── 2. Call Screens & Floating UI ──────────────────────────────────
+            // ── 3. Call Screens & Floating UI ──────────────────────────────────
             item {
-                RivoAnimatedSection(delayMs = 35L) {
+                RivoAnimatedSection(delayMs = 70L) {
                     Column {
                         SectionLabel("Call Screens & Floating UI")
                         RivoExpressiveCard {
@@ -1127,9 +1171,9 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                 }
             }
 
-            // ── 3. Privacy, Stealth & Spam ─────────────────────────────────────
+            // ── 4. Privacy, Stealth & Spam ─────────────────────────────────────
             item {
-                RivoAnimatedSection(delayMs = 70L) {
+                RivoAnimatedSection(delayMs = 105L) {
                     Column {
                         SectionLabel("Privacy, Stealth & Spam")
                         RivoExpressiveCard {
@@ -1250,9 +1294,9 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                 }
             }
 
-            // ── 4. Messages, Contacts & Notes ──────────────────────────────────
+            // ── 5. Messages, Contacts & Notes ──────────────────────────────────
             item {
-                RivoAnimatedSection(delayMs = 105L) {
+                RivoAnimatedSection(delayMs = 140L) {
                     Column {
                         SectionLabel("Messages, Contacts & Notes")
                         RivoExpressiveCard {
@@ -1304,50 +1348,6 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 trailingIcon = Icons.Default.ChevronRight,
                                 modifier = Modifier.settingsSearchHighlight("notes_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
                                 onClick = { navigator.navigate(NotesSettingsScreenDestination()) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ── 5. Appearance & Navigation ─────────────────────────────────────
-            item {
-                RivoAnimatedSection(delayMs = 140L) {
-                    Column {
-                        SectionLabel("Appearance & Navigation")
-                        RivoExpressiveCard {
-                            RivoListItem(
-                                headline = "Appearance",
-                                supporting = "Color Mode, skins, display & font size, shapes, animations & Liquid Glass",
-                                leadingIcon = Icons.Outlined.Palette,
-                                iconContainerColor = ColorPurple,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier
-                                    .settingsSearchHighlight("appearance", highlightedSettingKey) { highlightedSettingKey = null }
-                                    .settingsSearchHighlight("interface", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(InterfaceScreenDestination()) }
-                            )
-                            CardDivider()
-                            RivoListItem(
-                                headline = "Navigation & Swipe Actions",
-                                supporting = "Tab order, default tab, pill nav, slide-to-open & swipe gestures",
-                                leadingIcon = Icons.Default.ViewWeek,
-                                iconContainerColor = ColorIndigo,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier
-                                    .settingsSearchHighlight("navigation_settings_link", highlightedSettingKey) { highlightedSettingKey = null }
-                                    .settingsSearchHighlight("swipe_actions", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(NavigationSettingsScreenDestination()) }
-                            )
-                            CardDivider()
-                            RivoListItem(
-                                headline = "App Icon & Name",
-                                supporting = "Launcher icons, labels & drawer shortcuts for Phone, SMS & Contacts",
-                                leadingIcon = Icons.Outlined.Apps,
-                                iconContainerColor = ColorTeal,
-                                trailingIcon = Icons.Default.ChevronRight,
-                                modifier = Modifier.settingsSearchHighlight("app_icon_and_name", highlightedSettingKey) { highlightedSettingKey = null },
-                                onClick = { navigator.navigate(InterfaceScreenDestination(highlightKey = "app_icon_and_name")) }
                             )
                         }
                     }

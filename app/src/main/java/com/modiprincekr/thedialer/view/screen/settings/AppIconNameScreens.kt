@@ -120,89 +120,104 @@ fun PhoneAppIconNameScreen(
     }
 
     if (showAppNameDialog) {
-        Dialog(onDismissRequest = { showAppNameDialog = false }) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth()
+        PhoneAppNamePickerDialog(
+            presets = appNamePresets,
+            selectedKey = selectedAppNameKey,
+            onSelect = { entry ->
+                selectedAppNameKey = entry.key
+                prefs.setString(PreferenceManager.KEY_APP_NAME_PRESET, entry.key)
+                applyAppNamePreset(context, prefs, entry)
+                showAppNameDialog = false
+            },
+            onDismiss = { showAppNameDialog = false }
+        )
+    }
+}
+
+@Composable
+internal fun PhoneAppNamePickerDialog(
+    presets: List<AppIconEntry>,
+    selectedKey: String,
+    onSelect: (AppIconEntry) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp)
-                ) {
-                    Text(
-                        text = "App Name",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                Text(
+                    text = "App Name",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        appNamePresets.forEach { entry ->
-                            val isSelected = selectedAppNameKey == entry.key
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                },
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    presets.forEach { entry ->
+                        val isSelected = selectedKey == entry.key
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onSelect(entry) }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 3.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        selectedAppNameKey = entry.key
-                                        prefs.setString(PreferenceManager.KEY_APP_NAME_PRESET, entry.key)
-                                        applyAppNamePreset(context, prefs, entry)
-                                        showAppNameDialog = false
-                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                                ) {
-                                    RadioButton(
-                                        selected = isSelected,
-                                        onClick = null,
-                                        colors = RadioButtonDefaults.colors(
-                                            selectedColor = MaterialTheme.colorScheme.primary,
-                                            unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = null,
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = MaterialTheme.colorScheme.primary,
+                                        unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = entry.label,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = entry.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
                             }
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.primary
+                        )
                     ) {
-                        TextButton(
-                            onClick = { showAppNameDialog = false },
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Text("Cancel", fontWeight = FontWeight.SemiBold)
-                        }
+                        Text("Cancel", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -467,7 +482,7 @@ fun ContactsAppIconNameScreen(
 }
 
 @Composable
-private fun LauncherAppNamePickerDialog(
+internal fun LauncherAppNamePickerDialog(
     title: String,
     options: List<String>,
     selectedOption: String,
