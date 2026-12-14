@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -81,7 +82,7 @@ import com.modiprincekr.thedialer.view.components.RivoSectionHeader
 import com.modiprincekr.thedialer.view.components.SettingsSearchEntryPoint
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
-import com.modiprincekr.thedialer.view.theme.expressive.PfpShapes
+import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -766,7 +767,7 @@ private fun CreatorAndDonateBentoSection(
     onBuyMeACoffeeClick: () -> Unit,
     onGitHubSponsorClick: () -> Unit
 ) {
-    val scallopShape = remember { PfpShapes.Scallop8.shape() }
+    val scallopShape: Shape = remember<Shape> { PfpShapeRegistry.Scallop8.shape }
     val avatarSpin = rememberInfiniteTransition(label = "creatorAvatarScallopSpin")
     val avatarAngle by avatarSpin.animateFloat(
         initialValue = 0f,
