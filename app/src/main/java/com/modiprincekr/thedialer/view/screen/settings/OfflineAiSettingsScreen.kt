@@ -1,0 +1,638 @@
+package com.modiprincekr.thedialer.view.screen.settings
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.modiprincekr.thedialer.ai.AiModality
+import com.modiprincekr.thedialer.ai.AiModelCatalog
+import com.modiprincekr.thedialer.ai.AiModelSpec
+import com.modiprincekr.thedialer.ai.CactusRuntimeBridge
+import com.modiprincekr.thedialer.ai.DeviceCapabilityDetector
+import com.modiprincekr.thedialer.ai.OfflineModelManager
+import com.modiprincekr.thedialer.ai.OfflineModelState
+import com.modiprincekr.thedialer.ai.RamTier
+import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.components.*
+import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
+import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
+import com.ramcosta.composedestinations.annotation.Destination
+import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
+
+private val AiColorPurple = Color(0xFF6750A4)
+private val AiColorTeal = Color(0xFF00796B)
+private val AiColorBlue = Color(0xFF1976D2)
+private val AiColorAmber = Color(0xFFEF6C00)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Destination<RootGraph>(style = SettingsTransitionStyle::class)
+@Composable
+fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
+    val context = LocalContext.current
+    val prefs = koinInject<PreferenceManager>()
+    val scope = rememberCoroutineScope()
+
+    val settingsVer by prefs.settingsChanged.collectAsState()
+    val modelStates by OfflineModelManager.states.collectAsState()
+    val isPackDownloading by OfflineModelManager.isPackDownloading.collectAsState()
+
+    LaunchedEffect(Unit) {
+        OfflineModelManager.initialize(context)
+    }
+
+    val profile = remember(settingsVer, modelStates) {
+        DeviceCapabilityDetector.detect(context)
+    }
+    val nativeReady = remember { CactusRuntimeBridge.isNativeAvailable }
+    val batteryGuardEnabled = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_BATTERY_GUARD, true)
+    }
+    val wifiOnlyEnabled = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_WIFI_ONLY, true)
+    }
+    val totalStorageBytes = remember(modelStates) {
+        OfflineModelManager.totalStorageBytes(context)
+    }
+    val recommendedSpecs = remember(profile) {
+        OfflineModelManager.recommendedDownloadableSpecs(profile)
+    }
+    val recommendedSizeMb = remember(recommendedSpecs) {
+        recommendedSpecs.sumOf { it.sizeMb }
+    }
+    val allRecommendedReady = remember(recommendedSpecs, modelStates) {
+        recommendedSpecs.isNotEmpty() && recommendedSpecs.all { spec ->
+            modelStates[spec.id] is OfflineModelState.Downloaded
+        }
+    }
+
+    var pendingOverrideSpec by remember { mutableStateOf<AiModelSpec?>(null) }
+    var testingModelId by remember { mutableStateOf<String?>(null) }
+
+    val tierHeadline = remember(profile.tier) {
+        when (profile.tier) {
+            RamTier.FLAGSHIP_12GB -> "Flagship 12GB+ • Chained Flows"
+            RamTier.MID_8GB -> "Mid-Range 8GB • Dual Warm Cache"
+            RamTier.BUDGET_4GB -> "Budget 4GB • On-Demand Single Load"
+        }
+    }
+
+    val modelGroups = remember {
+        listOf(
+            "Voice & Call Audio" to AiModelCatalog.all.filter { it.modality == AiModality.SOUND },
+            "Actions, Replies & Text Intelligence" to AiModelCatalog.all.filter {
+                it.modality == AiModality.ACTION || it.modality == AiModality.TEXT
+            },
+            "Vision & OCR" to AiModelCatalog.all.filter { it.modality == AiModality.VISION }
+        ).filter { it.second.isNotEmpty() }
+    }
+
+    RivoSettingsScaffold(
+        modifier = Modifier.settingsMotionBlur(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            SettingsPillTopAppBar(
+                title = "Offline AI & Models",
+                onBackClick = { navigator.navigateUp() }
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.surface
+    ) { paddingValues ->
+        val navBarBottom = maxOf(
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            paddingValues.calculateBottomPadding()
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = paddingValues.calculateTopPadding()),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp + navBarBottom),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // 1. Device RAM & Runtime Status Card
+            item {
+                RivoAnimatedSection(delayMs = 0L) {
+                    RivoExpressiveCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "%.1f GB RAM Detected".format(profile.totalRamGb),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = tierHeadline,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (nativeReady) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (nativeReady) "Engine Ready" else "Fallback Mode",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (nativeReady) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                InfoPillChip("Max ${profile.maxConcurrentModels} concurrent")
+                                InfoPillChip("Idle release: ${profile.idleUnloadMs / 1000L}s")
+                                InfoPillChip("Storage: ${OfflineModelManager.formatBytes(totalStorageBytes)}")
+                            }
+
+                            profile.guardBlockReason?.let { reason ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Info,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "AI paused ($reason) · Using regex fallback",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        CardDivider()
+                        RivoSwitchListItem(
+                            headline = "Battery & Thermal Guard",
+                            supporting = "Pause AI below 15% battery or in Battery Saver mode",
+                            leadingIcon = Icons.Outlined.BatterySaver,
+                            iconContainerColor = AiColorTeal,
+                            checked = batteryGuardEnabled,
+                            onCheckedChange = {
+                                prefs.setBoolean(PreferenceManager.KEY_OFFLINE_AI_BATTERY_GUARD, it)
+                            }
+                        )
+                        CardDivider()
+                        RivoSwitchListItem(
+                            headline = "Wi-Fi Only Downloads",
+                            supporting = "Avoid mobile data charges when fetching model weights",
+                            leadingIcon = Icons.Outlined.Wifi,
+                            iconContainerColor = AiColorBlue,
+                            checked = wifiOnlyEnabled,
+                            onCheckedChange = {
+                                prefs.setBoolean(PreferenceManager.KEY_OFFLINE_AI_WIFI_ONLY, it)
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 2. Recommended Pack Banner
+            item {
+                RivoAnimatedSection(delayMs = 40L) {
+                    RivoExpressiveCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Recommended Starter Pack",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "~%.1f MB total • Tuned for ${profile.tierLabel}".format(recommendedSizeMb),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            FilledTonalButton(
+                                enabled = !isPackDownloading && !allRecommendedReady && recommendedSpecs.isNotEmpty(),
+                                onClick = {
+                                    OfflineModelManager.downloadRecommendedPack(context)
+                                },
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                if (isPackDownloading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Downloading")
+                                } else if (allRecommendedReady) {
+                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Installed")
+                                } else {
+                                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Download Pack", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Single-Task Models Grouped by Capability
+            modelGroups.forEachIndexed { groupIdx, (groupTitle, models) ->
+                item(key = "group_$groupTitle") {
+                    RivoAnimatedSection(delayMs = (80L + groupIdx * 35L)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionLabel(groupTitle)
+                            RivoExpressiveCard {
+                                models.forEachIndexed { idx, spec ->
+                                    if (idx > 0) CardDivider()
+                                    val state = modelStates[spec.id] ?: OfflineModelState.NotDownloaded
+                                    val isRecommended = spec.id in profile.recommendedModelIds
+                                    val exceedsTier = OfflineModelManager.exceedsDeviceTier(spec, profile)
+
+                                    ModelCatalogRow(
+                                        spec = spec,
+                                        state = state,
+                                        isRecommended = isRecommended,
+                                        exceedsTier = exceedsTier,
+                                        isTesting = testingModelId == spec.id,
+                                        onDownload = {
+                                            if (exceedsTier) {
+                                                pendingOverrideSpec = spec
+                                            } else {
+                                                OfflineModelManager.downloadModel(context, spec.id)
+                                            }
+                                        },
+                                        onCancel = {
+                                            OfflineModelManager.cancelDownload(context, spec.id)
+                                        },
+                                        onDelete = {
+                                            OfflineModelManager.deleteModel(context, spec.id)
+                                        },
+                                        onSelfTest = {
+                                            testingModelId = spec.id
+                                            scope.launch {
+                                                val res = OfflineModelManager.runQuickSelfTest(context, spec.id)
+                                                testingModelId = null
+                                                val msg = res.getOrElse { "Self-test error: ${it.message}" }
+                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingOverrideSpec?.let { spec ->
+        AlertDialog(
+            onDismissRequest = { pendingOverrideSpec = null },
+            title = { Text("Exceeds Device RAM Tier", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "${spec.name} recommends ${spec.minRamTier.label}, while your device is in ${profile.tierLabel}. Download anyway?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        OfflineModelManager.downloadModel(context, spec.id, overrideTierLimit = true)
+                        pendingOverrideSpec = null
+                    }
+                ) {
+                    Text("Download Anyway")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingOverrideSpec = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun InfoPillChip(text: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ModelCatalogRow(
+    spec: AiModelSpec,
+    state: OfflineModelState,
+    isRecommended: Boolean,
+    exceedsTier: Boolean,
+    isTesting: Boolean,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+    onSelfTest: () -> Unit
+) {
+    val tierTag = when (spec.minRamTier) {
+        RamTier.BUDGET_4GB -> "4GB Safe"
+        RamTier.MID_8GB -> "8GB+"
+        RamTier.FLAGSHIP_12GB -> "12GB+"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = spec.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = spec.taskSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            when (state) {
+                is OfflineModelState.NotDownloaded -> {
+                    if (spec.downloadUrl != null) {
+                        FilledTonalButton(
+                            onClick = onDownload,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Download", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ) {
+                            Text(
+                                text = "Catalog",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+                is OfflineModelState.Downloading, is OfflineModelState.Verifying -> {
+                    IconButton(onClick = onCancel) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = "Cancel download",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                is OfflineModelState.Downloaded -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (spec.downloadUrl != null || spec.bundled) {
+                            FilledTonalIconButton(
+                                enabled = !isTesting,
+                                onClick = onSelfTest,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                if (isTesting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Outlined.PlayArrow,
+                                        contentDescription = "Quick Self-Test",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (!spec.bundled) {
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = "Delete model",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                is OfflineModelState.Error -> {
+                    FilledTonalButton(
+                        onClick = onDownload,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("Retry", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest
+            ) {
+                Text(
+                    text = "%.1f MB".format(spec.sizeMb),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+            if (isRecommended) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = AiColorTeal.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = "Recommended",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AiColorTeal,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (exceedsTier) {
+                    AiColorAmber.copy(alpha = 0.16f)
+                } else {
+                    AiColorPurple.copy(alpha = 0.14f)
+                }
+            ) {
+                Text(
+                    text = tierTag,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (exceedsTier) AiColorAmber else AiColorPurple,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+            if (spec.bundled) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "Built-in",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+
+        when (state) {
+            is OfflineModelState.Downloading -> {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (state.totalBytes > 0L) {
+                        LinearProgressIndicator(
+                            progress = { (state.progressPercent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${OfflineModelManager.formatBytes(state.downloadedBytes)} / ${OfflineModelManager.formatBytes(state.totalBytes)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${state.progressPercent}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = "Downloaded ${OfflineModelManager.formatBytes(state.downloadedBytes)}...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            is OfflineModelState.Verifying -> {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = "Verifying checksum...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            is OfflineModelState.Error -> {
+                Text(
+                    text = state.message,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            else -> Unit
+        }
+    }
+}

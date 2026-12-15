@@ -356,6 +356,7 @@ val settingsRoutes = setOf(
     "new_message_screen",
     "blocked_numbers_screen",
     "global_spam_protection_screen",
+    "offline_ai_settings_screen",
     "blocked_sms_screen",
     "notifications_settings_screen",
     "app_look_screen"

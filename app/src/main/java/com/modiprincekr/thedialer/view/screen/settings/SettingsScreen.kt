@@ -140,7 +140,7 @@ private val settingsSectionKeyGroups: List<List<String>> = listOf(
     listOf("sim_and_call_placement", "call_logs_settings_link", "dialpad_settings_link", "app_settings", "call_recording"),
     listOf("incoming_call_ui_link", "caller_ui_link", "floating_ongoing_call", "missed_call_popup"),
     listOf("ghost_mode", "contacts_hider", "alternate_numbers", "fake_call", "silence_unknown", "blocked_numbers", "global_spam_protection", "passwords_and_security", "authentication"),
-    listOf("sms_settings_link", "contacts_settings_link", "contact_info_settings_link", "favourites_settings_link", "notes_settings_link"),
+    listOf("sms_settings_link", "contacts_settings_link", "contact_info_settings_link", "favourites_settings_link", "notes_settings_link", "offline_ai_models"),
     listOf("sound_vibration_link", "tap_haptics", "ring_haptic", "scroll_haptics", "notifications"),
     listOf("pc_connect", "network_switcher", "volume_dnd", "backup_and_restore", "create_backup", "restore_backup", "app_language", "check_for_updates", "about_app")
 )
@@ -1380,6 +1380,29 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 trailingIcon = Icons.Default.ChevronRight,
                                 modifier = Modifier.settingsSearchHighlight("notes_settings_link", highlightedSettingKey) { highlightedSettingKey = null },
                                 onClick = { navigator.navigate(NotesSettingsScreenDestination()) }
+                            )
+                            CardDivider()
+                            val aiStatesQuick = com.modiprincekr.thedialer.ai.OfflineModelManager.states.collectAsState().value
+                            val aiProfileQuick = remember(prefs.settingsChanged.collectAsState().value) {
+                                com.modiprincekr.thedialer.ai.OfflineModelManager.initialize(context)
+                                com.modiprincekr.thedialer.ai.DeviceCapabilityDetector.detect(context)
+                            }
+                            val aiReadyPair = remember(aiStatesQuick) {
+                                com.modiprincekr.thedialer.ai.OfflineModelManager.downloadedDownloadableCount(context)
+                            }
+                            val aiTierShort = when (aiProfileQuick.tier) {
+                                com.modiprincekr.thedialer.ai.RamTier.FLAGSHIP_12GB -> "Flagship 12GB+"
+                                com.modiprincekr.thedialer.ai.RamTier.MID_8GB -> "Mid-Range 8GB"
+                                com.modiprincekr.thedialer.ai.RamTier.BUDGET_4GB -> "Budget 4GB"
+                            }
+                            RivoListItem(
+                                headline = "Offline AI & Models",
+                                supporting = "$aiTierShort • ${aiReadyPair.first}/${aiReadyPair.second} models downloaded",
+                                leadingIcon = Icons.Outlined.Memory,
+                                iconContainerColor = Color(0xFF6750A4),
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("offline_ai_models", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(OfflineAiSettingsScreenDestination()) }
                             )
                         }
                     }

@@ -2766,6 +2766,9 @@ class PreferenceManager(context: Context) {
         const val KEY_SPAM_RULE_COUNT       = "global_spam_rule_count"
         const val KEY_SPAM_ENABLED_PRESETS  = "global_spam_enabled_presets"
         const val KEY_SPAM_CUSTOM_URLS_JSON = "global_spam_custom_urls_json"
+        const val KEY_OFFLINE_AI_BATTERY_GUARD = "offline_ai_battery_guard"
+        const val KEY_OFFLINE_AI_WIFI_ONLY  = "offline_ai_wifi_only"
+        const val KEY_OFFLINE_AI_TIER_OVERRIDE = "offline_ai_tier_override"
         const val KEY_PROXIMITY_BG          = "proximity_sensor_bg"
         /** When enabled, screen-off during calls requires BOTH the proximity sensor reading
          *  "near" AND the device orientation matching an ear-held pose (same inclination

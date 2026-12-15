@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.annotation.Keep
+import com.modiprincekr.thedialer.controller.util.PreferenceManager
 
 @Keep
 data class DeviceAiProfile(
@@ -69,7 +70,10 @@ object DeviceCapabilityDetector {
         val recommendedIds = AiModelCatalog.recommendedForTier(tier).map { it.id }
 
         val isArm64 = Build.SUPPORTED_ABIS.any { it.equals("arm64-v8a", ignoreCase = true) }
-        val blockReason = evaluateGuardBlockReason(appCtx, memInfo.lowMemory)
+        val batteryGuardEnabled = runCatching {
+            PreferenceManager(appCtx).getBoolean(PreferenceManager.KEY_OFFLINE_AI_BATTERY_GUARD, true)
+        }.getOrDefault(true)
+        val blockReason = evaluateGuardBlockReason(appCtx, memInfo.lowMemory, batteryGuardEnabled)
 
         return DeviceAiProfile(
             totalRamGb = totalGb,
@@ -100,10 +104,17 @@ object DeviceCapabilityDetector {
             val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             am?.getMemoryInfo(memInfo)
         }
-        return evaluateGuardBlockReason(appCtx, memInfo.lowMemory) == null
+        val batteryGuardEnabled = runCatching {
+            PreferenceManager(appCtx).getBoolean(PreferenceManager.KEY_OFFLINE_AI_BATTERY_GUARD, true)
+        }.getOrDefault(true)
+        return evaluateGuardBlockReason(appCtx, memInfo.lowMemory, batteryGuardEnabled) == null
     }
 
-    private fun evaluateGuardBlockReason(context: Context, isLowMemory: Boolean): String? {
+    private fun evaluateGuardBlockReason(
+        context: Context,
+        isLowMemory: Boolean,
+        enforceBatteryGuard: Boolean = true
+    ): String? {
         if (isLowMemory) {
             return "System low-memory flag active"
         }
@@ -113,7 +124,7 @@ object DeviceCapabilityDetector {
         }.getOrNull()
 
         if (pm != null) {
-            if (pm.isPowerSaveMode) {
+            if (enforceBatteryGuard && pm.isPowerSaveMode) {
                 return "Battery Saver mode active"
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -124,20 +135,22 @@ object DeviceCapabilityDetector {
             }
         }
 
-        val batteryIntent = runCatching {
-            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        }.getOrNull()
+        if (enforceBatteryGuard) {
+            val batteryIntent = runCatching {
+                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            }.getOrNull()
 
-        if (batteryIntent != null) {
-            val status = batteryIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
-            val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-            if (!isCharging && level >= 0 && scale > 0) {
-                val pct = (level * 100) / scale
-                if (pct < MIN_BATTERY_PERCENT) {
-                    return "Battery below $MIN_BATTERY_PERCENT% ($pct%) and not charging"
+            if (batteryIntent != null) {
+                val status = batteryIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                if (!isCharging && level >= 0 && scale > 0) {
+                    val pct = (level * 100) / scale
+                    if (pct < MIN_BATTERY_PERCENT) {
+                        return "Battery below $MIN_BATTERY_PERCENT% ($pct%) and not charging"
+                    }
                 }
             }
         }

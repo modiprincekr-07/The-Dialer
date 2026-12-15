@@ -1,0 +1,523 @@
+package com.modiprincekr.thedialer.ai
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
+import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
+
+sealed interface OfflineModelState {
+    data object NotDownloaded : OfflineModelState
+    data class Downloading(
+        val progressPercent: Int,
+        val downloadedBytes: Long,
+        val totalBytes: Long
+    ) : OfflineModelState
+    data object Verifying : OfflineModelState
+    data class Downloaded(val filePath: String, val sizeBytes: Long) : OfflineModelState
+    data class Error(val message: String) : OfflineModelState
+}
+
+/**
+ * Thread-safe manager for downloading, verifying, caching, and deleting offline tiny AI models
+ * inside `context.filesDir/ai_models/` with live StateFlow progress and RAM-tier enforcement.
+ */
+object OfflineModelManager {
+
+    private const val CONNECT_TIMEOUT_MS = 20_000
+    private const val READ_TIMEOUT_MS = 30_000
+    private const val PROGRESS_INTERVAL_MS = 250L
+    private const val USER_AGENT = "The-Dialer-Android"
+    private const val BUFFER_BYTES = 128 * 1024
+    private const val MAX_RETRIES = 3
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val initLock = Any()
+
+    @Volatile
+    private var packJob: Job? = null
+
+    @Volatile
+    private var initialized = false
+
+    private val _states = MutableStateFlow<Map<String, OfflineModelState>>(
+        AiModelCatalog.all.associate { it.id to OfflineModelState.NotDownloaded }
+    )
+    val states: StateFlow<Map<String, OfflineModelState>> = _states.asStateFlow()
+
+    private val _isPackDownloading = MutableStateFlow(false)
+    val isPackDownloading: StateFlow<Boolean> = _isPackDownloading.asStateFlow()
+
+    fun initialize(context: Context) {
+        val appCtx = context.applicationContext
+        synchronized(initLock) {
+            scanDiskStates(appCtx)
+            initialized = true
+        }
+    }
+
+    fun refresh(context: Context) {
+        val appCtx = context.applicationContext
+        scope.launch {
+            scanDiskStates(appCtx)
+        }
+    }
+
+    private fun scanDiskStates(context: Context) {
+        runCatching {
+            val modelsDir = CactusRuntimeBridge.modelsDir(context)
+            val updated = LinkedHashMap<String, OfflineModelState>(AiModelCatalog.all.size)
+            for (spec in AiModelCatalog.all) {
+                if (activeJobs[spec.id]?.isActive == true) {
+                    updated[spec.id] = _states.value[spec.id] ?: OfflineModelState.NotDownloaded
+                    continue
+                }
+                val targetFile = CactusRuntimeBridge.modelFile(context, spec.id)
+                updated[spec.id] = when {
+                    spec.bundled -> OfflineModelState.Downloaded(
+                        filePath = "bundled://${spec.id}",
+                        sizeBytes = (spec.sizeMb * 1024.0 * 1024.0).toLong()
+                    )
+                    targetFile.exists() && targetFile.length() > 0L -> OfflineModelState.Downloaded(
+                        filePath = targetFile.absolutePath,
+                        sizeBytes = targetFile.length()
+                    )
+                    else -> OfflineModelState.NotDownloaded
+                }
+            }
+            // Remove orphan temp files that do not belong to an active download
+            modelsDir.listFiles { f -> f.isFile && f.name.endsWith(".part") }?.forEach { part ->
+                val id = part.name.removeSuffix(".cact.part").removeSuffix(".part")
+                if (activeJobs[id]?.isActive != true) {
+                    runCatching { part.delete() }
+                }
+            }
+            _states.value = updated
+        }
+    }
+
+    fun exceedsDeviceTier(spec: AiModelSpec, profile: DeviceAiProfile): Boolean =
+        spec.minRamTier.ordinal > profile.tier.ordinal
+
+    fun isOnUnmeteredWifi(context: Context): Boolean = runCatching {
+        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return@runCatching true
+        val net = cm.activeNetwork ?: return@runCatching false
+        val caps = cm.getNetworkCapabilities(net) ?: return@runCatching false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }.getOrDefault(false)
+
+    fun totalStorageBytes(context: Context): Long = runCatching {
+        val dir = CactusRuntimeBridge.modelsDir(context)
+        dir.listFiles { f -> f.isFile && !f.name.endsWith(".part") }?.sumOf { it.length() } ?: 0L
+    }.getOrDefault(0L)
+
+    fun downloadedDownloadableCount(context: Context): Pair<Int, Int> {
+        val downloadable = AiModelCatalog.all.filter { it.downloadUrl != null || it.bundled }
+        val readyCount = downloadable.count { spec ->
+            spec.bundled || CactusRuntimeBridge.isModelDownloaded(context, spec.id)
+        }
+        return readyCount to downloadable.size
+    }
+
+    fun recommendedDownloadableSpecs(profile: DeviceAiProfile): List<AiModelSpec> =
+        profile.recommendedModelIds
+            .mapNotNull { AiModelCatalog.find(it) }
+            .filter { it.downloadUrl != null }
+
+    fun downloadModel(
+        context: Context,
+        modelId: String,
+        overrideTierLimit: Boolean = false
+    ): Job? {
+        if (!initialized) initialize(context)
+        val appCtx = context.applicationContext
+        val existing = activeJobs[modelId]
+        if (existing != null && existing.isActive) return existing
+
+        val job = scope.launch {
+            runDownloadInternal(appCtx, modelId, overrideTierLimit)
+        }
+        activeJobs[modelId] = job
+        job.invokeOnCompletion { activeJobs.remove(modelId, job) }
+        return job
+    }
+
+    suspend fun downloadModelSuspending(
+        context: Context,
+        modelId: String,
+        overrideTierLimit: Boolean = false
+    ) {
+        val job = downloadModel(context, modelId, overrideTierLimit) ?: return
+        job.join()
+    }
+
+    fun downloadRecommendedPack(context: Context, overrideTierLimit: Boolean = false) {
+        if (!initialized) initialize(context)
+        if (packJob?.isActive == true) return
+        val appCtx = context.applicationContext
+        packJob = scope.launch {
+            _isPackDownloading.value = true
+            try {
+                val profile = DeviceCapabilityDetector.detect(appCtx)
+                val targets = recommendedDownloadableSpecs(profile)
+                for (spec in targets) {
+                    coroutineContext.ensureActive()
+                    if (CactusRuntimeBridge.isModelDownloaded(appCtx, spec.id)) continue
+                    runDownloadInternal(appCtx, spec.id, overrideTierLimit)
+                }
+            } finally {
+                _isPackDownloading.value = false
+            }
+        }
+    }
+
+    fun cancelDownload(context: Context, modelId: String) {
+        activeJobs.remove(modelId)?.cancel()
+        runCatching {
+            partFile(context.applicationContext, modelId).delete()
+        }
+        val spec = AiModelCatalog.find(modelId)
+        val resetState = if (spec != null && spec.bundled) {
+            OfflineModelState.Downloaded("bundled://$modelId", (spec.sizeMb * 1024.0 * 1024.0).toLong())
+        } else {
+            OfflineModelState.NotDownloaded
+        }
+        updateState(modelId, resetState)
+    }
+
+    fun cancelDownload(modelId: String) {
+        activeJobs.remove(modelId)?.cancel()
+        updateState(modelId, OfflineModelState.NotDownloaded)
+    }
+
+    fun deleteModel(context: Context, modelId: String) {
+        val appCtx = context.applicationContext
+        activeJobs.remove(modelId)?.cancel()
+        scope.launch {
+            runCatching { CactusRuntimeBridge.unloadNow() }
+            runCatching {
+                CactusRuntimeBridge.modelFile(appCtx, modelId).delete()
+                partFile(appCtx, modelId).delete()
+            }
+            val spec = AiModelCatalog.find(modelId)
+            if (spec?.bundled == true) {
+                updateState(
+                    modelId,
+                    OfflineModelState.Downloaded("bundled://$modelId", (spec.sizeMb * 1024.0 * 1024.0).toLong())
+                )
+            } else {
+                updateState(modelId, OfflineModelState.NotDownloaded)
+            }
+        }
+    }
+
+    fun deleteAllModels(context: Context) {
+        val appCtx = context.applicationContext
+        packJob?.cancel()
+        activeJobs.values.forEach { it.cancel() }
+        activeJobs.clear()
+        scope.launch {
+            runCatching { CactusRuntimeBridge.unloadNow() }
+            runCatching {
+                CactusRuntimeBridge.modelsDir(appCtx).listFiles()?.forEach { f ->
+                    if (f.isFile) f.delete()
+                }
+            }
+            scanDiskStates(appCtx)
+        }
+    }
+
+    suspend fun runQuickSelfTest(context: Context, modelId: String): Result<String> = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        val spec = AiModelCatalog.find(modelId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Unknown model: $modelId"))
+        if (!spec.bundled && !CactusRuntimeBridge.isModelDownloaded(appCtx, modelId)) {
+            return@withContext Result.failure(IllegalStateException("Download ${spec.name} first"))
+        }
+        if (spec.bundled) {
+            return@withContext Result.success("${spec.name} bundled descriptor ready (${spec.sizeMb} MB)")
+        }
+        if (!CactusRuntimeBridge.isNativeAvailable) {
+            val file = CactusRuntimeBridge.modelFile(appCtx, modelId)
+            return@withContext Result.success(
+                "Model verified on disk (${formatBytes(file.length())}) · Native runtime fallback active on this ABI"
+            )
+        }
+        when (spec.taskType) {
+            AiTaskType.ACTION_ROUTER -> {
+                CactusRuntimeBridge.completeText(
+                    context = appCtx,
+                    modelId = modelId,
+                    systemPrompt = "Reply with OK.",
+                    input = "Ping",
+                    maxTokens = 16
+                ).map { output ->
+                    "Self-test passed: ${output.trim().ifBlank { "Engine responsive" }}"
+                }
+            }
+            AiTaskType.SPEECH_TO_TEXT -> {
+                val silencePcm = FloatArray(1600) // 100ms 16kHz silence frame
+                CactusRuntimeBridge.transcribePcm(
+                    context = appCtx,
+                    modelId = modelId,
+                    pcm16k = silencePcm,
+                    language = "en",
+                    wordTimestamps = false
+                ).map {
+                    "Whistle runtime loaded & decoded audio frame cleanly"
+                }
+            }
+            else -> {
+                val file = CactusRuntimeBridge.modelFile(appCtx, modelId)
+                Result.success("${spec.name} verified (${formatBytes(file.length())})")
+            }
+        }
+    }
+
+    private suspend fun runDownloadInternal(
+        context: Context,
+        modelId: String,
+        overrideTierLimit: Boolean
+    ) {
+        val spec = AiModelCatalog.find(modelId)
+        if (spec == null) {
+            updateState(modelId, OfflineModelState.Error("Unknown model ID"))
+            return
+        }
+        if (spec.bundled) {
+            updateState(
+                modelId,
+                OfflineModelState.Downloaded("bundled://${spec.id}", (spec.sizeMb * 1024.0 * 1024.0).toLong())
+            )
+            return
+        }
+        val url = spec.downloadUrl
+        if (url.isNullOrBlank()) {
+            updateState(modelId, OfflineModelState.Error("No download URL configured yet"))
+            return
+        }
+
+        val prefs = PreferenceManager(context)
+        val wifiOnly = prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_WIFI_ONLY, true)
+        if (wifiOnly && !isOnUnmeteredWifi(context)) {
+            updateState(
+                modelId,
+                OfflineModelState.Error("Wi-Fi Only mode enabled — connect to Wi-Fi or disable Wi-Fi Only")
+            )
+            return
+        }
+
+        val profile = DeviceCapabilityDetector.detect(context)
+        val allowOverride = overrideTierLimit ||
+            prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_TIER_OVERRIDE, false)
+        if (exceedsDeviceTier(spec, profile) && !allowOverride) {
+            updateState(
+                modelId,
+                OfflineModelState.Error("Requires ${spec.minRamTier.label} (exceeds ${profile.tierLabel})")
+            )
+            return
+        }
+
+        val targetFile = CactusRuntimeBridge.modelFile(context, spec.id)
+        val tempFile = partFile(context, spec.id)
+        tempFile.parentFile?.mkdirs()
+
+        try {
+            val initialBytes = if (tempFile.exists()) tempFile.length() else 0L
+            updateState(modelId, OfflineModelState.Downloading(0, initialBytes, 0L))
+
+            var attempt = 0
+            while (true) {
+                coroutineContext.ensureActive()
+                try {
+                    streamDownloadWithResume(modelId, url, tempFile)
+                    break
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (ioe: IOException) {
+                    attempt++
+                    if (attempt >= MAX_RETRIES) {
+                        throw ioe
+                    }
+                    delay(1_200L * attempt)
+                }
+            }
+
+            coroutineContext.ensureActive()
+            updateState(modelId, OfflineModelState.Verifying)
+
+            if (!tempFile.exists() || tempFile.length() <= 0L) {
+                throw IOException("Downloaded file is empty")
+            }
+
+            val expectedSha = spec.sha256
+            if (!expectedSha.isNullOrBlank()) {
+                val actualSha = computeSha256(tempFile)
+                if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                    tempFile.delete()
+                    throw SecurityException("SHA-256 checksum mismatch")
+                }
+            }
+
+            if (targetFile.exists()) {
+                targetFile.delete()
+            }
+            if (!tempFile.renameTo(targetFile)) {
+                tempFile.copyTo(targetFile, overwrite = true)
+                tempFile.delete()
+            }
+
+            updateState(
+                modelId,
+                OfflineModelState.Downloaded(
+                    filePath = targetFile.absolutePath,
+                    sizeBytes = targetFile.length()
+                )
+            )
+        } catch (ce: CancellationException) {
+            runCatching { tempFile.delete() }
+            updateState(modelId, OfflineModelState.NotDownloaded)
+            throw ce
+        } catch (t: Throwable) {
+            updateState(
+                modelId,
+                OfflineModelState.Error(t.message?.takeIf { it.isNotBlank() } ?: "Download failed")
+            )
+        }
+    }
+
+    private suspend fun streamDownloadWithResume(
+        modelId: String,
+        urlString: String,
+        tempFile: File
+    ) {
+        var existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("User-Agent", USER_AGENT)
+            if (existingBytes > 0L) {
+                setRequestProperty("Range", "bytes=$existingBytes-")
+            }
+        }
+
+        try {
+            val code = conn.responseCode
+            if (code == 416) {
+                return
+            }
+            if (code !in 200..299) {
+                throw IOException("HTTP $code")
+            }
+            if (code == 200) {
+                existingBytes = 0L
+            }
+
+            val contentLen = conn.contentLengthLong.coerceAtLeast(0L)
+            val totalBytes = if (contentLen > 0L) existingBytes + contentLen else 0L
+            var downloaded = existingBytes
+            var lastEmitMs = 0L
+
+            conn.inputStream.use { input ->
+                FileOutputStream(tempFile, existingBytes > 0L).use { output ->
+                    val buffer = ByteArray(BUFFER_BYTES)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastEmitMs >= PROGRESS_INTERVAL_MS) {
+                            lastEmitMs = now
+                            val pct = if (totalBytes > 0L) {
+                                ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                            } else {
+                                0
+                            }
+                            updateState(
+                                modelId,
+                                OfflineModelState.Downloading(
+                                    progressPercent = pct,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = totalBytes
+                                )
+                            )
+                        }
+                    }
+                    output.flush()
+                    if (totalBytes > 0L && downloaded < totalBytes) {
+                        throw IOException("Connection closed early ($downloaded / $totalBytes bytes)")
+                    }
+                }
+            }
+
+            updateState(
+                modelId,
+                OfflineModelState.Downloading(
+                    progressPercent = 100,
+                    downloadedBytes = downloaded,
+                    totalBytes = if (totalBytes > 0L) totalBytes else downloaded
+                )
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun partFile(context: Context, modelId: String): File =
+        File(CactusRuntimeBridge.modelsDir(context), "$modelId.cact.part")
+
+    private fun updateState(modelId: String, state: OfflineModelState) {
+        _states.update { current ->
+            current + (modelId to state)
+        }
+    }
+
+    private fun computeSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun formatBytes(bytes: Long): String = when {
+        bytes <= 0L -> "0 MB"
+        bytes < 1024L * 1024L -> "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+        bytes < 1024L * 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+        else -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
+    }
+}
