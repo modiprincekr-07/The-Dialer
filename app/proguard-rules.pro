@@ -121,3 +121,14 @@
     public <init>(...);
 }
 -dontwarn androidx.work.**
+
+# 8. Cactus Offline AI JNI Bridge & Callbacks (Phase 1)
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
+-keep class com.modiprincekr.thedialer.ai.** { *; }
+-keepclassmembers class com.modiprincekr.thedialer.ai.** { *; }
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep *;
+}
