@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.modiprincekr.thedialer.view.components.LocalHasRootPfpTicker
 import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
 import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.RoundedPolygon
@@ -822,9 +823,69 @@ object PfpShapeRegistry {
 }
 
 /**
+ * Returns a shared rotation angle provider (0f..360f) for PFP shape frames.
+ * Reuses the root [LocalPfpRotationAngle] ticker inside MainActivity / CallActivity to keep
+ * 120fps scrolling smooth, and falls back to a local [rememberInfiniteTransition] when
+ * rendered in standalone windows, overlays, or previews. Circle/disabled callers pay zero GPU cost.
+ */
+@Composable
+fun rememberPfpRotationAngle(shouldAnimate: Boolean): () -> Float {
+    if (!shouldAnimate) return remember { { 0f } }
+    if (LocalHasRootPfpTicker.current) {
+        return LocalPfpRotationAngle.current
+    }
+    val transition = rememberInfiniteTransition(label = "pfpLocalFallbackRotation")
+    val angle = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pfpLocalFallbackAngle"
+    )
+    return remember(angle) { { angle.value } }
+}
+
+/**
+ * Rotates and clips the outer PFP shape frame cleanly in one GPU graphicsLayer pass.
+ */
+fun Modifier.rotatingPfpFrame(
+    shouldAnimate: Boolean,
+    shape: Shape,
+    rotationAngleProvider: () -> Float
+): Modifier = if (shouldAnimate) {
+    this.graphicsLayer {
+        rotationZ = rotationAngleProvider()
+        this.shape = shape
+        this.clip = true
+    }
+} else {
+    this.clip(shape)
+}
+
+/**
+ * Counter-rotates and slightly scales inner PFP photo/initials so the person remains upright
+ * and edges stay filled while the outer frame spins 360°.
+ */
+fun Modifier.counterRotatingPfpContent(
+    shouldAnimate: Boolean,
+    rotationAngleProvider: () -> Float,
+    scaleFactor: Float = 1.16f
+): Modifier = if (shouldAnimate) {
+    this.graphicsLayer {
+        rotationZ = -rotationAngleProvider()
+        scaleX = scaleFactor
+        scaleY = scaleFactor
+    }
+} else {
+    this
+}
+
+/**
  * Animated rotating outer shape container with counter-rotated inner photo.
  * Ensures the outer shape mask smoothly rotates 360° over ~14s while the inner contact photo
- * stays upright, stationary, and scaled by 1.18f to avoid unmasked edge gaps.
+ * stays upright, stationary, and scaled so corners stay filled.
  */
 @Composable
 fun RotatingPfpShapeContainer(
@@ -837,24 +898,17 @@ fun RotatingPfpShapeContainer(
     val isExpressive = PfpShapeRegistry.isExpressive(shapeKey) || (shape != null && shape != CircleShape && shapeKey != "square" && shapeKey != "circle")
     val effectiveShape = shape ?: PfpShapeRegistry.getShape(shapeKey)
     val shouldAnimate = isExpressive && animateRotation
-    val rotationAngleProvider = LocalPfpRotationAngle.current
+    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimate)
 
     Box(
         modifier = modifier
-            .then(if (shouldAnimate) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier)
-            .clip(effectiveShape),
+            .rotatingPfpFrame(shouldAnimate, effectiveShape, rotationAngleProvider),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (shouldAnimate) Modifier.graphicsLayer {
-                        rotationZ = -rotationAngleProvider()
-                        scaleX = 1.18f
-                        scaleY = 1.18f
-                    } else Modifier
-                ),
+                .counterRotatingPfpContent(shouldAnimate, rotationAngleProvider, scaleFactor = 1.16f),
             contentAlignment = Alignment.Center,
             content = content
         )

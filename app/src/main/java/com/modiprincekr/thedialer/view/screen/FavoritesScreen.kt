@@ -328,7 +328,8 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
             PreferenceManager.KEY_FAVORITES_PFP_SHAPE_ANIMATE
         )
         CompositionLocalProvider(
-            com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides avatarConfig
+            com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides avatarConfig,
+            com.modiprincekr.thedialer.view.components.LocalPfpScreen provides "favorites"
         ) {
         Box(modifier = Modifier.padding(innerPadding).fillMaxSize().clipToBounds()) {
             Column(modifier = Modifier.fillMaxSize()) {

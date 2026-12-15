@@ -610,6 +610,16 @@ fun ContactSearchContent(
                 // inline search snappy — while still keeping the same look via
                 // [groupedRowShape] (rounded top/bottom only) and the exact same tile
                 // composables/animations already used elsewhere.
+                val searchAvatarConfig = com.modiprincekr.thedialer.view.components.rememberAvatarDisplayConfig(
+                    prefs,
+                    settingsVer,
+                    PreferenceManager.KEY_CONTACTS_PFP_SHAPE,
+                    PreferenceManager.KEY_CONTACTS_PFP_SHAPE_ANIMATE
+                )
+                CompositionLocalProvider(
+                    com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides searchAvatarConfig,
+                    com.modiprincekr.thedialer.view.components.LocalPfpScreen provides "contacts"
+                ) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -1132,6 +1142,7 @@ fun ContactSearchContent(
                     }
 
                     item { Spacer(modifier = Modifier.height(100.dp)) }
+                }
                 }
                 }
             }

@@ -332,7 +332,7 @@ private fun DialpadRecentCallLogsList(
     onShowSimPickerForNumber: (String) -> Unit,
     navigator: DestinationsNavigator? = null
 ) {
-    CompositionLocalProvider(LocalDisableAvatarRotation provides true) {
+    CompositionLocalProvider(LocalDisableAvatarRotation provides false) {
         recentLogs.forEachIndexed { index, log ->
             val resolvedContact = remember(contactIndex, log) { contactIndex?.resolveForCallLog(log) }
             CallLogTile(
@@ -1561,7 +1561,8 @@ fun DialPadContent(
 
     CompositionLocalProvider(
         LocalDensity provides dialpadDensity,
-        LocalAvatarDisplayConfig provides dialpadAvatarConfig
+        LocalAvatarDisplayConfig provides dialpadAvatarConfig,
+        com.modiprincekr.thedialer.view.components.LocalPfpScreen provides "dialpad"
     ) {
         if (isLandscape) {
             // Landscape: side-by-side layout — left=search+search results, right=dialpad keys+number+actions
@@ -1836,7 +1837,7 @@ fun DialPadContent(
                                         label = "DialpadSearchResultsItemsAnimationLandscape",
                                         modifier = Modifier.fillMaxWidth()
                                     ) { (recents, contacts, extras) ->
-                                        CompositionLocalProvider(LocalDisableAvatarRotation provides true) {
+                                        CompositionLocalProvider(LocalDisableAvatarRotation provides false) {
                                             Column(
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                         ) {
@@ -2502,7 +2503,7 @@ fun DialPadContent(
         ) {
             val resultsCardBg = if (hasCustomBg) (if (isDark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.65f)) else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerLow
             // Layer 1 (Results List): stable, unchanging height viewport
-            CompositionLocalProvider(LocalDisableAvatarRotation provides true) {
+            CompositionLocalProvider(LocalDisableAvatarRotation provides false) {
                 LazyColumn(
                 state = resultsListState,
                 modifier = Modifier

@@ -1170,11 +1170,14 @@ fun RivoListItem(
                         .then(
                             if (onAvatarClick != null)
                                 Modifier
-                                    .clip(CircleShape)
-                                    .combinedClickable(onClick = {
-                                        recordAvatarClick()
-                                        onAvatarClick()
-                                    })
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            recordAvatarClick()
+                                            onAvatarClick()
+                                        }
+                                    )
                             else Modifier
                         ),
                     contentAlignment = Alignment.Center
@@ -1195,11 +1198,14 @@ fun RivoListItem(
                         .then(
                             if (onAvatarClick != null)
                                 Modifier
-                                    .clip(CircleShape)
-                                    .combinedClickable(onClick = {
-                                        recordAvatarClick()
-                                        onAvatarClick()
-                                    })
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            recordAvatarClick()
+                                            onAvatarClick()
+                                        }
+                                    )
                             else Modifier
                         )
                 )

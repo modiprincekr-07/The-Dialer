@@ -1268,18 +1268,30 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 onClick = { navigator.navigate(BlockedNumbersScreenDestination()) }
                             )
                             CardDivider()
-                            val spamEnabledQuick = remember(prefs.settingsChanged.collectAsState().value) {
+                            val spamSettingsVer = prefs.settingsChanged.collectAsState().value
+                            val spamStateVer = com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.stateVersion.collectAsState().value
+                            val spamEnabledQuick = remember(spamSettingsVer) {
                                 prefs.getBoolean(PreferenceManager.KEY_GLOBAL_SPAM_ENABLED, true)
                             }
-                            val spamCountryQuick = remember(prefs.settingsChanged.collectAsState().value) {
+                            val spamCountryQuick = remember(spamSettingsVer) {
                                 com.modiprincekr.thedialer.controller.util.CountrySpamHeuristics.resolveActiveCountry(context, prefs)
+                            }
+                            val spamModeQuick = remember(spamSettingsVer) {
+                                if (prefs.getString(PreferenceManager.KEY_GLOBAL_SPAM_ACTION_MODE, PreferenceManager.SPAM_ACTION_WARN) == PreferenceManager.SPAM_ACTION_BLOCK) {
+                                    "Auto-Block"
+                                } else {
+                                    "Warn & Label"
+                                }
+                            }
+                            val spamRuleCountQuick = remember(spamSettingsVer, spamStateVer) {
+                                com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.getTotalActiveRuleCount(context, prefs)
                             }
                             RivoListItem(
                                 headline = "Global Spam Protection",
                                 supporting = if (spamEnabledQuick) {
-                                    "Active • ${spamCountryQuick.name} (${spamCountryQuick.iso}), Wangiri & custom lists"
+                                    "${spamCountryQuick.name} (${spamCountryQuick.iso}) • $spamModeQuick • $spamRuleCountQuick rules"
                                 } else {
-                                    "Disabled · Offline country rules, Wangiri & syncable spam DB"
+                                    "Off · Offline country rules, Wangiri & custom lists"
                                 },
                                 leadingIcon = Icons.Outlined.Shield,
                                 iconContainerColor = ColorRed,

@@ -82,12 +82,13 @@ fun DualSplitAvatar(
         return
     }
 
-    Box(
+    com.modiprincekr.thedialer.view.theme.expressive.RotatingPfpShapeContainer(
+        shapeKey = "custom",
+        shape = shape,
+        animateRotation = shape != CircleShape,
         modifier = modifier
             .size(size)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        contentAlignment = Alignment.Center
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, shape)
     ) {
         Row(modifier = Modifier.fillMaxSize()) {
             // Left Half - Person 1

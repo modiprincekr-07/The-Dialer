@@ -282,10 +282,8 @@ class MainActivity : FragmentActivity() {
                     com.modiprincekr.thedialer.view.screen.settings.syncTaskDescription(this@MainActivity, prefs)
                 }
 
-                val activePfpShape = remember(settingsVer) { prefs.getSelectedPfpShape() }
-                val animatePfpShape = remember(settingsVer) { prefs.isAnimatePfpShapeRotation() }
-                val isExpressivePfp = remember(activePfpShape) {
-                    activePfpShape != "circle" && activePfpShape != "square" && PfpShapeRegistry.isExpressive(activePfpShape)
+                val anyExpressivePfp = remember(settingsVer) {
+                    prefs.hasAnyAnimatedExpressivePfpShape()
                 }
                 val activeIconShape = remember(settingsVer) { prefs.getIconShape() }
                 val animateIconShape = remember(settingsVer) { prefs.getIconShapeAnimate() }
@@ -301,7 +299,7 @@ class MainActivity : FragmentActivity() {
                         .parseShapeKeys(dialpadCustomShape)
                         .any { com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry.isExpressive(it) }
                 }
-                val shouldAnimateGlobal = (animatePfpShape && isExpressivePfp) ||
+                val shouldAnimateGlobal = anyExpressivePfp ||
                     (animateIconShape && isExpressiveIcon) ||
                     (dialpadCustomAnimate && isExpressiveDialpad)
 
@@ -322,7 +320,10 @@ class MainActivity : FragmentActivity() {
                     if (rot != null) { { rot.value } } else { { 0f } }
                 }
 
-                CompositionLocalProvider(LocalPfpRotationAngle provides globalPfpRotationAngle) {
+                CompositionLocalProvider(
+                    LocalPfpRotationAngle provides globalPfpRotationAngle,
+                    com.modiprincekr.thedialer.view.components.LocalHasRootPfpTicker provides (rot != null)
+                ) {
                 val biometricType = remember(settingsVer) {
                     prefs.getString(PreferenceManager.KEY_BIOMETRICS_TYPE, "") ?: ""
                 }

@@ -269,7 +269,10 @@ fun CallLogFullScreen(
                     )
 
                     ScrollHapticsEffect(listState = listState)
-                    CompositionLocalProvider(com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides avatarConfig) {
+                    CompositionLocalProvider(
+                        com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides avatarConfig,
+                        com.modiprincekr.thedialer.view.components.LocalPfpScreen provides "calls"
+                    ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),

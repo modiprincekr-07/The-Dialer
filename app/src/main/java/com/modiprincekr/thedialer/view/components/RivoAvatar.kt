@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.theme.expressive.counterRotatingPfpContent
+import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
+import com.modiprincekr.thedialer.view.theme.expressive.rotatingPfpFrame
 import org.koin.compose.koinInject
 import org.koin.core.context.GlobalContext
 import kotlin.math.abs
@@ -76,8 +79,8 @@ fun rememberAvatarDisplayConfig(
         val solidIconsDynamic = prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false)
         val solidStyle = prefs.getSolidIconsStyle(isDark)
         val isSaturatedActive = prefs.isSaturatedForTheme(isDark)
-        val pfpShapeKey = prefs.getString(shapeKeyPref, "circle") ?: "circle"
-        val animatePfpShape = prefs.getBoolean(animateShapePref, false)
+        val pfpShapeKey = prefs.getString(shapeKeyPref, null)?.takeIf { it.isNotBlank() } ?: prefs.getSelectedPfpShape()
+        val animatePfpShape = prefs.getBoolean(animateShapePref, true)
         val (solidBgColor, solidContentColor) = if (solidStyle == PreferenceManager.SOLID_ICONS_STYLE_BRIGHT) {
             val isPrimaryBright = androidx.core.graphics.ColorUtils.calculateLuminance(primaryColor.toArgb()) > 0.45
             if (isSaturatedActive && isDark) {
@@ -131,6 +134,7 @@ fun RivoAvatar(
     animateRotation: Boolean? = null
 ) {
     val localConfig = LocalAvatarDisplayConfig.current
+    val screenKey = LocalPfpScreen.current
 
     val showPicture: Boolean
     val showFirstLetter: Boolean
@@ -157,7 +161,7 @@ fun RivoAvatar(
         solidBgColor = localConfig.solidBgColor
         solidContentColor = localConfig.solidContentColor
         fallbackPfpShape = "circle"
-        fallbackAnimatePfp = false
+        fallbackAnimatePfp = true
     } else {
         val prefs = koinInject<PreferenceManager>()
         val settingsState by prefs.settingsChanged.collectAsState()
@@ -167,8 +171,13 @@ fun RivoAvatar(
         colorfulAvatars = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, true) }
         solidIcons      = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS, false) }
         solidIconsDynamic = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false) }
-        fallbackPfpShape = remember(settingsState) { prefs.getSelectedPfpShape() }
-        fallbackAnimatePfp = remember(settingsState) { prefs.isAnimatePfpShapeRotation() }
+        fallbackPfpShape = remember(settingsState, screenKey) {
+            if (!screenKey.isNullOrBlank()) prefs.getPfpShapeForScreen(screenKey)
+            else prefs.getSelectedPfpShape()
+        }
+        fallbackAnimatePfp = remember(settingsState, screenKey) {
+            prefs.isAnimatePfpRotationForScreen(screenKey)
+        }
         isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
         solidStyle = remember(settingsState, isDark) { prefs.getSolidIconsStyle(isDark) }
 
@@ -228,7 +237,6 @@ fun RivoAvatar(
     val pfpShapeKey = localConfig?.pfpShapeKey ?: fallbackPfpShape
     val animatePfpShape = localConfig?.animatePfpShape ?: fallbackAnimatePfp
     val disableRotation = LocalDisableAvatarRotation.current
-    val rotationAngleProvider = LocalPfpRotationAngle.current
 
     val shapeKeys = remember(pfpShapeKey) {
         com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.parseShapeKeys(pfpShapeKey)
@@ -241,8 +249,11 @@ fun RivoAvatar(
         shapeKeys[idx]
     }
 
-    val isExpressivePfp = com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.isExpressive(effectiveShapeKey) && effectiveShapeKey != "circle" && effectiveShapeKey != "square"
-    val shouldAnimateRotation = !disableRotation && (animateRotation ?: (animatePfpShape && isExpressivePfp))
+    val isExpressivePfp = com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.isExpressive(effectiveShapeKey) &&
+        effectiveShapeKey != "circle" && effectiveShapeKey != "square"
+    val isExplicitCustomCircle = shape == CircleShape
+    val shouldAnimateRotation = !disableRotation && isExplicitCustomCircle && (animateRotation ?: (animatePfpShape && isExpressivePfp))
+    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimateRotation)
 
     val isExpressive = com.modiprincekr.thedialer.view.theme.isMaterialExpressive()
     val resolvedShape = when {
@@ -258,6 +269,42 @@ fun RivoAvatar(
         else -> shape
     }
 
+    @Composable
+    fun AvatarInner(letterFontSize: androidx.compose.ui.unit.TextUnit, iconSize: androidx.compose.ui.unit.Dp) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .counterRotatingPfpContent(shouldAnimateRotation, rotationAngleProvider, scaleFactor = 1.16f),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                showPicture && !photoUri.isNullOrEmpty() -> {
+                    AsyncImage(
+                        model = photoUri,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+                icon != null -> {
+                    Icon(imageVector = icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(iconSize))
+                }
+                !forcePersonIcon && showFirstLetter && hasName -> {
+                    Text(
+                        text = name.trim().take(1).uppercase(),
+                        fontSize = letterFontSize,
+                        fontWeight = FontWeight.Bold,
+                        color = contentColor,
+                        lineHeight = letterFontSize
+                    )
+                }
+                else -> {
+                    Icon(imageVector = Icons.Default.Person, contentDescription = null, tint = contentColor, modifier = Modifier.size(iconSize))
+                }
+            }
+        }
+    }
+
     if (size != null) {
         val letterFontSize = (size.value * 0.40f).coerceIn(14f, 72f).sp
         val iconSize       = (size.value * 0.55f).coerceIn(16f, 130f).dp
@@ -265,99 +312,22 @@ fun RivoAvatar(
         Box(
             modifier = modifier
                 .size(size)
-                .then(if (shouldAnimateRotation) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier)
-                .background(backgroundColor, resolvedShape)
-                .clip(resolvedShape),
+                .rotatingPfpFrame(shouldAnimateRotation, resolvedShape, rotationAngleProvider)
+                .background(backgroundColor, resolvedShape),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (shouldAnimateRotation) Modifier.graphicsLayer {
-                            rotationZ = -rotationAngleProvider()
-                            scaleX = 1.18f
-                            scaleY = 1.18f
-                        } else Modifier
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    showPicture && !photoUri.isNullOrEmpty() -> {
-                        AsyncImage(
-                            model = photoUri,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
-                    icon != null -> {
-                        Icon(imageVector = icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(iconSize))
-                    }
-                    !forcePersonIcon && showFirstLetter && hasName -> {
-                        Text(
-                            text = name.trim().take(1).uppercase(),
-                            fontSize = letterFontSize,
-                            fontWeight = FontWeight.Bold,
-                            color = contentColor,
-                            lineHeight = letterFontSize
-                        )
-                    }
-                    else -> {
-                        Icon(imageVector = Icons.Default.Person, contentDescription = null, tint = contentColor, modifier = Modifier.size(iconSize))
-                    }
-                }
-            }
+            AvatarInner(letterFontSize = letterFontSize, iconSize = iconSize)
         }
     } else {
         BoxWithConstraints(
             modifier = modifier
-                .then(if (shouldAnimateRotation) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier)
-                .background(backgroundColor, resolvedShape)
-                .clip(resolvedShape),
+                .rotatingPfpFrame(shouldAnimateRotation, resolvedShape, rotationAngleProvider)
+                .background(backgroundColor, resolvedShape),
             contentAlignment = Alignment.Center
         ) {
             val letterFontSize = (maxWidth.value * 0.40f).coerceIn(14f, 72f).sp
             val iconSize       = (maxWidth.value * 0.55f).coerceIn(16f, 130f).dp
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (shouldAnimateRotation) Modifier.graphicsLayer {
-                            rotationZ = -rotationAngleProvider()
-                            scaleX = 1.18f
-                            scaleY = 1.18f
-                        } else Modifier
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    showPicture && !photoUri.isNullOrEmpty() -> {
-                        AsyncImage(
-                            model = photoUri,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
-                    icon != null -> {
-                        Icon(imageVector = icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(iconSize))
-                    }
-                    !forcePersonIcon && showFirstLetter && hasName -> {
-                        Text(
-                            text = name.trim().take(1).uppercase(),
-                            fontSize = letterFontSize,
-                            fontWeight = FontWeight.Bold,
-                            color = contentColor,
-                            lineHeight = letterFontSize
-                        )
-                    }
-                    else -> {
-                        Icon(imageVector = Icons.Default.Person, contentDescription = null, tint = contentColor, modifier = Modifier.size(iconSize))
-                    }
-                }
-            }
+            AvatarInner(letterFontSize = letterFontSize, iconSize = iconSize)
         }
     }
 }

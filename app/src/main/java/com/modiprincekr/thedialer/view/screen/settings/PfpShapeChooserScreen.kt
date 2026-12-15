@@ -76,7 +76,7 @@ fun PfpShapeChooserScreen(
     }
 
     var animateRotation by remember(settingsVer) {
-        mutableStateOf(prefs.getBoolean(animatePrefKey, false))
+        mutableStateOf(prefs.getBoolean(animatePrefKey, true))
     }
     val rawShapePref = remember(settingsVer) {
         prefs.getString(shapePrefKey, "circle") ?: "circle"

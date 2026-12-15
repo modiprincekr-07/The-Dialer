@@ -2116,21 +2116,66 @@ class PreferenceManager(context: Context) {
         val v15Key = when (screen) {
             "calls" -> KEY_CALL_LOGS_PFP_SHAPE
             "contacts" -> KEY_CONTACTS_PFP_SHAPE
+            "favorites" -> KEY_FAVORITES_PFP_SHAPE
+            "dialpad" -> KEY_DIALPAD_PFP_SHAPE
+            "contact_info" -> KEY_CONTACT_INFO_PFP_SHAPE
             "messages" -> KEY_SMS_PFP_SHAPE
-            "calling_ui" -> KEY_INCOMING_CUSTOM_PFP_SHAPE
+            "calling_ui", "incoming_call" -> KEY_INCOMING_CUSTOM_PFP_SHAPE
+            "ongoing_call" -> KEY_ONGOING_CUSTOM_PFP_SHAPE
             else -> null
         }
         val legacyKey = when (screen) {
             "calls" -> KEY_PFP_SHAPE_CALLS
             "contacts" -> KEY_PFP_SHAPE_CONTACTS
             "messages" -> KEY_PFP_SHAPE_MESSAGES
-            "calling_ui" -> KEY_PFP_SHAPE_CALLING_UI
-            else -> return getSelectedPfpShape()
+            "calling_ui", "incoming_call", "ongoing_call" -> KEY_PFP_SHAPE_CALLING_UI
+            else -> null
         }
         val v15Specific = if (v15Key != null) getString(v15Key, null) else null
         if (!v15Specific.isNullOrBlank()) return v15Specific
-        val specific = getString(legacyKey, null)
+        val specific = if (legacyKey != null) getString(legacyKey, null) else null
         return if (!specific.isNullOrBlank()) specific else getSelectedPfpShape()
+    }
+
+    fun resolvePfpAnimatePrefKey(screen: String?): String = when (screen) {
+        "contacts" -> KEY_CONTACTS_PFP_SHAPE_ANIMATE
+        "calls" -> KEY_CALL_LOGS_PFP_SHAPE_ANIMATE
+        "favorites" -> KEY_FAVORITES_PFP_SHAPE_ANIMATE
+        "dialpad" -> KEY_DIALPAD_PFP_SHAPE_ANIMATE
+        "messages" -> KEY_SMS_PFP_SHAPE_ANIMATE
+        "calling_ui", "incoming_call" -> KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE
+        "ongoing_call" -> KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE
+        else -> KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE
+    }
+
+    fun isAnimatePfpRotationForScreen(screen: String? = null): Boolean {
+        val key = resolvePfpAnimatePrefKey(screen)
+        return getBoolean(key, true)
+    }
+
+    fun hasAnyAnimatedExpressivePfpShape(): Boolean {
+        val screenPairs = listOf(
+            KEY_CONTACTS_PFP_SHAPE to KEY_CONTACTS_PFP_SHAPE_ANIMATE,
+            KEY_CALL_LOGS_PFP_SHAPE to KEY_CALL_LOGS_PFP_SHAPE_ANIMATE,
+            KEY_FAVORITES_PFP_SHAPE to KEY_FAVORITES_PFP_SHAPE_ANIMATE,
+            KEY_DIALPAD_PFP_SHAPE to KEY_DIALPAD_PFP_SHAPE_ANIMATE,
+            KEY_CONTACT_INFO_PFP_SHAPE to KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE,
+            KEY_SMS_PFP_SHAPE to KEY_SMS_PFP_SHAPE_ANIMATE,
+            KEY_INCOMING_CUSTOM_PFP_SHAPE to KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE,
+            KEY_ONGOING_CUSTOM_PFP_SHAPE to KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE
+        )
+        for ((shapeKey, animateKey) in screenPairs) {
+            if (!getBoolean(animateKey, true)) continue
+            val rawShape = getString(shapeKey, null)?.takeIf { it.isNotBlank() } ?: getSelectedPfpShape()
+            val hasCustom = com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
+                .parseShapeKeys(rawShape)
+                .any { k ->
+                    k != "circle" && k != "square" &&
+                        com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry.isExpressive(k)
+                }
+            if (hasCustom) return true
+        }
+        return false
     }
 
     fun getPfpSizeScale(prefKey: String? = null): Float {

@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
+import com.modiprincekr.thedialer.view.theme.expressive.counterRotatingPfpContent
+import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
+import com.modiprincekr.thedialer.view.theme.expressive.rotatingPfpFrame
 import org.koin.compose.koinInject
 import kotlin.math.abs
 
@@ -41,6 +44,12 @@ import kotlin.math.abs
  * Ensures 120fps smooth scrolling with zero lag across all lists without per-item animation transitions.
  */
 val LocalPfpRotationAngle = compositionLocalOf<() -> Float> { { 0f } }
+
+/**
+ * True when a root composition (MainActivity / CallActivity) provides an active animated
+ * [LocalPfpRotationAngle] ticker so nested composables can reuse it without spawning new clocks.
+ */
+val LocalHasRootPfpTicker = compositionLocalOf { false }
 
 /**
  * CompositionLocal to disable rotation animations on ExpressiveAvatar (e.g. in dialpad search
@@ -101,7 +110,7 @@ fun ExpressiveAvatar(
         }
     }
     val disableRotation = LocalDisableAvatarRotation.current
-    val allowAnimation = if (disableRotation) false else (animateRotation ?: (localConfig?.animatePfpShape ?: remember(settingsState) { prefs.isAnimatePfpShapeRotation() }))
+    val allowAnimation = if (disableRotation) false else (animateRotation ?: (localConfig?.animatePfpShape ?: remember(settingsState, resolvedScreenKey) { prefs.isAnimatePfpRotationForScreen(resolvedScreenKey) }))
     val isExpressive = PfpShapeRegistry.isExpressive(activeShapeKey) && activeShapeKey != "circle" && activeShapeKey != "square"
 
     val shapePrefForScreen = remember(resolvedScreenKey) {
@@ -131,8 +140,8 @@ fun ExpressiveAvatar(
         }
     }
 
-    val rotationAngleProvider = LocalPfpRotationAngle.current
     val shouldAnimate = allowAnimation && isExpressive
+    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimate)
 
     val showPicture: Boolean
     val showFirstLetter: Boolean
@@ -268,39 +277,18 @@ fun ExpressiveAvatar(
         }
     }
 
-    if (shouldAnimate) {
+    Box(
+        modifier = modifier
+            .size(effectiveOuterSize)
+            .rotatingPfpFrame(shouldAnimate, effectiveShape, rotationAngleProvider)
+            .background(backgroundColor)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
         Box(
-            modifier = modifier
-                .size(effectiveOuterSize)
-                .graphicsLayer {
-                    rotationZ = rotationAngleProvider()
-                    this.shape = effectiveShape
-                    this.clip = true
-                }
-                .background(backgroundColor)
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        rotationZ = -rotationAngleProvider()
-                        scaleX = 1.18f
-                        scaleY = 1.18f
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                AvatarInnerContent()
-            }
-        }
-    } else {
-        Box(
-            modifier = modifier
-                .size(effectiveOuterSize)
-                .clip(effectiveShape)
-                .background(backgroundColor)
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            modifier = Modifier
+                .fillMaxSize()
+                .counterRotatingPfpContent(shouldAnimate, rotationAngleProvider, scaleFactor = 1.16f),
             contentAlignment = Alignment.Center
         ) {
             AvatarInnerContent()

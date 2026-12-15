@@ -385,7 +385,8 @@ class CallActivity : FragmentActivity() {
                 val globalPfpRotationAngle: () -> Float = remember(rot) { { rot.value } }
 
                 CompositionLocalProvider(
-                    com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle provides globalPfpRotationAngle
+                    com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle provides globalPfpRotationAngle,
+                    com.modiprincekr.thedialer.view.components.LocalHasRootPfpTicker provides true
                 ) {
                     val session by CallService.currentCallSession.collectAsState()
                 val heldSession by CallService.heldCallSession.collectAsState()
@@ -964,10 +965,15 @@ private fun CallAvatar(
     overlayContent: (@Composable BoxScope.() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { com.modiprincekr.thedialer.controller.util.PreferenceManager(context) }
-    val animateShapeRotation = remember { prefs.getBoolean(PreferenceManager.KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE, true) }
-    val contactInfoShape = remember { prefs.getPfpShapeForScreen("calling_ui") }
+    val prefs = remember(context) { com.modiprincekr.thedialer.controller.util.PreferenceManager(context) }
+    val settingsVer by prefs.settingsChanged.collectAsState()
+    val contactInfoShape = remember(settingsVer, config.pfpShape) {
+        prefs.getPfpShapeForScreen("calling_ui")
+    }
     val rawShapeKey = if (config.pfpShape != "circle" && config.pfpShape.isNotBlank()) config.pfpShape else contactInfoShape
+    val animateShapeRotation = remember(settingsVer, config.animatePfpShape) {
+        config.animatePfpShape && prefs.isAnimatePfpRotationForScreen("calling_ui")
+    }
     val shapeKeys = remember(rawShapeKey) {
         PfpShapeRegistry.parseShapeKeys(rawShapeKey)
     }
@@ -2536,8 +2542,8 @@ fun ExpressiveCallScreen(
         val defaultPfpExceptPfp = if (isForIncoming) prefs?.getBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_EXCEPT_PFP, false) else prefs?.getBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_EXCEPT_PFP, false)
         val defaultPfpShowForNoPfp = if (isForIncoming) prefs?.getBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHOW_FOR_NO_PFP, true) else prefs?.getBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHOW_FOR_NO_PFP, true)
         val defaultPfpSize = if (isForIncoming) prefs?.getFloat(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SIZE, 0.5f) else prefs?.getFloat(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SIZE, 0.5f)
-        val defaultPfpShape = if (isForIncoming) prefs?.getString(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE, "circle") else prefs?.getString(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE, "circle")
-        val defaultPfpShapeAnimate = if (isForIncoming) prefs?.getBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE, false) ?: false else prefs?.getBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE, false) ?: false
+        val defaultPfpShape = if (isForIncoming) prefs?.getString(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE, null)?.takeIf { it.isNotBlank() } ?: prefs?.getSelectedPfpShape() ?: "circle" else prefs?.getString(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE, null)?.takeIf { it.isNotBlank() } ?: prefs?.getSelectedPfpShape() ?: "circle"
+        val defaultPfpShapeAnimate = if (isForIncoming) prefs?.getBoolean(PreferenceManager.KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE, true) ?: true else prefs?.getBoolean(PreferenceManager.KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE, true) ?: true
 
         val isContactSpecific = prefix.startsWith("contact_")
 
