@@ -22,6 +22,7 @@ import com.modiprincekr.thedialer.controller.util.GlobalSpamEngine
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.SpamDbSyncWorker
 import com.modiprincekr.thedialer.view.components.*
+import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
