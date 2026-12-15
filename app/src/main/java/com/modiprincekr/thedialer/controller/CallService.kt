@@ -176,6 +176,14 @@ class CallService : InCallService() {
                 com.modiprincekr.thedialer.controller.util.MissedCallDurationStore.updateProviderDuration(
                     this, number, ringDurationSec
                 )
+                if (ringDurationSec < 3L && prefs.getBoolean(PreferenceManager.KEY_SPAM_WANGIRI_ENABLED, true)) {
+                    val savedContact = try { contactsRepository.getContactByNumber(number) } catch (_: Exception) { null }
+                    if (savedContact == null) {
+                        com.modiprincekr.thedialer.controller.util.CountrySpamHeuristics.recordShortMissedCall(
+                            this, number, ringDurationSec
+                        )
+                    }
+                }
             }
 
             // Suppress popup if intentionally triggered by WhatsApp Video switch or during active Auto Redial loop
@@ -1487,6 +1495,21 @@ class CallService : InCallService() {
             call.disconnect()
             return
         }
+        if (number.isNotBlank() && call.state == Call.STATE_RINGING) {
+            val spamEval = com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.evaluate(this, number)
+            if (spamEval.isSpam && spamEval.shouldBlock) {
+                val callDate = call.details?.creationTimeMillis?.takeIf { it > 0 } ?: System.currentTimeMillis()
+                val ringDurationSec = ((System.currentTimeMillis() - callDate) / 1000L).coerceIn(1L, 60L)
+                com.modiprincekr.thedialer.controller.util.MissedCallDurationStore.saveDuration(
+                    this, number, callDate, ringDurationSec
+                )
+                com.modiprincekr.thedialer.controller.util.MissedCallDurationStore.updateProviderBlockedCall(
+                    this, number, ringDurationSec, callDate
+                )
+                call.disconnect()
+                return
+            }
+        }
 
         if (call.state == Call.STATE_RINGING) {
             callRingStartTimes.getOrPut(call) { System.currentTimeMillis() }
@@ -1745,7 +1768,17 @@ class CallService : InCallService() {
 
         val isDualSim = prefs.getActiveSimCount() >= 2
         val simSlot = if (isDualSim) getSimSlotForCall(this, call) else -1
-        val contentText = buildCallNotificationContentText(this, isRinging, isDualSim, simSlot)
+        val baseContentText = buildCallNotificationContentText(this, isRinging, isDualSim, simSlot)
+        val spamReason = if (isRinging && contact == null && number.isNotBlank()) {
+            com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.getSpamReasonForDisplay(
+                this, number, isSavedContact = false
+            )
+        } else null
+        val contentText = if (!spamReason.isNullOrBlank()) {
+            "Spam • $spamReason — $baseContentText"
+        } else {
+            baseContentText
+        }
 
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(currentCallSmallIcon())

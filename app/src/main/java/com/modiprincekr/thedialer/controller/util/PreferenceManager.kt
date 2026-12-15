@@ -2709,6 +2709,18 @@ class PreferenceManager(context: Context) {
         const val KEY_SHOW_ONGOING_CALL_UI_WHEN_ANSWERED    = "show_ongoing_call_ui_when_answered"
         const val KEY_SHOW_ONGOING_CALL_UI_ON_LOCKSCREEN_WHEN_ANSWERED = "show_ongoing_call_ui_on_lockscreen_when_answered"
         const val KEY_SILENCE_UNKNOWN       = "silence_unknown_callers"
+        const val KEY_GLOBAL_SPAM_ENABLED   = "global_spam_enabled"
+        const val KEY_GLOBAL_SPAM_ACTION_MODE = "global_spam_action_mode" // "warn" or "block"
+        const val SPAM_ACTION_WARN          = "warn"
+        const val SPAM_ACTION_BLOCK         = "block"
+        const val KEY_SPAM_COUNTRY_OVERRIDE = "global_spam_country_override" // "" = Auto
+        const val KEY_SPAM_WANGIRI_ENABLED  = "global_spam_wangiri_enabled"
+        const val KEY_SPAM_FOREIGN_CALLERS_ENABLED = "global_spam_foreign_callers_enabled"
+        const val KEY_SPAM_WEEKLY_SYNC_ENABLED = "global_spam_weekly_sync_enabled"
+        const val KEY_SPAM_LAST_SYNC_TIME   = "global_spam_last_sync_time"
+        const val KEY_SPAM_RULE_COUNT       = "global_spam_rule_count"
+        const val KEY_SPAM_ENABLED_PRESETS  = "global_spam_enabled_presets"
+        const val KEY_SPAM_CUSTOM_URLS_JSON = "global_spam_custom_urls_json"
         const val KEY_PROXIMITY_BG          = "proximity_sensor_bg"
         /** When enabled, screen-off during calls requires BOTH the proximity sensor reading
          *  "near" AND the device orientation matching an ear-held pose (same inclination

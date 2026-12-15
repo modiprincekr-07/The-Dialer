@@ -681,6 +681,36 @@ fun CallLogTile(
                 )
             }
         }) else null
+        val spamStateVer by com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.stateVersion.collectAsState()
+        val spamReason = remember(log.number, isContact, spamStateVer) {
+            if (!isContact && !log.isWhatsApp && log.number.isNotBlank()) {
+                com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.getSpamReasonForDisplay(
+                    context = context,
+                    rawNumber = log.number,
+                    isSavedContact = false
+                )
+            } else null
+        }
+        val spamBadge: (@Composable () -> Unit)? = if (!spamReason.isNullOrBlank()) ({
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.padding(start = 4.dp)
+            ) {
+                Text(
+                    text = if (isBlocked) "Spam Blocked" else "Spam • $spamReason",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 11.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }) else null
         val colorScheme = MaterialTheme.colorScheme
         val isAutoBw = (prefs.getString(PreferenceManager.KEY_THEME_MODE, "auto") ?: "auto") == "auto_bw"
         val leftSwipeKey = config?.leftSwipeKey ?: prefs.getSwipeAction("call_logs", "left")
@@ -984,6 +1014,10 @@ fun CallLogTile(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 altBadge()
                             }
+                            if (spamBadge != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                spamBadge()
+                            }
                             if (totalCallsBadge != null) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 totalCallsBadge()
@@ -1127,9 +1161,10 @@ fun CallLogTile(
                 } else null,
                 avatarObeySolidIcons = false,
                 headlineStartContent = if (!log.isWhatsApp && !showNumberOnSupportingLine) simBadge else null,
-                headlineEndContent = if (altBadge != null || totalCallsBadge != null) ({
+                headlineEndContent = if (altBadge != null || spamBadge != null || totalCallsBadge != null) ({
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         altBadge?.invoke()
+                        spamBadge?.invoke()
                         totalCallsBadge?.invoke()
                     }
                 }) else null,

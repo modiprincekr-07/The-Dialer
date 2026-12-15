@@ -156,6 +156,48 @@ fun BlockedNumbersScreen(navigator: DestinationsNavigator) {
             contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 80.dp + navBarBottom),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Global Spam & Caller Protection entry card
+            item {
+                val spamSettingsVer by prefs.settingsChanged.collectAsState()
+                val spamStateVer by com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.stateVersion.collectAsState()
+                val isSpamEnabled = remember(spamSettingsVer) {
+                    prefs.getBoolean(PreferenceManager.KEY_GLOBAL_SPAM_ENABLED, true)
+                }
+                val activeCountry = remember(spamSettingsVer) {
+                    com.modiprincekr.thedialer.controller.util.CountrySpamHeuristics.resolveActiveCountry(context, prefs)
+                }
+                val actionModeLabel = remember(spamSettingsVer) {
+                    if (prefs.getString(PreferenceManager.KEY_GLOBAL_SPAM_ACTION_MODE, PreferenceManager.SPAM_ACTION_WARN) == PreferenceManager.SPAM_ACTION_BLOCK) {
+                        "Auto-Block"
+                    } else {
+                        "Warn & Label"
+                    }
+                }
+                val ruleCount = remember(spamSettingsVer, spamStateVer) {
+                    com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.getTotalActiveRuleCount(context, prefs)
+                }
+                RivoAnimatedSection(delayMs = 0L) {
+                    RivoExpressiveCard {
+                        RivoListItem(
+                            headline = "Global Spam & Caller Protection",
+                            supporting = if (isSpamEnabled) {
+                                "${activeCountry.name} (${activeCountry.iso}) • $actionModeLabel • $ruleCount rules"
+                            } else {
+                                "Off · Country rules, Wangiri guard & community lists"
+                            },
+                            leadingIcon = Icons.Outlined.Shield,
+                            iconContainerColor = Color(0xFFD32F2F),
+                            trailingIcon = Icons.Default.ChevronRight,
+                            onClick = {
+                                navigator.navigate(
+                                    com.ramcosta.composedestinations.generated.destinations.GlobalSpamProtectionScreenDestination()
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
             // Call Blocker Engine selection: Ever Dialer Blocker vs System Blocker
             item {
                 RivoAnimatedSection(delayMs = 0L) {

@@ -139,7 +139,7 @@ private val settingsSectionKeyGroups: List<List<String>> = listOf(
     listOf("appearance", "interface", "navigation_settings_link", "swipe_actions", "app_icon_and_name"),
     listOf("sim_and_call_placement", "call_logs_settings_link", "dialpad_settings_link", "app_settings", "call_recording"),
     listOf("incoming_call_ui_link", "caller_ui_link", "floating_ongoing_call", "missed_call_popup"),
-    listOf("ghost_mode", "contacts_hider", "alternate_numbers", "fake_call", "silence_unknown", "blocked_numbers", "passwords_and_security", "authentication"),
+    listOf("ghost_mode", "contacts_hider", "alternate_numbers", "fake_call", "silence_unknown", "blocked_numbers", "global_spam_protection", "passwords_and_security", "authentication"),
     listOf("sms_settings_link", "contacts_settings_link", "contact_info_settings_link", "favourites_settings_link", "notes_settings_link"),
     listOf("sound_vibration_link", "tap_haptics", "ring_haptic", "scroll_haptics", "notifications"),
     listOf("pc_connect", "network_switcher", "volume_dnd", "backup_and_restore", "create_backup", "restore_backup", "app_language", "check_for_updates", "about_app")
@@ -1266,6 +1266,26 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 trailingIcon = Icons.Default.ChevronRight,
                                 modifier = Modifier.settingsSearchHighlight("blocked_numbers", highlightedSettingKey) { highlightedSettingKey = null },
                                 onClick = { navigator.navigate(BlockedNumbersScreenDestination()) }
+                            )
+                            CardDivider()
+                            val spamEnabledQuick = remember(prefs.settingsChanged.collectAsState().value) {
+                                prefs.getBoolean(PreferenceManager.KEY_GLOBAL_SPAM_ENABLED, true)
+                            }
+                            val spamCountryQuick = remember(prefs.settingsChanged.collectAsState().value) {
+                                com.modiprincekr.thedialer.controller.util.CountrySpamHeuristics.resolveActiveCountry(context, prefs)
+                            }
+                            RivoListItem(
+                                headline = "Global Spam Protection",
+                                supporting = if (spamEnabledQuick) {
+                                    "Active • ${spamCountryQuick.name} (${spamCountryQuick.iso}), Wangiri & custom lists"
+                                } else {
+                                    "Disabled · Offline country rules, Wangiri & syncable spam DB"
+                                },
+                                leadingIcon = Icons.Outlined.Shield,
+                                iconContainerColor = ColorRed,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("global_spam_protection", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(GlobalSpamProtectionScreenDestination()) }
                             )
                             CardDivider()
                             val biometricsType = remember(prefs.settingsChanged.collectAsState().value) {

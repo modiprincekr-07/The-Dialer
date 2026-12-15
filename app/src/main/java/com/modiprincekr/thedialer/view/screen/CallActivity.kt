@@ -2421,6 +2421,20 @@ fun ExpressiveCallScreen(
         }
     }
 
+    val isSavedForSpam = resolvedContact != null || resolvedContactId != null || contactId != null
+    var spamWarningReason by remember(phoneNumber, isSavedForSpam) { mutableStateOf<String?>(null) }
+    LaunchedEffect(phoneNumber, isSavedForSpam) {
+        spamWarningReason = if (!isSavedForSpam && phoneNumber.isNotBlank()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.getSpamReasonForDisplay(
+                    context = context,
+                    rawNumber = phoneNumber,
+                    isSavedContact = false
+                )
+            }
+        } else null
+    }
+
     // Prioritize contact-specific calling background if configured
     val getCustomPrefixFor = { targetPrefix: String ->
         if (prefs == null) null
@@ -3300,6 +3314,10 @@ fun ExpressiveCallScreen(
                                     style = lsBaseStatusStyle.copy(fontSize = lsBaseStatusStyle.fontSize * currentBgConfig.fontSizeScale)
                                 )
                             }
+                            if (!spamWarningReason.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                SpamWarningBadge(reason = spamWarningReason!!)
+                            }
                             if (hasHeldCall) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 MaterialYouHeldCallBadge(
@@ -3674,6 +3692,10 @@ fun ExpressiveCallScreen(
                                                 style = statusStyle
                                             )
                                         }
+                                        if (!spamWarningReason.isNullOrBlank()) {
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            SpamWarningBadge(reason = spamWarningReason!!)
+                                        }
                                     }
                                 }} else null
                             )
@@ -3737,6 +3759,10 @@ fun ExpressiveCallScreen(
                                     color = if (isOnHold) Color(0xFFFFB74D) else subtleColor,
                                     style = statusStyle
                                 )
+                            }
+                            if (!spamWarningReason.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                SpamWarningBadge(reason = spamWarningReason!!)
                             }
                         }
 
@@ -5847,6 +5873,40 @@ fun MaterialYouHeldCallBadge(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpamWarningBadge(
+    reason: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.94f),
+        tonalElevation = 4.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Warning,
+                contentDescription = "Spam Warning",
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = "Spam • $reason",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
