@@ -62,11 +62,13 @@ class RivoCallScreeningService : CallScreeningService() {
             return
         }
 
-        val eval = GlobalSpamEngine.evaluate(this, handle)
-        if (eval.isSpam && eval.shouldBlock) {
-            val callDate = callDetails.creationTimeMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
-            MissedCallDurationStore.saveDuration(this, handle, callDate, 1L)
-            MissedCallDurationStore.updateProviderBlockedCall(this, handle, 1L, callDate)
+        val eval = runCatching { GlobalSpamEngine.evaluate(this, handle) }.getOrNull()
+        if (eval != null && eval.isSpam && eval.shouldBlock) {
+            runCatching {
+                val callDate = callDetails.creationTimeMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
+                MissedCallDurationStore.saveDuration(this, handle, callDate, 1L)
+                MissedCallDurationStore.updateProviderBlockedCall(this, handle, 1L, callDate)
+            }
             respondToCall(
                 callDetails,
                 CallResponse.Builder()

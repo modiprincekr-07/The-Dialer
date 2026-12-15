@@ -45,44 +45,60 @@ class SpamDbSyncWorker(
             "https://github.com/modiprincekr-07/The-Dialer/releases/download/spam-db-latest/global-spam-db.json"
         private const val TIMEOUT_MS = 15_000
 
-        fun ensurePeriodicScheduled(context: Context) {
-            val prefs = PreferenceManager(context.applicationContext)
-            if (!prefs.getBoolean(PreferenceManager.KEY_SPAM_WEEKLY_SYNC_ENABLED, true)) {
-                cancelPeriodic(context)
-                return
+        private fun getWorkManagerSafely(context: Context): WorkManager? = runCatching {
+            val appCtx = context.applicationContext
+            if (!WorkManager.isInitialized()) {
+                WorkManager.initialize(
+                    appCtx,
+                    androidx.work.Configuration.Builder().build()
+                )
             }
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-            val request = PeriodicWorkRequestBuilder<SpamDbSyncWorker>(7, TimeUnit.DAYS)
-                .setConstraints(constraints)
-                .build()
-            WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
-                PERIODIC_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
-                request
-            )
+            WorkManager.getInstance(appCtx)
+        }.getOrNull()
+
+        fun ensurePeriodicScheduled(context: Context) {
+            runCatching {
+                val prefs = PreferenceManager(context.applicationContext)
+                if (!prefs.getBoolean(PreferenceManager.KEY_SPAM_WEEKLY_SYNC_ENABLED, true)) {
+                    cancelPeriodic(context)
+                    return@runCatching
+                }
+                val wm = getWorkManagerSafely(context) ?: return@runCatching
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+                val request = PeriodicWorkRequestBuilder<SpamDbSyncWorker>(7, TimeUnit.DAYS)
+                    .setConstraints(constraints)
+                    .build()
+                wm.enqueueUniquePeriodicWork(
+                    PERIODIC_WORK_NAME,
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    request
+                )
+            }
         }
 
         fun cancelPeriodic(context: Context) {
-            try {
-                WorkManager.getInstance(context.applicationContext)
-                    .cancelUniqueWork(PERIODIC_WORK_NAME)
-            } catch (_: Throwable) {}
+            runCatching {
+                getWorkManagerSafely(context)?.cancelUniqueWork(PERIODIC_WORK_NAME)
+            }
         }
 
         fun enqueueImmediateSync(context: Context) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-            val request = OneTimeWorkRequestBuilder<SpamDbSyncWorker>()
-                .setConstraints(constraints)
-                .build()
-            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                IMMEDIATE_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
-                request
-            )
+            runCatching {
+                val wm = getWorkManagerSafely(context) ?: return@runCatching
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+                val request = OneTimeWorkRequestBuilder<SpamDbSyncWorker>()
+                    .setConstraints(constraints)
+                    .build()
+                wm.enqueueUniqueWork(
+                    IMMEDIATE_WORK_NAME,
+                    ExistingWorkPolicy.REPLACE,
+                    request
+                )
+            }
         }
 
         suspend fun syncNow(context: Context): kotlin.Result<Int> = withContext(Dispatchers.IO) {

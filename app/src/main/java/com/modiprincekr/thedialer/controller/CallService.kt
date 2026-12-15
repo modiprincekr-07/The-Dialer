@@ -177,11 +177,13 @@ class CallService : InCallService() {
                     this, number, ringDurationSec
                 )
                 if (ringDurationSec < 3L && prefs.getBoolean(PreferenceManager.KEY_SPAM_WANGIRI_ENABLED, true)) {
-                    val savedContact = try { contactsRepository.getContactByNumber(number) } catch (_: Exception) { null }
-                    if (savedContact == null) {
-                        com.modiprincekr.thedialer.controller.util.CountrySpamHeuristics.recordShortMissedCall(
-                            this, number, ringDurationSec
-                        )
+                    runCatching {
+                        val savedContact = contactsRepository.getContactByNumber(number)
+                        if (savedContact == null) {
+                            com.modiprincekr.thedialer.controller.util.CountrySpamHeuristics.recordShortMissedCall(
+                                this, number, ringDurationSec
+                            )
+                        }
                     }
                 }
             }
@@ -1496,16 +1498,20 @@ class CallService : InCallService() {
             return
         }
         if (number.isNotBlank() && call.state == Call.STATE_RINGING) {
-            val spamEval = com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.evaluate(this, number)
-            if (spamEval.isSpam && spamEval.shouldBlock) {
-                val callDate = call.details?.creationTimeMillis?.takeIf { it > 0 } ?: System.currentTimeMillis()
-                val ringDurationSec = ((System.currentTimeMillis() - callDate) / 1000L).coerceIn(1L, 60L)
-                com.modiprincekr.thedialer.controller.util.MissedCallDurationStore.saveDuration(
-                    this, number, callDate, ringDurationSec
-                )
-                com.modiprincekr.thedialer.controller.util.MissedCallDurationStore.updateProviderBlockedCall(
-                    this, number, ringDurationSec, callDate
-                )
+            val spamEval = runCatching {
+                com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.evaluate(this, number)
+            }.getOrNull()
+            if (spamEval != null && spamEval.isSpam && spamEval.shouldBlock) {
+                runCatching {
+                    val callDate = call.details?.creationTimeMillis?.takeIf { it > 0 } ?: System.currentTimeMillis()
+                    val ringDurationSec = ((System.currentTimeMillis() - callDate) / 1000L).coerceIn(1L, 60L)
+                    com.modiprincekr.thedialer.controller.util.MissedCallDurationStore.saveDuration(
+                        this, number, callDate, ringDurationSec
+                    )
+                    com.modiprincekr.thedialer.controller.util.MissedCallDurationStore.updateProviderBlockedCall(
+                        this, number, ringDurationSec, callDate
+                    )
+                }
                 call.disconnect()
                 return
             }
@@ -1770,9 +1776,11 @@ class CallService : InCallService() {
         val simSlot = if (isDualSim) getSimSlotForCall(this, call) else -1
         val baseContentText = buildCallNotificationContentText(this, isRinging, isDualSim, simSlot)
         val spamReason = if (isRinging && contact == null && number.isNotBlank()) {
-            com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.getSpamReasonForDisplay(
-                this, number, isSavedContact = false
-            )
+            runCatching {
+                com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.getSpamReasonForDisplay(
+                    this, number, isSavedContact = false
+                )
+            }.getOrNull()
         } else null
         val contentText = if (!spamReason.isNullOrBlank()) {
             "Spam • $spamReason — $baseContentText"

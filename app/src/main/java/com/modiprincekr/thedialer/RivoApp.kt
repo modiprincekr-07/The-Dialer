@@ -40,9 +40,9 @@ class RivoApp : Application() {
             }
         } catch (_: Throwable) {}
         initMissedCallBadgeObserver()
-        try {
+        runCatching {
             com.modiprincekr.thedialer.controller.util.SpamDbSyncWorker.ensurePeriodicScheduled(this)
-        } catch (_: Throwable) {}
+        }
     }
 
     private fun initMissedCallBadgeObserver() {

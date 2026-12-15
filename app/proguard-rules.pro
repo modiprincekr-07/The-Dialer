@@ -105,3 +105,19 @@
 }
 -keep interface com.modiprincekr.thedialer.ghost.shell.IUserService { *; }
 -keep class com.modiprincekr.thedialer.ghost.shell.IUserService$** { *; }
+
+# Keep AndroidX WorkManager & RoomDatabase _Impl constructors under R8 fullMode
+-keep class androidx.work.** { *; }
+-keep class * extends androidx.work.Worker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class **_Impl {
+    public <init>(...);
+}
+-dontwarn androidx.work.**
