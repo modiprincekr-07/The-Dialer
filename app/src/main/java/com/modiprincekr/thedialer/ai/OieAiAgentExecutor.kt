@@ -23,6 +23,7 @@ import com.modiprincekr.thedialer.controller.util.startWhatsAppBusinessVoiceCall
 import com.modiprincekr.thedialer.controller.util.startWhatsAppVideoCall
 import com.modiprincekr.thedialer.controller.util.startWhatsAppVoiceCall
 import com.modiprincekr.thedialer.ghost.GhostEngine
+import com.modiprincekr.thedialer.ghost.domain.TurnOutcome
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.modal.data.FakeCallEntry
 import com.modiprincekr.thedialer.modal.`interface`.ICallLogRepository
@@ -255,18 +256,24 @@ object OieAiAgentExecutor {
         // Ghost Mode
         if (q.contains("ghost mode") || q.contains("ghost")) {
             if (!turnOn && !turnOff) return null
-            val controller = runCatching { GhostEngine.get(appCtx).controller }.getOrNull()
+            val ghostGraph = runCatching { GhostEngine.get(appCtx) }.getOrNull()
                 ?: return null
-            val prevOn = controller.state.isOn.value
-            val outcome = if (turnOn) controller.turnOn() else controller.turnOff()
+            val prevOn = ghostGraph.state.isOn.value
+            val outcome = if (turnOn) ghostGraph.controller.turnOn() else ghostGraph.controller.turnOff()
             val undoId = registerUndo { c ->
                 val ctl = GhostEngine.get(c).controller
                 if (prevOn) ctl.turnOn() else ctl.turnOff()
                 if (prevOn) "Ghost Mode restored On" else "Ghost Mode restored Off"
             }
-            val nowOn = controller.state.isOn.value
+            val nowOn = ghostGraph.state.isOn.value
             val statusNote = if (turnOn && !nowOn) {
-                " (${outcome.message.ifBlank { "Requires Shizuku permission in Ghost Mode" }})"
+                when (outcome) {
+                    is TurnOutcome.Failure ->
+                        " (${outcome.reason.name.lowercase(Locale.ROOT).replace('_', ' ')})"
+                    is TurnOutcome.Partial ->
+                        " (partial — check Ghost Mode)"
+                    is TurnOutcome.Success -> ""
+                }
             } else ""
             val reply = when (langTag) {
                 "hi" -> if (turnOn) "घोस्ट मोड चालू करने का अनुरोध चलाया गया$statusNote।" else "घोस्ट मोड बंद कर दिया गया है।"
