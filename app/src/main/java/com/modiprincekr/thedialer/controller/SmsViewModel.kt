@@ -545,6 +545,9 @@ class SmsViewModel(
             SmsFilterTab.FINANCE -> conversations.filter { conv ->
                 com.modiprincekr.thedialer.controller.util.FinanceSmsParser.isFinancialSms(conv.snippet, conv.address)
             }
+            SmsFilterTab.PROMOTIONS -> conversations.filter { conv ->
+                com.modiprincekr.thedialer.ai.SmartSmsAiProcessor.isPromotionalSms(conv.address, conv.snippet)
+            }
         }
         return filtered.sortedByDescending { it.date }
     }

@@ -41,6 +41,7 @@ import com.ramcosta.composedestinations.generated.destinations.SmsChatCustomizat
 import com.ramcosta.composedestinations.generated.destinations.SmsSendingReceivingSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsTrashListScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
 
