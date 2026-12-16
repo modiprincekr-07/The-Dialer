@@ -190,6 +190,9 @@ fun SmsScreen(
     val showAllUnreadOnTop = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_ALL_UNREAD_ON_TOP, false)
     }
+    var unreadOnly by remember(settingsVer) {
+        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SMS_UNREAD_ONLY, false))
+    }
     val autoColor = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, true)
     }
@@ -262,7 +265,7 @@ fun SmsScreen(
     }
     val starredMessages by smsVM.starredMessages.collectAsState()
 
-    val filterConversations: (String) -> List<SmsConversation> = remember(activeRawConversations, favoriteNumbers, favoriteNames, customCategories) {
+    val filterConversations: (String) -> List<SmsConversation> = remember(activeRawConversations, favoriteNumbers, favoriteNames, customCategories, unreadOnly) {
         { filter ->
             val unbinned = activeRawConversations
             val custom = customCategories.firstOrNull { it.id == filter }
@@ -284,11 +287,27 @@ fun SmsScreen(
                     OTP_REGEX.containsMatchIn(conv.snippet)
                 }
                 filter == "finance" -> unbinned.filter { conv ->
-                    com.modiprincekr.thedialer.controller.util.FinanceSmsParser.isFinancialSms(conv.snippet, conv.address)
+                    com.modiprincekr.thedialer.ai.SmartSmsAiProcessor.parseFinancialSms(
+                        context = context,
+                        sender = conv.address,
+                        body = conv.snippet,
+                        timestamp = conv.date
+                    ) != null
+                }
+                filter == "promotions" -> unbinned.filter { conv ->
+                    com.modiprincekr.thedialer.ai.SmartSmsAiProcessor.isPromotionalSms(
+                        sender = conv.address,
+                        body = conv.snippet
+                    )
                 }
                 else -> unbinned
             }
-            byFilter.sortedByDescending { it.date }
+            val finalFiltered = if (unreadOnly) {
+                byFilter.filter { !it.isRead || it.unreadCount > 0 }
+            } else {
+                byFilter
+            }
+            finalFiltered.sortedByDescending { it.date }
         }
     }
 
@@ -300,7 +319,7 @@ fun SmsScreen(
         }
     }
 
-    val conversations = remember(activeRawConversations, selectedFilter, favoriteNumbers, favoriteNames, pinnedThreads) {
+    val conversations = remember(activeRawConversations, selectedFilter, favoriteNumbers, favoriteNames, pinnedThreads, unreadOnly) {
         filterConversations(selectedFilter)
     }
 
@@ -535,19 +554,29 @@ fun SmsScreen(
                             expanded = showTopMenu,
                             onDismissRequest = { showTopMenu = false }
                         ) {
-                            if (includeMarkAllRead) {
-                                RivoDropdownMenuItem(
-                                    text = "Mark all as read",
-                                    icon = Icons.Outlined.DoneAll,
-                                    iconTint = EyeOsColors.accentBlue(isEyeOsDark),
-                                    onClick = {
-                                        showTopMenu = false
-                                        conversations.filter { !it.isRead }.forEach { conv ->
-                                            smsVM.markThreadAsRead(conv.threadId)
-                                        }
-                                    }
-                                )
-                            }
+                            RivoDropdownMenuItem(
+                                text = if (unreadOnly) "Unread only ✓" else "Unread only",
+                                icon = if (unreadOnly) Icons.Outlined.MarkChatUnread else Icons.Outlined.FilterAlt,
+                                iconTint = if (unreadOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = {
+                                    showTopMenu = false
+                                    unreadOnly = !unreadOnly
+                                    prefs.setBoolean(PreferenceManager.KEY_SMS_UNREAD_ONLY, unreadOnly)
+                                }
+                            )
+                            RivoDropdownMenuItem(
+                                text = "Mark All As Read",
+                                icon = Icons.Outlined.DoneAll,
+                                iconTint = EyeOsColors.accentBlue(isEyeOsDark),
+                                onClick = {
+                                    showTopMenu = false
+                                    smsVM.markAllAsRead()
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            )
                             RivoDropdownMenuItem(
                                 text = "Drafts",
                                 icon = Icons.Outlined.EditNote,
@@ -1181,7 +1210,7 @@ fun SmsScreen(
         AnimatedContent(
             targetState = selectedFilter,
             transitionSpec = {
-                val filterKeys = listOf("all", "favourites", "starred", "contacts", "unknown", "otp")
+                val filterKeys = listOf("all", "otp", "finance", "promotions", "unknown", "starred", "scheduled", "contacts", "favourites")
                 val fromIdx = filterKeys.indexOf(initialState).let { if (it == -1) 0 else it }
                 val toIdx = filterKeys.indexOf(targetState).let { if (it == -1) 0 else it }
                 val isForward = toIdx >= fromIdx
@@ -1222,7 +1251,7 @@ fun SmsScreen(
             val currentListState = listStates.getOrPut(currentFilter) { LazyListState() }
             ScrollHapticsEffect(currentListState)
             val isScrollingDown = com.modiprincekr.thedialer.view.components.rememberIsScrollingDown(currentListState)
-            val currentConversations = remember(activeRawConversations, currentFilter, favoriteNumbers, favoriteNames, customCategories) {
+            val currentConversations = remember(activeRawConversations, currentFilter, favoriteNumbers, favoriteNames, customCategories, unreadOnly) {
                 filterConversations(currentFilter)
             }
             val (pinnedConvs, unpinnedConvs) = remember(currentConversations, pinnedThreads) {

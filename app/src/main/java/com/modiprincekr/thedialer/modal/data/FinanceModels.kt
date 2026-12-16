@@ -14,7 +14,8 @@ data class FinanceTransaction(
     val smsId: Long? = null,
     val isManualCash: Boolean = false,
     val availableBalance: Double? = null,
-    val utrOrRef: String? = null
+    val utrOrRef: String? = null,
+    val spendCategory: String? = null
 ) : Serializable {
 
     fun toJson(): JSONObject {
@@ -30,6 +31,7 @@ data class FinanceTransaction(
         obj.put("isManualCash", isManualCash)
         if (availableBalance != null) obj.put("availableBalance", availableBalance)
         if (utrOrRef != null) obj.put("utrOrRef", utrOrRef)
+        if (!spendCategory.isNullOrBlank()) obj.put("spendCategory", spendCategory)
         return obj
     }
 
@@ -48,7 +50,8 @@ data class FinanceTransaction(
                 smsId = if (obj.has("smsId")) obj.optLong("smsId") else null,
                 isManualCash = obj.optBoolean("isManualCash", false),
                 availableBalance = if (obj.has("availableBalance")) obj.optDouble("availableBalance") else null,
-                utrOrRef = if (obj.has("utrOrRef")) obj.optString("utrOrRef") else null
+                utrOrRef = if (obj.has("utrOrRef")) obj.optString("utrOrRef") else null,
+                spendCategory = obj.optString("spendCategory", "").takeIf { it.isNotBlank() }
             )
         }
     }

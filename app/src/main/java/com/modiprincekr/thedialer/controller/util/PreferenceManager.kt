@@ -795,6 +795,15 @@ class PreferenceManager(context: Context) {
             }
             changed = true
         }
+        if (!list.contains("promotions")) {
+            val finIdx = list.indexOf("finance")
+            if (finIdx >= 0) {
+                list.add(finIdx + 1, "promotions")
+            } else {
+                list.add("promotions")
+            }
+            changed = true
+        }
         if (!list.contains("scheduled")) {
             val starredIdx = list.indexOf("starred")
             if (starredIdx >= 0) list.add(starredIdx + 1, "scheduled")
@@ -910,6 +919,7 @@ class PreferenceManager(context: Context) {
             "all" to "All",
             "otp" to "OTP",
             "finance" to "Finance",
+            "promotions" to "Promotions",
             "unknown" to "Unknown",
             "starred" to "Starred",
             "scheduled" to "Scheduled",
@@ -2769,6 +2779,9 @@ class PreferenceManager(context: Context) {
         const val KEY_OFFLINE_AI_BATTERY_GUARD = "offline_ai_battery_guard"
         const val KEY_OFFLINE_AI_WIFI_ONLY  = "offline_ai_wifi_only"
         const val KEY_OFFLINE_AI_TIER_OVERRIDE = "offline_ai_tier_override"
+        const val KEY_SMS_AUTO_DELETE_OTP      = "sms_auto_delete_otp_rule"   // "off", "24h", "7d"
+        const val KEY_SMS_AUTO_DELETE_PROMO    = "sms_auto_delete_promo_rule" // "off", "7d", "30d"
+        const val KEY_SMS_UNREAD_ONLY          = "sms_inbox_unread_only"
         const val KEY_PROXIMITY_BG          = "proximity_sensor_bg"
         /** When enabled, screen-off during calls requires BOTH the proximity sensor reading
          *  "near" AND the device orientation matching an ear-held pose (same inclination
@@ -3349,7 +3362,7 @@ class PreferenceManager(context: Context) {
         const val KEY_SMS_CATEGORY_HIDDEN          = "sms_category_hidden"
         const val KEY_SMS_CUSTOM_CATEGORIES        = "sms_custom_categories"
         const val KEY_DEFAULT_SMS_CATEGORY         = "default_sms_category"
-        val DEFAULT_SMS_CATEGORY_ORDER             = listOf("all", "otp", "finance", "unknown", "starred", "scheduled", "contacts", "favourites")
+        val DEFAULT_SMS_CATEGORY_ORDER             = listOf("all", "otp", "finance", "promotions", "unknown", "starred", "scheduled", "contacts", "favourites")
 
         // Call Categories
         const val KEY_CALL_CATEGORY_ORDER          = "call_category_order"

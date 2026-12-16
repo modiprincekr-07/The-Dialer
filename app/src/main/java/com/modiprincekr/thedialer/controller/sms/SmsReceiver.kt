@@ -426,6 +426,27 @@ class SmsReceiver : BroadcastReceiver() {
             deletePendingIntent
         ).build()
 
+        val otpCode = com.modiprincekr.thedialer.ai.SmartSmsAiProcessor.extractOtpCode(message)
+        val copyOtpAction = if (!otpCode.isNullOrBlank()) {
+            val otpIntent = Intent(context, OtpCopyReceiver::class.java).apply {
+                action = OtpCopyReceiver.ACTION_COPY_OTP
+                putExtra(OtpCopyReceiver.EXTRA_OTP_CODE, otpCode)
+                putExtra(OtpCopyReceiver.EXTRA_NOTIFICATION_ID, notifId)
+                putExtra(OtpCopyReceiver.EXTRA_THREAD_ID, threadId)
+            }
+            val otpPendingIntent = PendingIntent.getBroadcast(
+                context,
+                (sender + "_otp_" + otpCode).hashCode(),
+                otpIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            )
+            NotificationCompat.Action.Builder(
+                R.drawable.ic_notif_mark_read,
+                "Copy OTP",
+                otpPendingIntent
+            ).build()
+        } else null
+
         // 5. Native Material You MessagingStyle
         val userPerson = Person.Builder()
             .setName("Me")
@@ -460,6 +481,11 @@ class SmsReceiver : BroadcastReceiver() {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+
+        if (copyOtpAction != null) {
+            notificationBuilder.addAction(copyOtpAction)
+        }
+        notificationBuilder
             .addAction(replyAction)
             .addAction(markReadAction)
             .addAction(deleteAction)

@@ -2734,6 +2734,27 @@ private fun ChatBubble(
     val settingsVer by prefs.settingsChanged.collectAsState()
     val isPinned = remember(settingsVer, message.id) { prefs.isSmsMessagePinned(message.id) }
     val isStarred = remember(settingsVer, message.id) { prefs.isSmsMessageStarred(message.id) }
+    var phishingWarning by remember(message.id, message.body) {
+        mutableStateOf<com.modiprincekr.thedialer.ai.PhishingWarning?>(null)
+    }
+    LaunchedEffect(message.id, isOut, message.address, message.body) {
+        if (!isOut && message.body.isNotBlank()) {
+            phishingWarning = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val isContact = message.address.isNotBlank() &&
+                        com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.isNumberInContacts(context, message.address)
+                    com.modiprincekr.thedialer.ai.SmartSmsAiProcessor.evaluateSmsPhishing(
+                        context = context,
+                        sender = message.address,
+                        body = message.body,
+                        isSavedContact = isContact
+                    )
+                }.getOrNull()
+            }
+        } else {
+            phishingWarning = null
+        }
+    }
 
     Row(
         modifier = modifier
@@ -2916,6 +2937,35 @@ private fun ChatBubble(
                         style = typography.bodyLarge.copy(fontSize = fontSize),
                         color = textColor
                     )
+                }
+
+                phishingWarning?.let { warn ->
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Scam Warning",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = warn.badgeLabel,
+                                style = typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(3.dp))

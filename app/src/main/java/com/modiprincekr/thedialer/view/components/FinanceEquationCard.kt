@@ -664,6 +664,20 @@ private fun TransactionDetailsDialog(
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
+                if (!transaction.spendCategory.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "Category: ${transaction.spendCategory}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 Text(
                     text = "Account: ${transaction.accountLabel}",
                     style = MaterialTheme.typography.bodySmall,

@@ -463,6 +463,23 @@ class SmsViewModel(
         }
     }
 
+    fun markAllAsRead() {
+        val current = _conversations.value
+        val unreadThreads = current.filter { !it.isRead || it.unreadCount > 0 }
+        if (unreadThreads.isEmpty()) return
+        val updated = current.map { conv ->
+            if (!conv.isRead || conv.unreadCount > 0) conv.copy(isRead = true, unreadCount = 0) else conv
+        }
+        _conversations.value = updated
+        SmsCache.write(getApplication(), updated)
+        viewModelScope.launch(Dispatchers.IO) {
+            for (conv in unreadThreads) {
+                runCatching { smsRepository.markThreadAsRead(conv.threadId) }
+            }
+            fetchConversations()
+        }
+    }
+
     fun markThreadAsUnread(threadId: Long) {
         val current = _conversations.value
         val updated = current.map { conv ->

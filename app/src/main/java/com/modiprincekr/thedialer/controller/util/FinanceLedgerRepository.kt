@@ -169,7 +169,12 @@ object FinanceLedgerRepository {
                 smsTxs = conversations
                     .filter { it.date >= todayStartMs }
                     .mapNotNull { conv ->
-                        FinanceSmsParser.parse(conv.snippet, conv.address, conv.date)
+                        com.modiprincekr.thedialer.ai.SmartSmsAiProcessor.parseFinancialSms(
+                            context = context,
+                            sender = conv.address,
+                            body = conv.snippet,
+                            timestamp = conv.date
+                        )
                     }
             }
 
@@ -431,7 +436,13 @@ object FinanceLedgerRepository {
                     val body = cursor.getString(bodyCol) ?: ""
                     val date = cursor.getLong(dateCol)
 
-                    FinanceSmsParser.parse(body, addr, date, id)?.let {
+                    com.modiprincekr.thedialer.ai.SmartSmsAiProcessor.parseFinancialSms(
+                        context = context,
+                        sender = addr,
+                        body = body,
+                        timestamp = date,
+                        smsId = id
+                    )?.let {
                         list.add(it)
                     }
                 }
@@ -476,7 +487,13 @@ object FinanceLedgerRepository {
                     val body = cursor.getString(bodyCol) ?: ""
                     val date = cursor.getLong(dateCol)
 
-                    FinanceSmsParser.parse(body, addr, date, id)?.let {
+                    com.modiprincekr.thedialer.ai.SmartSmsAiProcessor.parseFinancialSms(
+                        context = context,
+                        sender = addr,
+                        body = body,
+                        timestamp = date,
+                        smsId = id
+                    )?.let {
                         list.add(it)
                     }
                 }

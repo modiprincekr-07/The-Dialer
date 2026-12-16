@@ -43,6 +43,9 @@ class RivoApp : Application() {
         runCatching {
             com.modiprincekr.thedialer.controller.util.SpamDbSyncWorker.ensurePeriodicScheduled(this)
         }
+        runCatching {
+            com.modiprincekr.thedialer.controller.sms.SmsAutoCleanupWorker.ensureScheduled(this)
+        }
     }
 
     private fun initMissedCallBadgeObserver() {

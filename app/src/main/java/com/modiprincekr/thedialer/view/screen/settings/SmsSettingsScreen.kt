@@ -80,6 +80,16 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
     val moveToTrash = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_MOVE_TO_TRASH, true)
     }
+    val autoDeleteOtpRule = remember(settingsVer) {
+        prefs.getString(PreferenceManager.KEY_SMS_AUTO_DELETE_OTP, "off") ?: "off"
+    }
+    val autoDeletePromoRule = remember(settingsVer) {
+        prefs.getString(PreferenceManager.KEY_SMS_AUTO_DELETE_PROMO, "off") ?: "off"
+    }
+    var showAutoDeleteOtpDialog by remember { mutableStateOf(false) }
+    var showAutoDeletePromoDialog by remember { mutableStateOf(false) }
+    var isRunningCleanup by remember { mutableStateOf(false) }
+    val settingsScope = rememberCoroutineScope()
     var blockedCount by remember { mutableStateOf(BlockedNumbersManager.getBlockedList(prefs).size) }
     LaunchedEffect(settingsVer) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -364,6 +374,71 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                     }
                 }
 
+                // Smart SMS Auto-Cleanup Section
+                item {
+                    val otpLabel = when (autoDeleteOtpRule) {
+                        "24h" -> "After 24 hours"
+                        "7d" -> "After 7 days"
+                        else -> "Off"
+                    }
+                    val promoLabel = when (autoDeletePromoRule) {
+                        "7d" -> "After 7 days"
+                        "30d" -> "After 30 days"
+                        else -> "Off"
+                    }
+                    RivoAnimatedSection(delayMs = 140L) {
+                        Column {
+                            RivoSectionHeader(title = "Smart SMS Cleanup")
+                            Spacer(Modifier.height(6.dp))
+                            RivoExpressiveCard {
+                                RivoListItem(
+                                    headline = "Auto-delete old OTPs",
+                                    supporting = "$otpLabel · Starred OTPs are always preserved",
+                                    leadingIcon = Icons.Outlined.Password,
+                                    iconContainerColor = ColorTeal,
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    onClick = { showAutoDeleteOtpDialog = true }
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                RivoListItem(
+                                    headline = "Auto-delete Promotions",
+                                    supporting = "$promoLabel · Financial & bank alerts are excluded",
+                                    leadingIcon = Icons.Outlined.LocalOffer,
+                                    iconContainerColor = ColorPurple,
+                                    trailingIcon = Icons.Default.ChevronRight,
+                                    onClick = { showAutoDeletePromoDialog = true }
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                RivoListItem(
+                                    headline = if (isRunningCleanup) "Cleaning up expired messages..." else "Run Cleanup Now",
+                                    supporting = if (isDefaultSms) {
+                                        "Apply auto-cleanup rules right away"
+                                    } else {
+                                        "Set The Dialer as default SMS app to clean system messages"
+                                    },
+                                    leadingIcon = Icons.Outlined.AutoDelete,
+                                    iconContainerColor = ColorBlue,
+                                    onClick = {
+                                        if (!isRunningCleanup) {
+                                            isRunningCleanup = true
+                                            settingsScope.launch {
+                                                val cleaned = com.modiprincekr.thedialer.controller.sms.SmsAutoCleanupWorker.executeCleanup(context)
+                                                isRunningCleanup = false
+                                                if (cleaned > 0) smsVM.refreshConversations()
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    if (cleaned > 0) "Cleaned $cleaned expired message(s)" else "No expired messages to clean",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Sync Section
                 item {
                     RivoAnimatedSection(delayMs = 160L) {
@@ -456,6 +531,84 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
             },
             confirmButton = {
                 TextButton(onClick = { showSwipeLeftDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showAutoDeleteOtpDialog) {
+        val otpOptions = listOf("off" to "Off", "24h" to "After 24 hours", "7d" to "After 7 days")
+        AlertDialog(
+            onDismissRequest = { showAutoDeleteOtpDialog = false },
+            title = { Text("Auto-delete old OTPs") },
+            text = {
+                Column {
+                    otpOptions.forEach { (value, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    prefs.setString(PreferenceManager.KEY_SMS_AUTO_DELETE_OTP, value)
+                                    com.modiprincekr.thedialer.controller.sms.SmsAutoCleanupWorker.ensureScheduled(context)
+                                    showAutoDeleteOtpDialog = false
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = autoDeleteOtpRule == value,
+                                onClick = {
+                                    prefs.setString(PreferenceManager.KEY_SMS_AUTO_DELETE_OTP, value)
+                                    com.modiprincekr.thedialer.controller.sms.SmsAutoCleanupWorker.ensureScheduled(context)
+                                    showAutoDeleteOtpDialog = false
+                                }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAutoDeleteOtpDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showAutoDeletePromoDialog) {
+        val promoOptions = listOf("off" to "Off", "7d" to "After 7 days", "30d" to "After 30 days")
+        AlertDialog(
+            onDismissRequest = { showAutoDeletePromoDialog = false },
+            title = { Text("Auto-delete Promotions") },
+            text = {
+                Column {
+                    promoOptions.forEach { (value, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    prefs.setString(PreferenceManager.KEY_SMS_AUTO_DELETE_PROMO, value)
+                                    com.modiprincekr.thedialer.controller.sms.SmsAutoCleanupWorker.ensureScheduled(context)
+                                    showAutoDeletePromoDialog = false
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = autoDeletePromoRule == value,
+                                onClick = {
+                                    prefs.setString(PreferenceManager.KEY_SMS_AUTO_DELETE_PROMO, value)
+                                    com.modiprincekr.thedialer.controller.sms.SmsAutoCleanupWorker.ensureScheduled(context)
+                                    showAutoDeletePromoDialog = false
+                                }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAutoDeletePromoDialog = false }) { Text("Cancel") }
             }
         )
     }

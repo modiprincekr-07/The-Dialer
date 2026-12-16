@@ -9,13 +9,15 @@ enum class SmsFilterTab(val id: String, val displayName: String) {
     PAYMENTS("payments", "Payments"),
     RECHARGE("recharge", "Recharge"),
     OTP("otp", "OTP"),
-    FINANCE("finance", "Finance");
+    FINANCE("finance", "Finance"),
+    PROMOTIONS("promotions", "Promotions");
 
     companion object {
         val DEFAULT_ORDER: List<SmsFilterTab> = listOf(
             ALL,
             OTP,
             FINANCE,
+            PROMOTIONS,
             UNKNOWN,
             STARRED,
             CONTACTS,
@@ -44,6 +46,14 @@ enum class SmsFilterTab(val id: String, val displayName: String) {
                     savedTabs.add(otpIndex + 1, FINANCE)
                 } else {
                     savedTabs.add(FINANCE)
+                }
+            }
+            if (!savedTabs.contains(PROMOTIONS)) {
+                val finIndex = savedTabs.indexOf(FINANCE)
+                if (finIndex >= 0) {
+                    savedTabs.add(finIndex + 1, PROMOTIONS)
+                } else {
+                    savedTabs.add(PROMOTIONS)
                 }
             }
 
