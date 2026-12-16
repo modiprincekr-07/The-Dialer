@@ -1152,34 +1152,22 @@ fun CallLogTile(
                     showNumberOnSupportingLine -> log.number
                     else -> null
                 },
-                avatarName  = if (showAvatars && !isWhatsAppGroup && (!log.isMultiCall || log.secondNumber.isNullOrBlank())) avatarSourceName else null,
+                avatarName  = if (showAvatars && effectiveParticipants.size < 2 && !(resolvedBrand != null && resolvedPhotoUri.isNullOrBlank())) avatarSourceName else null,
                 avatarForcePersonIcon = !isContact && !log.isMultiCall && !isAlt && !log.isWhatsApp,
-                photoUri    = if (showAvatars && !isWhatsAppGroup && !log.isMultiCall) resolvedPhotoUri else null,
-                customAvatar = if (showAvatars && ((log.isMultiCall && !log.secondNumber.isNullOrBlank()) || (isWhatsAppGroup && waGroupParts.size >= 2))) {
+                photoUri    = if (showAvatars && effectiveParticipants.size < 2) resolvedPhotoUri else null,
+                customAvatar = if (showAvatars && effectiveParticipants.size >= 2) {
                     {
-                        if (isWhatsAppGroup && waGroupParts.size >= 2) {
-                            DualSplitAvatar(
-                                name1 = c1?.name ?: p1Name,
-                                number1 = c1?.phoneNumbers?.firstOrNull() ?: p1Name,
-                                photoUri1 = c1?.photoUri,
-                                name2 = c2?.name ?: p2Name,
-                                number2 = c2?.phoneNumbers?.firstOrNull() ?: p2Name,
-                                photoUri2 = c2?.photoUri,
-                                size = 48.dp
-                            )
-                        } else {
-                            val p1 = (if (isContact) resolvedContactName else log.name)?.ifBlank { null } ?: log.number
-                            val p2 = log.secondName?.ifBlank { null } ?: log.secondNumber ?: ""
-                            DualSplitAvatar(
-                                name1 = p1,
-                                number1 = log.number,
-                                photoUri1 = resolvedPhotoUri,
-                                name2 = p2,
-                                number2 = log.secondNumber ?: "",
-                                photoUri2 = log.secondPhotoUri,
-                                size = 48.dp
-                            )
-                        }
+                        GroupCallClusterAvatar(
+                            participants = effectiveParticipants,
+                            size = 48.dp
+                        )
+                    }
+                } else if (showAvatars && resolvedBrand != null && resolvedPhotoUri.isNullOrBlank()) {
+                    {
+                        BrandLogoAvatar(
+                            brand = resolvedBrand,
+                            size = 48.dp
+                        )
                     }
                 } else null,
                 avatarObeySolidIcons = false,

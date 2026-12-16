@@ -143,7 +143,7 @@ fun FavouritesSettingsScreen(
                             ) {
                                 RivoIconBox(
                                     icon = icon,
-                                    containerColor = iconBg
+                                    iconContainerColor = iconBg
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(

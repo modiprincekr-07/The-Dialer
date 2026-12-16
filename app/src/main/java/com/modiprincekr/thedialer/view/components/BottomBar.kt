@@ -375,6 +375,7 @@ fun BottomBar(navController: NavController) {
         collapseTabDrawer()
     }
 
+    val appLang = com.modiprincekr.thedialer.controller.util.LocalAppLanguage.current
     val isOieAiSelected = currentDestination?.hierarchy?.any {
         it.route?.contains("oie_ai", ignoreCase = true) == true
     } == true
@@ -483,7 +484,6 @@ fun BottomBar(navController: NavController) {
         TabNavigationHelper.navigateToTab(navController, route)
     }
 
-    val appLang = com.modiprincekr.thedialer.controller.util.LocalAppLanguage.current
     val orderedTabs: List<TabSpec> = remember(
         tabOrder, showFavoritesTab, showCallsTab, showContactsTab, showSmsTab, showGroupsTab, showRecordingsTab, showNotesTab, showAlternateTab, showFakeCallTab, showContactsHiderTab, showDialpadTab,
         isFavoritesSelected, isRecentsSelected, isContactsSelected, isSmsSelected, isGroupsSelected, isRecordingsSelected, isNotesSelected, isAlternateSelected, isFakeCallSelected, isContactsHiderSelected, isDialpadSelected,
