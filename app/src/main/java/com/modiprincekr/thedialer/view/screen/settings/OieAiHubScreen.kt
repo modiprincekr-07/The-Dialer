@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Button
@@ -67,8 +69,11 @@ import com.modiprincekr.thedialer.ai.DeviceCapabilityDetector
 import com.modiprincekr.thedialer.ai.OfflineModelManager
 import com.modiprincekr.thedialer.ai.OfflineModelState
 import com.modiprincekr.thedialer.ai.OieAiEngine
+import com.modiprincekr.thedialer.ai.OieAiMemoryManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.components.LearnedMemoryRow
 import com.modiprincekr.thedialer.view.components.OieAiOrbAvatar
+import com.modiprincekr.thedialer.view.components.TeachOieAiDialog
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
@@ -106,10 +111,13 @@ fun OieAiHubScreen(
 
     LaunchedEffect(Unit) {
         OfflineModelManager.initialize(context)
+        OieAiMemoryManager.initialize(context)
     }
 
     val modelStates by OfflineModelManager.states.collectAsState()
     val customModels by OfflineModelManager.customModels.collectAsState()
+    val learnedMemories by OieAiMemoryManager.memories.collectAsState()
+    var showTeachDialog by remember { mutableStateOf(false) }
     val profile = remember(settingsVer, modelStates) { DeviceCapabilityDetector.detect(context) }
 
     val orbFabEnabled = remember(settingsVer) {
@@ -321,7 +329,78 @@ fun OieAiHubScreen(
                     }
                 }
             }
+
+            // 5. Continuous Learning — Learned Memory
+            item {
+                RivoAnimatedSection(delayMs = 150L) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RivoSectionHeader(title = "Learned Memory (${learnedMemories.size})")
+                            FilledTonalButton(
+                                onClick = { showTeachDialog = true },
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Teach Oie Ai", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        RivoExpressiveCard {
+                            if (learnedMemories.isEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Psychology,
+                                        contentDescription = null,
+                                        tint = OieRoyalBlue
+                                    )
+                                    Text(
+                                        text = "Oie Ai automatically learns birthdays, preferences, and facts as you chat — or tap + Teach Oie Ai above.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                learnedMemories.forEachIndexed { idx, mem ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            Modifier.padding(horizontal = 16.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        )
+                                    }
+                                    LearnedMemoryRow(
+                                        item = mem,
+                                        onDelete = {
+                                            OieAiMemoryManager.deleteMemory(context, mem.id)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    if (showTeachDialog) {
+        TeachOieAiDialog(
+            onDismiss = { showTeachDialog = false },
+            onSave = { cat, subj, value ->
+                OieAiMemoryManager.addOrUpdateMemory(context, cat, subj, value)
+                Toast.makeText(context, "Saved to Oie Ai memory", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 }
 

@@ -48,8 +48,8 @@ data class CactusFastInferenceConfig(
     val nCtx: Int = 512,
     val nBatch: Int = 256,
     val threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
-    val maxTokens: Int = 64,
-    val hardTimeoutMs: Long = 4000L
+    val maxTokens: Int = 96,
+    val hardTimeoutMs: Long = 8000L
 )
 
 @Keep
@@ -61,8 +61,8 @@ object CactusRuntimeBridge {
         nCtx = 512,
         nBatch = 256,
         threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
-        maxTokens = 64,
-        hardTimeoutMs = 4000L
+        maxTokens = 96,
+        hardTimeoutMs = 8000L
     )
 
     private val runtimeMutex = Mutex()
@@ -236,8 +236,8 @@ object CactusRuntimeBridge {
         systemPrompt: String?,
         toolsJson: String? = null,
         input: String,
-        maxTokens: Int = 64,
-        timeoutMs: Long = 4000L,
+        maxTokens: Int = 96,
+        timeoutMs: Long = 8000L,
         releaseAfterReply: Boolean = false
     ): Result<String> = withContext(Dispatchers.Default) {
         if (!isNativeAvailable) {

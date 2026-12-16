@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteSweep
@@ -52,16 +54,21 @@ import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PhoneCallback
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -93,12 +100,15 @@ import com.modiprincekr.thedialer.ai.OieActionType
 import com.modiprincekr.thedialer.ai.OieAiActionEngine
 import com.modiprincekr.thedialer.ai.OieAiAgentExecutor
 import com.modiprincekr.thedialer.ai.OieAiEngine
+import com.modiprincekr.thedialer.ai.OieAiMemoryManager
 import com.modiprincekr.thedialer.ai.OieChatMessage
 import com.modiprincekr.thedialer.ai.OieLanguageChoice
 import com.modiprincekr.thedialer.ai.OieNavigationEvent
 import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.view.components.LearnedMemoryRow
 import com.modiprincekr.thedialer.view.components.OieAiOrbAvatar
+import com.modiprincekr.thedialer.view.components.TeachOieAiDialog
 import com.modiprincekr.thedialer.view.components.performAppHaptic
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
@@ -127,7 +137,7 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
 @Composable
 fun OieAiChatScreen(
@@ -168,6 +178,9 @@ fun OieAiChatScreen(
 
     var inputText by remember { mutableStateOf("") }
     var isVoiceCapturing by remember { mutableStateOf(false) }
+    val learnedMemories by OieAiMemoryManager.memories.collectAsState()
+    var showMemorySheet by remember { mutableStateOf(false) }
+    var showTeachDialog by remember { mutableStateOf(false) }
 
     val whistleListening by WhistleVoiceEngine.isListening.collectAsState()
     val whistleTranscribing by WhistleVoiceEngine.isTranscribing.collectAsState()
@@ -178,6 +191,7 @@ fun OieAiChatScreen(
 
     LaunchedEffect(Unit) {
         WhistleVoiceEngine.getLanguageMode(context)
+        OieAiMemoryManager.initialize(context)
     }
 
     LaunchedEffect(initialPrompt) {
@@ -403,6 +417,16 @@ fun OieAiChatScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { showMemorySheet = true },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Psychology,
+                                contentDescription = "Learned Memory",
+                                tint = if (learnedMemories.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (messages.isNotEmpty()) {
@@ -835,6 +859,84 @@ fun OieAiChatScreen(
                     }
                 }
             }
+        }
+
+        if (showMemorySheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showMemorySheet = false }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Learned Memory (${learnedMemories.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Facts, birthdays & preferences Oie Ai remembers",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        FilledTonalButton(onClick = { showTeachDialog = true }) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Teach Oie Ai")
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    if (learnedMemories.isEmpty()) {
+                        Text(
+                            text = "No memories saved yet. Chat naturally (e.g. \"Maa's birthday is 15 August\") or tap + Teach Oie Ai.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(learnedMemories, key = { it.id }) { mem ->
+                                LearnedMemoryRow(
+                                    item = mem,
+                                    onDelete = {
+                                        performAppHaptic(context, "tick")
+                                        OieAiMemoryManager.deleteMemory(context, mem.id)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showTeachDialog) {
+            TeachOieAiDialog(
+                onDismiss = { showTeachDialog = false },
+                onSave = { cat, subject, value ->
+                    performAppHaptic(context, "tick")
+                    OieAiMemoryManager.addOrUpdateMemory(context, cat, subject, value)
+                    showTeachDialog = false
+                    Toast.makeText(context, "Saved to Oie Ai memory", Toast.LENGTH_SHORT).show()
+                }
+            )
         }
     }
 }

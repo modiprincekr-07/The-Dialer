@@ -239,7 +239,9 @@ object OieAiActionEngine {
                 emptyList()
             }
 
-            val tokens = extractSearchTokens(query)
+            val wantsContactLookup = isExplicitContactSearchQuery(query) ||
+                qLowerHasCallHistory(query)
+            val tokens = if (wantsContactLookup) extractSearchTokens(query) else emptyList()
             val matchedContacts = if (tokens.isEmpty()) {
                 emptyList()
             } else {
@@ -604,8 +606,8 @@ object OieAiActionEngine {
             )
         }
 
-        // 7. Contact / direct call match
-        if (ctx.matchedContacts.isNotEmpty()) {
+        // 7. Strict explicit contact / number search only (never hijack casual text)
+        if (isExplicitContactSearchQuery(query) && ctx.matchedContacts.isNotEmpty()) {
             val top = ctx.matchedContacts.first()
             val phone = top.phoneNumbers.firstOrNull().orEmpty()
             val listText = ctx.matchedContacts.take(3).joinToString("\n") { c ->
@@ -626,6 +628,49 @@ object OieAiActionEngine {
         }
 
         return null
+    }
+
+    fun isExplicitContactSearchQuery(query: String): Boolean {
+        val q = query.lowercase(Locale.ROOT).trim()
+        return q.contains("number of") ||
+            q.contains("phone number") ||
+            q.contains("mobile number") ||
+            q.contains("ka number") ||
+            q.contains("contact") ||
+            q.startsWith("find ") ||
+            q.startsWith("search ") ||
+            q.contains("who is ")
+    }
+
+    fun isGreetingOrSmallTalk(query: String): Boolean {
+        val q = query.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9\\u0900-\\u097F\\s]"), " ").trim()
+        if (q.isBlank()) return false
+        if (q in setOf("i", "hi", "hlo", "hello", "hey", "namaste", "ok", "okay", "thanks", "thank you", "bye", "yo", "hii", "helo")) {
+            return true
+        }
+        return q.startsWith("hi ") || q.startsWith("hlo ") || q.startsWith("hello ") || q.startsWith("hey ") ||
+            q.contains("how are you") || q.contains("kaise ho") || q.contains("kya haal") ||
+            q.contains("who are you") || q.contains("what can you do") ||
+            q.contains("good morning") || q.contains("good afternoon") ||
+            q.contains("good evening") || q.contains("good night") ||
+            q.contains("thank you") || q.contains("thanks")
+    }
+
+    fun buildGreetingFallbackReply(langTag: String, userName: String? = null): String {
+        val namePart = userName?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+        return when (langTag) {
+            "hi" -> "नमस्ते$namePart! मैं Oie Ai हूँ और बिल्कुल ठीक हूँ। आप मुझसे कॉल लॉग, UPI खर्च, जन्मदिन की तारीख, या कोई भी कार्य करने को कह सकते हैं!"
+            "hinglish" -> "Hey$namePart! Main Oie Ai hoon aur bilkul theek hoon! Aap mujhse calls, UPI spend, birthdays pooch sakte hain ya koi bhi action karne ko bol sakte hain."
+            "ar" -> "مرحباً$namePart! أنا Oie Ai وأنا بخير. يمكنك سؤالي عن المكالمات أو المصاريف أو أعياد الميلاد."
+            "ta" -> "வணக்கம்$namePart! நான் Oie Ai. உங்கள் அழைப்புகள், UPI செலவுகள் அல்லது பிறந்தநாள் விவரங்களை கேளுங்கள்!"
+            else -> "Hey$namePart! I'm Oie Ai and I'm doing great! Ask me about your calls, UPI spend, birthdays, teach me things to remember, or ask me to call or message someone."
+        }
+    }
+
+    private fun qLowerHasCallHistory(query: String): Boolean {
+        val q = query.lowercase(Locale.ROOT)
+        return q.contains("call history") || q.contains("calls with") || q.contains("calls from") ||
+            q.contains("call log") || q.contains("ke saath calls")
     }
 
     fun executeAction(
@@ -690,15 +735,18 @@ object OieAiActionEngine {
 
     private fun extractSearchTokens(query: String): List<String> {
         val stopWords = setOf(
-            "call", "sms", "message", "number", "phone", "last", "missed", "today", "month",
-            "upi", "spend", "expense", "balance", "summarize", "unread", "show", "find",
-            "kiska", "tha", "aaj", "ke", "ka", "ki", "ko", "karo", "batao", "dikhao", "se",
-            "kitna", "kharch", "hua", "iss", "mahine", "who", "what", "when", "me", "the", "a",
-            "was", "my", "how", "much", "did", "via", "this"
+            "i", "is", "are", "you", "how", "for", "the", "my", "me", "to", "a", "an", "in", "on", "of",
+            "time", "left", "birthday", "bday", "ka", "ki", "ke", "hai", "ho", "batao", "hello", "hlo",
+            "hi", "hey", "namaste", "thanks", "thank", "bye", "ok", "okay", "am", "im", "were", "do", "does",
+            "call", "calls", "history", "with", "from", "sms", "message", "number", "phone", "mobile",
+            "contact", "contacts", "details", "last", "missed", "today", "month", "upi", "spend",
+            "expense", "balance", "summarize", "unread", "show", "find", "search", "please", "pls",
+            "kiska", "tha", "aaj", "ko", "karo", "dikhao", "se", "kitna", "kharch", "hua", "iss",
+            "mahine", "who", "what", "when", "where", "why", "was", "much", "did", "via", "this", "that"
         )
         return query.lowercase(Locale.ROOT)
             .split(Regex("[^a-z0-9\\u0900-\\u097F]+"))
-            .filter { it.length >= 2 && it !in stopWords }
+            .filter { it.length >= 3 && it !in stopWords }
             .distinct()
     }
 
