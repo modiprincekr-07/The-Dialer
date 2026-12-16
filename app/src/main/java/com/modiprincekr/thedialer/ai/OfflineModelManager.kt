@@ -118,6 +118,26 @@ object OfflineModelManager {
         }
     }
 
+    fun getDownloadedModelPath(modelId: String): String? {
+        val downloaded = _states.value[modelId] as? OfflineModelState.Downloaded ?: return null
+        return if (downloaded.filePath.startsWith("bundled://") || File(downloaded.filePath).let { it.exists() && it.length() > 0L }) {
+            downloaded.filePath
+        } else {
+            null
+        }
+    }
+
+    fun isModelDownloaded(modelId: String): Boolean =
+        getDownloadedModelPath(modelId) != null
+
+    fun isModelDownloaded(context: Context, modelId: String): Boolean {
+        val appCtx = context.applicationContext
+        if (!initialized) {
+            initialize(appCtx)
+        }
+        return isModelDownloaded(modelId) || CactusRuntimeBridge.isModelDownloaded(appCtx, modelId)
+    }
+
     fun exceedsDeviceTier(spec: AiModelSpec, profile: DeviceAiProfile): Boolean =
         spec.minRamTier.ordinal > profile.tier.ordinal
 
