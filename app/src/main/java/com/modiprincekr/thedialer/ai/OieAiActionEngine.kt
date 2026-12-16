@@ -48,7 +48,11 @@ enum class OieActionType {
     CALL_CONTACT,
     OPEN_SMS_THREAD,
     OPEN_FINANCE,
-    SET_REMINDER
+    SET_REMINDER,
+    NAVIGATE_SCREEN,
+    UNDO_AGENT_ACTION,
+    OPEN_NOTES,
+    OPEN_FAKE_CALL
 }
 
 data class OieSuggestedAction(
@@ -59,7 +63,9 @@ data class OieSuggestedAction(
     val address: String? = null,
     val title: String? = null,
     val subtitle: String? = null,
-    val timestampMillis: Long? = null
+    val timestampMillis: Long? = null,
+    val screenRoute: String? = null,
+    val undoToken: String? = null
 )
 
 data class OieGroundedContext(
@@ -354,12 +360,35 @@ object OieAiActionEngine {
         ctx: OieGroundedContext,
         langTag: String
     ): Pair<String, List<OieSuggestedAction>> {
+        buildStructuredDataReplyIfMatched(query, ctx, langTag)?.let { return it }
+
+        // 7. General snapshot grounded in live data
+        val lastCallStr = ctx.lastCall?.let { "${it.name ?: it.number} (${callTypeLabel(it.type)})" } ?: "None"
+        val reply = when (langTag) {
+            "hi" -> "वर्तमान सारांश: आखिरी कॉल $lastCallStr, आज की मिस्ड कॉल ${ctx.todayMissedCalls.size}, अनपढ़े SMS ${ctx.unreadSmsThreads.size}, इस महीने का खर्च ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)}।"
+            "hinglish" -> "Abhi ka snapshot: Last call $lastCallStr, aaj ke missed calls ${ctx.todayMissedCalls.size}, unread SMS ${ctx.unreadSmsThreads.size}, iss mahine spend ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)}."
+            else -> "Quick overview: Last call was with $lastCallStr, ${ctx.todayMissedCalls.size} missed call(s) today, ${ctx.unreadSmsThreads.size} unread SMS thread(s), and ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)} spent this month."
+        }
+        return reply to emptyList()
+    }
+
+    /**
+     * Fast tool-first structured lookup (<150ms): returns a direct natural-language reply
+     * when the query targets calls, call history, missed calls, UPI/finance, SMS summary,
+     * reminders, or contact details, avoiding unnecessary LLM latency.
+     * Returns `null` for genuine open-ended conversational questions.
+     */
+    fun buildStructuredDataReplyIfMatched(
+        query: String,
+        ctx: OieGroundedContext,
+        langTag: String
+    ): Pair<String, List<OieSuggestedAction>>? {
         val q = query.lowercase(Locale.ROOT)
 
         // 1. Last call query
         if ((q.contains("last call") || q.contains("who called") || q.contains("recent call") ||
                 q.contains("aakhri call") || q.contains("kiska") || q.contains("आखिरी कॉल") || q.contains("किसका")) &&
-            !q.contains("missed") && !q.contains("मिस्ड")
+            !q.contains("missed") && !q.contains("मिस्ड") && !q.contains("history")
         ) {
             if (!ctx.hasCallLogPerm) {
                 val msg = when (langTag) {
@@ -400,7 +429,41 @@ object OieAiActionEngine {
             return reply to actions
         }
 
-        // 2. Missed calls today
+        // 2. Call history with a specific contact
+        if ((q.contains("call history") || q.contains("calls with") || q.contains("calls from") ||
+                q.contains("call log") || q.contains("ke saath calls")) && ctx.hasCallLogPerm
+        ) {
+            val tokens = extractSearchTokens(query)
+            val contactCalls = if (tokens.isNotEmpty()) {
+                ctx.recentCalls.filter { c ->
+                    val nameLower = (c.name ?: "").lowercase(Locale.ROOT)
+                    tokens.any { t -> nameLower.contains(t) || c.number.contains(t) }
+                }
+            } else {
+                ctx.recentCalls
+            }
+            if (contactCalls.isNotEmpty()) {
+                val top = contactCalls.first()
+                val label = top.name?.takeIf { it.isNotBlank() } ?: top.number
+                val lines = contactCalls.take(4).joinToString("\n") { c ->
+                    "• ${callTypeLabel(c.type)} at ${formatTime(c.date)} (${formatDuration(c.duration)})"
+                }
+                val reply = when (langTag) {
+                    "hi" -> "$label के साथ हाल की ${contactCalls.size} कॉल:\n$lines"
+                    "hinglish" -> "$label ke saath ${contactCalls.size} recent calls mili hain:\n$lines"
+                    else -> "Found ${contactCalls.size} recent call(s) with $label:\n$lines"
+                }
+                val actions = buildList {
+                    if (top.number.isNotBlank()) {
+                        add(OieSuggestedAction("Call $label", OieActionType.CALL_CONTACT, targetNumber = top.number, title = label))
+                        add(OieSuggestedAction("SMS $label", OieActionType.OPEN_SMS_THREAD, address = top.number, title = label))
+                    }
+                }
+                return reply to actions
+            }
+        }
+
+        // 3. Missed calls today
         if (q.contains("missed") || q.contains("chhoot") || q.contains("not picked") || q.contains("मिस्ड")) {
             if (!ctx.hasCallLogPerm) {
                 return when (langTag) {
@@ -439,7 +502,7 @@ object OieAiActionEngine {
             return reply to actions
         }
 
-        // 3. Monthly UPI / Finance expenditure
+        // 4. Monthly UPI / Finance expenditure & balance
         if (q.contains("upi") || q.contains("spend") || q.contains("expense") || q.contains("kharch") ||
             q.contains("balance") || q.contains("paisa") || q.contains("money") || q.contains("passbook") ||
             q.contains("finance") || q.contains("खर्च") || q.contains("बैलेंस")
@@ -474,7 +537,7 @@ object OieAiActionEngine {
             )
         }
 
-        // 4. Unread / Summarize messages
+        // 5. Unread / Summarize messages
         if (q.contains("unread") || q.contains("message") || q.contains("sms") || q.contains("summarize") ||
             q.contains("मैसेज") || q.contains("समराइज़") || q.contains("अनपढ़े")
         ) {
@@ -519,7 +582,7 @@ object OieAiActionEngine {
             return reply to actions
         }
 
-        // 5. Reminder creation intent
+        // 6. Reminder creation intent
         if (q.contains("remind") || q.contains("yaad") || q.contains("याद")) {
             val cleanTitle = query
                 .replace(Regex("""^(set\s+a?\s*reminder\s*(for|to)?|remind\s+me\s*(to)?)\s*""", RegexOption.IGNORE_CASE), "")
@@ -541,7 +604,7 @@ object OieAiActionEngine {
             )
         }
 
-        // 6. Contact / direct call match
+        // 7. Contact / direct call match
         if (ctx.matchedContacts.isNotEmpty()) {
             val top = ctx.matchedContacts.first()
             val phone = top.phoneNumbers.firstOrNull().orEmpty()
@@ -562,21 +625,18 @@ object OieAiActionEngine {
             return reply to actions
         }
 
-        // 7. General snapshot grounded in live data
-        val lastCallStr = ctx.lastCall?.let { "${it.name ?: it.number} (${callTypeLabel(it.type)})" } ?: "None"
-        val reply = when (langTag) {
-            "hi" -> "वर्तमान सारांश: आखिरी कॉल $lastCallStr, आज की मिस्ड कॉल ${ctx.todayMissedCalls.size}, अनपढ़े SMS ${ctx.unreadSmsThreads.size}, इस महीने का खर्च ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)}।"
-            "hinglish" -> "Abhi ka snapshot: Last call $lastCallStr, aaj ke missed calls ${ctx.todayMissedCalls.size}, unread SMS ${ctx.unreadSmsThreads.size}, iss mahine spend ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)}."
-            else -> "Quick overview: Last call was with $lastCallStr, ${ctx.todayMissedCalls.size} missed call(s) today, ${ctx.unreadSmsThreads.size} unread SMS thread(s), and ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)} spent this month."
-        }
-        return reply to emptyList()
+        return null
     }
 
     fun executeAction(
         context: Context,
         action: OieSuggestedAction,
         onNavigateToSmsThread: (threadId: Long, address: String, title: String?) -> Unit,
-        onOpenFinance: () -> Unit
+        onOpenFinance: () -> Unit,
+        onNavigateScreen: (String) -> Unit = {},
+        onOpenNotes: () -> Unit = {},
+        onOpenFakeCall: () -> Unit = {},
+        onUndoResult: (String) -> Unit = {}
     ) {
         when (action.type) {
             OieActionType.CALL_CONTACT -> {
@@ -595,6 +655,19 @@ object OieAiActionEngine {
             }
             OieActionType.OPEN_FINANCE -> {
                 onOpenFinance()
+            }
+            OieActionType.NAVIGATE_SCREEN -> {
+                action.screenRoute?.let { onNavigateScreen(it) }
+            }
+            OieActionType.OPEN_NOTES -> {
+                onOpenNotes()
+            }
+            OieActionType.OPEN_FAKE_CALL -> {
+                onOpenFakeCall()
+            }
+            OieActionType.UNDO_AGENT_ACTION -> {
+                // Handled by coroutine caller or toast fallback
+                onUndoResult(action.undoToken.orEmpty())
             }
             OieActionType.SET_REMINDER -> {
                 runCatching {

@@ -51,6 +51,7 @@ data class CallLogEntry(
     val secondPhotoUri: String? = null,
     val isWhatsApp: Boolean = false,
     val isVideo: Boolean = false,
+    val isWifiCall: Boolean = false,
     val sourcePackage: String? = null,
     val isAlternate: Boolean = false,
     val alternateName: String? = null,

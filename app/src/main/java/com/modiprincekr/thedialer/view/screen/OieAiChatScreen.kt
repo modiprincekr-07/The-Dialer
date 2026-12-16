@@ -46,10 +46,14 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.PhoneCallback
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,9 +91,11 @@ import com.modiprincekr.thedialer.ai.OfflineModelManager
 import com.modiprincekr.thedialer.ai.OfflineModelState
 import com.modiprincekr.thedialer.ai.OieActionType
 import com.modiprincekr.thedialer.ai.OieAiActionEngine
+import com.modiprincekr.thedialer.ai.OieAiAgentExecutor
 import com.modiprincekr.thedialer.ai.OieAiEngine
 import com.modiprincekr.thedialer.ai.OieChatMessage
 import com.modiprincekr.thedialer.ai.OieLanguageChoice
+import com.modiprincekr.thedialer.ai.OieNavigationEvent
 import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.OieAiOrbAvatar
@@ -104,7 +110,17 @@ import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.generated.destinations.BlockedNumbersScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.ContactScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.FakeCallScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.FavoritesScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.GhostModeScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.GlobalSpamProtectionScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.NotesScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OfflineAiSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiHubScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.RecentScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsChatScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -173,6 +189,41 @@ fun OieAiChatScreen(
     LaunchedEffect(messages.size, isGenerating) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
+        }
+    }
+
+    fun navigateAgentScreen(routeKey: String) {
+        when (routeKey) {
+            OieAiAgentExecutor.ROUTE_FINANCE_PASSBOOK -> {
+                prefs.setString(PreferenceManager.KEY_SMS_SELECTED_FILTER, "finance")
+                navigator.navigate(SmsScreenDestination())
+            }
+            OieAiAgentExecutor.ROUTE_OFFLINE_AI -> navigator.navigate(OfflineAiSettingsScreenDestination())
+            OieAiAgentExecutor.ROUTE_FAVOURITES -> navigator.navigate(FavoritesScreenDestination)
+            OieAiAgentExecutor.ROUTE_BLOCKED_NUMBERS -> navigator.navigate(BlockedNumbersScreenDestination())
+            OieAiAgentExecutor.ROUTE_GHOST_MODE -> navigator.navigate(GhostModeScreenDestination)
+            OieAiAgentExecutor.ROUTE_GLOBAL_SPAM -> navigator.navigate(GlobalSpamProtectionScreenDestination())
+            OieAiAgentExecutor.ROUTE_NOTES -> navigator.navigate(NotesScreenDestination())
+            OieAiAgentExecutor.ROUTE_FAKE_CALL -> navigator.navigate(FakeCallScreenDestination)
+            OieAiAgentExecutor.ROUTE_RECENTS -> navigator.navigate(RecentScreenDestination)
+            OieAiAgentExecutor.ROUTE_CONTACTS -> navigator.navigate(ContactScreenDestination)
+            OieAiAgentExecutor.ROUTE_MESSAGES -> navigator.navigate(SmsScreenDestination())
+            OieAiAgentExecutor.ROUTE_SETTINGS -> navigator.navigate(SettingsScreenDestination())
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        OieAiEngine.navigationEvents.collect { ev ->
+            when (ev) {
+                is OieNavigationEvent.OpenScreen -> navigateAgentScreen(ev.routeKey)
+                is OieNavigationEvent.OpenSmsThread -> navigator.navigate(
+                    SmsChatScreenDestination(
+                        threadId = ev.threadId,
+                        address = ev.address,
+                        contactName = ev.title
+                    )
+                )
+            }
         }
     }
 
@@ -509,6 +560,23 @@ fun OieAiChatScreen(
                                         onOpenFinance = {
                                             prefs.setString(PreferenceManager.KEY_SMS_SELECTED_FILTER, "finance")
                                             navigator.navigate(SmsScreenDestination())
+                                        },
+                                        onNavigateScreen = { routeKey ->
+                                            navigateAgentScreen(routeKey)
+                                        },
+                                        onOpenNotes = {
+                                            navigator.navigate(NotesScreenDestination())
+                                        },
+                                        onOpenFakeCall = {
+                                            navigator.navigate(FakeCallScreenDestination)
+                                        },
+                                        onUndoResult = { token ->
+                                            if (token.isNotBlank()) {
+                                                scope.launch {
+                                                    val undoMsg = OieAiAgentExecutor.executeUndo(context, token)
+                                                    Toast.makeText(context, undoMsg, Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
                                         }
                                     )
                                 }
@@ -844,6 +912,10 @@ private fun OieChatBubble(
                         OieActionType.OPEN_SMS_THREAD -> Icons.Outlined.Chat
                         OieActionType.OPEN_FINANCE -> Icons.Outlined.AccountBalanceWallet
                         OieActionType.SET_REMINDER -> Icons.Outlined.Event
+                        OieActionType.NAVIGATE_SCREEN -> Icons.Outlined.OpenInNew
+                        OieActionType.UNDO_AGENT_ACTION -> Icons.AutoMirrored.Outlined.Undo
+                        OieActionType.OPEN_NOTES -> Icons.Outlined.Description
+                        OieActionType.OPEN_FAKE_CALL -> Icons.Outlined.PhoneCallback
                     }
                     Surface(
                         onClick = { onActionClick(action) },

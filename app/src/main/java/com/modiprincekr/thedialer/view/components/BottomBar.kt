@@ -116,7 +116,6 @@ import com.ramcosta.composedestinations.generated.destinations.FakeCallScreenDes
 import com.ramcosta.composedestinations.generated.destinations.RecentScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.RecordingsScreenDestination
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
-import com.ramcosta.composedestinations.generated.destinations.OieAiChatScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsScreenDestination
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.outlined.Chat
@@ -376,19 +375,21 @@ fun BottomBar(navController: NavController) {
     }
 
     val appLang = com.modiprincekr.thedialer.controller.util.LocalAppLanguage.current
-    val isOieAiSelected = currentDestination?.hierarchy?.any {
-        it.route?.contains("oie_ai", ignoreCase = true) == true
-    } == true
+    fun persistDrawerTabOrder(newOrder: List<String>) {
+        val existing = parseTabOrder(prefs.getString(PreferenceManager.KEY_TAB_ORDER, null))
+        val merged = (newOrder + existing.filter { it !in newOrder }).distinct()
+        prefs.setString(PreferenceManager.KEY_TAB_ORDER, merged.joinToString(","))
+    }
 
     val allDrawerTabs: List<ExpandableNavTabEntry> = remember(
         tabOrder, appLang, isEyeOsGlass,
         isFavoritesSelected, isRecentsSelected, isContactsSelected, isSmsSelected,
         isGroupsSelected, isRecordingsSelected, isNotesSelected, isAlternateSelected,
-        isFakeCallSelected, isContactsHiderSelected, isDialpadSelected, isOieAiSelected
+        isFakeCallSelected, isContactsHiderSelected
     ) {
-        val baseOrder = (tabOrder + listOf(
+        val baseOrder = (tabOrder.filter { it != "dialpad" } + listOf(
             "favorites", "calls", "contacts", "sms", "groups",
-            "recordings", "notes", "alternate", "fake_call", "contacts_hider", "dialpad", "oie_ai"
+            "recordings", "notes", "alternate", "fake_call", "contacts_hider"
         )).distinct()
         baseOrder.mapNotNull { key ->
             when (key) {
@@ -451,19 +452,6 @@ fun BottomBar(navController: NavController) {
                     label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Contacts Hider", appLang),
                     selectedIcon = Icons.Rounded.LockPerson, unselectedIcon = Icons.Outlined.Lock,
                     selected = isContactsHiderSelected
-                )
-                "dialpad" -> ExpandableNavTabEntry(
-                    key = key, route = DialPadScreenDestination().route,
-                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Keypad" else "Dialpad", appLang),
-                    selectedIcon = Icons.Filled.Dialpad, unselectedIcon = Icons.Outlined.Dialpad,
-                    selected = isDialpadSelected
-                )
-                "oie_ai" -> ExpandableNavTabEntry(
-                    key = key, route = OieAiChatScreenDestination().route,
-                    label = "Oie Ai",
-                    selectedIcon = null, unselectedIcon = null,
-                    selected = isOieAiSelected,
-                    isOieAi = true
                 )
                 else -> null
             }
@@ -996,42 +984,13 @@ fun BottomBar(navController: NavController) {
                             },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Subtle top center grab-handle pill (28.dp x 3.5.dp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    doHaptic()
-                                    if (drawerFraction < 0.5f) expandTabDrawer() else collapseTabDrawer()
-                                }
-                                .padding(
-                                    top = if (drawerFraction > 0.01f) 10.dp else 6.dp,
-                                    bottom = if (drawerFraction > 0.01f) 6.dp else 0.dp
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 28.dp, height = 3.5.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                            alpha = if (drawerFraction > 0.01f) 0.52f else 0.34f
-                                        )
-                                    )
-                            )
-                        }
-
                         if (drawerFraction > 0.01f) {
-                            val drawerBodyHeight = (224f * drawerFraction).dp
+                            val drawerBodyHeight = (232f * drawerFraction).dp
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(drawerBodyHeight)
-                                    .padding(bottom = 8.dp),
+                                    .padding(top = 10.dp, bottom = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 val headerAlpha = ((drawerFraction - 0.1f) / 0.9f).coerceIn(0f, 1f)
@@ -1050,7 +1009,7 @@ fun BottomBar(navController: NavController) {
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "${allDrawerTabs.size} tabs",
+                                        text = "Hold & drag to reorder",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1061,14 +1020,11 @@ fun BottomBar(navController: NavController) {
                                     onSelectTab = { entry ->
                                         doHaptic()
                                         collapseTabDrawer()
-                                        if (entry.isOieAi || entry.key == "dialpad") {
-                                            navController.navigate(entry.route) {
-                                                launchSingleTop = true
-                                            }
-                                        } else {
-                                            navigate(entry.route)
-                                        }
+                                        navigate(entry.route)
                                     },
+                                    onReorderTabs = ::persistDrawerTabOrder,
+                                    onDrawerVerticalDragDelta = ::onDrawerVerticalDragDelta,
+                                    onDrawerVerticalDragEnd = ::onDrawerVerticalDragEnd,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -1678,14 +1634,11 @@ fun BottomBar(navController: NavController) {
                                 onSelectTab = { entry ->
                                     doHaptic()
                                     collapseTabDrawer()
-                                    if (entry.isOieAi || entry.key == "dialpad") {
-                                        navController.navigate(entry.route) {
-                                            launchSingleTop = true
-                                        }
-                                    } else {
-                                        navigate(entry.route)
-                                    }
-                                }
+                                    navigate(entry.route)
+                                },
+                                onReorderTabs = ::persistDrawerTabOrder,
+                                onDrawerVerticalDragDelta = ::onDrawerVerticalDragDelta,
+                                onDrawerVerticalDragEnd = ::onDrawerVerticalDragEnd
                             )
                         }
                     }

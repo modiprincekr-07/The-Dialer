@@ -101,10 +101,11 @@ fun BentoFavouritesGrid(
     listState: LazyListState = rememberLazyListState(),
     headerContent: (@Composable () -> Unit)? = null
 ) {
-    val chunks = remember(contacts) { contacts.chunked(3) }
+    // Compute chunks directly (do not cache by list reference, since SnapshotStateList mutates in place)
+    val chunks = contacts.chunked(3)
     val spacing = 10.dp
 
-    BoxWithConstraints(modifier = modifier) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val horizontalPadding = 14.dp
         val availableWidth = (maxWidth - horizontalPadding * 2).coerceAtLeast(180.dp)
         val unitSize = (availableWidth - spacing * 2) / 3f

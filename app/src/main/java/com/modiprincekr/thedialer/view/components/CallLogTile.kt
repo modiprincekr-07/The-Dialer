@@ -72,6 +72,7 @@ import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.numbersLikelyMatch
 import com.modiprincekr.thedialer.modal.data.RecordingItem
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Wifi
 import com.modiprincekr.thedialer.modal.data.CallLogEntry
 import com.modiprincekr.thedialer.modal.data.CallParticipant
 import com.modiprincekr.thedialer.modal.data.Contact
@@ -675,6 +676,25 @@ fun CallLogTile(
                 }
             }
         }) else null
+        val wifiBadge: (@Composable () -> Unit)? = if (log.isWifiCall) ({
+            Surface(
+                shape = RoundedCornerShape(5.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.height(16.dp)
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Wifi,
+                        contentDescription = "Wi-Fi Call",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
+        }) else null
         val totalCallsBadge: (@Composable () -> Unit)? = if (showTotalCallsMade) {
             val total = totalCallsCount ?: log.count
             {
@@ -1018,9 +1038,15 @@ fun CallLogTile(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!log.isWhatsApp && !showNumberOnSupportingLine && simBadge != null) {
-                                simBadge()
-                                Spacer(modifier = Modifier.width(6.dp))
+                            if (!log.isWhatsApp && !showNumberOnSupportingLine && (simBadge != null || wifiBadge != null)) {
+                                if (simBadge != null) {
+                                    simBadge()
+                                    Spacer(modifier = Modifier.width(if (wifiBadge != null) 4.dp else 6.dp))
+                                }
+                                if (wifiBadge != null) {
+                                    wifiBadge()
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
                             }
                             Text(
                                 text = titleText,
@@ -1059,9 +1085,19 @@ fun CallLogTile(
                             Spacer(modifier = Modifier.width(5.dp))
                             if (log.isWhatsApp && whatsAppBadge != null) {
                                 whatsAppBadge()
-                            } else if (showNumberOnSupportingLine && simBadge != null) {
-                                simBadge()
-                                Spacer(modifier = Modifier.width(5.dp))
+                                if (wifiBadge != null) {
+                                    wifiBadge()
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                }
+                            } else if (showNumberOnSupportingLine && (simBadge != null || wifiBadge != null)) {
+                                if (simBadge != null) {
+                                    simBadge()
+                                    Spacer(modifier = Modifier.width(if (wifiBadge != null) 4.dp else 5.dp))
+                                }
+                                if (wifiBadge != null) {
+                                    wifiBadge()
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                }
                             }
                             Text(
                                 text = subtitleFinal,
@@ -1171,7 +1207,15 @@ fun CallLogTile(
                     }
                 } else null,
                 avatarObeySolidIcons = false,
-                headlineStartContent = if (!log.isWhatsApp && !showNumberOnSupportingLine) simBadge else null,
+                headlineStartContent = if (!log.isWhatsApp && !showNumberOnSupportingLine && (simBadge != null || wifiBadge != null)) ({
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (simBadge != null) {
+                            simBadge()
+                            if (wifiBadge != null) Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        wifiBadge?.invoke()
+                    }
+                }) else null,
                 headlineEndContent = if (altBadge != null || spamBadge != null || totalCallsBadge != null) ({
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         altBadge?.invoke()
@@ -1179,7 +1223,24 @@ fun CallLogTile(
                         totalCallsBadge?.invoke()
                     }
                 }) else null,
-                supportingStartContent = if (log.isWhatsApp) whatsAppBadge else if (showNumberOnSupportingLine) simBadge else null,
+                supportingStartContent = when {
+                    log.isWhatsApp && whatsAppBadge != null -> ({
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            whatsAppBadge()
+                            wifiBadge?.invoke()
+                        }
+                    })
+                    showNumberOnSupportingLine && (simBadge != null || wifiBadge != null) -> ({
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (simBadge != null) {
+                                simBadge()
+                                if (wifiBadge != null) Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            wifiBadge?.invoke()
+                        }
+                    })
+                    else -> null
+                },
                 trailingText = formatTimeOnly(log.date, use24HourTime),
                 trailingTextColor = if (isMissed || isBlocked) MaterialTheme.colorScheme.error else null,
                 trailingSubText = if (groupCallsByLatest) {

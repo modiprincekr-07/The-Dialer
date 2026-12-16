@@ -212,11 +212,23 @@ fun SmsDraftsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    RivoAvatar(
-                                        name = displayName,
-                                        photoUri = photoUri,
-                                        size = 42.dp
-                                    )
+                                    val draftBrand = remember(draft.address, displayName, photoUri) {
+                                        if (photoUri.isNullOrBlank()) {
+                                            com.modiprincekr.thedialer.util.BrandLogoResolver.resolve(draft.address, displayName)
+                                        } else null
+                                    }
+                                    if (draftBrand != null) {
+                                        com.modiprincekr.thedialer.view.components.BrandLogoAvatar(
+                                            brand = draftBrand,
+                                            size = 42.dp
+                                        )
+                                    } else {
+                                        RivoAvatar(
+                                            name = displayName,
+                                            photoUri = photoUri,
+                                            size = 42.dp
+                                        )
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = displayName,

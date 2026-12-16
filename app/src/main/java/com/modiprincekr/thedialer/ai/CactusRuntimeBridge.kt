@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +20,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.concurrent.TimeoutException
 
 @Keep
 data class AiRuntimeTelemetry(
@@ -41,9 +44,26 @@ data class AiRuntimeTelemetry(
  *   immediately frees native model memory.
  */
 @Keep
+data class CactusFastInferenceConfig(
+    val nCtx: Int = 512,
+    val nBatch: Int = 256,
+    val threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
+    val maxTokens: Int = 64,
+    val hardTimeoutMs: Long = 4000L
+)
+
+@Keep
 object CactusRuntimeBridge {
 
     private const val MODELS_DIR_NAME = "ai_models"
+
+    fun fastChatConfig(): CactusFastInferenceConfig = CactusFastInferenceConfig(
+        nCtx = 512,
+        nBatch = 256,
+        threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
+        maxTokens = 64,
+        hardTimeoutMs = 4000L
+    )
 
     private val runtimeMutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -216,7 +236,8 @@ object CactusRuntimeBridge {
         systemPrompt: String?,
         toolsJson: String? = null,
         input: String,
-        maxTokens: Int = 320,
+        maxTokens: Int = 64,
+        timeoutMs: Long = 4000L,
         releaseAfterReply: Boolean = false
     ): Result<String> = withContext(Dispatchers.Default) {
         if (!isNativeAvailable) {
@@ -233,35 +254,51 @@ object CactusRuntimeBridge {
             return@withContext Result.failure(IllegalStateException("Model file not found: ${modelFile.name}"))
         }
 
+        val config = fastChatConfig()
+        val effectiveTokens = maxTokens.coerceIn(16, config.maxTokens.coerceAtLeast(maxTokens))
         val profile = DeviceCapabilityDetector.detect(context)
         val startMs = SystemClock.elapsedRealtime()
-        try {
-            val result = runtimeMutex.withLock {
-                runCatching {
-                    ensureModelLoadedLocked(modelFile, CactusNative.TEXT)
-                    val raw = CactusNative.complete(systemPrompt, toolsJson, input, maxTokens)
-                    if (raw.startsWith("!ERR")) {
-                        throw IllegalStateException(raw.removePrefix("!ERR").trim())
+        val deferred = scope.async {
+            try {
+                runtimeMutex.withLock {
+                    runCatching {
+                        ensureModelLoadedLocked(modelFile, CactusNative.TEXT)
+                        val raw = CactusNative.complete(systemPrompt, toolsJson, input, effectiveTokens)
+                        if (raw.startsWith("!ERR")) {
+                            throw IllegalStateException(raw.removePrefix("!ERR").trim())
+                        }
+                        sanitizeLlmTextOutput(raw)
                     }
-                    sanitizeLlmTextOutput(raw)
+                }
+            } finally {
+                if (releaseAfterReply) {
+                    releaseAllModels("Auto-freed immediately after reply")
                 }
             }
-            val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
-            _telemetry.update {
-                it.copy(
-                    activeLoadedModelsCount = Integer.bitCount(loadedCapabilityMask()),
-                    lastInferenceMs = elapsedMs
-                )
-            }
-            if (!releaseAfterReply) {
-                scheduleAutoUnload(profile.idleUnloadMs)
-            }
-            result
-        } finally {
-            if (releaseAfterReply) {
-                releaseAllModels("Auto-freed immediately after reply")
-            }
         }
+
+        val timedResult = withTimeoutOrNull(timeoutMs.coerceAtLeast(1000L)) {
+            deferred.await()
+        }
+        if (timedResult == null) {
+            scope.launch {
+                runCatching { deferred.await() }
+                releaseAllModels("Timeout cleanup (${timeoutMs}ms)")
+            }
+            return@withContext Result.failure(TimeoutException("Inference timed out after ${timeoutMs}ms"))
+        }
+
+        val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+        _telemetry.update {
+            it.copy(
+                activeLoadedModelsCount = Integer.bitCount(loadedCapabilityMask()),
+                lastInferenceMs = elapsedMs
+            )
+        }
+        if (!releaseAfterReply) {
+            scheduleAutoUnload(profile.idleUnloadMs)
+        }
+        timedResult
     }
 
     suspend fun completeText(

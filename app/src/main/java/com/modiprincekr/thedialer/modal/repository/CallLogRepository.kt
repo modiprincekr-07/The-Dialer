@@ -69,6 +69,7 @@ class CallLogRepository(
         val callIds: List<Long> = if (id > 0) listOf(id) else emptyList(),
         val isWhatsApp: Boolean = false,
         val isVideo: Boolean = false,
+        val isWifiCall: Boolean = false,
         val sourcePackage: String? = null
     )
 
@@ -238,7 +239,8 @@ class CallLogRepository(
                 callLogs[callLogs.size - 1] = lastEntry.copy(
                     types = lastEntry.types + raw.type,
                     callIds = lastEntry.callIds + raw.callIds,
-                    dates = lastEntry.dates + raw.date
+                    dates = lastEntry.dates + raw.date,
+                    isWifiCall = lastEntry.isWifiCall || raw.isWifiCall
                 )
             } else {
                 callLogs.add(
@@ -257,6 +259,7 @@ class CallLogRepository(
                         dates = listOf(raw.date),
                         isWhatsApp = raw.isWhatsApp,
                         isVideo = raw.isVideo,
+                        isWifiCall = raw.isWifiCall,
                         sourcePackage = raw.sourcePackage,
                         isAlternate = altMatch != null,
                         alternateName = altMatch?.name,
@@ -383,6 +386,7 @@ class CallLogRepository(
                             dates = (entryA.dates + entryB.dates).distinct(),
                             isMultiCall = true,
                             isMergedCall = isMerged,
+                            isWifiCall = primary.isWifiCall || secondary.isWifiCall,
                             number = primary.number,
                             name = primary.name,
                             contactId = primary.contactId,
@@ -418,7 +422,8 @@ class CallLogRepository(
             CallLog.Calls.TYPE,
             CallLog.Calls.DATE,
             CallLog.Calls.DURATION,
-            CallLog.Calls.PHONE_ACCOUNT_ID
+            CallLog.Calls.PHONE_ACCOUNT_ID,
+            CallLog.Calls.FEATURES
         )
 
         val blockedList = com.modiprincekr.thedialer.controller.util.BlockedNumbersManager.getBlockedList(context, prefs)
@@ -478,7 +483,14 @@ class CallLogRepository(
                 val isWhatsApp = (phoneAccountId?.contains("whatsapp", ignoreCase = true) == true) ||
                     (componentName?.contains("whatsapp", ignoreCase = true) == true) ||
                     number.contains("@s.whatsapp.net") || number.contains("@g.us")
-                val isVideo = if (featuresIdx >= 0) (cursor.getInt(featuresIdx) and CallLog.Calls.FEATURES_VIDEO != 0) else false
+                val features = if (featuresIdx >= 0) cursor.getInt(featuresIdx) else 0
+                val isVideo = (features and CallLog.Calls.FEATURES_VIDEO) != 0
+                val wifiFeatureMask = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    CallLog.Calls.FEATURES_WIFI
+                } else {
+                    8
+                }
+                val isWifiCall = (features and wifiFeatureMask) != 0
                 val sourcePkg = if (componentName?.contains("w4b", ignoreCase = true) == true || phoneAccountId?.contains("w4b", ignoreCase = true) == true) {
                     "com.whatsapp.w4b"
                 } else if (isWhatsApp) {
@@ -504,6 +516,7 @@ class CallLogRepository(
                         callIds = if (id > 0) listOf(id) else emptyList(),
                         isWhatsApp = isWhatsApp,
                         isVideo = isVideo,
+                        isWifiCall = isWifiCall,
                         sourcePackage = sourcePkg
                     )
                 )

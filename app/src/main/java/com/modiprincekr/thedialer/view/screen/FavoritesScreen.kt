@@ -393,11 +393,11 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
                         }
                     }
                     BentoFavouritesGrid(
-                        contacts = orderedFavorites,
+                        contacts = orderedFavorites.toList().ifEmpty { favorites },
                         selectedIds = selectedFavorites,
                         selectionMode = selectionMode,
                         listState = bentoListState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                         headerContent = if (isLandscape) {
                             {
                                 com.modiprincekr.thedialer.view.components.SearchBarPill(

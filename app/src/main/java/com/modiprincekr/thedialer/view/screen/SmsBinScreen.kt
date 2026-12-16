@@ -300,11 +300,23 @@ private fun BinnedItemCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ExpressiveAvatar(
-                    name = item.contactName ?: item.address,
-                    photoUri = item.photoUri,
-                    size = 42.dp
-                )
+                val binBrand = remember(item.address, item.contactName, item.photoUri) {
+                    if (item.photoUri.isNullOrBlank()) {
+                        com.modiprincekr.thedialer.util.BrandLogoResolver.resolve(item.address, item.contactName)
+                    } else null
+                }
+                if (binBrand != null) {
+                    com.modiprincekr.thedialer.view.components.BrandLogoAvatar(
+                        brand = binBrand,
+                        size = 42.dp
+                    )
+                } else {
+                    ExpressiveAvatar(
+                        name = item.contactName ?: item.address,
+                        photoUri = item.photoUri,
+                        size = 42.dp
+                    )
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

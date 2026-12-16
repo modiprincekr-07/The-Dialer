@@ -1,15 +1,17 @@
 package com.modiprincekr.thedialer.view.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -18,52 +20,128 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 data class ExpandableNavTabEntry(
     val key: String,
     val route: String,
     val label: String,
-    val selectedIcon: ImageVector?,
-    val unselectedIcon: ImageVector?,
-    val selected: Boolean,
-    val isOieAi: Boolean = false
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val selected: Boolean
 )
 
 /**
- * Responsive grid of all app sections rendered inside the inline Swipeable Expandable
- * Bottom Navbar Drawer when the user swipes up or presses and holds the floating navbar.
+ * Responsive 4-column grid of tab elements inside the inline Swipeable Expandable
+ * Bottom Navbar Drawer.
+ * - Solid theme-colored borderless tiles (`primaryContainer`/`primary` when active,
+ *   `surfaceContainerHighest` when inactive).
+ * - Long-press + drag any tab tile to reorder tabs live and persist to `KEY_TAB_ORDER`.
+ * - Quick vertical drags fall through cleanly to collapse the drawer.
  */
 @Composable
 fun ExpandableNavTabDrawerGrid(
     tabs: List<ExpandableNavTabEntry>,
     progress: Float,
     onSelectTab: (ExpandableNavTabEntry) -> Unit,
+    onReorderTabs: (List<String>) -> Unit = {},
+    onDrawerVerticalDragDelta: (Float) -> Unit = {},
+    onDrawerVerticalDragEnd: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val contentAlpha = ((progress - 0.14f) / 0.86f).coerceIn(0f, 1f)
-    val rows = tabs.chunked(4)
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val orderedKeys = remember { mutableStateListOf<String>() }
+    var draggedKey by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var fingerInGrid by remember { mutableStateOf(Offset.Zero) }
+
+    var gridCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val tileCoordinates = remember { mutableMapOf<String, LayoutCoordinates>() }
+    val tileBounds = remember { mutableStateMapOf<String, Rect>() }
+
+    fun refreshAllTileBounds() {
+        val gc = gridCoordinates ?: return
+        if (!gc.isAttached) return
+        tileCoordinates.forEach { (key, coords) ->
+            if (coords.isAttached) {
+                val pos = gc.localPositionOf(coords, Offset.Zero)
+                tileBounds[key] = Rect(
+                    pos.x,
+                    pos.y,
+                    pos.x + coords.size.width,
+                    pos.y + coords.size.height
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(tabs, draggedKey) {
+        if (draggedKey != null) return@LaunchedEffect
+        val incomingKeys = tabs.map { it.key }
+        if (orderedKeys.toList() != incomingKeys) {
+            orderedKeys.clear()
+            orderedKeys.addAll(incomingKeys)
+        }
+    }
+
+    val tabMap = remember(tabs) { tabs.associateBy { it.key } }
+    val displayTabs = orderedKeys.mapNotNull { tabMap[it] }.ifEmpty { tabs }
+    val rows = displayTabs.chunked(4)
+
+    val currentOnSelectTab by rememberUpdatedState(onSelectTab)
+    val currentOnReorderTabs by rememberUpdatedState(onReorderTabs)
+    val currentOnDrawerDragDelta by rememberUpdatedState(onDrawerVerticalDragDelta)
+    val currentOnDrawerDragEnd by rememberUpdatedState(onDrawerVerticalDragEnd)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                gridCoordinates = coords
+                refreshAllTileBounds()
+            }
             .graphicsLayer {
                 alpha = contentAlpha
                 translationY = (1f - contentAlpha) * 28f
             }
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState(), enabled = draggedKey == null)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -73,10 +151,140 @@ fun ExpandableNavTabDrawerGrid(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 rowItems.forEach { item ->
+                    val isDragging = draggedKey == item.key
                     DrawerTabTile(
                         item = item,
-                        onClick = { onSelectTab(item) },
-                        modifier = Modifier.weight(1f)
+                        isDragging = isDragging,
+                        dragOffset = if (isDragging) dragOffset else Offset.Zero,
+                        modifier = Modifier
+                            .weight(1f)
+                            .zIndex(if (isDragging) 20f else 0f)
+                            .onGloballyPositioned { coords ->
+                                tileCoordinates[item.key] = coords
+                                gridCoordinates?.let { gc ->
+                                    if (gc.isAttached && coords.isAttached) {
+                                        val pos = gc.localPositionOf(coords, Offset.Zero)
+                                        tileBounds[item.key] = Rect(
+                                            pos.x,
+                                            pos.y,
+                                            pos.x + coords.size.width,
+                                            pos.y + coords.size.height
+                                        )
+                                    }
+                                }
+                            }
+                            .pointerInput(item.key) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var isReorderDragging = false
+                                    var isDrawerVerticalDragging = false
+
+                                    val longPressJob = coroutineScope.launch {
+                                        delay(longPressTimeout)
+                                        if (!isDrawerVerticalDragging) {
+                                            isReorderDragging = true
+                                            draggedKey = item.key
+                                            dragOffset = Offset.Zero
+                                            fingerInGrid = tileBounds[item.key]?.center ?: Offset.Zero
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                    }
+
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+
+                                            if (change.changedToUp()) {
+                                                longPressJob.cancel()
+                                                when {
+                                                    isReorderDragging -> {
+                                                        change.consume()
+                                                        val committed = orderedKeys.toList()
+                                                        draggedKey = null
+                                                        dragOffset = Offset.Zero
+                                                        currentOnReorderTabs(committed)
+                                                    }
+                                                    isDrawerVerticalDragging -> {
+                                                        change.consume()
+                                                        currentOnDrawerDragEnd()
+                                                    }
+                                                    else -> {
+                                                        change.consume()
+                                                        currentOnSelectTab(item)
+                                                    }
+                                                }
+                                                break
+                                            }
+
+                                            if (!change.pressed) {
+                                                longPressJob.cancel()
+                                                if (isReorderDragging) {
+                                                    val committed = orderedKeys.toList()
+                                                    draggedKey = null
+                                                    dragOffset = Offset.Zero
+                                                    currentOnReorderTabs(committed)
+                                                } else if (isDrawerVerticalDragging) {
+                                                    currentOnDrawerDragEnd()
+                                                }
+                                                break
+                                            }
+
+                                            val totalDeltaX = change.position.x - down.position.x
+                                            val totalDeltaY = change.position.y - down.position.y
+
+                                            if (isReorderDragging) {
+                                                val delta = change.positionChange()
+                                                change.consume()
+                                                dragOffset += delta
+                                                fingerInGrid += delta
+
+                                                val targetKey = tileBounds.entries
+                                                    .firstOrNull { (k, rect) -> k != item.key && rect.contains(fingerInGrid) }
+                                                    ?.key
+                                                if (targetKey != null) {
+                                                    val fromIdx = orderedKeys.indexOf(item.key)
+                                                    val toIdx = orderedKeys.indexOf(targetKey)
+                                                    val fromCenter = tileBounds[item.key]?.center
+                                                    val toCenter = tileBounds[targetKey]?.center
+                                                    if (fromIdx != -1 && toIdx != -1 && fromCenter != null && toCenter != null) {
+                                                        orderedKeys.add(toIdx, orderedKeys.removeAt(fromIdx))
+                                                        // Compensate translation immediately so dragged tile stays under finger
+                                                        dragOffset += (fromCenter - toCenter)
+                                                        refreshAllTileBounds()
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            } else if (isDrawerVerticalDragging) {
+                                                val deltaY = change.positionChange().y
+                                                change.consume()
+                                                currentOnDrawerDragDelta(deltaY)
+                                            } else if (
+                                                kotlin.math.abs(totalDeltaY) > touchSlop &&
+                                                kotlin.math.abs(totalDeltaY) > kotlin.math.abs(totalDeltaX)
+                                            ) {
+                                                isDrawerVerticalDragging = true
+                                                longPressJob.cancel()
+                                                change.consume()
+                                                currentOnDrawerDragDelta(change.positionChange().y)
+                                            } else if (kotlin.math.abs(totalDeltaX) > touchSlop) {
+                                                longPressJob.cancel()
+                                            }
+                                        }
+                                    } finally {
+                                        longPressJob.cancel()
+                                        if (draggedKey == item.key) {
+                                            val committed = orderedKeys.toList()
+                                            draggedKey = null
+                                            dragOffset = Offset.Zero
+                                            currentOnReorderTabs(committed)
+                                        }
+                                    }
+                                }
+                            }
                     )
                 }
                 repeat(4 - rowItems.size) {
@@ -90,86 +298,87 @@ fun ExpandableNavTabDrawerGrid(
 @Composable
 private fun DrawerTabTile(
     item: ExpandableNavTabEntry,
-    onClick: () -> Unit,
+    isDragging: Boolean,
+    dragOffset: Offset,
     modifier: Modifier = Modifier
 ) {
     val tileShape = RoundedCornerShape(18.dp)
-    val activeBg = if (item.isOieAi) {
-        Color(0xFF2B32FF).copy(alpha = 0.22f)
-    } else {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-    }
-    val inactiveBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)
-    val activeTint = if (item.isOieAi) {
-        Color(0xFF5E6BFF)
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    }
-    val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
+    val scale by animateFloatAsState(
+        targetValue = if (isDragging) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "drawerTileScale"
+    )
 
-    Column(
-        modifier = modifier
-            .clip(tileShape)
-            .background(if (item.selected) activeBg else inactiveBg)
-            .then(
-                if (item.selected) {
-                    Modifier.border(
-                        1.dp,
-                        if (item.isOieAi) Color(0xFF5E6BFF).copy(alpha = 0.6f)
-                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                        tileShape
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(
-            modifier = Modifier.size(28.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (item.isOieAi) {
-                OieAiOrbAvatar(size = 26.dp)
-            } else {
-                val icon = if (item.selected) {
-                    item.selectedIcon ?: item.unselectedIcon
-                } else {
-                    item.unselectedIcon ?: item.selectedIcon
-                }
-                if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = item.label,
-                        tint = if (item.selected) activeTint else inactiveTint,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
+    val tileContainerColor = when {
+        isDragging -> MaterialTheme.colorScheme.primaryContainer
+        item.selected -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val iconContainerColor = when {
+        item.selected -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val iconTint = when {
+        item.selected -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val labelColor = when {
+        item.selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = tileShape,
+        color = tileContainerColor,
+        tonalElevation = 0.dp,
+        shadowElevation = if (isDragging) 10.dp else 0.dp,
+        modifier = modifier.graphicsLayer {
+            translationX = dragOffset.x
+            translationY = dragOffset.y
+            scaleX = scale
+            scaleY = scale
         }
-        Text(
-            text = item.label,
-            color = if (item.selected) MaterialTheme.colorScheme.onSurface else inactiveTint,
-            fontSize = 11.sp,
-            fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-        Box(
+    ) {
+        Column(
             modifier = Modifier
-                .size(width = if (item.selected) 16.dp else 4.dp, height = 3.dp)
-                .clip(CircleShape)
-                .background(
-                    if (item.selected) {
-                        if (item.isOieAi) Color(0xFF5E6BFF) else MaterialTheme.colorScheme.primary
-                    } else {
-                        Color.Transparent
-                    }
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconContainerColor),
+                contentAlignment = Alignment.Center
+            ) {
+                val icon = if (item.selected) item.selectedIcon else item.unselectedIcon
+                Icon(
+                    imageVector = icon,
+                    contentDescription = item.label,
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp)
                 )
-        )
+            }
+            Text(
+                text = item.label,
+                color = labelColor,
+                fontSize = 11.sp,
+                fontWeight = if (item.selected || isDragging) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Box(
+                modifier = Modifier
+                    .size(width = if (item.selected) 16.dp else 4.dp, height = 3.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (item.selected) MaterialTheme.colorScheme.primary
+                        else Color.Transparent
+                    )
+            )
+        }
     }
 }

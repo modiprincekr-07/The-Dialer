@@ -166,37 +166,61 @@ fun SingleTile(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (showAvatar) {
-                RivoAvatar(
-                    name               = title,
-                    photoUri           = photoUri,
-                    forcePersonIcon    = forcePersonIcon,
-                    icon               = icon,
-                    iconContainerColor = iconContainerColor,
-                    animateRotation    = animateRotation,
-                    modifier           = Modifier
-                        .size(42.dp)
-                        .onGloballyPositioned { avatarCoords = it }
-                        .then(
-                            if (onAvatarClick != null)
-                                Modifier.combinedClickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                                            performAppHaptic(
-                                                context,
-                                                prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
-                                                prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
-                                            )
+                val resolvedBrand = remember(phoneNumber, title, photoUri, icon) {
+                    if (photoUri.isNullOrBlank() && icon == null) {
+                        com.modiprincekr.thedialer.util.BrandLogoResolver.resolve(phoneNumber, title)
+                    } else null
+                }
+                if (resolvedBrand != null) {
+                    com.modiprincekr.thedialer.view.components.BrandLogoAvatar(
+                        brand = resolvedBrand,
+                        size = 42.dp,
+                        onClick = if (onAvatarClick != null) {
+                            {
+                                if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                    performAppHaptic(
+                                        context,
+                                        prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                        prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                    )
+                                }
+                                onAvatarClick()
+                            }
+                        } else null
+                    )
+                } else {
+                    RivoAvatar(
+                        name               = title,
+                        photoUri           = photoUri,
+                        forcePersonIcon    = forcePersonIcon,
+                        icon               = icon,
+                        iconContainerColor = iconContainerColor,
+                        animateRotation    = animateRotation,
+                        modifier           = Modifier
+                            .size(42.dp)
+                            .onGloballyPositioned { avatarCoords = it }
+                            .then(
+                                if (onAvatarClick != null)
+                                    Modifier.combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                                performAppHaptic(
+                                                    context,
+                                                    prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                                    prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                                )
+                                            }
+                                            recordAvatarClick()
+                                            onAvatarClick()
                                         }
-                                        recordAvatarClick()
-                                        onAvatarClick()
-                                    }
-                                )
-                            else Modifier
-                        ),
-                    shape              = if (icon == null) CircleShape else com.modiprincekr.thedialer.view.components.IconShapeHelper.resolveShape(iconShapeKey, 48.dp)
-                )
+                                    )
+                                else Modifier
+                            ),
+                        shape              = if (icon == null) CircleShape else com.modiprincekr.thedialer.view.components.IconShapeHelper.resolveShape(iconShapeKey, 48.dp)
+                    )
+                }
             }
 
             Column(
