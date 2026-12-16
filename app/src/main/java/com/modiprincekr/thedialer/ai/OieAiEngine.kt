@@ -21,11 +21,12 @@ data class OieChatMessage(
 
 /**
  * RAM-Adaptive Conversational Engine powering "Oie Ai".
+ * - Syncs response language with the active App Language (`OieAiActionEngine.resolveEffectiveLanguageTag`).
  * - Grounds every answer strictly in live on-device Dialer data (Call Logs, Contacts, SMS, Finance).
- * - Uses the selected local LLM (`Qwen2.5`, `Gemma-3`, `SmolLM2`, or user-imported `.gguf`/`.litertlm`/`.bin`)
- *   when present & eligible, falling back cleanly to the zero-hallucination deterministic engine.
- * - Enforces `Auto-Free RAM Immediately After Reply` (default ON for 4 GB & 8 GB RAM) by calling
- *   `CactusRuntimeBridge.releaseAllModels()` as soon as generation completes.
+ * - Uses ONLY genuine conversational LLMs (`Qwen2.5`, `Llama-3.2`, or user-imported `.gguf`/`.litertlm`/`.bin`),
+ *   NEVER binding `Needle 3`, and strips any raw JSON/tool-call payload before displaying text.
+ * - Immediately releases all native LLM memory (`CactusRuntimeBridge.releaseAllModels()`) right after reply
+ *   when `Auto-Free RAM Immediately After Reply` is enabled.
  */
 object OieAiEngine {
 
@@ -66,8 +67,13 @@ object OieAiEngine {
 
         try {
             val replyMsg = withContext(Dispatchers.IO) {
+                val langTag = OieAiActionEngine.resolveEffectiveLanguageTag(appCtx, query)
                 val grounded = OieAiActionEngine.gatherGroundedContext(appCtx, query)
-                val (deterministicReply, actions) = OieAiActionEngine.buildGroundedReplyAndActions(query, grounded)
+                val (deterministicReply, actions) = OieAiActionEngine.buildGroundedReplyAndActions(
+                    query = query,
+                    ctx = grounded,
+                    langTag = langTag
+                )
 
                 val preferredModel = OfflineModelManager.resolvePreferredConversationalModel(appCtx)
                 val autoFree = isAutoFreeRamEnabled(appCtx)
@@ -82,23 +88,31 @@ object OieAiEngine {
                 if (canUseNativeLlm && preferredModel != null) {
                     val (label, file) = preferredModel
                     val factsBlock = OieAiActionEngine.buildLlmGroundingSummary(grounded)
+                    val targetLangInstruction = when (langTag) {
+                        "hi" -> "Respond in natural Devanagari Hindi (हिन्दी)."
+                        "hinglish" -> "Respond in natural Hinglish (Hindi in Roman script mixed with English)."
+                        "ta" -> "Respond in natural Tamil (தமிழ்)."
+                        "ar" -> "Respond in natural Arabic (العربية)."
+                        else -> "Respond in clear, natural English."
+                    }
                     val systemPrompt =
-                        "You are Oie Ai, an on-device assistant inside The Dialer app. " +
-                            "Answer concisely in the exact language/tone of the user (Hinglish, Hindi, or English). " +
-                            "Use ONLY the verified facts below; never invent names, numbers, or amounts.\n\n" +
-                            "VERIFIED_FACTS:\n$factsBlock\nBASE_SUMMARY:\n$deterministicReply"
+                        "You are Oie Ai inside The Dialer app. $targetLangInstruction " +
+                            "Write 2 to 4 helpful sentences in plain prose (NEVER output JSON or tool calls). " +
+                            "Use ONLY the verified device facts below.\n\n" +
+                            "VERIFIED_FACTS:\n$factsBlock\nGROUNDED_ANSWER:\n$deterministicReply"
 
                     val llmRes = CactusRuntimeBridge.completeTextWithFile(
                         context = appCtx,
                         modelFile = file,
                         systemPrompt = systemPrompt,
+                        toolsJson = null,
                         input = query,
-                        maxTokens = 260,
+                        maxTokens = 220,
                         releaseAfterReply = autoFree
                     )
-                    val llmText = llmRes.getOrNull()?.trim().orEmpty()
-                    if (llmText.isNotBlank() && !llmText.startsWith("!ERR")) {
-                        finalReply = llmText
+                    val sanitized = llmRes.getOrNull()?.let { CactusRuntimeBridge.sanitizeLlmTextOutput(it) }.orEmpty()
+                    if (sanitized.isNotBlank()) {
+                        finalReply = sanitized
                         modelLabel = label
                         releasedImmediately = autoFree && CactusRuntimeBridge.telemetry.value.activeLoadedModelsCount == 0
                     }

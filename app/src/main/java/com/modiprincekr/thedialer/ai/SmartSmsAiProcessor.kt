@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -455,8 +456,9 @@ object SmartSmsAiProcessor {
     }
 
     /**
-     * Phase 4: On-demand Thread Summarization (`needle3` when downloaded & permitted, else deterministic
-     * key-sentence + OTP + amount + date/deadline bullet extraction).
+     * Ultra-fast (< 300ms) Structured Thread Analyzer + optional warm conversational LLM insight.
+     * NEVER runs Needle 3 (tool-call helper) or blocks for 30s on summaries.
+     * Always evaluates messages chronologically (`sortedBy { it.date }`) so the latest price/OTP/status wins.
      */
     suspend fun summarizeThread(
         context: Context,
@@ -470,46 +472,53 @@ object SmartSmsAiProcessor {
             )
         }
 
-        val appCtx = context.applicationContext
-        val recent = messages.takeLast(14)
+        val sorted = messages.sortedBy { it.date }
+        val recent = sorted.takeLast(15)
+        val senderAddress = recent.lastOrNull()?.address.orEmpty()
         val senderLabel = contactName?.takeIf { it.isNotBlank() }
-            ?: recent.lastOrNull()?.address?.takeIf { it.isNotBlank() }
+            ?: senderAddress.takeIf { it.isNotBlank() }
             ?: "Contact"
 
-        val canUseAi = CactusRuntimeBridge.isNativeAvailable &&
-            OfflineModelManager.isModelDownloaded(appCtx, "needle3") &&
+        val structuredBullets = buildStructuredThreadSummary(recent, senderAddress, senderLabel)
+
+        // Optionally refine only if a conversational LLM (Qwen/Llama) is ALREADY warm in RAM
+        val appCtx = context.applicationContext
+        val preferredLlm = OfflineModelManager.resolvePreferredConversationalModel(appCtx)
+        val isModelWarm = CactusRuntimeBridge.isNativeAvailable &&
+            (CactusRuntimeBridge.loadedCapabilityMask() and CactusNative.TEXT) != 0 &&
             DeviceCapabilityDetector.canRunAiInference(appCtx)
 
-        if (canUseAi) {
-            val transcript = buildConversationTranscript(recent, senderLabel, maxChars = 1700)
-            val profile = DeviceCapabilityDetector.detect(appCtx)
-            val aiRaw = CactusRuntimeBridge.completeText(
-                context = appCtx,
-                modelId = "needle3",
-                systemPrompt = "Summarize the SMS conversation in 2 or 3 ultra-concise bullet points capturing key facts, amounts, OTPs, or dates. Output strict JSON {\"bullets\":[\"...\"]}.",
-                input = transcript,
-                maxTokens = 160
-            ).getOrNull().orEmpty()
-            CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
+        if (preferredLlm != null && isModelWarm) {
+            val transcript = buildConversationTranscript(recent.takeLast(8), senderLabel, maxChars = 1100)
+            val llmBullets = withTimeoutOrNull(4_000L) {
+                val aiRaw = CactusRuntimeBridge.completeTextWithFile(
+                    context = appCtx,
+                    modelFile = preferredLlm.second,
+                    systemPrompt = "Summarize this SMS thread in 3 concise bullet points capturing latest offer/amount, sender category, and action needed. Plain text bullets only.",
+                    input = transcript,
+                    maxTokens = 96,
+                    releaseAfterReply = OieAiEngine.isAutoFreeRamEnabled(appCtx)
+                ).getOrNull().orEmpty()
+                parseBulletsOutput(aiRaw)
+            }.orEmpty()
 
-            val aiBullets = parseBulletsOutput(aiRaw)
-            if (aiBullets.isNotEmpty()) {
+            if (llmBullets.isNotEmpty()) {
                 return@withContext ThreadSummaryResult(
-                    bullets = aiBullets.take(3),
+                    bullets = llmBullets.take(3),
                     usedAi = true
                 )
             }
         }
 
         ThreadSummaryResult(
-            bullets = buildHeuristicSummaryBullets(recent, senderLabel),
+            bullets = structuredBullets,
             usedAi = false
         )
     }
 
     /**
-     * Phase 4: Generates 3 concise Hinglish / English contextual quick reply chips.
-     * Uses Cactus `needle3` when downloaded & permitted, with crisp Hinglish/English heuristic fallback.
+     * Generates 3 concise Hinglish / English contextual quick reply chips.
+     * Uses downloaded conversational LLM only if warm, with instant Hinglish/English fallback.
      */
     suspend fun generateQuickReplies(
         context: Context,
@@ -522,33 +531,7 @@ object SmartSmsAiProcessor {
             )
         }
 
-        val appCtx = context.applicationContext
-        val recent = messages.takeLast(4)
-        val canUseAi = CactusRuntimeBridge.isNativeAvailable &&
-            OfflineModelManager.isModelDownloaded(appCtx, "needle3") &&
-            DeviceCapabilityDetector.canRunAiInference(appCtx)
-
-        if (canUseAi) {
-            val transcript = buildConversationTranscript(recent, "Sender", maxChars = 750)
-            val profile = DeviceCapabilityDetector.detect(appCtx)
-            val aiRaw = CactusRuntimeBridge.completeText(
-                context = appCtx,
-                modelId = "needle3",
-                systemPrompt = "Generate exactly 3 short, natural SMS quick replies (2-5 words each, matching English or Hinglish tone of the sender). Output strict JSON {\"replies\":[\"r1\",\"r2\",\"r3\"]}.",
-                input = transcript,
-                maxTokens = 96
-            ).getOrNull().orEmpty()
-            CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
-
-            val aiReplies = parseRepliesOutput(aiRaw)
-            if (aiReplies.size >= 2) {
-                return@withContext QuickReplyResult(
-                    suggestions = aiReplies.take(3),
-                    usedAi = true
-                )
-            }
-        }
-
+        val recent = messages.sortedBy { it.date }.takeLast(4)
         QuickReplyResult(
             suggestions = buildHeuristicQuickReplies(recent),
             usedAi = false
@@ -617,49 +600,96 @@ object SmartSmsAiProcessor {
         return list
     }
 
-    private fun buildHeuristicSummaryBullets(
-        messages: List<SmsMessage>,
+    private fun buildStructuredThreadSummary(
+        recentChronological: List<SmsMessage>,
+        senderAddress: String,
         senderLabel: String
     ): List<String> {
-        val bullets = ArrayList<String>(3)
-        val combinedBodies = messages.map { it.body.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotBlank() }
+        val bullets = ArrayList<String>(4)
+        val amountRegex = Regex("""(?:₹|Rs\.?|INR|\$)\s?([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
+        val validityRegex = Regex("""\b(\d{1,3}\s*(?:days?|months?|yrs?|years?))\b""", RegexOption.IGNORE_CASE)
+        val benefitRegex = Regex(
+            """\b(UL\s*5G\s*\+\s*\d+(?:\.\d+)?\s*(?:GB|MB)/day|\d+(?:\.\d+)?\s*(?:GB|MB)/day|unlimited\s*5G|unlimited\s*calls)\b""",
+            RegexOption.IGNORE_CASE
+        )
 
-        // 1. Amounts & transactions
-        val amountMatches = combinedBodies
-            .mapNotNull { body ->
-                Regex("""(?:₹|Rs\.?|INR|\$)\s?[\d,]+(?:\.\d{1,2})?""", RegexOption.IGNORE_CASE)
-                    .find(body)?.value?.trim()
+        val promoMessages = recentChronological.filter { msg ->
+            !msg.isOutgoing && isPromotionalSms(msg.address.ifBlank { senderAddress }, msg.body)
+        }
+        val latestMsg = recentChronological.last()
+        val latestClean = latestMsg.body.replace(Regex("\\s+"), " ").trim()
+        val isPromoThread = promoMessages.size >= (recentChronological.size + 1) / 2 ||
+            senderAddress.trim().endsWith("-P", ignoreCase = true)
+        val hasFinanceAlert = recentChronological.any { msg ->
+            !msg.isOutgoing && FinanceSmsParser.parse(msg.body, msg.address, msg.date, msg.id) != null
+        }
+        val latestOtp = recentChronological.asReversed().firstNotNullOfOrNull { extractOtpCode(it.body) }
+
+        val categoryLabel = when {
+            isPromoThread -> "Promotional Ad ($senderLabel)"
+            hasFinanceAlert -> "Bank / UPI Alert ($senderLabel)"
+            latestOtp != null -> "OTP / Verification ($senderLabel)"
+            else -> "Conversation with $senderLabel"
+        }
+
+        // Group repeated promotional blasts cleanly using the latest message's values
+        if (isPromoThread && promoMessages.isNotEmpty()) {
+            val latestPromo = promoMessages.last()
+            val promoAmt = amountRegex.find(latestPromo.body)?.value
+                ?.replace("Rs.", "₹")?.replace("Rs", "₹")?.replace("INR", "₹")?.replace(" ", "")
+            val validity = validityRegex.find(latestPromo.body)?.groupValues?.getOrNull(1)
+            val benefits = benefitRegex.findAll(latestPromo.body).map { it.value.trim() }.distinct().take(2).joinToString(", ")
+
+            val groupedCount = promoMessages.size
+            val offerDesc = listOfNotNull(promoAmt, validity, benefits.takeIf { it.isNotBlank() }).joinToString(" · ")
+            if (groupedCount >= 2 && offerDesc.isNotBlank()) {
+                bullets.add("Promotional Ad: $groupedCount repeated $senderLabel offers ($offerDesc)")
+            } else {
+                bullets.add("$categoryLabel: \"${trimSentence(latestPromo.body, 95)}\"")
             }
+
+            if (offerDesc.isNotBlank()) {
+                bullets.add("Latest offer details: $offerDesc")
+            }
+            bullets.add(
+                if (latestPromo.body.contains("ignore", ignoreCase = true)) {
+                    "Action: No dues required — ignore if already recharged"
+                } else {
+                    "Action: Promotional offer only (auto-cleanup ready)"
+                }
+            )
+            return bullets.distinct().take(3)
+        }
+
+        // Bank / OTP / Personal Chat structured summary (strictly using chronological latest)
+        bullets.add("Type: $categoryLabel (${recentChronological.size} recent msg${if (recentChronological.size == 1) "" else "s"})")
+
+        val latestAmounts = recentChronological.asReversed()
+            .mapNotNull { amountRegex.find(it.body)?.value?.trim() }
             .distinct()
-        if (amountMatches.isNotEmpty()) {
-            bullets.add("Amounts mentioned: ${amountMatches.take(3).joinToString(", ")}")
+            .take(2)
+        if (latestOtp != null) {
+            bullets.add("Latest OTP / Code: $latestOtp")
+        } else if (latestAmounts.isNotEmpty()) {
+            bullets.add("Latest amounts mentioned: ${latestAmounts.joinToString(", ")}")
         }
 
-        // 2. Latest OTP or time/date schedule
-        val latestOtp = messages.asReversed().firstNotNullOfOrNull { extractOtpCode(it.body) }
-        val timeOrDate = combinedBodies.asReversed().firstNotNullOfOrNull { body ->
+        val timeOrDate = recentChronological.asReversed().firstNotNullOfOrNull { msg ->
             Regex(
-                """\b(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}[:.]\d{2}\s?(?:am|pm)?|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b""",
+                """\b(?:today|tomorrow|tonight|\d{1,2}[:.]\d{2}\s?(?:am|pm)?|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b""",
                 RegexOption.IGNORE_CASE
-            ).find(body)?.value
+            ).find(msg.body)?.value
         }
-        when {
-            latestOtp != null -> bullets.add("Recent verification code / OTP detected: $latestOtp")
-            timeOrDate != null -> bullets.add("Timing or date referenced: $timeOrDate")
+        val latestIncoming = recentChronological.lastOrNull { !it.isOutgoing && it.body.isNotBlank() }
+        if (latestIncoming != null) {
+            bullets.add("Latest: \"${trimSentence(latestIncoming.body, 92)}\"")
+        } else if (latestClean.isNotBlank()) {
+            bullets.add("Latest: \"${trimSentence(latestClean, 92)}\"")
+        }
+        if (bullets.size < 3 && timeOrDate != null) {
+            bullets.add("Referenced time/date: $timeOrDate")
         }
 
-        // 3. Most recent meaningful incoming & outgoing turn
-        val latestIncoming = messages.lastOrNull { !it.isOutgoing && it.body.isNotBlank() }
-        val latestOutgoing = messages.lastOrNull { it.isOutgoing && it.body.isNotBlank() }
-        if (latestIncoming != null) {
-            bullets.add("$senderLabel: \"${trimSentence(latestIncoming.body, 95)}\"")
-        }
-        if (bullets.size < 3 && latestOutgoing != null) {
-            bullets.add("Your reply: \"${trimSentence(latestOutgoing.body, 85)}\"")
-        }
-        if (bullets.isEmpty() && combinedBodies.isNotEmpty()) {
-            bullets.add(trimSentence(combinedBodies.last(), 110))
-        }
         return bullets.distinct().take(3)
     }
 

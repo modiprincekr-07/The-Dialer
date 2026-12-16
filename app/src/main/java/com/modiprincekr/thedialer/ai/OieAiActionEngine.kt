@@ -8,8 +8,10 @@ import android.provider.CalendarContract
 import android.provider.CallLog
 import android.provider.Telephony
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository
+import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.modal.data.CallLogEntry
 import com.modiprincekr.thedialer.modal.data.Contact
@@ -25,6 +27,22 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+
+enum class OieLanguageChoice(
+    val id: String,
+    val chipLabel: String,
+    val displayLabel: String
+) {
+    APP_AUTO("auto", "App Lang", "App Language (Auto)"),
+    ENGLISH("en", "English", "English"),
+    HINDI("hi", "हिन्दी", "हिन्दी (Hindi)"),
+    HINGLISH("hinglish", "Hinglish", "Hinglish");
+
+    companion object {
+        fun fromId(id: String?): OieLanguageChoice =
+            entries.firstOrNull { it.id == id } ?: APP_AUTO
+    }
+}
 
 enum class OieActionType {
     CALL_CONTACT,
@@ -62,16 +80,115 @@ data class OieGroundedContext(
 )
 
 /**
- * Grounds Oie Ai in real on-device Dialer data (Call Logs, Contacts, SMS & Finance Passbook)
- * and executes verified app actions without hallucinating records.
+ * Grounds Oie Ai in real on-device Dialer data (Call Logs, Contacts, SMS & Finance Passbook),
+ * detects the active App Language, and produces localized human-friendly replies without hallucinating.
  */
 object OieAiActionEngine {
 
     private val HINDI_SCRIPT_REGEX = Regex("""[\u0900-\u097F]""")
     private val HINGLISH_HINT_REGEX = Regex(
-        """\b(kiska|kiski|aaj|kal|mahine|kitna|kharch|hua|dikhao|batao|karo|bhej|mera|meri|tha|the|hai|hain|se|ka|ki|ke|ko|naam)\b""",
+        """\b(kiska|kiski|aaj|kal|mahine|kitna|kharch|hua|dikhao|batao|karo|bhej|mera|meri|tha|the|hain|yaad)\b""",
         RegexOption.IGNORE_CASE
     )
+
+    fun getLanguageChoice(context: Context): OieLanguageChoice {
+        val raw = PreferenceManager(context.applicationContext)
+            .getString(PreferenceManager.KEY_OIE_AI_LANGUAGE_CHOICE, OieLanguageChoice.APP_AUTO.id)
+        return OieLanguageChoice.fromId(raw)
+    }
+
+    fun setLanguageChoice(context: Context, choice: OieLanguageChoice) {
+        PreferenceManager(context.applicationContext)
+            .setString(PreferenceManager.KEY_OIE_AI_LANGUAGE_CHOICE, choice.id)
+    }
+
+    /**
+     * Resolves the effective UI & response language tag (`"en"`, `"hi"`, `"hinglish"`, `"ta"`, `"ar"`):
+     * - Honors explicit Oie Ai language override if selected.
+     * - Otherwise reads the app's configured Language (`PreferenceManager.getAppLanguage()` / `AppCompatDelegate`),
+     *   falling back to `Locale.getDefault()` when `System default` is selected.
+     */
+    fun resolveEffectiveLanguageTag(context: Context, query: String? = null): String {
+        val choice = getLanguageChoice(context)
+        if (choice != OieLanguageChoice.APP_AUTO) return choice.id
+
+        val appLangPref = PreferenceManager(context.applicationContext).getAppLanguage()
+        val activeTag = if (appLangPref == PreferenceManager.LANGUAGE_SYSTEM || appLangPref.isBlank()) {
+            val compatLang = runCatching {
+                AppCompatDelegate.getApplicationLocales().get(0)?.language
+            }.getOrNull()
+            (compatLang ?: Locale.getDefault().language).lowercase(Locale.ROOT)
+        } else {
+            appLangPref.lowercase(Locale.ROOT)
+        }
+
+        val normalizedAppLang = when {
+            activeTag.startsWith("hi") -> "hi"
+            activeTag.startsWith("ta") -> "ta"
+            activeTag.startsWith("ar") -> "ar"
+            else -> "en"
+        }
+
+        // If user explicitly types a Hinglish/Devanagari prompt while App is English, reply in matching language
+        if (!query.isNullOrBlank()) {
+            if (HINDI_SCRIPT_REGEX.containsMatchIn(query)) return "hi"
+            if (normalizedAppLang == "en" && HINGLISH_HINT_REGEX.containsMatchIn(query)) return "hinglish"
+        }
+        return normalizedAppLang
+    }
+
+    fun localizedGreetingAndPrompts(langTag: String): Triple<String, String, List<String>> = when (langTag) {
+        "hi" -> Triple(
+            "नमस्ते! मैं Oie Ai हूँ",
+            "अपने कॉल लॉग, कॉन्टैक्ट्स, अनपढ़े SMS और महीने के UPI खर्च के बारे में हिन्दी में पूछें।",
+            listOf(
+                "आखिरी कॉल किसका था?",
+                "इस महीने UPI से कितना खर्च हुआ?",
+                "आज की मिस्ड कॉल दिखाओ",
+                "अनपढ़े मैसेज समराइज़ करो"
+            )
+        )
+        "hinglish" -> Triple(
+            "Namaste! Main Oie Ai hoon",
+            "Apne call logs, contacts, unread SMS aur monthly UPI kharch ke baare mein poochein.",
+            listOf(
+                "Last call kiska tha?",
+                "Iss mahine UPI se kitna kharch hua?",
+                "Aaj ke missed calls dikhao",
+                "Summarize unread messages"
+            )
+        )
+        "ta" -> Triple(
+            "வணக்கம்! நான் Oie Ai",
+            "அழைப்புகள், தொடர்புகள், படிக்காத SMS மற்றும் இந்த மாத UPI செலவு பற்றி கேளுங்கள்.",
+            listOf(
+                "Who was my last call?",
+                "How much did I spend via UPI this month?",
+                "Show missed calls today",
+                "Summarize unread messages"
+            )
+        )
+        "ar" -> Triple(
+            "مرحباً! أنا Oie Ai",
+            "اسأل عن سجل المكالمات وجهات الاتصال والرسائل غير المقروءة ومصاريف هذا الشهر.",
+            listOf(
+                "Who was my last call?",
+                "How much did I spend via UPI this month?",
+                "Show missed calls today",
+                "Summarize unread messages"
+            )
+        )
+        else -> Triple(
+            "Hi! I'm Oie Ai",
+            "Ask about your recent calls, contacts, unread SMS, or monthly UPI spend in plain English.",
+            listOf(
+                "Who was my last call?",
+                "How much did I spend via UPI this month?",
+                "Show missed calls today",
+                "Summarize unread messages"
+            )
+        )
+    }
 
     suspend fun gatherGroundedContext(context: Context, query: String): OieGroundedContext =
         withContext(Dispatchers.IO) {
@@ -234,27 +351,45 @@ object OieAiActionEngine {
 
     fun buildGroundedReplyAndActions(
         query: String,
-        ctx: OieGroundedContext
+        ctx: OieGroundedContext,
+        langTag: String
     ): Pair<String, List<OieSuggestedAction>> {
         val q = query.lowercase(Locale.ROOT)
-        val isHinglishOrHindi = HINDI_SCRIPT_REGEX.containsMatchIn(query) || HINGLISH_HINT_REGEX.containsMatchIn(query)
 
         // 1. Last call query
-        if ((q.contains("last call") || q.contains("aakhri call") || q.contains("kiska tha") ||
-                q.contains("who called") || q.contains("recent call")) && !q.contains("missed")
+        if ((q.contains("last call") || q.contains("who called") || q.contains("recent call") ||
+                q.contains("aakhri call") || q.contains("kiska") || q.contains("आखिरी कॉल") || q.contains("किसका")) &&
+            !q.contains("missed") && !q.contains("मिस्ड")
         ) {
             if (!ctx.hasCallLogPerm) {
-                return (if (isHinglishOrHindi) "Call Log permission nahi mili hai, isliye recent call check nahi ho paayi." else "Call log permission is not granted yet.") to emptyList()
+                val msg = when (langTag) {
+                    "hi" -> "कॉल लॉग अनुमति अभी नहीं मिली है, इसलिए आखिरी कॉल की जानकारी उपलब्ध नहीं है।"
+                    "hinglish" -> "Call Log permission nahi mili hai, isliye recent call check nahi ho paayi."
+                    "ar" -> "إذن سجل المكالمات غير ممنوح حاليًا، لذا لا يمكن التحقق من آخر مكالمة."
+                    "ta" -> "அழைப்பு பதிவு அனுமதி வழங்கப்படாததால் கடைசி அழைப்பை பார்க்க முடியவில்லை."
+                    else -> "Call log permission isn't granted yet, so I can't view your recent calls."
+                }
+                return msg to emptyList()
             }
-            val last = ctx.lastCall
-                ?: return (if (isHinglishOrHindi) "Abhi koi call log record nahi mila." else "No recent calls found in your call log.") to emptyList()
+            val last = ctx.lastCall ?: return when (langTag) {
+                "hi" -> "आपके कॉल लॉग में अभी कोई हाल की कॉल नहीं मिली।"
+                "hinglish" -> "Abhi aapke call log mein koi recent call nahi mili."
+                "ar" -> "لا توجد مكالمات حديثة في سجل المكالمات."
+                "ta" -> "உங்கள் அழைப்புப் பதிவில் சமீபத்திய அழைப்புகள் எதுவும் இல்லை."
+                else -> "There are no recent calls recorded in your call log yet."
+            } to emptyList()
+
             val who = last.name?.takeIf { it.isNotBlank() } ?: last.number.ifBlank { "Unknown" }
             val whenStr = formatTime(last.date)
             val kind = callTypeLabel(last.type)
-            val reply = if (isHinglishOrHindi) {
-                "Last call **$who** (${last.number}) ka tha — **$kind**, $whenStr par (${formatDuration(last.duration)})."
-            } else {
-                "Your last call was **$kind** with **$who** (${last.number}) at $whenStr (${formatDuration(last.duration)})."
+            val durStr = formatDuration(last.duration)
+
+            val reply = when (langTag) {
+                "hi" -> "आपकी आखिरी कॉल $who (${last.number}) के साथ $kind थी — समय $whenStr ($durStr)।"
+                "hinglish" -> "Aapki last call $who (${last.number}) ke saath $kind thi, $whenStr par ($durStr)."
+                "ar" -> "كانت آخر مكالمة لك ($kind) مع $who (${last.number}) في $whenStr ($durStr)."
+                "ta" -> "உங்கள் கடைசி அழைப்பு ($kind) $who (${last.number}) உடன் $whenStr மணிக்கு ($durStr)."
+                else -> "Your last call was $kind with $who (${last.number}) at $whenStr ($durStr)."
             }
             val actions = buildList {
                 if (last.number.isNotBlank()) {
@@ -266,21 +401,33 @@ object OieAiActionEngine {
         }
 
         // 2. Missed calls today
-        if (q.contains("missed") || q.contains("chhoot") || q.contains("not picked")) {
+        if (q.contains("missed") || q.contains("chhoot") || q.contains("not picked") || q.contains("मिस्ड")) {
             if (!ctx.hasCallLogPerm) {
-                return (if (isHinglishOrHindi) "Missed calls dekhne ke liye Call Log permission chahiye." else "Call log permission is needed to check missed calls.") to emptyList()
+                return when (langTag) {
+                    "hi" -> "आज की मिस्ड कॉल देखने के लिए कॉल लॉग अनुमति आवश्यक है।"
+                    "hinglish" -> "Missed calls dekhne ke liye Call Log permission chahiye."
+                    else -> "Call log permission is needed to check today's missed calls."
+                } to emptyList()
             }
             if (ctx.todayMissedCalls.isEmpty()) {
-                return (if (isHinglishOrHindi) "Aaj aapka koi bhi missed call nahi hai." else "You have 0 missed calls today.") to emptyList()
+                return when (langTag) {
+                    "hi" -> "आज आपकी कोई भी मिस्ड कॉल नहीं आई है।"
+                    "hinglish" -> "Aaj aapki koi bhi missed call nahi aayi hai."
+                    "ar" -> "ليس لديك أي مكالمات فائتة اليوم."
+                    "ta" -> "இன்று உங்களுக்குத் தவறிய அழைப்புகள் எதுவும் இல்லை."
+                    else -> "You have no missed calls today."
+                } to emptyList()
             }
             val topList = ctx.todayMissedCalls.take(5).joinToString("\n") { m ->
                 val who = m.name?.takeIf { it.isNotBlank() } ?: m.number
                 "• $who (${formatShortHour(m.date)})"
             }
-            val reply = if (isHinglishOrHindi) {
-                "Aaj **${ctx.todayMissedCalls.size} missed call(s)** aaye hain:\n$topList"
-            } else {
-                "You have **${ctx.todayMissedCalls.size} missed call(s)** today:\n$topList"
+            val reply = when (langTag) {
+                "hi" -> "आज आपको ${ctx.todayMissedCalls.size} मिस्ड कॉल आई हैं:\n$topList"
+                "hinglish" -> "Aaj aapko ${ctx.todayMissedCalls.size} missed call(s) aayi hain:\n$topList"
+                "ar" -> "لديك ${ctx.todayMissedCalls.size} مكالمات فائتة اليوم:\n$topList"
+                "ta" -> "இன்று உங்களுக்கு ${ctx.todayMissedCalls.size} தவறிய அழைப்புகள் உள்ளன:\n$topList"
+                else -> "You have ${ctx.todayMissedCalls.size} missed call(s) today:\n$topList"
             }
             val actions = ctx.todayMissedCalls
                 .distinctBy { it.number }
@@ -293,25 +440,34 @@ object OieAiActionEngine {
         }
 
         // 3. Monthly UPI / Finance expenditure
-        if (q.contains("upi") || q.contains("kharch") || q.contains("spend") || q.contains("expense") ||
-            q.contains("balance") || q.contains("paisa") || q.contains("money") || q.contains("passbook") || q.contains("finance")
+        if (q.contains("upi") || q.contains("spend") || q.contains("expense") || q.contains("kharch") ||
+            q.contains("balance") || q.contains("paisa") || q.contains("money") || q.contains("passbook") ||
+            q.contains("finance") || q.contains("खर्च") || q.contains("बैलेंस")
         ) {
             if (!ctx.hasSmsPerm) {
-                return (if (isHinglishOrHindi) "Bank/UPI SMS padhne ke liye SMS permission zaroori hai." else "SMS permission is required to read bank/UPI transaction alerts.") to emptyList()
+                return when (langTag) {
+                    "hi" -> "बैंक और UPI SMS पढ़ने के लिए SMS अनुमति आवश्यक है।"
+                    "hinglish" -> "Bank aur UPI SMS padhne ke liye SMS permission zaroori hai."
+                    else -> "SMS permission is required to calculate spending from bank and UPI alerts."
+                } to emptyList()
             }
             val spendStr = FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)
             val creditStr = FinanceLedgerRepository.formatBalance(ctx.monthCredits)
-            val balNote = ctx.latestBalance?.let { " Latest available balance: ₹${FinanceLedgerRepository.formatBalance(it)}." } ?: ""
+            val balNoteEn = ctx.latestBalance?.let { " Your latest detected balance is ₹${FinanceLedgerRepository.formatBalance(it)}." } ?: ""
+            val balNoteHi = ctx.latestBalance?.let { " आपका नवीनतम उपलब्ध बैलेंस ₹${FinanceLedgerRepository.formatBalance(it)} है।" } ?: ""
+
             val reply = if (ctx.monthTxCount == 0) {
-                if (isHinglishOrHindi) {
-                    "Iss mahine abhi tak koi bank/UPI debit SMS detect nahi hua hai.$balNote"
-                } else {
-                    "No bank or UPI transaction alerts were detected this month yet.$balNote"
+                when (langTag) {
+                    "hi" -> "इस महीने अभी तक कोई बैंक या UPI लेन-देन SMS नहीं मिला है।$balNoteHi"
+                    "hinglish" -> "Iss mahine abhi tak koi bank ya UPI SMS detect nahi hua hai."
+                    else -> "No bank or UPI transaction alerts were found for this month yet.$balNoteEn"
                 }
-            } else if (isHinglishOrHindi) {
-                "Iss mahine (${ctx.monthTxCount} alerts) total spend **₹$spendStr** aur total credit **₹$creditStr** detect hua hai.$balNote"
             } else {
-                "This month across ${ctx.monthTxCount} alerts: total debit spend is **₹$spendStr** and credits total **₹$creditStr**.$balNote"
+                when (langTag) {
+                    "hi" -> "इस महीने (${ctx.monthTxCount} अलर्ट) में आपका कुल खर्च ₹$spendStr और कुल क्रेडिट ₹$creditStr रहा है।$balNoteHi"
+                    "hinglish" -> "Iss mahine (${ctx.monthTxCount} alerts) total spend ₹$spendStr aur credit ₹$creditStr detect hua hai."
+                    else -> "This month across ${ctx.monthTxCount} alerts, your total spend is ₹$spendStr and credits total ₹$creditStr.$balNoteEn"
+                }
             }
             return reply to listOf(
                 OieSuggestedAction("Open Finance Passbook", OieActionType.OPEN_FINANCE)
@@ -319,30 +475,36 @@ object OieAiActionEngine {
         }
 
         // 4. Unread / Summarize messages
-        if (q.contains("unread") || q.contains("message") || q.contains("sms") || q.contains("summarize")) {
+        if (q.contains("unread") || q.contains("message") || q.contains("sms") || q.contains("summarize") ||
+            q.contains("मैसेज") || q.contains("समराइज़") || q.contains("अनपढ़े")
+        ) {
             if (!ctx.hasSmsPerm) {
-                return (if (isHinglishOrHindi) "Messages summarize karne ke liye SMS permission chahiye." else "SMS permission is required to read messages.") to emptyList()
+                return when (langTag) {
+                    "hi" -> "मैसेज समराइज़ करने के लिए SMS अनुमति आवश्यक है।"
+                    "hinglish" -> "Messages summarize karne ke liye SMS permission chahiye."
+                    else -> "SMS permission is required to read and summarize your messages."
+                } to emptyList()
             }
             if (ctx.unreadSmsThreads.isEmpty()) {
-                val recentNote = ctx.recentSmsThreads.firstOrNull()?.let { latest ->
+                val latestLine = ctx.recentSmsThreads.firstOrNull()?.let { latest ->
                     val sender = latest.contactName ?: latest.address
-                    "\nLatest chat: **$sender** — \"${latest.snippet.take(80)}\""
+                    "\nLatest thread: $sender — \"${latest.snippet.take(80)}\""
                 }.orEmpty()
-                val reply = if (isHinglishOrHindi) {
-                    "Abhi koi unread message nahi hai.$recentNote"
-                } else {
-                    "You have 0 unread SMS threads right now.$recentNote"
+                val reply = when (langTag) {
+                    "hi" -> "अभी कोई अनपढ़ा मैसेज नहीं है।$latestLine"
+                    "hinglish" -> "Abhi koi unread message nahi hai.$latestLine"
+                    else -> "You have no unread messages right now.$latestLine"
                 }
                 return reply to emptyList()
             }
             val bullets = ctx.unreadSmsThreads.take(4).joinToString("\n") { s ->
                 val sender = s.contactName ?: s.address
-                "• **$sender**: ${s.snippet.replace('\n', ' ').take(90)}"
+                "• $sender: ${s.snippet.replace('\n', ' ').take(90)}"
             }
-            val reply = if (isHinglishOrHindi) {
-                "Aapke paas **${ctx.unreadSmsThreads.size} unread thread(s)** hain:\n$bullets"
-            } else {
-                "Here are your **${ctx.unreadSmsThreads.size} unread SMS thread(s)**:\n$bullets"
+            val reply = when (langTag) {
+                "hi" -> "आपके पास ${ctx.unreadSmsThreads.size} अनपढ़े SMS थ्रेड हैं:\n$bullets"
+                "hinglish" -> "Aapke paas ${ctx.unreadSmsThreads.size} unread SMS thread(s) hain:\n$bullets"
+                else -> "You have ${ctx.unreadSmsThreads.size} unread SMS thread(s):\n$bullets"
             }
             val actions = ctx.unreadSmsThreads.take(2).map { s ->
                 val label = s.contactName ?: s.address
@@ -358,15 +520,15 @@ object OieAiActionEngine {
         }
 
         // 5. Reminder creation intent
-        if (q.contains("remind") || q.contains("yaad")) {
+        if (q.contains("remind") || q.contains("yaad") || q.contains("याद")) {
             val cleanTitle = query
                 .replace(Regex("""^(set\s+a?\s*reminder\s*(for|to)?|remind\s+me\s*(to)?)\s*""", RegexOption.IGNORE_CASE), "")
                 .trim()
                 .ifBlank { "Dialer Reminder" }
-            val reply = if (isHinglishOrHindi) {
-                "**$cleanTitle** ke liye calendar reminder ready hai — neeche button tap karein."
-            } else {
-                "Ready to add a calendar reminder for **$cleanTitle**."
+            val reply = when (langTag) {
+                "hi" -> "\"$cleanTitle\" के लिए कैलेंडर रिमाइंडर तैयार है — नीचे बटन दबाएँ।"
+                "hinglish" -> "\"$cleanTitle\" ke liye reminder ready hai — neeche button tap karein."
+                else -> "Ready to create a calendar reminder for \"$cleanTitle\"."
             }
             return reply to listOf(
                 OieSuggestedAction(
@@ -384,12 +546,12 @@ object OieAiActionEngine {
             val top = ctx.matchedContacts.first()
             val phone = top.phoneNumbers.firstOrNull().orEmpty()
             val listText = ctx.matchedContacts.take(3).joinToString("\n") { c ->
-                "• **${c.name}** — ${c.phoneNumbers.firstOrNull() ?: "No number"}"
+                "• ${c.name} — ${c.phoneNumbers.firstOrNull() ?: "No number"}"
             }
-            val reply = if (isHinglishOrHindi) {
-                "Matched contact(s):\n$listText"
-            } else {
-                "Found matching contact(s):\n$listText"
+            val reply = when (langTag) {
+                "hi" -> "मिले हुए कॉन्टैक्ट्स:\n$listText"
+                "hinglish" -> "Matched contacts:\n$listText"
+                else -> "Here are the matching contacts:\n$listText"
             }
             val actions = buildList {
                 if (phone.isNotBlank()) {
@@ -400,18 +562,12 @@ object OieAiActionEngine {
             return reply to actions
         }
 
-        // 7. General overview fallback using real state
-        val summaryBits = buildList {
-            ctx.lastCall?.let { add("Last call: ${it.name ?: it.number} (${callTypeLabel(it.type)})") }
-            add("Today's missed calls: ${ctx.todayMissedCalls.size}")
-            add("Unread SMS threads: ${ctx.unreadSmsThreads.size}")
-            if (ctx.monthTxCount > 0) add("Month spend: ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)}")
-        }.joinToString(" · ")
-
-        val reply = if (isHinglishOrHindi) {
-            "Abhi ka snapshot: $summaryBits.\nAap pooch sakte hain: *\"Last call kiska tha?\"*, *\"Aaj ke missed calls\"*, *\"Iss mahine UPI kharch\"*, ya kisi contact ko call/message karne ke liye kahen."
-        } else {
-            "Current overview: $summaryBits.\nTry asking: *\"Who called last?\"*, *\"Show missed calls today\"*, *\"This month UPI spend\"*, or *\"Summarize unread messages\"*."
+        // 7. General snapshot grounded in live data
+        val lastCallStr = ctx.lastCall?.let { "${it.name ?: it.number} (${callTypeLabel(it.type)})" } ?: "None"
+        val reply = when (langTag) {
+            "hi" -> "वर्तमान सारांश: आखिरी कॉल $lastCallStr, आज की मिस्ड कॉल ${ctx.todayMissedCalls.size}, अनपढ़े SMS ${ctx.unreadSmsThreads.size}, इस महीने का खर्च ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)}।"
+            "hinglish" -> "Abhi ka snapshot: Last call $lastCallStr, aaj ke missed calls ${ctx.todayMissedCalls.size}, unread SMS ${ctx.unreadSmsThreads.size}, iss mahine spend ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)}."
+            else -> "Quick overview: Last call was with $lastCallStr, ${ctx.todayMissedCalls.size} missed call(s) today, ${ctx.unreadSmsThreads.size} unread SMS thread(s), and ₹${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)} spent this month."
         }
         return reply to emptyList()
     }
@@ -464,7 +620,8 @@ object OieAiActionEngine {
             "call", "sms", "message", "number", "phone", "last", "missed", "today", "month",
             "upi", "spend", "expense", "balance", "summarize", "unread", "show", "find",
             "kiska", "tha", "aaj", "ke", "ka", "ki", "ko", "karo", "batao", "dikhao", "se",
-            "kitna", "kharch", "hua", "iss", "mahine", "who", "what", "when", "me", "the", "a"
+            "kitna", "kharch", "hua", "iss", "mahine", "who", "what", "when", "me", "the", "a",
+            "was", "my", "how", "much", "did", "via", "this"
         )
         return query.lowercase(Locale.ROOT)
             .split(Regex("[^a-z0-9\\u0900-\\u097F]+"))

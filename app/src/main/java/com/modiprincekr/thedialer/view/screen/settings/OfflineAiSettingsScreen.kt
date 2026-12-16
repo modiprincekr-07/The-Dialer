@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.ai.AiModality
@@ -71,7 +70,7 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
         prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_BATTERY_GUARD, true)
     }
     val wifiOnlyEnabled = remember(settingsVer) {
-        prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_WIFI_ONLY, true)
+        prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_WIFI_ONLY, false)
     }
     val showQuickRepliesEnabled = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_QUICK_REPLIES, true)
@@ -81,15 +80,6 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
     }
     var selectedVoiceLang by remember(settingsVer) {
         mutableStateOf(WhistleVoiceEngine.getLanguageMode(context))
-    }
-    val bhashiniEnabled = remember(settingsVer) {
-        prefs.getBoolean(PreferenceManager.KEY_BHASHINI_ENABLED, false)
-    }
-    var bhashiniUserId by remember(settingsVer) {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_BHASHINI_USER_ID, "") ?: "")
-    }
-    var bhashiniApiKey by remember(settingsVer) {
-        mutableStateOf(prefs.getString(PreferenceManager.KEY_BHASHINI_API_KEY, "") ?: "")
     }
     val customModels by OfflineModelManager.customModels.collectAsState()
     val autoFreeRam = remember(settingsVer, profile.tier) {
@@ -130,13 +120,9 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
 
     val modelGroups = remember {
         listOf(
-            "Oie Ai Conversational LLMs" to AiModelCatalog.all.filter { it.taskType == AiTaskType.CONVERSATIONAL_LLM },
-            "Voice & Call Audio" to AiModelCatalog.all.filter { it.modality == AiModality.SOUND },
-            "Actions, Replies & Text Intelligence" to AiModelCatalog.all.filter {
-                (it.modality == AiModality.ACTION || it.modality == AiModality.TEXT) &&
-                    it.taskType != AiTaskType.CONVERSATIONAL_LLM
-            },
-            "Vision & OCR" to AiModelCatalog.all.filter { it.modality == AiModality.VISION }
+            "Oie Ai Conversational LLMs" to AiModelCatalog.all.filter { it.modality == AiModality.CONVERSATIONAL },
+            "Voice & Multilingual STT" to AiModelCatalog.all.filter { it.modality == AiModality.SOUND },
+            "Internal Background Helpers" to AiModelCatalog.all.filter { it.modality == AiModality.HELPER }
         ).filter { it.second.isNotEmpty() }
     }
 
@@ -347,53 +333,10 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                 }
                             }
                             Text(
-                                text = "Download Whisper Tiny Multilingual (~42 MB, 4GB safe) or Whisper Base Multilingual (~78 MB) below for 100% offline Hindi & Hinglish.",
+                                text = "Download Whisper Tiny Multilingual (~77.7 MB, 4GB safe) or Whisper Base Multilingual (~148 MB) below for 100% offline Hindi & Hinglish. When not downloaded, voice input runs silently inside the app pill via Android's offline recognizer.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                        CardDivider()
-                        RivoSwitchListItem(
-                            headline = "Bhashini ULCA ASR (Optional)",
-                            supporting = "Cloud Hindi & Indian language fallback using your ULCA User ID & API Key",
-                            leadingIcon = Icons.Outlined.Translate,
-                            iconContainerColor = AiColorTeal,
-                            checked = bhashiniEnabled,
-                            onCheckedChange = {
-                                prefs.setBoolean(PreferenceManager.KEY_BHASHINI_ENABLED, it)
-                            }
-                        )
-                        if (bhashiniEnabled) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = bhashiniUserId,
-                                    onValueChange = {
-                                        bhashiniUserId = it
-                                        prefs.setString(PreferenceManager.KEY_BHASHINI_USER_ID, it.trim())
-                                    },
-                                    label = { Text("Bhashini User ID") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                OutlinedTextField(
-                                    value = bhashiniApiKey,
-                                    onValueChange = {
-                                        bhashiniApiKey = it
-                                        prefs.setString(PreferenceManager.KEY_BHASHINI_API_KEY, it.trim())
-                                    },
-                                    label = { Text("Bhashini ULCA API Key") },
-                                    singleLine = true,
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                            }
                         }
                     }
                 }

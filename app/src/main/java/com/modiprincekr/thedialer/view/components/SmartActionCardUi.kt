@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Flight
+import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -234,4 +235,5 @@ private fun cardTypeVisual(type: SmartCardType): Pair<ImageVector, Color> = when
     SmartCardType.FLIGHT_BOOKING -> Icons.Outlined.Flight to Color(0xFF00838F)
     SmartCardType.COURIER_DELIVERY -> Icons.Outlined.LocalShipping to Color(0xFF2E7D32)
     SmartCardType.RECHARGE_EXPIRY -> Icons.Outlined.PhoneAndroid to Color(0xFF6A1B9A)
+    SmartCardType.RECHARGE_OFFER -> Icons.Outlined.LocalOffer to Color(0xFF00897B)
 }

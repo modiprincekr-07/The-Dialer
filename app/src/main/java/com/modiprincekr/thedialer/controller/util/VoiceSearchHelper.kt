@@ -47,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -61,7 +63,8 @@ object VoiceSearchHelper {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageMode.androidLocaleTag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageMode.androidLocaleTag)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search (${languageMode.chipLabel})...")
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         }
     }
 
@@ -95,42 +98,34 @@ fun rememberVoiceSearchLauncher(
 }
 
 /**
- * Shared voice search action used across TopBar SearchBarPill, SearchScreen, and Settings Search.
- * Uses Cactus Offline Whisper / Whistle or optional Bhashini ASR when ready; seamlessly falls back
- * to Android's native speech recognizer (with `hi-IN` / `en-IN` support) otherwise.
+ * Shared in-app voice search action used across TopBar SearchBarPill, SearchScreen, and Settings Search.
+ * Uses `WhistleVoiceEngine` (Offline Whisper/Whistle or headless in-app `SpeechRecognizer`) with
+ * zero external Google popup Activity dialogs.
  */
 @Composable
 fun rememberAdaptiveVoiceSearchAction(
     onResult: (String) -> Unit
 ): () -> Unit {
     val context = LocalContext.current
-    val nativeLauncher = rememberVoiceSearchLauncher(onResult)
-    var showWhistleDialog by remember { mutableStateOf(false) }
+    var showVoiceDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         WhistleVoiceEngine.getLanguageMode(context)
     }
 
-    val startWhistleSession = {
-        showWhistleDialog = true
+    val startInAppVoiceSession = {
+        showVoiceDialog = true
         WhistleVoiceEngine.startListening(
             context = context,
             onResult = { spoken ->
-                showWhistleDialog = false
+                showVoiceDialog = false
                 if (spoken.isNotBlank()) {
                     onResult(spoken)
                 }
             },
             onError = { message ->
-                showWhistleDialog = false
-                if (message.contains("initialize", ignoreCase = true) ||
-                    message.contains("unavailable", ignoreCase = true) ||
-                    message.contains("permission", ignoreCase = true)
-                ) {
-                    VoiceSearchHelper.launchVoiceSearch(context, nativeLauncher)
-                } else {
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                }
+                showVoiceDialog = false
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -138,27 +133,33 @@ fun rememberAdaptiveVoiceSearchAction(
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted && WhistleVoiceEngine.canUseOfflineWhistle(context)) {
-            startWhistleSession()
+        if (granted && WhistleVoiceEngine.canUseVoiceRecorder(context)) {
+            startInAppVoiceSession()
         } else {
-            VoiceSearchHelper.launchVoiceSearch(context, nativeLauncher)
+            Toast.makeText(
+                context,
+                if (!granted) "Microphone permission is required for voice typing"
+                else "Download a Whisper model in Offline AI settings",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            if (showWhistleDialog) {
+            if (showVoiceDialog) {
                 WhistleVoiceEngine.cancelListening()
             }
         }
     }
 
-    if (showWhistleDialog) {
+    if (showVoiceDialog) {
         val isListening by WhistleVoiceEngine.isListening.collectAsState()
         val isTranscribing by WhistleVoiceEngine.isTranscribing.collectAsState()
         val amplitude by WhistleVoiceEngine.amplitude.collectAsState()
         val langMode by WhistleVoiceEngine.languageMode.collectAsState()
         val engineLabel by WhistleVoiceEngine.activeEngineLabel.collectAsState()
+        val partialText by WhistleVoiceEngine.partialOrFinalText.collectAsState()
         val animatedScale by animateFloatAsState(
             targetValue = if (isListening) 1f + (amplitude * 0.35f) else 1f,
             animationSpec = tween(durationMillis = 90),
@@ -167,7 +168,7 @@ fun rememberAdaptiveVoiceSearchAction(
 
         Dialog(
             onDismissRequest = {
-                showWhistleDialog = false
+                showVoiceDialog = false
                 WhistleVoiceEngine.cancelListening()
             },
             properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
@@ -200,7 +201,15 @@ fun rememberAdaptiveVoiceSearchAction(
                             )
                         }
                         Surface(
-                            onClick = { WhistleVoiceEngine.cycleLanguageMode(context) },
+                            onClick = {
+                                val next = WhistleVoiceEngine.cycleLanguageMode(context)
+                                if (isListening) {
+                                    WhistleVoiceEngine.cancelListening()
+                                    startInAppVoiceSession()
+                                } else {
+                                    Toast.makeText(context, "Voice: ${next.displayLabel}", Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
@@ -247,10 +256,17 @@ fun rememberAdaptiveVoiceSearchAction(
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = if (isTranscribing) "Transcribing…" else "Speak (${langMode.displayLabel})…",
+                        text = when {
+                            partialText.isNotBlank() -> partialText
+                            isTranscribing -> "Transcribing…"
+                            else -> "Speak (${langMode.displayLabel})…"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(18.dp))
                     Row(
@@ -260,7 +276,7 @@ fun rememberAdaptiveVoiceSearchAction(
                     ) {
                         FilledIconButton(
                             onClick = {
-                                showWhistleDialog = false
+                                showVoiceDialog = false
                                 WhistleVoiceEngine.cancelListening()
                             },
                             colors = IconButtonDefaults.filledIconButtonColors(
@@ -293,14 +309,18 @@ fun rememberAdaptiveVoiceSearchAction(
 
     return {
         when {
-            !WhistleVoiceEngine.canUseOfflineWhistle(context) -> {
-                VoiceSearchHelper.launchVoiceSearch(context, nativeLauncher)
+            !WhistleVoiceEngine.hasRecordAudioPermission(context) -> {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
-            WhistleVoiceEngine.hasRecordAudioPermission(context) -> {
-                startWhistleSession()
+            WhistleVoiceEngine.canUseVoiceRecorder(context) -> {
+                startInAppVoiceSession()
             }
             else -> {
-                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                Toast.makeText(
+                    context,
+                    "Download Whisper Tiny/Base in Offline AI settings for voice typing",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }

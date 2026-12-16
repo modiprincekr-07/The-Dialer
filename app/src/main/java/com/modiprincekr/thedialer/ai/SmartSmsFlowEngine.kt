@@ -32,7 +32,8 @@ enum class SmartCardType(val label: String) {
     TRAIN_PNR("Train PNR"),
     FLIGHT_BOOKING("Flight"),
     COURIER_DELIVERY("Courier"),
-    RECHARGE_EXPIRY("Recharge Expiry")
+    RECHARGE_EXPIRY("Recharge Expiry"),
+    RECHARGE_OFFER("Recharge Offer")
 }
 
 data class SmartActionCard(
@@ -154,7 +155,16 @@ object SmartSmsFlowEngine {
         RegexOption.IGNORE_CASE
     )
     private val RECHARGE_EXPIRY_REGEX = Regex(
-        """\b(?:plan|pack|validity|recharge|prepaid|dth)\b.{0,70}\b(?:expir(?:e|es|ed|ing)|ending|last\s*day|due\s*soon|renew)\b""",
+        """\b(?:expir(?:e|es|ed|ing)\s+(?:on|today|tomorrow|soon)|validity\s+ends|will\s+expire|last\s+day\s+to\s+renew)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val PROMO_OFFER_PHRASE_REGEX = Regex(
+        """\b(?:recharge\s+now\s+with|please\s+ignore\s+if\s+already\s+recharged|ignore\s+if\s+recharged|missing\s+out\s+on|special\s+offer|recommended\s+pack|enjoy\s+unlimited|exclusive\s+offer|upgrade\s+to)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val PLAN_VALIDITY_REGEX = Regex("""\b(\d{1,3}\s*(?:days?|months?|yrs?|years?))\b""", RegexOption.IGNORE_CASE)
+    private val PLAN_BENEFIT_REGEX = Regex(
+        """\b(UL\s*5G\s*\+\s*\d+(?:\.\d+)?\s*(?:GB|MB)/day|\d+(?:\.\d+)?\s*(?:GB|MB)/day|unlimited\s*5G|unlimited\s*calls)\b""",
         RegexOption.IGNORE_CASE
     )
     private val AMOUNT_REGEX = Regex(
@@ -293,7 +303,8 @@ object SmartSmsFlowEngine {
             (COURIER_BRAND_REGEX.containsMatchIn(body) &&
                 (body.contains("deliver", ignoreCase = true) || body.contains("dispatch", ignoreCase = true) || body.contains("shipped", ignoreCase = true) || body.contains("out for", ignoreCase = true))) ||
             BILL_DUE_KEYWORD_REGEX.containsMatchIn(body) ||
-            RECHARGE_EXPIRY_REGEX.containsMatchIn(body)
+            RECHARGE_EXPIRY_REGEX.containsMatchIn(body) ||
+            PROMO_OFFER_PHRASE_REGEX.containsMatchIn(body)
     }
 
     suspend fun dismissCard(context: Context, cardId: String) {
@@ -612,8 +623,38 @@ object SmartSmsFlowEngine {
             )
         }
 
-        // 4. Bill Due Date (Credit Card / Utility / EMI)
-        if (BILL_DUE_KEYWORD_REGEX.containsMatchIn(cleanBody) && (amount != null || dueMillis != null)) {
+        val isPromoSender = address.trim().endsWith("-P", ignoreCase = true)
+        val hasPromoOfferPhrase = PROMO_OFFER_PHRASE_REGEX.containsMatchIn(cleanBody) ||
+            (cleanBody.contains("offer", ignoreCase = true) && cleanBody.contains("recharge", ignoreCase = true))
+        val isPromoOffer = isPromoSender || hasPromoOfferPhrase
+
+        // 4. Promotional Recharge Offer (never misclassified as Plan Expiry!)
+        if (isPromoOffer && (amount != null || cleanBody.contains("recharge", ignoreCase = true) || cleanBody.contains("pack", ignoreCase = true))) {
+            val normalizedAmt = amount?.replace("Rs.", "₹")?.replace("Rs", "₹")?.replace("INR", "₹")?.replace(" ", "")
+            val validity = PLAN_VALIDITY_REGEX.find(cleanBody)?.groupValues?.getOrNull(1)
+            val benefits = PLAN_BENEFIT_REGEX.findAll(cleanBody).map { it.value.trim() }.distinct().take(2).joinToString(", ")
+            val detailParts = listOfNotNull(
+                normalizedAmt?.let { "Latest Offer: $it" } ?: "Latest Offer",
+                validity,
+                benefits.takeIf { it.isNotBlank() }?.let { "($it)" }
+            )
+            return SmartActionCard(
+                id = cardId,
+                type = SmartCardType.RECHARGE_OFFER,
+                threadId = threadId,
+                address = address,
+                title = "$senderLabel Recharge Offer",
+                subtitle = detailParts.joinToString(" • "),
+                amount = normalizedAmt ?: amount,
+                dueDateMillis = null,
+                referenceCode = null,
+                actionUrl = safeUrl,
+                createdAt = timestamp
+            )
+        }
+
+        // 5. Bill Due Date (Transactional Credit Card / Utility / EMI only)
+        if (!isPromoSender && BILL_DUE_KEYWORD_REGEX.containsMatchIn(cleanBody) && (amount != null || dueMillis != null)) {
             val dueText = dueMillis?.let { "Due ${formatShortDate(it)}" } ?: "Payment due"
             val subtitle = listOfNotNull(amount, dueText).joinToString(" · ")
             return SmartActionCard(
@@ -631,8 +672,8 @@ object SmartSmsFlowEngine {
             )
         }
 
-        // 5. Mobile / DTH Plan Recharge Expiry
-        if (RECHARGE_EXPIRY_REGEX.containsMatchIn(cleanBody)) {
+        // 6. Mobile / DTH Plan Recharge Expiry (Transactional -S/-T or explicit expiry without promo blast phrasing)
+        if (!isPromoOffer && RECHARGE_EXPIRY_REGEX.containsMatchIn(cleanBody)) {
             val expText = dueMillis?.let { "Expires ${formatShortDate(it)}" } ?: "Plan expiring soon"
             val subtitle = listOfNotNull(amount, expText).joinToString(" · ")
             return SmartActionCard(
@@ -755,10 +796,20 @@ object SmartSmsFlowEngine {
 
     private fun upsertCardsLocked(context: Context, additions: List<SmartActionCard>) {
         for (card in additions) {
-            val existingIdx = cachedCards.indexOfFirst { it.id == card.id }
-            if (existingIdx >= 0) {
-                if (!cachedCards[existingIdx].dismissed) {
-                    cachedCards[existingIdx] = card
+            val byIdIdx = cachedCards.indexOfFirst { it.id == card.id }
+            if (byIdIdx >= 0) {
+                if (!cachedCards[byIdIdx].dismissed) {
+                    cachedCards[byIdIdx] = card
+                }
+                continue
+            }
+            // Supersede any older non-dismissed card for the same thread so latest message wins
+            val sameThreadIdx = cachedCards.indexOfFirst {
+                it.threadId == card.threadId && card.threadId > 0L && !it.dismissed
+            }
+            if (sameThreadIdx >= 0) {
+                if (card.createdAt >= cachedCards[sameThreadIdx].createdAt) {
+                    cachedCards[sameThreadIdx] = card
                 }
             } else {
                 cachedCards.add(card)

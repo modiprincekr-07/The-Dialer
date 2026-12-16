@@ -507,7 +507,7 @@ private fun ConversationalLlmRow(
             }
             Spacer(Modifier.width(8.dp))
             when (state) {
-                is OfflineModelState.NotDownloaded, is OfflineModelState.Error -> {
+                is OfflineModelState.NotDownloaded -> {
                     FilledTonalButton(
                         onClick = onDownload,
                         shape = RoundedCornerShape(50),
@@ -516,6 +516,15 @@ private fun ConversationalLlmRow(
                         Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Get", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                is OfflineModelState.Error -> {
+                    FilledTonalButton(
+                        onClick = onDownload,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("Retry", style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 is OfflineModelState.Downloading, is OfflineModelState.Verifying -> {
@@ -543,11 +552,39 @@ private fun ConversationalLlmRow(
                 }
             }
         }
-        if (state is OfflineModelState.Downloading && state.totalBytes > 0L) {
-            LinearProgressIndicator(
-                progress = { (state.progressPercent / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
-            )
+        when (state) {
+            is OfflineModelState.Downloading -> {
+                if (state.totalBytes > 0L) {
+                    LinearProgressIndicator(
+                        progress = { (state.progressPercent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "${OfflineModelManager.formatBytes(state.downloadedBytes)} / ${OfflineModelManager.formatBytes(state.totalBytes)} (${state.progressPercent}%)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = "Connecting… (${OfflineModelManager.formatBytes(state.downloadedBytes)})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            is OfflineModelState.Verifying -> {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("Verifying model…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            is OfflineModelState.Error -> {
+                Text(
+                    text = state.message,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            else -> Unit
         }
     }
 }

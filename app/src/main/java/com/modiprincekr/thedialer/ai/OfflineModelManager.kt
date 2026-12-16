@@ -218,10 +218,7 @@ object OfflineModelManager {
             if (f.exists() && f.length() > 0L) return spec.name to f
         }
 
-        val needleFile = CactusRuntimeBridge.modelFile(appCtx, "needle3")
-        if (needleFile.exists() && needleFile.length() > 0L) {
-            return "Needle 3 (Tiny)" to needleFile
-        }
+        // Never fall back to internal tool-call helper Needle 3 for conversational Oie Ai chat
         return null
     }
 
@@ -372,6 +369,9 @@ object OfflineModelManager {
         val appCtx = context.applicationContext
         val existing = activeJobs[modelId]
         if (existing != null && existing.isActive) return existing
+
+        val existingBytes = runCatching { partFile(appCtx, modelId).takeIf { it.exists() }?.length() ?: 0L }.getOrDefault(0L)
+        updateState(modelId, OfflineModelState.Downloading(0, existingBytes, 0L))
 
         val job = scope.launch {
             runDownloadInternal(appCtx, modelId, overrideTierLimit)
@@ -541,7 +541,7 @@ object OfflineModelManager {
         }
 
         val prefs = PreferenceManager(context)
-        val wifiOnly = prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_WIFI_ONLY, true)
+        val wifiOnly = prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_WIFI_ONLY, false)
         if (wifiOnly && !isOnUnmeteredWifi(context)) {
             updateState(
                 modelId,
@@ -589,8 +589,9 @@ object OfflineModelManager {
             coroutineContext.ensureActive()
             updateState(modelId, OfflineModelState.Verifying)
 
-            if (!tempFile.exists() || tempFile.length() <= 0L) {
-                throw IOException("Downloaded file is empty")
+            if (!tempFile.exists() || tempFile.length() < 4096L) {
+                runCatching { tempFile.delete() }
+                throw IOException("Downloaded model file is incomplete or invalid")
             }
 
             val expectedSha = spec.sha256
@@ -635,26 +636,26 @@ object OfflineModelManager {
         tempFile: File
     ) {
         var existingBytes = if (tempFile.exists()) tempFile.length() else 0L
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("User-Agent", USER_AGENT)
-            if (existingBytes > 0L) {
-                setRequestProperty("Range", "bytes=$existingBytes-")
-            }
-        }
+        val (conn, effectiveRangeAccepted) = openConnectionFollowingRedirects(urlString, existingBytes)
 
         try {
             val code = conn.responseCode
             if (code == 416) {
                 return
             }
+            if (code >= 400) {
+                val errSnippet = runCatching {
+                    conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(120) }
+                }.getOrNull().orEmpty()
+                throw IOException(
+                    if (errSnippet.isNotBlank()) "HTTP $code: $errSnippet"
+                    else "HTTP $code: ${conn.responseMessage ?: "Server error"}"
+                )
+            }
             if (code !in 200..299) {
                 throw IOException("HTTP $code")
             }
-            if (code == 200) {
+            if (code == 200 || !effectiveRangeAccepted) {
                 existingBytes = 0L
             }
 
@@ -711,8 +712,49 @@ object OfflineModelManager {
         }
     }
 
+    /**
+     * Manually follows up to 8 cross-host HTTP redirects (301/302/303/307/308) because HuggingFace
+     * `resolve/main/` redirects across hosts (`huggingface.co` -> `cas-bridge.xethub.hf.co` / `cdn-lfs`),
+     * where Java's built-in `instanceFollowRedirects` drops redirects or strips headers.
+     */
+    private fun openConnectionFollowingRedirects(
+        initialUrl: String,
+        existingBytes: Long,
+        maxRedirects: Int = 8
+    ): Pair<HttpURLConnection, Boolean> {
+        var currentUrl = URL(initialUrl)
+        var hops = 0
+        while (true) {
+            val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Accept", "*/*")
+                if (existingBytes > 0L) {
+                    setRequestProperty("Range", "bytes=$existingBytes-")
+                }
+            }
+            val code = conn.responseCode
+            val isRedirect = code == 301 || code == 302 || code == 303 || code == 307 || code == 308
+            if (!isRedirect) {
+                return conn to (code == 206 && existingBytes > 0L)
+            }
+            val location = conn.getHeaderField("Location")?.trim()
+            conn.disconnect()
+            if (location.isNullOrBlank()) {
+                throw IOException("HTTP $code redirect missing Location header")
+            }
+            if (++hops > maxRedirects) {
+                throw IOException("Too many redirects (>$maxRedirects)")
+            }
+            currentUrl = URL(currentUrl, location)
+        }
+    }
+
     private fun partFile(context: Context, modelId: String): File =
-        File(CactusRuntimeBridge.modelsDir(context), "$modelId.cact.part")
+        File(CactusRuntimeBridge.modelsDir(context), "$modelId.part")
 
     private fun updateState(modelId: String, state: OfflineModelState) {
         _states.update { current ->

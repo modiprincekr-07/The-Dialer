@@ -326,7 +326,7 @@ fun SmsChatScreen(
         }
     }
     val actionableCandidateMsg = remember(messages) {
-        messages.asReversed().firstOrNull { SmartSmsFlowEngine.looksActionable(it.body) }
+        messages.sortedByDescending { it.date }.firstOrNull { SmartSmsFlowEngine.looksActionable(it.body) }
     }
     var isExtractingCard by remember(effectiveThreadId) { mutableStateOf(false) }
 
@@ -417,13 +417,7 @@ fun SmsChatScreen(
     var pendingCountdown by remember { mutableIntStateOf(0) }
     var pendingMessagePayload by remember { mutableStateOf<String?>(null) }
 
-    // Speech to text launcher (native fallback) & Offline Whistle voice controller
-    val sttLauncher = rememberVoiceSearchLauncher { spokenText ->
-        val updated = if (messageText.isBlank()) spokenText else "$messageText $spokenText"
-        messageText = updated
-        prefs.saveSmsDraft(effectiveThreadId, address, updated)
-    }
-
+    // Pure In-App Voice Controller (Offline Whisper/Whistle or headless in-app SpeechRecognizer — zero Google popup)
     val startChatWhistle = {
         isChatWhistleActive = true
         WhistleVoiceEngine.startListening(
@@ -438,14 +432,7 @@ fun SmsChatScreen(
             },
             onError = { errMsg ->
                 isChatWhistleActive = false
-                if (errMsg.contains("initialize", ignoreCase = true) ||
-                    errMsg.contains("unavailable", ignoreCase = true) ||
-                    errMsg.contains("permission", ignoreCase = true)
-                ) {
-                    VoiceSearchHelper.launchVoiceSearch(context, sttLauncher)
-                } else {
-                    Toast.makeText(context, errMsg, Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(context, errMsg, Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -453,10 +440,15 @@ fun SmsChatScreen(
     val chatMicPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted && WhistleVoiceEngine.canUseOfflineWhistle(context)) {
+        if (granted && WhistleVoiceEngine.canUseVoiceRecorder(context)) {
             startChatWhistle()
         } else {
-            VoiceSearchHelper.launchVoiceSearch(context, sttLauncher)
+            Toast.makeText(
+                context,
+                if (!granted) "Microphone permission is required"
+                else "Download Whisper model in Offline AI settings",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -475,14 +467,18 @@ fun SmsChatScreen(
             return
         }
         when {
-            !WhistleVoiceEngine.canUseOfflineWhistle(context) -> {
-                VoiceSearchHelper.launchVoiceSearch(context, sttLauncher)
+            !WhistleVoiceEngine.hasRecordAudioPermission(context) -> {
+                chatMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
-            WhistleVoiceEngine.hasRecordAudioPermission(context) -> {
+            WhistleVoiceEngine.canUseVoiceRecorder(context) -> {
                 startChatWhistle()
             }
             else -> {
-                chatMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                Toast.makeText(
+                    context,
+                    "Download Whisper Tiny/Base in Offline AI settings for offline voice typing",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
@@ -2370,11 +2366,13 @@ fun SmsChatScreen(
                                     )
                                 }
                             }
+                            val liveVoicePreview by WhistleVoiceEngine.partialOrFinalText.collectAsState()
                             Text(
-                                text = "Listening…",
+                                text = liveVoicePreview.ifBlank { "Listening…" },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -2386,6 +2384,10 @@ fun SmsChatScreen(
                             onClick = {
                                 performAppHaptic(context, "tick")
                                 WhistleVoiceEngine.cycleLanguageMode(context)
+                                if (whistleListening) {
+                                    WhistleVoiceEngine.cancelListening()
+                                    startChatWhistle()
+                                }
                             },
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.secondaryContainer

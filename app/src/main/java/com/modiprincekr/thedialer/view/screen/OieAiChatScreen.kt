@@ -43,10 +43,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Tune
@@ -80,16 +80,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.modiprincekr.thedialer.ai.AiModelCatalog
+import com.modiprincekr.thedialer.ai.CactusRuntimeBridge
 import com.modiprincekr.thedialer.ai.DeviceCapabilityDetector
+import com.modiprincekr.thedialer.ai.OfflineModelManager
+import com.modiprincekr.thedialer.ai.OfflineModelState
 import com.modiprincekr.thedialer.ai.OieActionType
 import com.modiprincekr.thedialer.ai.OieAiActionEngine
 import com.modiprincekr.thedialer.ai.OieAiEngine
 import com.modiprincekr.thedialer.ai.OieChatMessage
-import com.modiprincekr.thedialer.ai.OfflineModelManager
+import com.modiprincekr.thedialer.ai.OieLanguageChoice
 import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import com.modiprincekr.thedialer.controller.util.VoiceSearchHelper
-import com.modiprincekr.thedialer.controller.util.rememberVoiceSearchLauncher
 import com.modiprincekr.thedialer.view.components.OieAiOrbAvatar
 import com.modiprincekr.thedialer.view.components.performAppHaptic
 import com.modiprincekr.thedialer.view.theme.AppLook
@@ -109,13 +111,6 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
-private val OIE_SUGGESTION_PROMPTS = listOf(
-    "Last call kiska tha?",
-    "Iss mahine UPI se kitna kharch hua?",
-    "Aaj ke missed calls dikhao",
-    "Summarize unread messages"
-)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
 @Composable
@@ -131,12 +126,28 @@ fun OieAiChatScreen(
     val messages by OieAiEngine.messages.collectAsState()
     val isGenerating by OieAiEngine.isGenerating.collectAsState()
     val settingsVer by prefs.settingsChanged.collectAsState()
-    val telemetry by com.modiprincekr.thedialer.ai.CactusRuntimeBridge.telemetry.collectAsState()
+    val telemetry by CactusRuntimeBridge.telemetry.collectAsState()
+    val modelStates by OfflineModelManager.states.collectAsState()
+    val customModels by OfflineModelManager.customModels.collectAsState()
 
     val aiProfile = remember(settingsVer) { DeviceCapabilityDetector.detect(context) }
-    val activeLlmLabel = remember(settingsVer) {
+    val activeLlmPair = remember(settingsVer, modelStates, customModels) {
         OfflineModelManager.initialize(context)
-        OfflineModelManager.resolvePreferredConversationalModel(context)?.first ?: "Grounded Fast Engine"
+        OfflineModelManager.resolvePreferredConversationalModel(context)
+    }
+    val activeLlmLabel = activeLlmPair?.first ?: "Grounded Engine"
+    val recommendedLlm = remember(aiProfile.tier) {
+        AiModelCatalog.conversationalModelsForTier(aiProfile.tier).firstOrNull()
+    }
+
+    var oieLangChoice by remember(settingsVer) {
+        mutableStateOf(OieAiActionEngine.getLanguageChoice(context))
+    }
+    val effectiveLangTag = remember(settingsVer, oieLangChoice) {
+        OieAiActionEngine.resolveEffectiveLanguageTag(context)
+    }
+    val (heroTitle, heroSubtitle, suggestionPrompts) = remember(effectiveLangTag) {
+        OieAiActionEngine.localizedGreetingAndPrompts(effectiveLangTag)
     }
 
     var inputText by remember { mutableStateOf("") }
@@ -147,6 +158,7 @@ fun OieAiChatScreen(
     val whistleAmp by WhistleVoiceEngine.amplitude.collectAsState()
     val voiceLangMode by WhistleVoiceEngine.languageMode.collectAsState()
     val voiceEngineLabel by WhistleVoiceEngine.activeEngineLabel.collectAsState()
+    val voicePartialText by WhistleVoiceEngine.partialOrFinalText.collectAsState()
 
     LaunchedEffect(Unit) {
         WhistleVoiceEngine.getLanguageMode(context)
@@ -164,12 +176,6 @@ fun OieAiChatScreen(
         }
     }
 
-    val nativeSpeechLauncher = rememberVoiceSearchLauncher { spoken ->
-        if (spoken.isNotBlank()) {
-            inputText = if (inputText.isBlank()) spoken else "$inputText $spoken"
-        }
-    }
-
     val startVoiceCapture = {
         isVoiceCapturing = true
         WhistleVoiceEngine.startListening(
@@ -182,14 +188,7 @@ fun OieAiChatScreen(
             },
             onError = { errMsg ->
                 isVoiceCapturing = false
-                if (errMsg.contains("initialize", ignoreCase = true) ||
-                    errMsg.contains("unavailable", ignoreCase = true) ||
-                    errMsg.contains("permission", ignoreCase = true)
-                ) {
-                    VoiceSearchHelper.launchVoiceSearch(context, nativeSpeechLauncher)
-                } else {
-                    Toast.makeText(context, errMsg, Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(context, errMsg, Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -197,10 +196,15 @@ fun OieAiChatScreen(
     val micPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted && WhistleVoiceEngine.canUseOfflineWhistle(context)) {
+        if (granted && WhistleVoiceEngine.canUseVoiceRecorder(context)) {
             startVoiceCapture()
         } else {
-            VoiceSearchHelper.launchVoiceSearch(context, nativeSpeechLauncher)
+            Toast.makeText(
+                context,
+                if (!granted) "Microphone permission is required"
+                else "Download Whisper model in Offline AI settings",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -219,14 +223,18 @@ fun OieAiChatScreen(
             return
         }
         when {
-            !WhistleVoiceEngine.canUseOfflineWhistle(context) -> {
-                VoiceSearchHelper.launchVoiceSearch(context, nativeSpeechLauncher)
+            !WhistleVoiceEngine.hasRecordAudioPermission(context) -> {
+                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
-            WhistleVoiceEngine.hasRecordAudioPermission(context) -> {
+            WhistleVoiceEngine.canUseVoiceRecorder(context) -> {
                 startVoiceCapture()
             }
             else -> {
-                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                Toast.makeText(
+                    context,
+                    "Download Whisper Tiny/Base in Offline AI settings",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
@@ -267,7 +275,7 @@ fun OieAiChatScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { _ ->
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar with Glowing Orb Header
+            // Top Bar with Glowing Orb Header + Subtle App-Language Selector
             Surface(
                 color = screenBg.copy(alpha = 0.96f),
                 tonalElevation = 1.dp,
@@ -323,11 +331,33 @@ fun OieAiChatScreen(
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Surface(
+                            onClick = {
+                                val nextIdx = (oieLangChoice.ordinal + 1) % OieLanguageChoice.entries.size
+                                val next = OieLanguageChoice.entries[nextIdx]
+                                oieLangChoice = next
+                                OieAiActionEngine.setLanguageChoice(context, next)
+                                Toast.makeText(context, "Oie Ai: ${next.displayLabel}", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
+                        ) {
+                            Text(
+                                text = oieLangChoice.chipLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
                         if (messages.isNotEmpty()) {
                             IconButton(
                                 onClick = { OieAiEngine.clearConversation() },
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     Icons.Outlined.DeleteSweep,
@@ -338,7 +368,7 @@ fun OieAiChatScreen(
                         }
                         IconButton(
                             onClick = { navigator.navigate(OieAiHubScreenDestination()) },
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 Icons.Outlined.Tune,
@@ -371,7 +401,7 @@ fun OieAiChatScreen(
                         )
                         Spacer(Modifier.height(14.dp))
                         Text(
-                            text = "Namaste! Main Oie Ai hoon",
+                            text = heroTitle,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -379,17 +409,62 @@ fun OieAiChatScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Ask about your calls, contacts, unread SMS, or monthly UPI spends in Hinglish, Hindi, or English.",
+                            text = heroSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
+                        if (activeLlmPair == null && recommendedLlm != null) {
+                            val recState = modelStates[recommendedLlm.id]
+                            Spacer(Modifier.height(12.dp))
+                            Surface(
+                                onClick = {
+                                    if (recState !is OfflineModelState.Downloading) {
+                                        OfflineModelManager.downloadModel(
+                                            context = context,
+                                            modelId = recommendedLlm.id,
+                                            overrideTierLimit = true
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (recState is OfflineModelState.Downloading) {
+                                        CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
+                                        Text(
+                                            text = "Downloading ${recommendedLlm.name} (${recState.progressPercent}%)…",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Outlined.Download,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Optional: Get ${recommendedLlm.name} (${recommendedLlm.sizeMb.toInt()} MB)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(20.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OIE_SUGGESTION_PROMPTS.forEach { prompt ->
+                            suggestionPrompts.forEach { prompt ->
                                 Surface(
                                     onClick = { sendCurrentQuery(prompt) },
                                     shape = RoundedCornerShape(50),
@@ -460,7 +535,7 @@ fun OieAiChatScreen(
                 }
             }
 
-            // Bottom Quick Prompts + Live Voice Pill + Composer
+            // Bottom Quick Prompts (above) + In-App Voice Pill (below) + Composer
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -474,7 +549,7 @@ fun OieAiChatScreen(
                             .padding(horizontal = 14.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OIE_SUGGESTION_PROMPTS.forEach { prompt ->
+                        suggestionPrompts.forEach { prompt ->
                             Surface(
                                 onClick = { sendCurrentQuery(prompt) },
                                 shape = RoundedCornerShape(50),
@@ -492,7 +567,7 @@ fun OieAiChatScreen(
                     }
                 }
 
-                // Voice Recording Pill cleanly sitting directly above the composer
+                // In-App Voice Recording Pill directly above Composer
                 AnimatedVisibility(
                     visible = isVoiceCapturing && (whistleListening || whistleTranscribing),
                     enter = fadeIn() + expandVertically(),
@@ -536,7 +611,11 @@ fun OieAiChatScreen(
                                         modifier = Modifier.size(16.dp),
                                         strokeWidth = 2.dp
                                     )
-                                    Text("Transcribing…", style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        text = "Transcribing…",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1
+                                    )
                                 } else {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -552,7 +631,12 @@ fun OieAiChatScreen(
                                             )
                                         }
                                     }
-                                    Text("Listening…", style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        text = voicePartialText.ifBlank { "Listening…" },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                             Row(
@@ -560,7 +644,13 @@ fun OieAiChatScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Surface(
-                                    onClick = { WhistleVoiceEngine.cycleLanguageMode(context) },
+                                    onClick = {
+                                        WhistleVoiceEngine.cycleLanguageMode(context)
+                                        if (whistleListening) {
+                                            WhistleVoiceEngine.cancelListening()
+                                            startVoiceCapture()
+                                        }
+                                    },
                                     shape = RoundedCornerShape(50),
                                     color = MaterialTheme.colorScheme.secondaryContainer
                                 ) {

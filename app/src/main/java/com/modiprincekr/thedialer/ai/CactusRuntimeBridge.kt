@@ -106,8 +106,45 @@ object CactusRuntimeBridge {
     fun modelsDir(context: Context): File =
         File(context.applicationContext.filesDir, MODELS_DIR_NAME).apply { mkdirs() }
 
-    fun modelFile(context: Context, modelId: String): File =
-        File(modelsDir(context), "$modelId.cact")
+    fun modelFile(context: Context, modelId: String): File {
+        val dir = modelsDir(context)
+        val url = AiModelCatalog.find(modelId)?.downloadUrl.orEmpty()
+        val ext = when {
+            url.endsWith(".gguf", ignoreCase = true) -> "gguf"
+            url.endsWith(".bin", ignoreCase = true) -> "bin"
+            else -> "cact"
+        }
+        val preferred = File(dir, "$modelId.$ext")
+        if (preferred.exists() && preferred.length() > 0L) return preferred
+        val legacyCact = File(dir, "$modelId.cact")
+        if (legacyCact.exists() && legacyCact.length() > 0L) return legacyCact
+        return preferred
+    }
+
+    /**
+     * Strips raw tool-call JSON payloads (`{"type":"call",...}` / `{"tool_calls":...}`) if a small model
+     * ever emits function-calling syntax instead of conversational prose.
+     */
+    fun sanitizeLlmTextOutput(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank() || trimmed.startsWith("!ERR")) return ""
+        val looksLikeToolCall = trimmed.startsWith("{") && (
+            trimmed.contains("\"type\"") && trimmed.contains("\"call\"") ||
+                trimmed.contains("\"tool_calls\"") ||
+                trimmed.contains("\"arguments\"") && trimmed.contains("\"name\"")
+            )
+        if (looksLikeToolCall) return ""
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            val extracted = runCatching {
+                val obj = org.json.JSONObject(trimmed)
+                obj.optString("response", "")
+                    .ifBlank { obj.optString("text", "") }
+                    .ifBlank { obj.optString("answer", "") }
+            }.getOrNull().orEmpty().trim()
+            return extracted
+        }
+        return trimmed
+    }
 
     fun isModelDownloaded(context: Context, modelId: String): Boolean {
         val file = modelFile(context, modelId)
@@ -206,7 +243,7 @@ object CactusRuntimeBridge {
                     if (raw.startsWith("!ERR")) {
                         throw IllegalStateException(raw.removePrefix("!ERR").trim())
                     }
-                    raw
+                    sanitizeLlmTextOutput(raw)
                 }
             }
             val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)

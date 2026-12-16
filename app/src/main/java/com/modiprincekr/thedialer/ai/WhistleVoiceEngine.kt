@@ -3,11 +3,17 @@ package com.modiprincekr.thedialer.ai
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.util.Base64
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import kotlinx.coroutines.CoroutineScope
@@ -20,13 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
@@ -34,32 +34,28 @@ enum class VoiceLanguageMode(
     val id: String,
     val chipLabel: String,
     val displayLabel: String,
-    val cactusLangCode: String?,
-    val bhashiniSourceLang: String,
+    val cactusLangCode: String,
     val androidLocaleTag: String
 ) {
     AUTO_HINGLISH(
         id = "auto_hinglish",
         chipLabel = "Auto/Hinglish",
         displayLabel = "Auto / Hinglish (IN)",
-        cactusLangCode = null,
-        bhashiniSourceLang = "hi",
-        androidLocaleTag = "en-IN"
+        cactusLangCode = "auto",
+        androidLocaleTag = "hi-IN"
     ),
     HINDI(
         id = "hindi",
         chipLabel = "हिन्दी",
         displayLabel = "Hindi (हिन्दी)",
         cactusLangCode = "hi",
-        bhashiniSourceLang = "hi",
         androidLocaleTag = "hi-IN"
     ),
     ENGLISH(
         id = "english",
-        chipLabel = "EN",
-        displayLabel = "English (IN)",
+        chipLabel = "English",
+        displayLabel = "English (India)",
         cactusLangCode = "en",
-        bhashiniSourceLang = "en",
         androidLocaleTag = "en-IN"
     );
 
@@ -70,23 +66,17 @@ enum class VoiceLanguageMode(
 }
 
 /**
- * Offline Speech-to-Text engine backed by Cactus Whistle / Multilingual Whisper (`whisper-tiny-multilingual`,
- * `whisper-base-multilingual`, `whistle`) plus optional opt-in Bhashini ULCA ASR cloud fallback.
- *
- * Lifecycle guarantees:
- * - Never captures audio without `RECORD_AUDIO` permission check.
- * - Bounds capture buffer to `MAX_RECORDING_SECONDS` so memory stays deterministic across 4GB-12GB RAM tiers.
- * - Always stops and releases `AudioRecord` inside `finally`.
- * - Enforces RAM-tier idle unload after transcription completes.
+ * In-app Two-Tier Speech-to-Text Engine (Zero external Google popup dialogs):
+ * - Tier 1: Offline Whisper Multilingual (`whisper-tiny-multilingual` / `whisper-base-multilingual`)
+ *   or `whistle` (fast EN) via `CactusRuntimeBridge`.
+ * - Tier 2: Headless in-app `SpeechRecognizer.createSpeechRecognizer(context)` on Main thread with
+ *   `EXTRA_LANGUAGE` (`hi-IN` / `en-IN`), `EXTRA_PARTIAL_RESULTS = true`, and `EXTRA_PREFER_OFFLINE = true`.
  */
 object WhistleVoiceEngine {
 
     private const val WHISTLE_MODEL_ID = "whistle"
     private const val WHISPER_TINY_MULTI_ID = "whisper-tiny-multilingual"
     private const val WHISPER_BASE_MULTI_ID = "whisper-base-multilingual"
-
-    private const val BHASHINI_PIPELINE_URL =
-        "https://meity-auth.ulcacontrib.org/ulca/apis/v0/model/getModelsPipeline"
 
     private const val SAMPLE_RATE_HZ = 16_000
     private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
@@ -95,8 +85,18 @@ object WhistleVoiceEngine {
     private const val MAX_SAMPLES = SAMPLE_RATE_HZ * MAX_RECORDING_SECONDS
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var captureJob: Job? = null
     private val isCapturing = AtomicBoolean(false)
+
+    @Volatile
+    private var activeSpeechRecognizer: SpeechRecognizer? = null
+    @Volatile
+    private var activeUsingHeadlessSr: Boolean = false
+    @Volatile
+    private var pendingOnResult: ((String) -> Unit)? = null
+    @Volatile
+    private var pendingOnError: ((String) -> Unit)? = null
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
@@ -145,17 +145,11 @@ object WhistleVoiceEngine {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
 
-    fun isBhashiniConfigured(context: Context): Boolean {
-        val prefs = PreferenceManager(context.applicationContext)
-        val enabled = prefs.getBoolean(PreferenceManager.KEY_BHASHINI_ENABLED, false)
-        val userId = prefs.getString(PreferenceManager.KEY_BHASHINI_USER_ID, "")?.trim().orEmpty()
-        val apiKey = prefs.getString(PreferenceManager.KEY_BHASHINI_API_KEY, "")?.trim().orEmpty()
-        return enabled && userId.isNotBlank() && apiKey.isNotBlank()
-    }
-
     /**
-     * Resolves the best local downloaded Cactus speech model for the active RAM tier & language mode.
-     * Note: Hindi avoids the English/European-only 7-language `whistle` model unless multilingual Whisper is present.
+     * Resolves an offline Cactus speech model matching the selected language mode.
+     * Note: If Hindi/Auto-Hinglish is chosen without Whisper Multilingual downloaded, returns null so
+     * headless Android `SpeechRecognizer` (`hi-IN` offline/in-app) handles Hindi accurately rather
+     * than feeding Hindi into the English-only `whistle` model.
      */
     fun resolveOfflineSpeechModelId(
         context: Context,
@@ -168,7 +162,7 @@ object WhistleVoiceEngine {
         val hasWhistle = OfflineModelManager.isModelDownloaded(appCtx, WHISTLE_MODEL_ID)
 
         val candidates = when (mode) {
-            VoiceLanguageMode.HINDI -> {
+            VoiceLanguageMode.HINDI, VoiceLanguageMode.AUTO_HINGLISH -> {
                 if (profile.tier == RamTier.BUDGET_4GB) {
                     listOfNotNull(
                         WHISPER_TINY_MULTI_ID.takeIf { hasTinyMulti },
@@ -178,21 +172,6 @@ object WhistleVoiceEngine {
                     listOfNotNull(
                         WHISPER_BASE_MULTI_ID.takeIf { hasBaseMulti },
                         WHISPER_TINY_MULTI_ID.takeIf { hasTinyMulti }
-                    )
-                }
-            }
-            VoiceLanguageMode.AUTO_HINGLISH -> {
-                if (profile.tier == RamTier.BUDGET_4GB) {
-                    listOfNotNull(
-                        WHISPER_TINY_MULTI_ID.takeIf { hasTinyMulti },
-                        WHISPER_BASE_MULTI_ID.takeIf { hasBaseMulti },
-                        WHISTLE_MODEL_ID.takeIf { hasWhistle && !isBhashiniConfigured(appCtx) }
-                    )
-                } else {
-                    listOfNotNull(
-                        WHISPER_BASE_MULTI_ID.takeIf { hasBaseMulti },
-                        WHISPER_TINY_MULTI_ID.takeIf { hasTinyMulti },
-                        WHISTLE_MODEL_ID.takeIf { hasWhistle && !isBhashiniConfigured(appCtx) }
                     )
                 }
             }
@@ -207,18 +186,25 @@ object WhistleVoiceEngine {
         return candidates.firstOrNull()
     }
 
-    /**
-     * True when the on-device AudioRecord voice recorder can handle speech input via either
-     * a downloaded offline Cactus speech model OR user-configured Bhashini ULCA ASR.
-     */
-    fun canUseOfflineWhistle(context: Context): Boolean {
+    fun isOfflineModelReady(context: Context): Boolean {
         val appCtx = context.applicationContext
         val mode = getLanguageMode(appCtx)
-        val offlineModelReady = CactusRuntimeBridge.isNativeAvailable &&
+        return CactusRuntimeBridge.isNativeAvailable &&
             DeviceCapabilityDetector.canRunAiInference(appCtx) &&
             resolveOfflineSpeechModelId(appCtx, mode) != null
-        return offlineModelReady || isBhashiniConfigured(appCtx)
     }
+
+    /**
+     * True whenever either an offline Cactus Whisper/Whistle model OR Android's headless
+     * in-app `SpeechRecognizer` can run inside our inline Voice Pill.
+     */
+    fun canUseVoiceRecorder(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        if (isOfflineModelReady(appCtx)) return true
+        return runCatching { SpeechRecognizer.isRecognitionAvailable(appCtx) }.getOrDefault(false)
+    }
+
+    fun canUseOfflineWhistle(context: Context): Boolean = canUseVoiceRecorder(context)
 
     fun activeBadgeForCurrentSetup(context: Context): String {
         val appCtx = context.applicationContext
@@ -228,11 +214,10 @@ object WhistleVoiceEngine {
         } else {
             null
         }
-        return when {
-            modelId == WHISPER_BASE_MULTI_ID || modelId == WHISPER_TINY_MULTI_ID -> "Offline • Whisper"
-            modelId == WHISTLE_MODEL_ID -> "Offline • Whistle"
-            isBhashiniConfigured(appCtx) -> "Bhashini ASR"
-            else -> "Offline • Voice"
+        return when (modelId) {
+            WHISPER_BASE_MULTI_ID, WHISPER_TINY_MULTI_ID -> "Offline • Whisper"
+            WHISTLE_MODEL_ID -> "Offline • Whistle"
+            else -> "In-App • ${mode.chipLabel}"
         }
     }
 
@@ -247,20 +232,42 @@ object WhistleVoiceEngine {
             onError("Microphone permission is required")
             return
         }
-        if (!canUseOfflineWhistle(appCtx)) {
-            onError("Offline voice model is unavailable")
-            return
+
+        val activeMode = getLanguageMode(appCtx)
+        val offlineModelId = if (CactusRuntimeBridge.isNativeAvailable && DeviceCapabilityDetector.canRunAiInference(appCtx)) {
+            resolveOfflineSpeechModelId(appCtx, activeMode)
+        } else {
+            null
         }
 
-        val initialMode = getLanguageMode(appCtx)
         cancelListening()
         _partialOrFinalText.value = ""
         _amplitude.value = 0f
         _isListening.value = true
         _isTranscribing.value = false
-        _activeEngineLabel.value = activeBadgeForCurrentSetup(appCtx)
-        isCapturing.set(true)
+        pendingOnResult = onResult
+        pendingOnError = onError
 
+        if (offlineModelId != null) {
+            activeUsingHeadlessSr = false
+            _activeEngineLabel.value = if (offlineModelId == WHISTLE_MODEL_ID) "Offline • Whistle" else "Offline • Whisper"
+            startOfflinePcmRecording(appCtx, offlineModelId, activeMode, onResult, onError)
+        } else {
+            activeUsingHeadlessSr = true
+            _activeEngineLabel.value = "In-App • ${activeMode.chipLabel}"
+            startHeadlessSpeechRecognizer(appCtx, activeMode)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startOfflinePcmRecording(
+        appCtx: Context,
+        initialModelId: String,
+        initialMode: VoiceLanguageMode,
+        onResult: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        isCapturing.set(true)
         captureJob = scope.launch {
             var recorder: AudioRecord? = null
             val pcmChunks = ArrayList<ShortArray>(64)
@@ -340,75 +347,200 @@ object WhistleVoiceEngine {
             }
 
             _isTranscribing.value = true
-            // Read latest mode in case user toggled language pill mid-capture
-            val activeMode = getLanguageMode(appCtx)
-            _activeEngineLabel.value = activeBadgeForCurrentSetup(appCtx)
-            val chosenModelId = if (CactusRuntimeBridge.isNativeAvailable && DeviceCapabilityDetector.canRunAiInference(appCtx)) {
-                resolveOfflineSpeechModelId(appCtx, activeMode)
-            } else {
-                null
-            }
-
-            var spoken = ""
-            var lastErr: String? = null
-
-            if (chosenModelId != null) {
-                val pcmFloat = toNormalizedFloatArray(pcmChunks, totalSamples)
-                val profile = DeviceCapabilityDetector.detect(appCtx)
-                val result = CactusRuntimeBridge.transcribePcm(
-                    context = appCtx,
-                    modelId = chosenModelId,
-                    pcm16k = pcmFloat,
-                    language = activeMode.cactusLangCode
-                )
-                CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
-                spoken = result.getOrNull()?.let { parseTranscriptText(it) }.orEmpty()
-                lastErr = result.exceptionOrNull()?.message
-            }
-
-            if (spoken.isBlank() && isBhashiniConfigured(appCtx)) {
-                val wavBytes = encodePcmChunksToWav(pcmChunks, totalSamples)
-                val bhashiniResult = transcribeViaBhashiniUlca(
-                    context = appCtx,
-                    wavBytes = wavBytes,
-                    sourceLanguage = activeMode.bhashiniSourceLang
-                )
-                spoken = bhashiniResult.getOrNull().orEmpty()
-                if (spoken.isBlank()) {
-                    lastErr = bhashiniResult.exceptionOrNull()?.message ?: lastErr
-                }
-            }
-
+            val currentMode = getLanguageMode(appCtx)
+            val chosenModelId = resolveOfflineSpeechModelId(appCtx, currentMode) ?: initialModelId
+            val pcmFloat = toNormalizedFloatArray(pcmChunks, totalSamples)
             pcmChunks.clear()
 
+            val profile = DeviceCapabilityDetector.detect(appCtx)
+            val result = CactusRuntimeBridge.transcribePcm(
+                context = appCtx,
+                modelId = chosenModelId,
+                pcm16k = pcmFloat,
+                language = currentMode.cactusLangCode
+            )
+            CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
+
+            val spoken = result.getOrNull()?.let { parseTranscriptText(it) }.orEmpty()
             withContext(Dispatchers.Main) {
                 _partialOrFinalText.value = spoken
-                _isTranscribing.value = false
-                _activeEngineLabel.value = null
+                resetState()
                 if (spoken.isNotBlank()) {
                     onResult(spoken)
                 } else {
-                    onError(lastErr ?: "Could not recognize speech ($initialMode)")
+                    val errMsg = result.exceptionOrNull()?.message
+                        ?: "Could not recognize speech ($initialMode)"
+                    onError(errMsg)
                 }
             }
         }
     }
 
     /**
-     * Stops microphone capture cleanly and lets the background coroutine finish offline transcription.
+     * Runs Android's headless background `SpeechRecognizer` directly inside our Voice Pill (zero
+     * external Google popup Activity), streaming live partial text and amplitude bars.
      */
-    fun stopAndTranscribe() {
-        isCapturing.set(false)
+    private fun startHeadlessSpeechRecognizer(appCtx: Context, mode: VoiceLanguageMode) {
+        mainHandler.post {
+            val available = runCatching { SpeechRecognizer.isRecognitionAvailable(appCtx) }.getOrDefault(false)
+            if (!available) {
+                val errCb = pendingOnError
+                resetState()
+                errCb?.invoke("Download Whisper model in Offline AI settings for offline voice typing")
+                return@post
+            }
+
+            runCatching {
+                destroySpeechRecognizerLocked()
+                val sr = SpeechRecognizer.createSpeechRecognizer(appCtx)
+                activeSpeechRecognizer = sr
+
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        _isListening.value = true
+                        _isTranscribing.value = false
+                    }
+
+                    override fun onBeginningOfSpeech() = Unit
+
+                    override fun onRmsChanged(rmsdB: Float) {
+                        _amplitude.value = ((rmsdB + 2f) / 10f).coerceIn(0.06f, 1f)
+                    }
+
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+                    override fun onEndOfSpeech() {
+                        _isListening.value = false
+                        _isTranscribing.value = true
+                        _amplitude.value = 0f
+                    }
+
+                    override fun onError(error: Int) {
+                        val partial = _partialOrFinalText.value.trim()
+                        val resCb = pendingOnResult
+                        val errCb = pendingOnError
+                        destroySpeechRecognizerLocked()
+                        resetState()
+                        if (partial.isNotBlank() && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                            resCb?.invoke(partial)
+                        } else {
+                            val msg = when (error) {
+                                SpeechRecognizer.ERROR_AUDIO -> "Microphone audio error"
+                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
+                                SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected"
+                                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech heard"
+                                SpeechRecognizer.ERROR_NETWORK,
+                                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Offline speech pack missing — download Whisper in Offline AI"
+                                else -> "Voice recognition unavailable (code $error)"
+                            }
+                            errCb?.invoke(msg)
+                        }
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val spoken = matches?.firstOrNull()?.trim().orEmpty().ifBlank {
+                            _partialOrFinalText.value.trim()
+                        }
+                        val resCb = pendingOnResult
+                        val errCb = pendingOnError
+                        destroySpeechRecognizerLocked()
+                        resetState()
+                        if (spoken.isNotBlank()) {
+                            _partialOrFinalText.value = spoken
+                            resCb?.invoke(spoken)
+                        } else {
+                            errCb?.invoke("No speech detected")
+                        }
+                    }
+
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partial = partialResults
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            ?.trim()
+                            .orEmpty()
+                        if (partial.isNotBlank()) {
+                            _partialOrFinalText.value = partial
+                        }
+                    }
+
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                })
+
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, mode.androidLocaleTag)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, mode.androidLocaleTag)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appCtx.packageName)
+                }
+                sr.startListening(intent)
+            }.onFailure { err ->
+                val errCb = pendingOnError
+                destroySpeechRecognizerLocked()
+                resetState()
+                errCb?.invoke(err.message ?: "Could not start voice input")
+            }
+        }
     }
 
     /**
-     * Aborts capture or pending transcription immediately and releases microphone hardware.
+     * Stops active audio capture and finishes transcription (either offline Whisper or headless SpeechRecognizer).
+     */
+    fun stopAndTranscribe() {
+        if (activeUsingHeadlessSr) {
+            mainHandler.post {
+                _isListening.value = false
+                _isTranscribing.value = true
+                _amplitude.value = 0f
+                val partial = _partialOrFinalText.value.trim()
+                val sr = activeSpeechRecognizer
+                if (sr != null) {
+                    runCatching { sr.stopListening() }
+                    // Safety timeout in case OEM recognizer hangs after stopListening()
+                    mainHandler.postDelayed({
+                        if (_isTranscribing.value && activeSpeechRecognizer === sr) {
+                            val resCb = pendingOnResult
+                            val errCb = pendingOnError
+                            destroySpeechRecognizerLocked()
+                            resetState()
+                            if (partial.isNotBlank()) {
+                                resCb?.invoke(partial)
+                            } else {
+                                errCb?.invoke("No speech detected")
+                            }
+                        }
+                    }, 1800L)
+                }
+            }
+        } else {
+            isCapturing.set(false)
+        }
+    }
+
+    /**
+     * Aborts capture immediately and releases microphone & SpeechRecognizer resources.
      */
     fun cancelListening() {
         isCapturing.set(false)
         captureJob?.cancel()
         captureJob = null
+        pendingOnResult = null
+        pendingOnError = null
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            destroySpeechRecognizerLocked()
+        } else {
+            mainHandler.post { destroySpeechRecognizerLocked() }
+        }
         resetState()
+    }
+
+    private fun destroySpeechRecognizerLocked() {
+        runCatching { activeSpeechRecognizer?.cancel() }
+        runCatching { activeSpeechRecognizer?.destroy() }
+        activeSpeechRecognizer = null
     }
 
     private fun resetState() {
@@ -416,168 +548,7 @@ object WhistleVoiceEngine {
         _isTranscribing.value = false
         _amplitude.value = 0f
         _activeEngineLabel.value = null
-    }
-
-    private fun transcribeViaBhashiniUlca(
-        context: Context,
-        wavBytes: ByteArray,
-        sourceLanguage: String
-    ): Result<String> = runCatching {
-        val prefs = PreferenceManager(context.applicationContext)
-        val userId = prefs.getString(PreferenceManager.KEY_BHASHINI_USER_ID, "")?.trim().orEmpty()
-        val apiKey = prefs.getString(PreferenceManager.KEY_BHASHINI_API_KEY, "")?.trim().orEmpty()
-        require(userId.isNotBlank() && apiKey.isNotBlank()) { "Bhashini credentials missing" }
-
-        // Step 1: Query Bhashini ULCA pipeline config for ASR compute endpoint
-        val pipelinePayload = JSONObject().apply {
-            put("pipelineTasks", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("taskType", "asr")
-                    put("config", JSONObject().apply {
-                        put("language", JSONObject().apply {
-                            put("sourceLanguage", sourceLanguage)
-                        })
-                    })
-                })
-            })
-            put("pipelineRequestConfig", JSONObject().apply {
-                put("pipelineId", "64392f96daac500b55c543cd")
-            })
-        }
-
-        val configResp = httpPostJson(
-            url = BHASHINI_PIPELINE_URL,
-            bodyJson = pipelinePayload.toString(),
-            headers = mapOf(
-                "userID" to userId,
-                "ulcaApiKey" to apiKey
-            )
-        )
-        val configJson = JSONObject(configResp)
-        val endpointObj = configJson.optJSONObject("pipelineInferenceAPIEndPoint")
-        val callbackUrl = endpointObj?.optString("callbackUrl", "").orEmpty()
-        val authHeaderName = endpointObj?.optJSONObject("inferenceApiKey")?.optString("name", "Authorization").orEmpty()
-        val authHeaderVal = endpointObj?.optJSONObject("inferenceApiKey")?.optString("value", "").orEmpty()
-        val serviceId = configJson.optJSONArray("pipelineResponseConfig")
-            ?.optJSONObject(0)
-            ?.optJSONArray("config")
-            ?.optJSONObject(0)
-            ?.optString("serviceId", "").orEmpty()
-
-        require(callbackUrl.isNotBlank() && serviceId.isNotBlank()) {
-            "Bhashini ASR service unavailable for '$sourceLanguage'"
-        }
-
-        // Step 2: Execute Bhashini compute ASR call
-        val audioB64 = Base64.encodeToString(wavBytes, Base64.NO_WRAP)
-        val computePayload = JSONObject().apply {
-            put("pipelineTasks", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("taskType", "asr")
-                    put("config", JSONObject().apply {
-                        put("language", JSONObject().apply {
-                            put("sourceLanguage", sourceLanguage)
-                        })
-                        put("serviceId", serviceId)
-                        put("audioFormat", "wav")
-                        put("samplingRate", SAMPLE_RATE_HZ)
-                    })
-                })
-            })
-            put("inputData", JSONObject().apply {
-                put("audio", JSONArray().apply {
-                    put(JSONObject().apply {
-                        put("audioContent", audioB64)
-                    })
-                })
-            })
-        }
-
-        val computeHeaders = if (authHeaderName.isNotBlank() && authHeaderVal.isNotBlank()) {
-            mapOf(authHeaderName to authHeaderVal)
-        } else {
-            emptyMap()
-        }
-        val computeResp = httpPostJson(
-            url = callbackUrl,
-            bodyJson = computePayload.toString(),
-            headers = computeHeaders
-        )
-        val transcript = JSONObject(computeResp)
-            .optJSONArray("pipelineResponse")
-            ?.optJSONObject(0)
-            ?.optJSONArray("output")
-            ?.optJSONObject(0)
-            ?.optString("source", "")
-            ?.trim()
-            .orEmpty()
-        require(transcript.isNotBlank()) { "Bhashini returned empty transcript" }
-        transcript
-    }
-
-    private fun httpPostJson(
-        url: String,
-        bodyJson: String,
-        headers: Map<String, String>
-    ): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 15_000
-            doInput = true
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json")
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
-        }
-        return try {
-            conn.outputStream.use { os ->
-                os.write(bodyJson.toByteArray(Charsets.UTF_8))
-            }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code: ${responseText.take(120)}")
-            }
-            responseText
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    private fun encodePcmChunksToWav(chunks: List<ShortArray>, totalSamples: Int): ByteArray {
-        val dataSize = totalSamples * 2
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray(Charsets.US_ASCII))
-            putInt(36 + dataSize)
-            put("WAVE".toByteArray(Charsets.US_ASCII))
-            put("fmt ".toByteArray(Charsets.US_ASCII))
-            putInt(16) // PCM chunk size
-            putShort(1) // PCM format
-            putShort(1) // Mono
-            putInt(SAMPLE_RATE_HZ)
-            putInt(SAMPLE_RATE_HZ * 2) // Byte rate
-            putShort(2) // Block align
-            putShort(16) // Bits per sample
-            put("data".toByteArray(Charsets.US_ASCII))
-            putInt(dataSize)
-        }.array()
-
-        val out = ByteArrayOutputStream(44 + dataSize)
-        out.write(header)
-        val sampleBuf = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN)
-        var written = 0
-        for (chunk in chunks) {
-            for (sample in chunk) {
-                if (written >= totalSamples) break
-                sampleBuf.clear()
-                sampleBuf.putShort(sample)
-                out.write(sampleBuf.array())
-                written++
-            }
-        }
-        return out.toByteArray()
+        activeUsingHeadlessSr = false
     }
 
     @SuppressLint("MissingPermission")
