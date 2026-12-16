@@ -82,8 +82,7 @@ import kotlinx.coroutines.CancellationException
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
 
-import com.modiprincekr.thedialer.controller.util.VoiceSearchHelper
-import com.modiprincekr.thedialer.controller.util.rememberVoiceSearchLauncher
+import com.modiprincekr.thedialer.controller.util.rememberAdaptiveVoiceSearchAction
 
 /**
  * Matches note text against a query loosely: words can appear in any order and punctuation is
@@ -239,7 +238,7 @@ fun ContactSearchContent(
             SearchHistoryManager.addHistory(prefs, SearchHistoryManager.Type.UNIVERSAL, query)
         }
     }
-    val voiceSearchLauncher = rememberVoiceSearchLauncher { spokenText ->
+    val startVoiceSearch = rememberAdaptiveVoiceSearchAction { spokenText ->
         queryFieldValue = TextFieldValue(spokenText, TextRange(spokenText.length))
         if (spokenText.isNotBlank()) {
             SearchHistoryManager.addHistory(prefs, SearchHistoryManager.Type.UNIVERSAL, spokenText)
@@ -456,7 +455,7 @@ fun ContactSearchContent(
                 onQueryChange = { queryFieldValue = it },
                 onBackClick = onBack,
                 onClearClick = { queryFieldValue = TextFieldValue("") },
-                onVoiceClick = { VoiceSearchHelper.launchVoiceSearch(context, voiceSearchLauncher) },
+                onVoiceClick = { startVoiceSearch() },
                 focusRequester = focusRequester,
                 onSearchAction = {
                     saveSearchQuery()

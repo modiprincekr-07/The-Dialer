@@ -82,8 +82,7 @@ import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.modiprincekr.thedialer.controller.util.SearchHistoryManager
-import com.modiprincekr.thedialer.controller.util.VoiceSearchHelper
-import com.modiprincekr.thedialer.controller.util.rememberVoiceSearchLauncher
+import com.modiprincekr.thedialer.controller.util.rememberAdaptiveVoiceSearchAction
 import com.modiprincekr.thedialer.modal.`interface`.ICallLogRepository
 import com.modiprincekr.thedialer.modal.`interface`.IContactsRepository
 import com.modiprincekr.thedialer.view.components.AnimatedTypingTextField
@@ -676,7 +675,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
             SearchHistoryManager.addHistory(prefs, SearchHistoryManager.Type.SETTINGS, q)
         }
     }
-    val voiceSearchLauncher = rememberVoiceSearchLauncher { spokenText ->
+    val startVoiceSearch = rememberAdaptiveVoiceSearchAction { spokenText ->
         settingsSearchQuery = spokenText
         saveSettingsSearchQuery(spokenText)
     }
@@ -863,7 +862,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                         }
                                     }
                                     IconButton(onClick = {
-                                        VoiceSearchHelper.launchVoiceSearch(context, voiceSearchLauncher)
+                                        startVoiceSearch()
                                     }) {
                                         Icon(Icons.Default.Mic, contentDescription = "Voice Search", tint = searchIconColor)
                                     }

@@ -69,8 +69,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
-import com.modiprincekr.thedialer.controller.util.VoiceSearchHelper
-import com.modiprincekr.thedialer.controller.util.rememberVoiceSearchLauncher
+import com.modiprincekr.thedialer.controller.util.rememberAdaptiveVoiceSearchAction
 import androidx.compose.material3.*
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
@@ -148,7 +147,7 @@ fun SearchBarPill(
         } ?: SettingsClickTracker.recordNormalized(0.50f, 0.05f)
     }
 
-    val voiceSearchLauncher = rememberVoiceSearchLauncher { spokenText ->
+    val startVoiceSearch = rememberAdaptiveVoiceSearchAction { spokenText ->
         SettingsClickTracker.isSearchOpening = true
         SettingsClickTracker.triggerSearchBounce()
         recordSearchClick()
@@ -222,7 +221,7 @@ fun SearchBarPill(
             if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                 performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
             }
-            VoiceSearchHelper.launchVoiceSearch(context, voiceSearchLauncher)
+            startVoiceSearch()
         },
         onGloballyPositioned = { coords -> pillCoordinates = coords }
     )

@@ -22,7 +22,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -78,6 +80,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.modiprincekr.thedialer.ai.DeviceCapabilityDetector
+import com.modiprincekr.thedialer.ai.QuickReplyResult
+import com.modiprincekr.thedialer.ai.RamTier
+import com.modiprincekr.thedialer.ai.SmartSmsAiProcessor
+import com.modiprincekr.thedialer.ai.ThreadSummaryResult
+import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.SmsViewModel
 import com.modiprincekr.thedialer.controller.sms.SmsEventBus
@@ -298,6 +306,33 @@ fun SmsChatScreen(
     val showStt = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_STT, true)
     }
+    val showQuickReplies = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_QUICK_REPLIES, true)
+    }
+    val aiProfile = remember(settingsVer, effectiveThreadId) {
+        DeviceCapabilityDetector.detect(context)
+    }
+    var threadSummary by remember(effectiveThreadId) { mutableStateOf<ThreadSummaryResult?>(null) }
+    var isSummarizingThread by remember(effectiveThreadId) { mutableStateOf(false) }
+    var showSummaryCard by remember(effectiveThreadId) { mutableStateOf(false) }
+    var quickReplyResult by remember(effectiveThreadId) { mutableStateOf<QuickReplyResult?>(null) }
+    var isLoadingQuickReplies by remember(effectiveThreadId) { mutableStateOf(false) }
+    var quickRepliesExpanded4Gb by remember(effectiveThreadId, latestMessageId) { mutableStateOf(false) }
+    var isChatWhistleActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showQuickReplies, aiProfile.tier, effectiveThreadId, latestMessageId, messages.isEmpty()) {
+        if (!showQuickReplies || messages.isEmpty()) {
+            quickReplyResult = null
+            return@LaunchedEffect
+        }
+        if (aiProfile.tier != RamTier.BUDGET_4GB) {
+            isLoadingQuickReplies = true
+            quickReplyResult = SmartSmsAiProcessor.generateQuickReplies(context, messages)
+            isLoadingQuickReplies = false
+        } else {
+            quickReplyResult = null
+        }
+    }
     val autoColor = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_AUTO_COLOR_AVATARS, true)
     }
@@ -351,11 +386,74 @@ fun SmsChatScreen(
     var pendingCountdown by remember { mutableIntStateOf(0) }
     var pendingMessagePayload by remember { mutableStateOf<String?>(null) }
 
-    // Speech to text launcher
+    // Speech to text launcher (native fallback) & Offline Whistle voice controller
     val sttLauncher = rememberVoiceSearchLauncher { spokenText ->
         val updated = if (messageText.isBlank()) spokenText else "$messageText $spokenText"
         messageText = updated
         prefs.saveSmsDraft(effectiveThreadId, address, updated)
+    }
+
+    val startChatWhistle = {
+        isChatWhistleActive = true
+        WhistleVoiceEngine.startListening(
+            context = context,
+            onResult = { spokenText ->
+                isChatWhistleActive = false
+                if (spokenText.isNotBlank()) {
+                    val updated = if (messageText.isBlank()) spokenText else "$messageText $spokenText"
+                    messageText = updated
+                    prefs.saveSmsDraft(effectiveThreadId, address, updated)
+                }
+            },
+            onError = { errMsg ->
+                isChatWhistleActive = false
+                if (errMsg.contains("initialize", ignoreCase = true) ||
+                    errMsg.contains("unavailable", ignoreCase = true) ||
+                    errMsg.contains("permission", ignoreCase = true)
+                ) {
+                    VoiceSearchHelper.launchVoiceSearch(context, sttLauncher)
+                } else {
+                    Toast.makeText(context, errMsg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    val chatMicPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && WhistleVoiceEngine.canUseOfflineWhistle(context)) {
+            startChatWhistle()
+        } else {
+            VoiceSearchHelper.launchVoiceSearch(context, sttLauncher)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isChatWhistleActive) {
+                WhistleVoiceEngine.cancelListening()
+            }
+        }
+    }
+
+    fun triggerComposerMic() {
+        performAppHaptic(context, "tick")
+        if (isChatWhistleActive && WhistleVoiceEngine.isListening.value) {
+            WhistleVoiceEngine.stopAndTranscribe()
+            return
+        }
+        when {
+            !WhistleVoiceEngine.canUseOfflineWhistle(context) -> {
+                VoiceSearchHelper.launchVoiceSearch(context, sttLauncher)
+            }
+            WhistleVoiceEngine.hasRecordAudioPermission(context) -> {
+                startChatWhistle()
+            }
+            else -> {
+                chatMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
     }
 
     var attachedUri by remember { mutableStateOf<Uri?>(null) }
@@ -856,7 +954,7 @@ fun SmsChatScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
                     contentPadding = PaddingValues(
                         top = 8.dp,
-                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 84.dp + (if (attachedUri != null) 64.dp else 0.dp) + (if (pendingCountdown > 0) 52.dp else 0.dp)
+                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 84.dp + (if (attachedUri != null) 64.dp else 0.dp) + (if (pendingCountdown > 0) 52.dp else 0.dp) + (if (showQuickReplies && messages.isNotEmpty()) 44.dp else 0.dp) + (if (isChatWhistleActive) 56.dp else 0.dp)
                     )
                 ) {
                     items(
@@ -1422,6 +1520,99 @@ fun SmsChatScreen(
                     }
                 }
 
+                @Composable
+                fun ChatSummarizeActionButton(compactIconOnly: Boolean = false) {
+                    val canSummarize = remember(messages) {
+                        messages.size >= 3 || messages.any { it.body.length >= 160 }
+                    }
+                    if (!canSummarize) return
+                    val activeAccent = if (isEyeOsGlass && !useLgTopBar && !useBlurTopBar) {
+                        EyeOsColors.accentBlue(isEyeOsDark)
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                    val onClickSummarize = {
+                        performAppHaptic(context, "tick")
+                        if (showSummaryCard && threadSummary != null) {
+                            showSummaryCard = false
+                        } else if (!isSummarizingThread) {
+                            isSummarizingThread = true
+                            coroutineScope.launch {
+                                val resolvedName = contactName ?: matchedContact?.name
+                                threadSummary = SmartSmsAiProcessor.summarizeThread(context, messages, resolvedName)
+                                showSummaryCard = true
+                                isSummarizingThread = false
+                            }
+                        }
+                    }
+                    if (compactIconOnly) {
+                        IconButton(
+                            onClick = onClickSummarize,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            if (isSummarizingThread) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = activeAccent,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = "Summarize",
+                                    tint = if (showSummaryCard) activeAccent else activeAccent.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            onClick = onClickSummarize,
+                            shape = RoundedCornerShape(50),
+                            color = if (showSummaryCard) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                topGlassContainerColor
+                            },
+                            modifier = Modifier
+                                .height(34.dp)
+                                .chatGlassBackdrop(chatBackdrop, RoundedCornerShape(50), useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isSummarizingThread) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(13.dp),
+                                        color = activeAccent,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoAwesome,
+                                        contentDescription = "Summarize thread",
+                                        tint = activeAccent,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "Summarize",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (showSummaryCard) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+
                 if (isEyeOsGlass && !useLgTopBar && !useBlurTopBar) {
                     val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
                     Surface(
@@ -1534,6 +1725,7 @@ fun SmsChatScreen(
                                     modifier = Modifier.align(Alignment.CenterEnd),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    ChatSummarizeActionButton(compactIconOnly = true)
                                     ChatScheduledBadgeButton()
                                     IconButton(
                                         onClick = { makeCall(context, address, null) },
@@ -1648,6 +1840,7 @@ fun SmsChatScreen(
                         }
                     },
                     actions = {
+                        ChatSummarizeActionButton(compactIconOnly = false)
                         ChatScheduledBadgeButton()
 
                         FilledIconButton(
@@ -1769,6 +1962,101 @@ fun SmsChatScreen(
                 }
             }
         }
+
+        // Dismissible On-Device AI Thread Summary Card
+        AnimatedVisibility(
+            visible = showSummaryCard && threadSummary != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            threadSummary?.let { summary ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = topGlassContainerColor,
+                    border = BorderStroke(
+                        0.75.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                    ),
+                    tonalElevation = if (useLgTopBar || useBlurTopBar) 0.dp else 3.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .chatGlassBackdrop(chatBackdrop, RoundedCornerShape(18.dp), useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Thread Summary",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                ) {
+                                    Text(
+                                        text = if (summary.usedAi) "Cactus AI" else "Smart Summary",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { showSummaryCard = false },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Dismiss summary",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        summary.bullets.forEach { bullet ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = "•",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = bullet,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Floating Bottom Section
@@ -1812,6 +2100,200 @@ fun SmsChatScreen(
                     }
                     TextButton(onClick = { cancelPendingSend() }) {
                         Text("UNDO", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Offline Whistle Voice Recording Pill (active while dictating into composer)
+        val whistleListening by WhistleVoiceEngine.isListening.collectAsState()
+        val whistleTranscribing by WhistleVoiceEngine.isTranscribing.collectAsState()
+        val whistleAmp by WhistleVoiceEngine.amplitude.collectAsState()
+        AnimatedVisibility(
+            visible = isChatWhistleActive && (whistleListening || whistleTranscribing),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (useLgBottomBar || useBlurBottomBar) 0.92f else 1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Text(
+                                text = "Offline • Whistle",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        if (whistleTranscribing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Transcribing…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(0.55f, 0.9f, 1.0f, 0.75f).forEach { factor ->
+                                    val barHeight = (6f + (whistleAmp * 16f * factor)).dp
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(barHeight)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Listening…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = {
+                                isChatWhistleActive = false
+                                WhistleVoiceEngine.cancelListening()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Cancel", style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (whistleListening) {
+                            Button(
+                                onClick = { WhistleVoiceEngine.stopAndTranscribe() },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Done", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // RAM-Adaptive Contextual Smart Quick Reply Chips above Composer
+        AnimatedVisibility(
+            visible = showQuickReplies && messages.isNotEmpty() && !isSelectionMode && pendingCountdown == 0,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            val isBudget4GbCollapsed = aiProfile.tier == RamTier.BUDGET_4GB && !quickRepliesExpanded4Gb
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isBudget4GbCollapsed) {
+                    Surface(
+                        onClick = {
+                            performAppHaptic(context, "tick")
+                            quickRepliesExpanded4Gb = true
+                            coroutineScope.launch {
+                                isLoadingQuickReplies = true
+                                quickReplyResult = SmartSmsAiProcessor.generateQuickReplies(context, messages)
+                                isLoadingQuickReplies = false
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = bottomGlassContainerColor,
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "✨ Smart Replies",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                } else if (isLoadingQuickReplies) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = bottomGlassContainerColor
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = "Generating replies…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    quickReplyResult?.suggestions.orEmpty().forEach { suggestion ->
+                        Surface(
+                            onClick = {
+                                performAppHaptic(context, "tick")
+                                val updated = if (messageText.isBlank()) suggestion else "$messageText $suggestion"
+                                messageText = updated
+                                prefs.saveSmsDraft(effectiveThreadId, address, updated)
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = bottomGlassContainerColor,
+                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                        ) {
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -2059,6 +2541,25 @@ fun SmsChatScreen(
             }
 
             @Composable
+            fun ChatMicActionButton(isEyeOsStyle: Boolean) {
+                if (!showStt) return
+                val whistleActive by WhistleVoiceEngine.isListening.collectAsState()
+                val activeTint = if (isEyeOsStyle) EyeOsColors.accentBlue(isEyeOsDark) else MaterialTheme.colorScheme.primary
+                val idleTint = if (isEyeOsStyle) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant
+                IconButton(
+                    onClick = { triggerComposerMic() },
+                    modifier = Modifier.size(if (isEyeOsStyle) 32.dp else 36.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isChatWhistleActive && whistleActive) Icons.Default.Stop else Icons.Outlined.Mic,
+                        contentDescription = if (isChatWhistleActive && whistleActive) "Stop voice input" else "Voice input",
+                        tint = if (isChatWhistleActive && whistleActive) activeTint else idleTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            @Composable
             fun ChatSendActionButton(isEyeOsStyle: Boolean) {
                 val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
                 Box {
@@ -2237,6 +2738,7 @@ fun SmsChatScreen(
                             )
                             ChatSimSwitcherChip()
                             ChatScheduleActionButton()
+                            ChatMicActionButton(isEyeOsStyle = true)
                             ChatSendActionButton(isEyeOsStyle = true)
                         }
                     }
@@ -2309,6 +2811,7 @@ fun SmsChatScreen(
 
                     ChatSimSwitcherChip()
                     ChatScheduleActionButton()
+                    ChatMicActionButton(isEyeOsStyle = false)
                     ChatSendActionButton(isEyeOsStyle = false)
                 }
             }

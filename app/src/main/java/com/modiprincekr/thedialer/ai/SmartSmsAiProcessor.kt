@@ -4,10 +4,13 @@ import android.content.Context
 import com.modiprincekr.thedialer.controller.util.FinanceSmsParser
 import com.modiprincekr.thedialer.controller.util.GlobalSpamEngine
 import com.modiprincekr.thedialer.modal.data.FinanceTransaction
+import com.modiprincekr.thedialer.modal.data.SmsMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -16,6 +19,16 @@ import java.util.concurrent.ConcurrentHashMap
 data class PhishingWarning(
     val reason: String,
     val badgeLabel: String = "Suspected Scam / Phishing"
+)
+
+data class ThreadSummaryResult(
+    val bullets: List<String>,
+    val usedAi: Boolean
+)
+
+data class QuickReplyResult(
+    val suggestions: List<String>,
+    val usedAi: Boolean
 )
 
 /**
@@ -438,6 +451,253 @@ object SmartSmsAiProcessor {
                 json.put(key, tx.toJson())
                 file.writeText(json.toString(), Charsets.UTF_8)
             }
+        }
+    }
+
+    /**
+     * Phase 4: On-demand Thread Summarization (`needle3` when downloaded & permitted, else deterministic
+     * key-sentence + OTP + amount + date/deadline bullet extraction).
+     */
+    suspend fun summarizeThread(
+        context: Context,
+        messages: List<SmsMessage>,
+        contactName: String? = null
+    ): ThreadSummaryResult = withContext(Dispatchers.IO) {
+        if (messages.isEmpty()) {
+            return@withContext ThreadSummaryResult(
+                bullets = listOf("No messages to summarize in this conversation."),
+                usedAi = false
+            )
+        }
+
+        val appCtx = context.applicationContext
+        val recent = messages.takeLast(14)
+        val senderLabel = contactName?.takeIf { it.isNotBlank() }
+            ?: recent.lastOrNull()?.address?.takeIf { it.isNotBlank() }
+            ?: "Contact"
+
+        val canUseAi = CactusRuntimeBridge.isNativeAvailable &&
+            OfflineModelManager.isModelDownloaded(appCtx, "needle3") &&
+            DeviceCapabilityDetector.canRunAiInference(appCtx)
+
+        if (canUseAi) {
+            val transcript = buildConversationTranscript(recent, senderLabel, maxChars = 1700)
+            val profile = DeviceCapabilityDetector.detect(appCtx)
+            val aiRaw = CactusRuntimeBridge.completeText(
+                context = appCtx,
+                modelId = "needle3",
+                systemPrompt = "Summarize the SMS conversation in 2 or 3 ultra-concise bullet points capturing key facts, amounts, OTPs, or dates. Output strict JSON {\"bullets\":[\"...\"]}.",
+                input = transcript,
+                maxTokens = 160
+            ).getOrNull().orEmpty()
+            CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
+
+            val aiBullets = parseBulletsOutput(aiRaw)
+            if (aiBullets.isNotEmpty()) {
+                return@withContext ThreadSummaryResult(
+                    bullets = aiBullets.take(3),
+                    usedAi = true
+                )
+            }
+        }
+
+        ThreadSummaryResult(
+            bullets = buildHeuristicSummaryBullets(recent, senderLabel),
+            usedAi = false
+        )
+    }
+
+    /**
+     * Phase 4: Generates 3 concise Hinglish / English contextual quick reply chips.
+     * Uses Cactus `needle3` when downloaded & permitted, with crisp Hinglish/English heuristic fallback.
+     */
+    suspend fun generateQuickReplies(
+        context: Context,
+        messages: List<SmsMessage>
+    ): QuickReplyResult = withContext(Dispatchers.IO) {
+        if (messages.isEmpty()) {
+            return@withContext QuickReplyResult(
+                suggestions = listOf("Haan okay", "Abhi call karta hu", "Got it, thanks!"),
+                usedAi = false
+            )
+        }
+
+        val appCtx = context.applicationContext
+        val recent = messages.takeLast(4)
+        val canUseAi = CactusRuntimeBridge.isNativeAvailable &&
+            OfflineModelManager.isModelDownloaded(appCtx, "needle3") &&
+            DeviceCapabilityDetector.canRunAiInference(appCtx)
+
+        if (canUseAi) {
+            val transcript = buildConversationTranscript(recent, "Sender", maxChars = 750)
+            val profile = DeviceCapabilityDetector.detect(appCtx)
+            val aiRaw = CactusRuntimeBridge.completeText(
+                context = appCtx,
+                modelId = "needle3",
+                systemPrompt = "Generate exactly 3 short, natural SMS quick replies (2-5 words each, matching English or Hinglish tone of the sender). Output strict JSON {\"replies\":[\"r1\",\"r2\",\"r3\"]}.",
+                input = transcript,
+                maxTokens = 96
+            ).getOrNull().orEmpty()
+            CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
+
+            val aiReplies = parseRepliesOutput(aiRaw)
+            if (aiReplies.size >= 2) {
+                return@withContext QuickReplyResult(
+                    suggestions = aiReplies.take(3),
+                    usedAi = true
+                )
+            }
+        }
+
+        QuickReplyResult(
+            suggestions = buildHeuristicQuickReplies(recent),
+            usedAi = false
+        )
+    }
+
+    private fun buildConversationTranscript(
+        messages: List<SmsMessage>,
+        senderLabel: String,
+        maxChars: Int
+    ): String {
+        val sb = StringBuilder()
+        for (msg in messages) {
+            val body = msg.body.replace(Regex("\\s+"), " ").trim()
+            if (body.isBlank()) continue
+            val prefix = if (msg.isOutgoing) "Me" else senderLabel
+            val line = "$prefix: $body\n"
+            if (sb.length + line.length > maxChars) break
+            sb.append(line)
+        }
+        return sb.toString().trim()
+    }
+
+    private fun parseBulletsOutput(raw: String): List<String> {
+        if (raw.isBlank() || raw.startsWith("!ERR")) return emptyList()
+        val jsonBullets = extractJsonObject(raw)?.optJSONArray("bullets")?.let { arr ->
+            extractNonBlankJsonStrings(arr)
+        }.orEmpty()
+        if (jsonBullets.isNotEmpty()) return jsonBullets.take(3)
+
+        return raw.lines()
+            .map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
+            .filter { it.length in 8..160 && !it.startsWith("{") && !it.startsWith("}") }
+            .distinct()
+            .take(3)
+    }
+
+    private fun parseRepliesOutput(raw: String): List<String> {
+        if (raw.isBlank() || raw.startsWith("!ERR")) return emptyList()
+        val jsonReplies = extractJsonObject(raw)?.optJSONArray("replies")?.let { arr ->
+            extractNonBlankJsonStrings(arr)
+        }.orEmpty()
+        if (jsonReplies.isNotEmpty()) {
+            return jsonReplies.map { it.take(36).trim() }.filter { it.isNotBlank() }.distinct().take(3)
+        }
+
+        return raw.lines()
+            .map {
+                it.trim()
+                    .removePrefix("-")
+                    .removePrefix("•")
+                    .replace(Regex("^\\d+[.)]\\s*"), "")
+                    .trim('"', '\'', ' ')
+            }
+            .filter { it.length in 2..36 && !it.startsWith("{") && !it.startsWith("}") }
+            .distinct()
+            .take(3)
+    }
+
+    private fun extractNonBlankJsonStrings(arr: JSONArray): List<String> {
+        val list = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i, "").trim()
+            if (s.isNotBlank()) list.add(s)
+        }
+        return list
+    }
+
+    private fun buildHeuristicSummaryBullets(
+        messages: List<SmsMessage>,
+        senderLabel: String
+    ): List<String> {
+        val bullets = ArrayList<String>(3)
+        val combinedBodies = messages.map { it.body.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotBlank() }
+
+        // 1. Amounts & transactions
+        val amountMatches = combinedBodies
+            .mapNotNull { body ->
+                Regex("""(?:₹|Rs\.?|INR|\$)\s?[\d,]+(?:\.\d{1,2})?""", RegexOption.IGNORE_CASE)
+                    .find(body)?.value?.trim()
+            }
+            .distinct()
+        if (amountMatches.isNotEmpty()) {
+            bullets.add("Amounts mentioned: ${amountMatches.take(3).joinToString(", ")}")
+        }
+
+        // 2. Latest OTP or time/date schedule
+        val latestOtp = messages.asReversed().firstNotNullOfOrNull { extractOtpCode(it.body) }
+        val timeOrDate = combinedBodies.asReversed().firstNotNullOfOrNull { body ->
+            Regex(
+                """\b(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}[:.]\d{2}\s?(?:am|pm)?|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b""",
+                RegexOption.IGNORE_CASE
+            ).find(body)?.value
+        }
+        when {
+            latestOtp != null -> bullets.add("Recent verification code / OTP detected: $latestOtp")
+            timeOrDate != null -> bullets.add("Timing or date referenced: $timeOrDate")
+        }
+
+        // 3. Most recent meaningful incoming & outgoing turn
+        val latestIncoming = messages.lastOrNull { !it.isOutgoing && it.body.isNotBlank() }
+        val latestOutgoing = messages.lastOrNull { it.isOutgoing && it.body.isNotBlank() }
+        if (latestIncoming != null) {
+            bullets.add("$senderLabel: \"${trimSentence(latestIncoming.body, 95)}\"")
+        }
+        if (bullets.size < 3 && latestOutgoing != null) {
+            bullets.add("Your reply: \"${trimSentence(latestOutgoing.body, 85)}\"")
+        }
+        if (bullets.isEmpty() && combinedBodies.isNotEmpty()) {
+            bullets.add(trimSentence(combinedBodies.last(), 110))
+        }
+        return bullets.distinct().take(3)
+    }
+
+    private fun trimSentence(raw: String, maxLen: Int): String {
+        val clean = raw.replace(Regex("\\s+"), " ").trim()
+        return if (clean.length <= maxLen) clean else clean.take(maxLen - 1).trimEnd() + "…"
+    }
+
+    private fun buildHeuristicQuickReplies(recent: List<SmsMessage>): List<String> {
+        val lastIncoming = recent.lastOrNull { !it.isOutgoing && it.body.isNotBlank() } ?: recent.last()
+        val text = lastIncoming.body.lowercase(Locale.ROOT)
+        val hasHinglishCue = Regex("""\b(haan|kya|kab|kahan|kaha|bhai|yaar|kal|abhi|theek|thik|karo|batao|aao|bhej)\b""").containsMatchIn(text)
+
+        return when {
+            extractOtpCode(lastIncoming.body) != null ->
+                listOf("Received OTP", "Sharing shortly", "Okay thanks")
+            text.contains("where") || text.contains("kahan") || text.contains("kaha") || text.contains("reached") ->
+                if (hasHinglishCue) listOf("Bas nikal raha hu", "5 min mein pahuncha", "On the way!")
+                else listOf("On my way!", "Reaching in 5 mins", "Just left home")
+            text.contains("call") || text.contains("baat") || text.contains("ring") ->
+                listOf("Abhi call karta hu", "Call me in 5 mins", "Busy right now, text me")
+            text.contains("upi") || text.contains("pay") || text.contains("rs") || text.contains("₹") || text.contains("send") || text.contains("bhej") ->
+                listOf("Bhej raha hu", "Payment done", "Share UPI ID")
+            text.contains("order") || text.contains("deliver") || text.contains("parcel") ->
+                listOf("Gate pe rakh do", "Calling you back", "Coming down now")
+            text.contains("kab") || text.contains("time") || text.contains("today") || text.contains("kal") || text.contains("tomorrow") || text.contains("meeting") ->
+                if (hasHinglishCue) listOf("Haan aaj done", "Kal milte hain", "Time confirm karo")
+                else listOf("Works for me", "What time today?", "Let's do tomorrow")
+            text.contains("?") ->
+                if (hasHinglishCue) listOf("Haan theek hai", "Abhi check karta hu", "Thodi der mein batata hu")
+                else listOf("Yes, sounds good", "Checking right now", "Let you know soon")
+            text.contains("thank") || text.contains("shukriya") || text.contains("tx") ->
+                listOf("You're welcome!", "Koi baat nahi", "Anytime!")
+            text.startsWith("hi") || text.startsWith("hello") || text.startsWith("hey") ->
+                listOf("Hey! All good?", "Haan bolo", "Busy now, ttyl")
+            else ->
+                if (hasHinglishCue) listOf("Haan theek hai", "Abhi call karta hu", "Got it!")
+                else listOf("Haan okay", "Abhi call karta hu", "Got it, thanks!")
         }
     }
 }

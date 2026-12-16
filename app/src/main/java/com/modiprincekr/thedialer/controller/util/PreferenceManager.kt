@@ -3189,6 +3189,7 @@ class PreferenceManager(context: Context) {
         const val KEY_SMS_AUTO_COLOR_AVATARS        = "sms_auto_color_avatars"
         const val KEY_SMS_SHOW_AVATAR               = "sms_show_avatar"
         const val KEY_SMS_SHOW_STT                  = "sms_show_stt"
+        const val KEY_SMS_SHOW_QUICK_REPLIES        = "sms_show_quick_replies"
         const val KEY_SMS_SWIPE_RIGHT_ACTION        = "sms_swipe_right_action" // "call", "read", "delete", "none" (default: "none")
         const val KEY_SMS_SWIPE_LEFT_ACTION         = "sms_swipe_left_action" // "delete", "read", "none" (default: "none")
         const val KEY_SMS_SELECTED_FILTER          = "sms_selected_filter" // "all", "contacts", "unknown"

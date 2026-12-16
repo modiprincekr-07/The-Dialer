@@ -568,6 +568,7 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Message Text Size", "SMS: Customize message font size in chats", "sms_text_size", Icons.Outlined.FormatSize, GsColorPurple) { it.navigate(SmsChatCustomizationScreenDestination()) },
         GlobalSettingsSearchEntry("Show Avatar in SMS", "SMS: Show contact avatars in message logs", "sms_show_avatar", Icons.Outlined.AccountCircle, GsColorPurple) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_show_avatar")) },
         GlobalSettingsSearchEntry("Show Speech-to-Text Button", "SMS: Display microphone button in message composer", "sms_show_stt", Icons.Outlined.Mic, GsColorAmber) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_show_stt")) },
+        GlobalSettingsSearchEntry("Show Smart Quick Replies", "SMS & Offline AI: Contextual Hinglish/English reply chips", "sms_show_quick_replies", Icons.Outlined.AutoAwesome, GsColorPurple) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_show_quick_replies")) },
         GlobalSettingsSearchEntry("Show SIMs in Chat", "SMS: Display SIM 1 / SIM 2 badge beside message timestamps", "sms_show_sims_in_chat", Icons.Outlined.SimCard, GsColorBlue) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_show_sims_in_chat")) },
         GlobalSettingsSearchEntry("Prevent Screenshots in SMS", "SMS: Block screen captures and screen recording in SMS", "sms_prevent_screenshots", Icons.Outlined.Security, GsColorRed) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_prevent_screenshots")) },
         GlobalSettingsSearchEntry("Floating SMS", "SMS: Float bubble on incoming messages to chat without leaving apps", "sms_floating_bubble", Icons.Outlined.SpeakerNotes, GsColorBlue) { it.navigate(SmsAppearanceSettingsScreenDestination(highlightKey = "sms_floating_bubble")) },
@@ -721,7 +722,7 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
         }
     }
 
-    val voiceSearchLauncher = com.modiprincekr.thedialer.controller.util.rememberVoiceSearchLauncher { spokenText ->
+    val startVoiceSearch = com.modiprincekr.thedialer.controller.util.rememberAdaptiveVoiceSearchAction { spokenText ->
         query = spokenText
         saveQuery(spokenText)
     }
@@ -815,7 +816,7 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
                             }
                         }
                         IconButton(onClick = {
-                            com.modiprincekr.thedialer.controller.util.VoiceSearchHelper.launchVoiceSearch(context, voiceSearchLauncher)
+                            startVoiceSearch()
                         }) {
                             Icon(
                                 imageVector = Icons.Default.Mic,

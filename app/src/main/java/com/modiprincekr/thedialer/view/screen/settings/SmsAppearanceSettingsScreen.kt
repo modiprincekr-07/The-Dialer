@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Person
@@ -145,6 +146,9 @@ fun SmsAppearanceSettingsScreen(
     }
     val showStt = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_STT, true)
+    }
+    val showQuickReplies = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_QUICK_REPLIES, true)
     }
     val disableScreenshots = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_DISABLE_SCREENSHOTS, false)
@@ -323,6 +327,16 @@ fun SmsAppearanceSettingsScreen(
                                         checked = showStt,
                                         modifier = Modifier.settingsSearchHighlight("sms_show_stt", highlightedKey) { highlightedKey = null },
                                         onCheckedChange = { prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_STT, it) }
+                                    )
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                    RivoSwitchListItem(
+                                        headline = "Show smart quick replies",
+                                        supporting = "Suggest 3 contextual Hinglish/English replies above composer",
+                                        leadingIcon = Icons.Outlined.AutoAwesome,
+                                        iconContainerColor = ColorPurple,
+                                        checked = showQuickReplies,
+                                        modifier = Modifier.settingsSearchHighlight("sms_show_quick_replies", highlightedKey) { highlightedKey = null },
+                                        onCheckedChange = { prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_QUICK_REPLIES, it) }
                                     )
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 

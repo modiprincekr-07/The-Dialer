@@ -64,6 +64,9 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
     val wifiOnlyEnabled = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_WIFI_ONLY, true)
     }
+    val showQuickRepliesEnabled = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_QUICK_REPLIES, true)
+    }
     val totalStorageBytes = remember(modelStates) {
         OfflineModelManager.totalStorageBytes(context)
     }
@@ -231,6 +234,17 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                             checked = wifiOnlyEnabled,
                             onCheckedChange = {
                                 prefs.setBoolean(PreferenceManager.KEY_OFFLINE_AI_WIFI_ONLY, it)
+                            }
+                        )
+                        CardDivider()
+                        RivoSwitchListItem(
+                            headline = "Show Smart Quick Replies",
+                            supporting = "RAM-adaptive contextual SMS reply chips above composer",
+                            leadingIcon = Icons.Outlined.AutoAwesome,
+                            iconContainerColor = AiColorPurple,
+                            checked = showQuickRepliesEnabled,
+                            onCheckedChange = {
+                                prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_QUICK_REPLIES, it)
                             }
                         )
                     }
