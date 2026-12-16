@@ -20,6 +20,11 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.provider.Telephony
 import android.telephony.PhoneNumberUtils
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
@@ -28,7 +33,14 @@ import androidx.core.graphics.drawable.IconCompat
 import com.modiprincekr.thedialer.MainActivity
 import com.modiprincekr.thedialer.R
 import com.modiprincekr.thedialer.controller.FloatingSmsService
+import com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository
+import com.modiprincekr.thedialer.controller.util.FinanceSmsParser
+import com.modiprincekr.thedialer.controller.util.GlobalSpamEngine
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.modal.data.FinanceTransaction
+import com.modiprincekr.thedialer.util.BrandLogoResolver
+import java.text.DecimalFormat
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -116,8 +128,11 @@ class SmsReceiver : BroadcastReceiver() {
                     }
                 } catch (_: Throwable) {}
 
-                // Broadcast in-process event to instantly update active screens
+                // Broadcast in-process event to instantly update active screens & Finance Passbook
                 SmsEventBus.notifyNewSms(if (threadId > 0) threadId else null)
+                runCatching {
+                    FinanceLedgerRepository.refresh(context)
+                }
 
                 try {
                     val syncMgr = org.koin.core.context.GlobalContext.get().getOrNull<com.modiprincekr.thedialer.controller.util.PcBluetoothSyncManager>()
@@ -132,7 +147,12 @@ class SmsReceiver : BroadcastReceiver() {
                         prefs.setSmsThreadArchived(threadId, false)
                     }
                 }
-                val isBlocked = com.modiprincekr.thedialer.controller.util.BlockedNumbersManager.isBlocked(context, prefs, address)
+                // Transactional/Service DLT headers (-S, -T, -G) & known bank/UPI headers are never dropped/blocked as spam
+                val isWhitelistedTransactional = runCatching {
+                    GlobalSpamEngine.isTransactionalSmsWhitelisted(address, fullBody)
+                }.getOrDefault(false)
+                val isBlocked = !isWhitelistedTransactional &&
+                    com.modiprincekr.thedialer.controller.util.BlockedNumbersManager.isBlocked(context, prefs, address)
                 val isMuted = prefs.isSmsMuted(address)
 
                 val isInSmsSection = MainActivity.isSmsSectionActive
@@ -326,7 +346,10 @@ class SmsReceiver : BroadcastReceiver() {
         }
 
         val notifId = if (threadId > 0) threadId.toInt() else sender.hashCode()
-        val displayName = contactName ?: sender
+        val resolvedBrand = if (contactName.isNullOrBlank() || photoUri.isNullOrBlank()) {
+            BrandLogoResolver.resolve(sender, contactName)
+        } else null
+        val displayName = contactName?.takeIf { it.isNotBlank() } ?: resolvedBrand?.displayName ?: sender
 
         // 1. Content PendingIntent -> Opens conversation in The Dialer
         val launchIntent = Intent(context, MainActivity::class.java).apply {
@@ -340,7 +363,7 @@ class SmsReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         )
 
-        // 2. Avatar bitmap (circular, displayed on the left side)
+        // 2. Avatar bitmap (contact photo -> verified brand emblem -> fallback initial circle)
         val avatarBitmap = try {
             if (!photoUri.isNullOrBlank()) {
                 val uri = Uri.parse(photoUri)
@@ -351,7 +374,9 @@ class SmsReceiver : BroadcastReceiver() {
             } else null
         } catch (_: Throwable) {
             null
-        } ?: run {
+        } ?: if (resolvedBrand != null) {
+            BrandLogoResolver.createBrandNotificationBitmap(context, resolvedBrand)
+        } else {
             val prefs = PreferenceManager(context)
             val autoColor = prefs.getBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, true)
             createAvatarBitmap(context, displayName, autoColor)
@@ -427,7 +452,7 @@ class SmsReceiver : BroadcastReceiver() {
         ).build()
 
         val otpCode = com.modiprincekr.thedialer.ai.SmartSmsAiProcessor.extractOtpCode(message)
-        val copyOtpAction = if (!otpCode.isNullOrBlank()) {
+        if (!otpCode.isNullOrBlank()) {
             val otpIntent = Intent(context, OtpCopyReceiver::class.java).apply {
                 action = OtpCopyReceiver.ACTION_COPY_OTP
                 putExtra(OtpCopyReceiver.EXTRA_OTP_CODE, otpCode)
@@ -440,14 +465,66 @@ class SmsReceiver : BroadcastReceiver() {
                 otpIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
             )
-            NotificationCompat.Action.Builder(
+            val copyAction = NotificationCompat.Action.Builder(
                 R.drawable.ic_notif_mark_read,
-                "Copy OTP",
+                "Copy",
                 otpPendingIntent
             ).build()
-        } else null
 
-        // 5. Native Material You MessagingStyle
+            val styledOtp = SpannableString(otpCode).apply {
+                setSpan(RelativeSizeSpan(1.65f), 0, otpCode.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(StyleSpan(Typeface.BOLD), 0, otpCode.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+
+            val otpBuilder = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_sms_notification)
+                .setContentTitle(displayName)
+                .setContentText(styledOtp)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(styledOtp))
+                .setWhen(timestamp)
+                .setShowWhen(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setLargeIcon(avatarBitmap)
+                .addAction(copyAction)
+
+            nm.notify(notifId, otpBuilder.build())
+            return
+        }
+
+        val parsedTx = runCatching {
+            FinanceSmsParser.parse(message, sender, timestamp, if (messageId > 0L) messageId else null)
+        }.getOrNull()
+
+        if (parsedTx != null) {
+            val line1 = buildTransactionHeadlineSpan(parsedTx, message)
+            val line2 = buildTransactionSubtitle(parsedTx, message, resolvedBrand?.displayName ?: displayName)
+
+            val txBuilder = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_sms_notification)
+                .setContentTitle(line1)
+                .setContentText(line2)
+                .setStyle(
+                    NotificationCompat.BigTextStyle()
+                        .setBigContentTitle(line1)
+                        .bigText(line2)
+                )
+                .setWhen(timestamp)
+                .setShowWhen(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setLargeIcon(avatarBitmap)
+                .addAction(markReadAction)
+
+            nm.notify(notifId, txBuilder.build())
+            return
+        }
+
+        // 5. Native Material You MessagingStyle for standard personal/conversational SMS
         val userPerson = Person.Builder()
             .setName("Me")
             .build()
@@ -471,7 +548,7 @@ class SmsReceiver : BroadcastReceiver() {
             )
 
         val notificationBuilder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_notif_sms)
+            .setSmallIcon(R.drawable.ic_sms_notification)
             .setStyle(messagingStyle)
             .setContentTitle(displayName)
             .setContentText(message)
@@ -482,9 +559,6 @@ class SmsReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
 
-        if (copyOtpAction != null) {
-            notificationBuilder.addAction(copyOtpAction)
-        }
         notificationBuilder
             .addAction(replyAction)
             .addAction(markReadAction)
@@ -495,5 +569,90 @@ class SmsReceiver : BroadcastReceiver() {
         }
 
         nm.notify(notifId, notificationBuilder.build())
+    }
+
+    private fun buildTransactionHeadlineSpan(
+        tx: FinanceTransaction,
+        rawMessage: String
+    ): SpannableString {
+        val symbol = when (tx.currency.uppercase(Locale.ROOT)) {
+            "INR" -> "₹"
+            "USD" -> "$"
+            "EUR" -> "€"
+            "GBP" -> "£"
+            else -> "${tx.currency} "
+        }
+        val formattedAmt = if (tx.amount % 1.0 == 0.0) {
+            DecimalFormat("#,##0").format(tx.amount.toLong())
+        } else {
+            DecimalFormat("#,##0.##").format(tx.amount)
+        }
+        val sign = if (tx.isDebit) "-" else "+"
+        val amountPart = "$sign $symbol$formattedAmt"
+        val merchantPart = extractCleanTransactionMerchant(rawMessage, tx)
+        val combined = if (merchantPart.isNotBlank()) "$amountPart  $merchantPart" else amountPart
+
+        val amountColor = if (tx.isDebit) {
+            android.graphics.Color.parseColor("#D32F2F")
+        } else {
+            android.graphics.Color.parseColor("#2E7D32")
+        }
+
+        return SpannableString(combined).apply {
+            setSpan(ForegroundColorSpan(amountColor), 0, amountPart.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.BOLD), 0, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(1.18f), 0, amountPart.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun extractCleanTransactionMerchant(rawMessage: String, tx: FinanceTransaction): String {
+        val directPattern = Regex(
+            """\b(?:to|from|at|paid\s+to|by)\s+(?:vpa\s+)?([A-Za-z0-9._@\-& ]{2,34})""",
+            RegexOption.IGNORE_CASE
+        ).find(rawMessage)?.groupValues?.getOrNull(1)
+        val candidate = (directPattern ?: tx.merchantOrNote)
+            .split(Regex("""\b(?:on|ref|utr|avl|bal|not\s+you|if\s+not|via|info)\b|[\r\n,;.]""", RegexOption.IGNORE_CASE))
+            .firstOrNull()
+            ?.trim()
+            .orEmpty()
+        val cleaned = candidate
+            .removePrefix("VPA ")
+            .removePrefix("vpa ")
+            .trim()
+        val lower = cleaned.lowercase(Locale.ROOT)
+        if (cleaned.isBlank() ||
+            lower.startsWith("a/c") ||
+            lower.startsWith("acct") ||
+            lower.startsWith("your ") ||
+            lower.contains("hdfc bank a/c") ||
+            lower.contains("sbi a/c")
+        ) {
+            return if (tx.isDebit) "Payment" else "Credited"
+        }
+        return cleaned.take(28)
+    }
+
+    private fun buildTransactionSubtitle(
+        tx: FinanceTransaction,
+        rawMessage: String,
+        fallbackBankName: String
+    ): String {
+        val maskedAcctMatch = Regex(
+            """\b(?:a/c|acct|account|card)\s*(?:no\.?)?\s*(?:ending\s*)?(?:with|in)?\s*(?:x{1,}|[*]{1,})*([0-9]{3,4})\b""",
+            RegexOption.IGNORE_CASE
+        ).find(rawMessage)?.groupValues?.getOrNull(1)
+
+        val accountLabelClean = tx.accountLabel
+            .replace("•", "XX")
+            .trim()
+        val bankDisplay = accountLabelClean.takeIf {
+            it.isNotBlank() && !it.equals("Bank A/c", ignoreCase = true)
+        } ?: if (!maskedAcctMatch.isNullOrBlank()) {
+            "$fallbackBankName XX$maskedAcctMatch"
+        } else {
+            fallbackBankName
+        }
+        val prefix = if (tx.isDebit) "From" else "In"
+        return "$prefix $bankDisplay"
     }
 }

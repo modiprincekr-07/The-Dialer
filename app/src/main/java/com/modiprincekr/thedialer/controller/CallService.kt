@@ -1082,6 +1082,8 @@ class CallService : InCallService() {
                     updateNotification(call)
                     launchCallActivity()
                 } else if (state == Call.STATE_DISCONNECTED) {
+                    emitCallEnded()
+                    scheduleFollowUpCallLogRefreshes()
                     pendingAccountSelectionCalls.remove(call)
                 }
             }
@@ -1102,6 +1104,7 @@ class CallService : InCallService() {
 
             if (state == Call.STATE_DISCONNECTED) {
                 emitCallEnded()
+                scheduleFollowUpCallLogRefreshes()
                 com.modiprincekr.thedialer.haptics.RingHapticManager.stopIncomingCallHaptics()
                 defaultAudioAppliedForCall.remove(call)
                 recordMissedCallDurationIfNeeded(call)
@@ -1203,6 +1206,8 @@ class CallService : InCallService() {
             _heldCallSession.value = CallSession(call, state)
             if (state == Call.STATE_DISCONNECTED) {
                 emitCallEnded()
+                scheduleFollowUpCallLogRefreshes()
+                scheduleFollowUpCallLogRefreshes()
                 recordMissedCallDurationIfNeeded(call)
                 _heldCallSession.value = null
             } else {
@@ -1239,6 +1244,7 @@ class CallService : InCallService() {
                 updateNotification(call)
             } else if (state == Call.STATE_DISCONNECTED) {
                 emitCallEnded()
+                scheduleFollowUpCallLogRefreshes()
                 com.modiprincekr.thedialer.haptics.RingHapticManager.stopIncomingCallHaptics()
                 recordMissedCallDurationIfNeeded(call)
                 _incomingCallSession.value = null
@@ -1322,10 +1328,8 @@ class CallService : InCallService() {
             }
         }
 
+        scheduleFollowUpCallLogRefreshes()
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            try {
-                org.koin.core.context.GlobalContext.get().getOrNull<com.modiprincekr.thedialer.controller.CallLogViewModel>()?.refreshLogs()
-            } catch (_: Throwable) {}
             try {
                 com.modiprincekr.thedialer.controller.util.MissedCallBadgeManager.updateBadge(this)
             } catch (_: Exception) {}
@@ -1333,6 +1337,22 @@ class CallService : InCallService() {
                 org.koin.core.context.GlobalContext.get().getOrNull<com.modiprincekr.thedialer.controller.util.PcBluetoothSyncManager>()?.triggerImmediateSync()
             } catch (_: Throwable) {}
         }, 300)
+    }
+
+    private fun scheduleFollowUpCallLogRefreshes() {
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val triggerRefresh = Runnable {
+            try {
+                org.koin.core.context.GlobalContext.get()
+                    .getOrNull<com.modiprincekr.thedialer.controller.CallLogViewModel>()
+                    ?.refreshLogs()
+            } catch (_: Throwable) {}
+        }
+        // Trigger immediate sync plus delayed follow-ups for async Android CallLog commits
+        mainHandler.post(triggerRefresh)
+        listOf(400L, 1500L, 3500L).forEach { delayMs ->
+            mainHandler.postDelayed(triggerRefresh, delayMs)
+        }
     }
 
     private fun removeForeground() {

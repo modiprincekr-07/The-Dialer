@@ -1134,6 +1134,30 @@ class PreferenceManager(context: Context) {
     fun getMaterialTheme(): String =
         getString(KEY_MATERIAL_THEME, MATERIAL_THEME_YOU) ?: MATERIAL_THEME_YOU
 
+    fun getFavouritesLayoutStyle(): String {
+        val explicit = getString(KEY_FAVOURITES_LAYOUT_STYLE, null)
+        return when (explicit) {
+            FAVOURITES_LAYOUT_PHOTO_CARDS,
+            FAVOURITES_LAYOUT_LIST_VIEW,
+            FAVOURITES_LAYOUT_BENTO -> explicit
+            else -> if (getBoolean(KEY_FAVORITES_IN_LIST, false)) {
+                FAVOURITES_LAYOUT_LIST_VIEW
+            } else {
+                FAVOURITES_LAYOUT_PHOTO_CARDS
+            }
+        }
+    }
+
+    fun setFavouritesLayoutStyle(style: String) {
+        val normalized = when (style) {
+            FAVOURITES_LAYOUT_LIST_VIEW, FAVOURITES_LAYOUT_BENTO -> style
+            else -> FAVOURITES_LAYOUT_PHOTO_CARDS
+        }
+        setString(KEY_FAVOURITES_LAYOUT_STYLE, normalized)
+        // Sync legacy boolean key so SwipeActionsScreen & sync stay consistent
+        setBoolean(KEY_FAVORITES_IN_LIST, normalized == FAVOURITES_LAYOUT_LIST_VIEW)
+    }
+
     fun setMaterialTheme(theme: String) =
         setString(KEY_MATERIAL_THEME, theme)
 
@@ -1252,6 +1276,7 @@ class PreferenceManager(context: Context) {
                 key == KEY_RECENTS_FAVOURITES_LAST_EXPANDED ||
                 key == KEY_RECENTS_FAVOURITES_AUTO_SCROLL ||
                 key == KEY_FAVORITES_IN_LIST ||
+                key == KEY_FAVOURITES_LAYOUT_STYLE ||
                 key == KEY_CALL_CATEGORY_ORDER ||
                 key == KEY_CALL_CATEGORY_HIDDEN ||
                 key == KEY_DEFAULT_CALL_CATEGORY ||
@@ -3310,8 +3335,12 @@ class PreferenceManager(context: Context) {
         const val DEFAULT_VOLUME_DND_SEQUENCE      = "UUDD"
         const val DEFAULT_VOLUME_DND_TIMEOUT_MS    = 600
 
-        // Favorites display mode (grid vs list) & Recents Favourites controls
+        // Favorites display mode (photo cards / list view / bento collage) & Recents Favourites controls
         const val KEY_FAVORITES_IN_LIST                = "favorites_in_list"
+        const val KEY_FAVOURITES_LAYOUT_STYLE          = "favourites_layout_style"
+        const val FAVOURITES_LAYOUT_PHOTO_CARDS        = "photo_cards"
+        const val FAVOURITES_LAYOUT_LIST_VIEW          = "list_view"
+        const val FAVOURITES_LAYOUT_BENTO              = "bento_collage"
         const val KEY_HIDE_RECENTS_FAVOURITES          = "hide_recents_favourites"
         const val KEY_RECENTS_FAVOURITES_STARTUP_STATE = "recents_favourites_startup_state"
         const val KEY_RECENTS_FAVOURITES_LAST_EXPANDED = "recents_favourites_last_expanded"

@@ -17,7 +17,8 @@ data class WhatsAppCallRecord(
     val isVideo: Boolean = false,
     val sourcePackage: String = "com.whatsapp",
     val photoUri: String? = null,
-    val contactId: String? = null
+    val contactId: String? = null,
+    val participants: List<CallParticipant> = emptyList()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -30,11 +31,37 @@ data class WhatsAppCallRecord(
         put("sourcePackage", sourcePackage)
         put("photoUri", photoUri ?: "")
         put("contactId", contactId ?: "")
+        if (participants.isNotEmpty()) {
+            val arr = org.json.JSONArray()
+            participants.forEach { p ->
+                arr.put(JSONObject().apply {
+                    put("displayName", p.displayName)
+                    put("phoneNumber", p.phoneNumber ?: "")
+                    put("photoUri", p.photoUri ?: "")
+                })
+            }
+            put("participants", arr)
+        }
     }
 
     companion object {
         fun fromJson(json: JSONObject): WhatsAppCallRecord? {
             return try {
+                val parsedParticipants = mutableListOf<CallParticipant>()
+                val arr = json.optJSONArray("participants")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val dn = obj.optString("displayName").takeIf { it.isNotBlank() } ?: continue
+                        parsedParticipants.add(
+                            CallParticipant(
+                                displayName = dn,
+                                phoneNumber = obj.optString("phoneNumber").takeIf { it.isNotBlank() },
+                                photoUri = obj.optString("photoUri").takeIf { it.isNotBlank() }
+                            )
+                        )
+                    }
+                }
                 WhatsAppCallRecord(
                     id = json.optString("id", UUID.randomUUID().toString()),
                     callerName = json.getString("callerName"),
@@ -45,7 +72,8 @@ data class WhatsAppCallRecord(
                     isVideo = json.optBoolean("isVideo", false),
                     sourcePackage = json.optString("sourcePackage", "com.whatsapp"),
                     photoUri = json.optString("photoUri").takeIf { it.isNotBlank() },
-                    contactId = json.optString("contactId").takeIf { it.isNotBlank() }
+                    contactId = json.optString("contactId").takeIf { it.isNotBlank() },
+                    participants = parsedParticipants
                 )
             } catch (_: Exception) {
                 null

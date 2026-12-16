@@ -73,7 +73,10 @@ import com.modiprincekr.thedialer.controller.util.numbersLikelyMatch
 import com.modiprincekr.thedialer.modal.data.RecordingItem
 import androidx.compose.material.icons.rounded.PlayArrow
 import com.modiprincekr.thedialer.modal.data.CallLogEntry
+import com.modiprincekr.thedialer.modal.data.CallParticipant
 import com.modiprincekr.thedialer.modal.data.Contact
+import com.modiprincekr.thedialer.modal.data.formatGroupParticipantNames
+import com.modiprincekr.thedialer.util.BrandLogoResolver
 import com.modiprincekr.thedialer.view.components.SwipeActionItem
 import com.modiprincekr.thedialer.view.screen.settings.AddMode
 import com.modiprincekr.thedialer.view.screen.settings.FakeCallAddSheet
@@ -413,31 +416,57 @@ fun CallLogTile(
     val isWhatsAppGroup = log.isWhatsApp && candidateName != null && (candidateName.contains("&") || candidateName.contains(","))
     val waGroupParts = remember(isWhatsAppGroup, candidateName) {
         if (isWhatsAppGroup && candidateName != null) {
-            candidateName.split(Regex("[&,]")).map { it.trim() }.filter { it.isNotEmpty() }
+            candidateName
+                .split(Regex("""\s*(?:&|,|\band\b)\s*""", RegexOption.IGNORE_CASE))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.matches(Regex("""^\d+\s+others?$""", RegexOption.IGNORE_CASE)) }
         } else emptyList()
     }
-    val p1Name = waGroupParts.getOrNull(0) ?: ""
-    val p2Name = waGroupParts.getOrNull(1) ?: ""
-    val c1 = remember(allContacts, p1Name) {
-        if (p1Name.isBlank()) null
-        else {
-            val d = p1Name.filter { it.isDigit() }
+    val effectiveParticipants = remember(log.participants, allContacts, isWhatsAppGroup, waGroupParts, log.isMultiCall, log.secondNumber, log.secondName, log.secondPhotoUri, log.number, log.name, log.photoUri, matchedContact) {
+        fun findContactForLabel(label: String): Contact? {
+            val trimmed = label.trim()
+            if (trimmed.isBlank()) return null
+            val d = trimmed.filter { it.isDigit() }
             val norm = if (d.length >= 7) d.takeLast(10) else null
-            allContacts.firstOrNull { c ->
+            return allContacts.firstOrNull { c ->
                 (norm != null && c.phoneNumbers.any { it.filter { ch -> ch.isDigit() }.takeLast(10) == norm }) ||
-                c.name.trim().equals(p1Name, ignoreCase = true)
+                    c.name.trim().equals(trimmed, ignoreCase = true)
             }
         }
-    }
-    val c2 = remember(allContacts, p2Name) {
-        if (p2Name.isBlank()) null
-        else {
-            val d = p2Name.filter { it.isDigit() }
-            val norm = if (d.length >= 7) d.takeLast(10) else null
-            allContacts.firstOrNull { c ->
-                (norm != null && c.phoneNumbers.any { it.filter { ch -> ch.isDigit() }.takeLast(10) == norm }) ||
-                c.name.trim().equals(p2Name, ignoreCase = true)
+        when {
+            log.participants.size >= 2 -> log.participants.map { p ->
+                if (!p.photoUri.isNullOrBlank()) p
+                else {
+                    val match = findContactForLabel(p.phoneNumber?.takeIf { it.isNotBlank() } ?: p.displayName)
+                    if (match != null) p.copy(
+                        displayName = match.name.ifBlank { p.displayName },
+                        photoUri = match.photoUri
+                    ) else p
+                }
             }
+            isWhatsAppGroup && waGroupParts.size >= 2 -> waGroupParts.map { part ->
+                val match = findContactForLabel(part)
+                CallParticipant(
+                    displayName = match?.name?.takeIf { it.isNotBlank() } ?: part,
+                    phoneNumber = match?.phoneNumbers?.firstOrNull() ?: part,
+                    photoUri = match?.photoUri
+                )
+            }
+            log.isMultiCall && !log.secondNumber.isNullOrBlank() -> listOf(
+                CallParticipant(
+                    displayName = matchedContact?.name?.takeIf { it.isNotBlank() }
+                        ?: log.name?.takeIf { it.isNotBlank() }
+                        ?: log.number,
+                    phoneNumber = log.number,
+                    photoUri = matchedContact?.photoUri ?: log.photoUri
+                ),
+                CallParticipant(
+                    displayName = log.secondName?.takeIf { it.isNotBlank() } ?: log.secondNumber,
+                    phoneNumber = log.secondNumber,
+                    photoUri = log.secondPhotoUri
+                )
+            )
+            else -> emptyList()
         }
     }
 
@@ -562,7 +591,11 @@ fun CallLogTile(
     }
     val isAlt = log.isAlternate || altMatch != null
     val altName = log.alternateName ?: altMatch?.name
+    val resolvedBrand = remember(log.number, log.name, isContact) {
+        if (!isContact) BrandLogoResolver.resolve(log.number, log.name) else null
+    }
     val displayName = when {
+        effectiveParticipants.size >= 2 -> formatGroupParticipantNames(effectiveParticipants)
         log.isMergedCall || log.isMultiCall -> {
             val name1 = (if (isContact) resolvedContactName else log.name)?.ifBlank { null } ?: log.number
             val name2 = log.secondName?.ifBlank { null } ?: log.secondNumber ?: ""
@@ -573,6 +606,7 @@ fun CallLogTile(
         isContact -> resolvedContactName ?: log.number
         !altName.isNullOrBlank() -> altName
         isCallerId -> log.name ?: log.number
+        resolvedBrand != null -> resolvedBrand.displayName
         nameNonContactsAsUnknown -> "Unknown"
         else -> log.number
     }
@@ -931,7 +965,7 @@ fun CallLogTile(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (showAvatars) {
-                        if ((log.isMultiCall && !log.secondNumber.isNullOrBlank()) || (isWhatsAppGroup && waGroupParts.size >= 2)) {
+                        if (effectiveParticipants.size >= 2) {
                             Box(
                                 modifier = Modifier
                                     .size(42.dp)
@@ -948,30 +982,19 @@ fun CallLogTile(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (isWhatsAppGroup && waGroupParts.size >= 2) {
-                                    DualSplitAvatar(
-                                        name1 = c1?.name ?: p1Name,
-                                        number1 = c1?.phoneNumbers?.firstOrNull() ?: p1Name,
-                                        photoUri1 = c1?.photoUri,
-                                        name2 = c2?.name ?: p2Name,
-                                        number2 = c2?.phoneNumbers?.firstOrNull() ?: p2Name,
-                                        photoUri2 = c2?.photoUri,
-                                        size = 42.dp
-                                    )
-                                } else {
-                                    val p1 = (if (isContact) resolvedContactName else log.name)?.ifBlank { null } ?: log.number
-                                    val p2 = log.secondName?.ifBlank { null } ?: log.secondNumber ?: ""
-                                    DualSplitAvatar(
-                                        name1 = p1,
-                                        number1 = log.number,
-                                        photoUri1 = resolvedPhotoUri,
-                                        name2 = p2,
-                                        number2 = log.secondNumber ?: "",
-                                        photoUri2 = log.secondPhotoUri,
-                                        size = 42.dp
-                                    )
-                                }
+                                GroupCallClusterAvatar(
+                                    participants = effectiveParticipants,
+                                    size = 42.dp
+                                )
                             }
+                        } else if (resolvedBrand != null && resolvedPhotoUri.isNullOrBlank()) {
+                            BrandLogoAvatar(
+                                brand = resolvedBrand,
+                                size = 42.dp,
+                                onClick = if (onAvatarClick != null) {
+                                    { onAvatarClick(log.copy(contactId = matchedContact?.id ?: log.contactId, photoUri = resolvedPhotoUri)) }
+                                } else null
+                            )
                         } else {
                             RivoAvatar(
                                 name = avatarSourceName,

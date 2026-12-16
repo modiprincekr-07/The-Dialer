@@ -17,7 +17,9 @@ import androidx.core.app.NotificationManagerCompat
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.WHATSAPP_PACKAGES
 import com.modiprincekr.thedialer.controller.util.WhatsAppCallRepository
+import com.modiprincekr.thedialer.modal.data.CallParticipant
 import com.modiprincekr.thedialer.modal.data.WhatsAppCallRecord
+import com.modiprincekr.thedialer.modal.data.formatGroupParticipantNames
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -31,7 +33,8 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         val startTime: Long,
         var connectedTime: Long? = null,
         var callType: Int = CallLog.Calls.INCOMING_TYPE,
-        var isMissed: Boolean = false
+        var isMissed: Boolean = false,
+        var participantNames: List<String> = emptyList()
     )
 
     private data class ContactInfo(
@@ -129,6 +132,7 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         val actionSignature = actionTitles.sorted().joinToString("|")
 
         val isMissed = isMissedCall(notification, rawTitle, rawText, actionTitles)
+        val extractedParticipants = extractParticipantNames(extras, rawTitle, rawText, personName, rawSubText)
         val rawCallerName = extractCallerName(rawTitle, rawText, personName, rawSubText)
         val callerName = if (!isMissed) rawCallerName.ifBlank { "WhatsApp Call" } else rawCallerName
         if (callerName.isBlank()) return
@@ -161,17 +165,24 @@ class WhatsAppCallListenerService : NotificationListenerService() {
             }
             if (showWhatsAppCalls) {
                 // Missed call detected
-                val contact = resolveContact(this, callerName)
+                val resolvedParticipants = resolveParticipantList(extractedParticipants)
+                val primaryContact = resolveContact(this, callerName)
+                val finalDisplayName = if (resolvedParticipants.size >= 2) {
+                    formatGroupParticipantNames(resolvedParticipants)
+                } else {
+                    primaryContact.displayName.ifBlank { callerName }
+                }
                 val record = WhatsAppCallRecord(
-                    callerName = contact.displayName.ifBlank { callerName },
-                    phoneNumber = contact.phoneNumber,
+                    callerName = finalDisplayName,
+                    phoneNumber = primaryContact.phoneNumber,
                     timestamp = if (sbn.postTime > 0L) sbn.postTime else System.currentTimeMillis(),
                     durationSeconds = 0L,
                     callType = CallLog.Calls.MISSED_TYPE,
                     isVideo = isVideo,
                     sourcePackage = pkg,
-                    photoUri = contact.photoUri,
-                    contactId = contact.contactId
+                    photoUri = primaryContact.photoUri,
+                    contactId = primaryContact.contactId,
+                    participants = resolvedParticipants
                 )
                 WhatsAppCallRepository.addCallRecord(this, record)
             }
@@ -199,6 +210,9 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                 if (existing.connectedTime == null) {
                     existing.connectedTime = now
                 }
+                if (extractedParticipants.size > existing.participantNames.size) {
+                    existing.participantNames = extractedParticipants
+                }
             } else {
                 val session = CallSession(
                     key = sbn.key,
@@ -207,7 +221,8 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                     sourcePackage = pkg,
                     startTime = if (sbn.postTime > 0L) sbn.postTime else now,
                     connectedTime = now,
-                    callType = CallLog.Calls.INCOMING_TYPE
+                    callType = CallLog.Calls.INCOMING_TYPE,
+                    participantNames = extractedParticipants
                 )
                 activeSessions[sbn.key] = session
                 activeSessions[callerName] = session
@@ -222,7 +237,8 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                 sourcePackage = pkg,
                 startTime = if (sbn.postTime > 0L) sbn.postTime else now,
                 connectedTime = null,
-                callType = CallLog.Calls.INCOMING_TYPE
+                callType = CallLog.Calls.INCOMING_TYPE,
+                participantNames = extractedParticipants
             )
             activeSessions[sbn.key] = session
             activeSessions[callerName] = session
@@ -272,9 +288,15 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                 CallLog.Calls.MISSED_TYPE
             }
 
+            val resolvedParticipants = resolveParticipantList(session.participantNames)
             val contact = resolveContact(this, session.callerName)
+            val finalCallerName = if (resolvedParticipants.size >= 2) {
+                formatGroupParticipantNames(resolvedParticipants)
+            } else {
+                contact.displayName.ifBlank { session.callerName }
+            }
             val record = WhatsAppCallRecord(
-                callerName = contact.displayName.ifBlank { session.callerName },
+                callerName = finalCallerName,
                 phoneNumber = contact.phoneNumber,
                 timestamp = session.startTime,
                 durationSeconds = durationSeconds,
@@ -282,7 +304,8 @@ class WhatsAppCallListenerService : NotificationListenerService() {
                 isVideo = session.isVideo,
                 sourcePackage = session.sourcePackage,
                 photoUri = contact.photoUri,
-                contactId = contact.contactId
+                contactId = contact.contactId,
+                participants = resolvedParticipants
             )
             WhatsAppCallRepository.addCallRecord(this, record)
         }
@@ -390,6 +413,68 @@ class WhatsAppCallListenerService : NotificationListenerService() {
         }
 
         return false
+    }
+
+    private fun extractParticipantNames(
+        extras: Bundle?,
+        title: String,
+        text: String,
+        personName: String?,
+        subText: String
+    ): List<String> {
+        val collected = LinkedHashSet<String>()
+        if (extras != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                @Suppress("DEPRECATION")
+                val people = extras.getParcelableArrayList<Person>(Notification.EXTRA_PEOPLE_LIST)
+                people?.forEach { person ->
+                    val name = person.name?.toString()?.trim()
+                    if (!name.isNullOrBlank() &&
+                        !name.equals("You", ignoreCase = true) &&
+                        !name.equals("WhatsApp", ignoreCase = true)
+                    ) {
+                        collected.add(name)
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        val candidates = listOfNotNull(title, personName, subText, text)
+        for (raw in candidates) {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) continue
+            val lower = trimmed.lowercase(Locale.ROOT)
+            if (lower.equals("whatsapp") || lower.equals("whatsapp business") ||
+                lower.contains("incoming") || lower.contains("ongoing") ||
+                lower.contains("ringing") || lower.contains("dialing") ||
+                lower.contains("voice call") || lower.contains("video call")
+            ) {
+                continue
+            }
+            if (trimmed.contains(",") || trimmed.contains("&") || trimmed.contains(" and ", ignoreCase = true)) {
+                trimmed.split(Regex("""\s*(?:,|&|\band\b)\s*""", RegexOption.IGNORE_CASE))
+                    .map { it.trim() }
+                    .filter { part ->
+                        part.isNotBlank() &&
+                            !part.equals("You", ignoreCase = true) &&
+                            !part.matches(Regex("""^\d+\s+others?$""", RegexOption.IGNORE_CASE)) &&
+                            !part.matches(Regex("""^\+\d+\s+more$""", RegexOption.IGNORE_CASE))
+                    }
+                    .forEach { collected.add(it) }
+            }
+        }
+        return collected.toList()
+    }
+
+    private fun resolveParticipantList(rawNames: List<String>): List<CallParticipant> {
+        if (rawNames.isEmpty()) return emptyList()
+        return rawNames.distinct().map { rawName ->
+            val info = resolveContact(this, rawName)
+            CallParticipant(
+                displayName = info.displayName.ifBlank { rawName },
+                phoneNumber = info.phoneNumber,
+                photoUri = info.photoUri
+            )
+        }
     }
 
     private fun extractCallerName(

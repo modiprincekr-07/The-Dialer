@@ -361,6 +361,20 @@ class CallLogRepository(
                         }
 
                         val latestDate = maxOf(entryA.date, entryB.date)
+                        val p1 = com.modiprincekr.thedialer.modal.data.CallParticipant(
+                            displayName = primary.name?.takeIf { it.isNotBlank() } ?: primary.number,
+                            phoneNumber = primary.number,
+                            photoUri = primary.photoUri
+                        )
+                        val p2 = com.modiprincekr.thedialer.modal.data.CallParticipant(
+                            displayName = secondary.name?.takeIf { it.isNotBlank() } ?: secondary.number,
+                            phoneNumber = secondary.number,
+                            photoUri = secondary.photoUri
+                        )
+                        val mergedParticipants = (primary.participants + secondary.participants)
+                            .ifEmpty { listOf(p1, p2) }
+                            .distinctBy { it.phoneNumber?.takeIf { n -> n.isNotBlank() } ?: it.displayName }
+
                         combinedEntry = primary.copy(
                             date = latestDate,
                             duration = maxOf(entryA.duration, entryB.duration),
@@ -376,7 +390,8 @@ class CallLogRepository(
                             secondNumber = secondary.number,
                             secondName = secondary.name,
                             secondContactId = secondary.contactId,
-                            secondPhotoUri = secondary.photoUri
+                            secondPhotoUri = secondary.photoUri,
+                            participants = mergedParticipants
                         )
                         break
                     }

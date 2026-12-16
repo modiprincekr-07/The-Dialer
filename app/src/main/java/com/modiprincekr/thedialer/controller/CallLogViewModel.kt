@@ -69,7 +69,8 @@ class CallLogViewModel(
         override fun onChange(selfChange: Boolean, uri: Uri?) {
             debounceJob?.cancel()
             debounceJob = viewModelScope.launch(Dispatchers.IO) {
-                delay(150)
+                // Fast initial reload on CallLog provider write, then settle
+                delay(60)
                 fetchLogsInternal()
             }
         }
@@ -202,16 +203,13 @@ class CallLogViewModel(
     fun triggerImmediateAndStaggeredRefresh() {
         callEndRefreshJob?.cancel()
         callEndRefreshJob = viewModelScope.launch(Dispatchers.IO) {
-            // Immediate refresh signal
+            // Immediate refresh signal plus staggered follow-ups for async provider commits
             fetchLogsInternal()
-            // Staggered follow-up query at 250ms
-            delay(250)
+            delay(400)
             fetchLogsInternal()
-            // Staggered follow-up query at 900ms (250 + 650 = 900ms)
-            delay(650)
+            delay(1100) // 1500ms cumulative
             fetchLogsInternal()
-            // Staggered follow-up query at 2000ms (900 + 1100 = 2000ms)
-            delay(1100)
+            delay(2000) // 3500ms cumulative
             fetchLogsInternal()
         }
     }

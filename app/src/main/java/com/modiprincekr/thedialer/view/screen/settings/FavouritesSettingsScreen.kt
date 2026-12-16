@@ -11,7 +11,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
@@ -49,8 +51,8 @@ fun FavouritesSettingsScreen(
     val settingsVer by prefs.settingsChanged.collectAsState()
     var highlightedKey by remember { mutableStateOf(highlightKey) }
 
-    var favoritesInList by remember {
-        mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_FAVORITES_IN_LIST, false))
+    var favouritesLayoutStyle by remember(settingsVer) {
+        mutableStateOf(prefs.getFavouritesLayoutStyle())
     }
     val hideRecentsFavourites = remember(settingsVer) {
         prefs.isHideRecentsFavourites()
@@ -91,24 +93,86 @@ fun FavouritesSettingsScreen(
             RivoAnimatedSection(delayMs = 0L) {
                 Column {
                     Text(
-                        "Layout Style",
+                        "Favourite Layout Styles",
                         style = MaterialTheme.typography.labelLarge,
                         color = rivoHeadingColor(),
                         modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                     )
-                    RivoExpressiveCard {
-                        RivoSwitchListItem(
-                            headline = "Show favourites in list",
-                            supporting = "Display favourite contacts in a vertical list instead of a grid",
-                            leadingIcon = Icons.Outlined.FormatListBulleted,
-                            iconContainerColor = Color(0xFFE91E63),
-                            checked = favoritesInList,
-                            modifier = Modifier.settingsSearchHighlight("favorites_in_list", highlightedKey) { highlightedKey = null },
-                            onCheckedChange = {
-                                favoritesInList = it
-                                prefs.setBoolean(PreferenceManager.KEY_FAVORITES_IN_LIST, it)
-                            }
+                    RivoExpressiveCard(
+                        modifier = Modifier.settingsSearchHighlight("favorites_in_list", highlightedKey) { highlightedKey = null }
+                    ) {
+                        val layoutOptions = listOf(
+                            Triple(
+                                PreferenceManager.FAVOURITES_LAYOUT_PHOTO_CARDS,
+                                "Photo Cards",
+                                "3-column uniform photo cards with call button"
+                            ),
+                            Triple(
+                                PreferenceManager.FAVOURITES_LAYOUT_LIST_VIEW,
+                                "List View",
+                                "Vertical contact rows with swipe actions"
+                            ),
+                            Triple(
+                                PreferenceManager.FAVOURITES_LAYOUT_BENTO,
+                                "Bento Collage",
+                                "Asymmetric organic photo & circle mosaic"
+                            )
                         )
+                        layoutOptions.forEachIndexed { index, (styleId, title, subtitle) ->
+                            val isSelected = favouritesLayoutStyle == styleId
+                            val icon = when (styleId) {
+                                PreferenceManager.FAVOURITES_LAYOUT_LIST_VIEW -> Icons.Outlined.FormatListBulleted
+                                PreferenceManager.FAVOURITES_LAYOUT_BENTO -> Icons.Outlined.Dashboard
+                                else -> Icons.Outlined.GridView
+                            }
+                            val iconBg = when (styleId) {
+                                PreferenceManager.FAVOURITES_LAYOUT_LIST_VIEW -> Color(0xFFE91E63)
+                                PreferenceManager.FAVOURITES_LAYOUT_BENTO -> Color(0xFF7E57C2)
+                                else -> Color(0xFF2196F3)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        favouritesLayoutStyle = styleId
+                                        prefs.setFavouritesLayoutStyle(styleId)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                RivoIconBox(
+                                    icon = icon,
+                                    containerColor = iconBg
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = {
+                                        favouritesLayoutStyle = styleId
+                                        prefs.setFavouritesLayoutStyle(styleId)
+                                    }
+                                )
+                            }
+                            if (index < layoutOptions.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                )
+                            }
+                        }
                     }
                 }
             }

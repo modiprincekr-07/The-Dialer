@@ -98,6 +98,17 @@ object WhatsAppCallRepository {
     fun getCallLogEntries(context: Context): List<CallLogEntry> {
         val records = getAllRecords(context)
         return records.map { record ->
+            val resolvedParticipants = if (record.participants.isNotEmpty()) {
+                record.participants
+            } else if (record.callerName.contains("&") || record.callerName.contains(",")) {
+                record.callerName
+                    .split(Regex("""\s*(?:,|&|\band\b)\s*""", RegexOption.IGNORE_CASE))
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && !it.matches(Regex("""^\d+\s+others?$""", RegexOption.IGNORE_CASE)) }
+                    .map { com.modiprincekr.thedialer.modal.data.CallParticipant(displayName = it) }
+            } else {
+                emptyList()
+            }
             CallLogEntry(
                 number = record.phoneNumber ?: record.callerName,
                 name = record.callerName,
@@ -113,7 +124,8 @@ object WhatsAppCallRepository {
                 dates = listOf(record.timestamp),
                 isWhatsApp = true,
                 isVideo = record.isVideo,
-                sourcePackage = record.sourcePackage
+                sourcePackage = record.sourcePackage,
+                participants = resolvedParticipants
             )
         }
     }

@@ -110,7 +110,9 @@ import com.modiprincekr.thedialer.modal.data.SmsMessage
 import com.modiprincekr.thedialer.modal.data.SmsConversation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.File
+import com.modiprincekr.thedialer.util.BrandLogoResolver
 import com.modiprincekr.thedialer.view.components.AnimatedTypingBasicTextField
+import com.modiprincekr.thedialer.view.components.BrandLogoAvatar
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
@@ -1706,14 +1708,24 @@ fun SmsChatScreen(
                                         .padding(horizontal = 10.dp, vertical = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    ExpressiveAvatar(
-                                        name = contactName ?: address,
-                                        photoUri = resolvedPhotoUri,
-                                        autoColorAvatars = autoColor,
-                                        obeySolidIcons = false,
-                                        shapeKey = customPfpShape,
-                                        size = 38.dp
-                                    )
+                                    val headerBrand = remember(address, contactName, resolvedPhotoUri) {
+                                        if (resolvedPhotoUri.isNullOrBlank()) BrandLogoResolver.resolve(address, contactName) else null
+                                    }
+                                    if (headerBrand != null) {
+                                        BrandLogoAvatar(
+                                            brand = headerBrand,
+                                            size = 38.dp
+                                        )
+                                    } else {
+                                        ExpressiveAvatar(
+                                            name = contactName ?: address,
+                                            photoUri = resolvedPhotoUri,
+                                            autoColorAvatars = autoColor,
+                                            obeySolidIcons = false,
+                                            shapeKey = customPfpShape,
+                                            size = 38.dp
+                                        )
+                                    }
                                     Spacer(Modifier.height(2.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
@@ -1808,14 +1820,24 @@ fun SmsChatScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                ExpressiveAvatar(
-                                    name = contactName ?: address,
-                                    photoUri = resolvedPhotoUri,
-                                    autoColorAvatars = autoColor,
-                                    obeySolidIcons = false,
-                                    shapeKey = customPfpShape,
-                                    size = 36.dp
-                                )
+                                val topBrand = remember(address, contactName, resolvedPhotoUri) {
+                                    if (resolvedPhotoUri.isNullOrBlank()) BrandLogoResolver.resolve(address, contactName) else null
+                                }
+                                if (topBrand != null) {
+                                    BrandLogoAvatar(
+                                        brand = topBrand,
+                                        size = 36.dp
+                                    )
+                                } else {
+                                    ExpressiveAvatar(
+                                        name = contactName ?: address,
+                                        photoUri = resolvedPhotoUri,
+                                        autoColorAvatars = autoColor,
+                                        obeySolidIcons = false,
+                                        shapeKey = customPfpShape,
+                                        size = 36.dp
+                                    )
+                                }
                                 Column(modifier = Modifier.padding(end = 12.dp)) {
                                     Text(
                                         text = contactName ?: address,

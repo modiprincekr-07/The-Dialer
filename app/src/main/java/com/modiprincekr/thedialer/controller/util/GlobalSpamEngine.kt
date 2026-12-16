@@ -80,6 +80,42 @@ object GlobalSpamEngine {
         }
     }
 
+    private val TRANSACTIONAL_SMS_HEADERS = setOf(
+        "HDFCBK", "SBIINB", "SBIPSG", "SBIUPI", "ICICIB", "AXISBK", "IPBMSG",
+        "KOTAKB", "PAYTM", "PAYTMB", "PHONEPE", "GPAY", "GOOGLEPAY",
+        "IDFCFB", "INDUSB", "PNBSMS", "BOBTXN", "CANBNK", "UNIONB", "YESBNK", "AIRBNK"
+    )
+    private val TRANSACTIONAL_DLT_SUFFIX_REGEX = Regex("""^[A-Z0-9]{2}-[A-Z0-9]{3,12}-(S|T|G)$""")
+
+    /**
+     * Whitelists Indian/Global transactional & service DLT sender headers (-S, -T, -G)
+     * plus known bank/UPI headers so payment/OTP SMS are never dropped or blocked as spam.
+     */
+    fun isTransactionalSmsWhitelisted(sender: String, body: String = ""): Boolean {
+        val raw = sender.trim().uppercase(Locale.ROOT)
+        if (raw.isEmpty()) return false
+        if (TRANSACTIONAL_DLT_SUFFIX_REGEX.matches(raw) ||
+            raw.endsWith("-S") || raw.endsWith("-T") || raw.endsWith("-G")
+        ) {
+            return true
+        }
+        val stripped = raw
+            .replace(Regex("""^[A-Z]{2}-"""), "")
+            .replace(Regex("""-[PSTG]$"""), "")
+            .filter { it.isLetterOrDigit() }
+        if (TRANSACTIONAL_SMS_HEADERS.any { stripped == it || stripped.contains(it) }) {
+            return true
+        }
+        if (body.isNotBlank() &&
+            Regex("""\b(debited|credited|upi|avl\s*bal|a/c|account\s+xx|utr)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(body) &&
+            raw.any { it.isLetter() }
+        ) {
+            return true
+        }
+        return false
+    }
+
     fun isNumberInContacts(context: Context, number: String): Boolean {
         if (number.isBlank()) return false
         return try {

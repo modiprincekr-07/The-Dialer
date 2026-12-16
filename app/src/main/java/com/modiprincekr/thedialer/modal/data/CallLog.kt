@@ -5,6 +5,30 @@ import kotlinx.serialization.Serializable
 
 @Immutable
 @Serializable
+data class CallParticipant(
+    val displayName: String,
+    val phoneNumber: String? = null,
+    val photoUri: String? = null
+)
+
+fun formatGroupParticipantNames(participants: List<CallParticipant>): String {
+    return formatGroupParticipantNameStrings(participants.map { it.displayName })
+}
+
+fun formatGroupParticipantNameStrings(rawNames: List<String>): String {
+    val names = rawNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    return when (names.size) {
+        0 -> ""
+        1 -> names[0]
+        2 -> "${names[0]} & ${names[1]}"
+        3 -> "${names[0]}, ${names[1]} & ${names[2]}"
+        4 -> "${names[0]}, ${names[1]}, ${names[2]} & ${names[3]}"
+        else -> "${names[0]}, ${names[1]}, ${names[2]} & ${names.size - 3} others"
+    }
+}
+
+@Immutable
+@Serializable
 data class CallLogEntry(
     val number: String,
     val name: String?,
@@ -30,7 +54,8 @@ data class CallLogEntry(
     val sourcePackage: String? = null,
     val isAlternate: Boolean = false,
     val alternateName: String? = null,
-    val alternateTag: String? = null
+    val alternateTag: String? = null,
+    val participants: List<CallParticipant> = emptyList()
 ) {
     val count: Int get() = types.size.coerceAtLeast(1)
 }

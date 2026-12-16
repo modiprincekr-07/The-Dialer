@@ -89,6 +89,8 @@ import com.modiprincekr.thedialer.controller.FloatingSmsService
 import com.modiprincekr.thedialer.controller.util.SwipeActionHelper
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.modal.data.SmsConversation
+import com.modiprincekr.thedialer.util.BrandLogoResolver
+import com.modiprincekr.thedialer.view.components.BrandLogoAvatar
 import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.RivoDropdownMenu
@@ -1584,15 +1586,25 @@ fun SmsScreen(
                                                     val starredShapeKey = remember(item.message.address) {
                                                         SmsChatCustomizationManager.getPfpShape(prefs, item.message.address)
                                                     }
+                                                    val starredBrand = remember(item.message.address, item.contactName, item.photoUri) {
+                                                        if (item.photoUri.isNullOrBlank()) BrandLogoResolver.resolve(item.message.address, item.contactName) else null
+                                                    }
                                                     Box(modifier = Modifier.onGloballyPositioned { starredAvatarCoords = it }) {
-                                                        ExpressiveAvatar(
-                                                            name = item.contactName ?: item.message.address,
-                                                            photoUri = item.photoUri,
-                                                            autoColorAvatars = autoColor,
-                                                            obeySolidIcons = false,
-                                                            size = 48.dp,
-                                                            shapeKey = starredShapeKey
-                                                        )
+                                                        if (starredBrand != null) {
+                                                            BrandLogoAvatar(
+                                                                brand = starredBrand,
+                                                                size = 48.dp
+                                                            )
+                                                        } else {
+                                                            ExpressiveAvatar(
+                                                                name = item.contactName ?: item.message.address,
+                                                                photoUri = item.photoUri,
+                                                                autoColorAvatars = autoColor,
+                                                                obeySolidIcons = false,
+                                                                size = 48.dp,
+                                                                shapeKey = starredShapeKey
+                                                            )
+                                                        }
                                                     }
                                                     Spacer(Modifier.width(14.dp))
                                                 }
@@ -1793,13 +1805,23 @@ fun SmsScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 if (showAvatar) {
-                                                    RivoAvatar(
-                                                        name = targetName,
-                                                        photoUri = targetPhoto,
-                                                        autoColorAvatars = autoColor,
-                                                        obeySolidIcons = false,
-                                                        size = 46.dp
-                                                    )
+                                                    val schedBrand = remember(entry.address, targetName, targetPhoto) {
+                                                        if (targetPhoto.isNullOrBlank()) BrandLogoResolver.resolve(entry.address, targetName) else null
+                                                    }
+                                                    if (schedBrand != null) {
+                                                        BrandLogoAvatar(
+                                                            brand = schedBrand,
+                                                            size = 46.dp
+                                                        )
+                                                    } else {
+                                                        RivoAvatar(
+                                                            name = targetName,
+                                                            photoUri = targetPhoto,
+                                                            autoColorAvatars = autoColor,
+                                                            obeySolidIcons = false,
+                                                            size = 46.dp
+                                                        )
+                                                    }
                                                     Spacer(Modifier.width(12.dp))
                                                 }
                                                 Column(modifier = Modifier.weight(1f)) {
@@ -3131,22 +3153,36 @@ internal fun ConversationItemRow(
                 val perChatShapeKey = remember(conversation.address) {
                     SmsChatCustomizationManager.getPfpShape(prefs, conversation.address)
                 }
+                val resolvedBrand = remember(conversation.address, conversation.contactName, conversation.photoUri) {
+                    if (conversation.photoUri.isNullOrBlank()) BrandLogoResolver.resolve(conversation.address, conversation.contactName) else null
+                }
                 Box(
                     modifier = Modifier
                         .onGloballyPositioned { avatarCoords = it }
                 ) {
-                    ExpressiveAvatar(
-                        name = conversation.contactName ?: conversation.address,
-                        photoUri = conversation.photoUri,
-                        autoColorAvatars = autoColor,
-                        obeySolidIcons = false,
-                        size = 48.dp,
-                        shapeKey = perChatShapeKey,
-                        onClick = {
-                            recordAvatarClick()
-                            onAvatarClick()
-                        }
-                    )
+                    if (resolvedBrand != null) {
+                        BrandLogoAvatar(
+                            brand = resolvedBrand,
+                            size = 48.dp,
+                            onClick = {
+                                recordAvatarClick()
+                                onAvatarClick()
+                            }
+                        )
+                    } else {
+                        ExpressiveAvatar(
+                            name = conversation.contactName ?: conversation.address,
+                            photoUri = conversation.photoUri,
+                            autoColorAvatars = autoColor,
+                            obeySolidIcons = false,
+                            size = 48.dp,
+                            shapeKey = perChatShapeKey,
+                            onClick = {
+                                recordAvatarClick()
+                                onAvatarClick()
+                            }
+                        )
+                    }
                 }
                 Spacer(Modifier.width(14.dp))
             }

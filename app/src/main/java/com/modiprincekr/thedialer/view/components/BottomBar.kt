@@ -1,8 +1,11 @@
 package com.modiprincekr.thedialer.view.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.Crossfade
@@ -113,6 +116,7 @@ import com.ramcosta.composedestinations.generated.destinations.FakeCallScreenDes
 import com.ramcosta.composedestinations.generated.destinations.RecentScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.RecordingsScreenDestination
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
+import com.ramcosta.composedestinations.generated.destinations.OieAiChatScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsScreenDestination
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.outlined.Chat
@@ -327,7 +331,143 @@ fun BottomBar(navController: NavController) {
         label         = "pillFadeIn"
     )
 
-    var showTabSectionsDialog by remember { mutableStateOf(false) }
+    val drawerCoroutineScope = rememberCoroutineScope()
+    val drawerProgress = remember { Animatable(0f) }
+    val drawerMaxDragPx = with(LocalDensity.current) { 210.dp.toPx() }.coerceAtLeast(1f)
+    val isDrawerExpanded by remember { derivedStateOf { drawerProgress.value > 0.015f } }
+
+    fun expandTabDrawer() {
+        drawerCoroutineScope.launch {
+            drawerProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    fun collapseTabDrawer() {
+        drawerCoroutineScope.launch {
+            drawerProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    fun onDrawerVerticalDragDelta(dragAmountY: Float) {
+        drawerCoroutineScope.launch {
+            val next = (drawerProgress.value - dragAmountY / drawerMaxDragPx).coerceIn(0f, 1f)
+            drawerProgress.snapTo(next)
+        }
+    }
+
+    fun onDrawerVerticalDragEnd() {
+        if (drawerProgress.value >= 0.30f) expandTabDrawer() else collapseTabDrawer()
+    }
+
+    BackHandler(enabled = isDrawerExpanded) {
+        collapseTabDrawer()
+    }
+
+    val isOieAiSelected = currentDestination?.hierarchy?.any {
+        it.route?.contains("oie_ai", ignoreCase = true) == true
+    } == true
+
+    val allDrawerTabs: List<ExpandableNavTabEntry> = remember(
+        tabOrder, appLang, isEyeOsGlass,
+        isFavoritesSelected, isRecentsSelected, isContactsSelected, isSmsSelected,
+        isGroupsSelected, isRecordingsSelected, isNotesSelected, isAlternateSelected,
+        isFakeCallSelected, isContactsHiderSelected, isDialpadSelected, isOieAiSelected
+    ) {
+        val baseOrder = (tabOrder + listOf(
+            "favorites", "calls", "contacts", "sms", "groups",
+            "recordings", "notes", "alternate", "fake_call", "contacts_hider", "dialpad", "oie_ai"
+        )).distinct()
+        baseOrder.mapNotNull { key ->
+            when (key) {
+                "favorites" -> ExpandableNavTabEntry(
+                    key = key, route = FavoritesScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Favourites", appLang),
+                    selectedIcon = Icons.Filled.Favorite, unselectedIcon = Icons.Outlined.FavoriteBorder,
+                    selected = isFavoritesSelected
+                )
+                "calls" -> ExpandableNavTabEntry(
+                    key = key, route = RecentScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Recents" else "Calls", appLang),
+                    selectedIcon = Icons.Filled.History, unselectedIcon = Icons.Outlined.History,
+                    selected = isRecentsSelected
+                )
+                "contacts" -> ExpandableNavTabEntry(
+                    key = key, route = ContactScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Contacts", appLang),
+                    selectedIcon = Icons.Filled.Person, unselectedIcon = Icons.Outlined.Person,
+                    selected = isContactsSelected
+                )
+                "sms" -> ExpandableNavTabEntry(
+                    key = key, route = SmsScreenDestination().route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Messages" else "SMS", appLang),
+                    selectedIcon = Icons.Filled.Chat, unselectedIcon = Icons.Outlined.Chat,
+                    selected = isSmsSelected
+                )
+                "groups" -> ExpandableNavTabEntry(
+                    key = key, route = GroupsScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Groups", appLang),
+                    selectedIcon = Icons.Filled.Group, unselectedIcon = Icons.Outlined.Group,
+                    selected = isGroupsSelected
+                )
+                "recordings" -> if (AppFeatures.isCallRecorderAvailable) ExpandableNavTabEntry(
+                    key = key, route = RecordingsScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Recordings", appLang),
+                    selectedIcon = Icons.Filled.FiberManualRecord, unselectedIcon = Icons.Outlined.FiberManualRecord,
+                    selected = isRecordingsSelected
+                ) else null
+                "notes" -> ExpandableNavTabEntry(
+                    key = key, route = NotesScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Note", appLang),
+                    selectedIcon = Icons.Filled.Note, unselectedIcon = Icons.Outlined.Note,
+                    selected = isNotesSelected
+                )
+                "alternate" -> ExpandableNavTabEntry(
+                    key = key, route = AlternateNumbersScreenDestination().route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Alternate", appLang),
+                    selectedIcon = Icons.Filled.ContactPhone, unselectedIcon = Icons.Outlined.ContactPhone,
+                    selected = isAlternateSelected
+                )
+                "fake_call" -> ExpandableNavTabEntry(
+                    key = key, route = FakeCallScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Fake Call", appLang),
+                    selectedIcon = Icons.Rounded.PhoneCallback, unselectedIcon = Icons.Outlined.PhoneCallback,
+                    selected = isFakeCallSelected
+                )
+                "contacts_hider" -> ExpandableNavTabEntry(
+                    key = key, route = ContactsHiderScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Contacts Hider", appLang),
+                    selectedIcon = Icons.Rounded.LockPerson, unselectedIcon = Icons.Outlined.Lock,
+                    selected = isContactsHiderSelected
+                )
+                "dialpad" -> ExpandableNavTabEntry(
+                    key = key, route = DialPadScreenDestination().route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Keypad" else "Dialpad", appLang),
+                    selectedIcon = Icons.Filled.Dialpad, unselectedIcon = Icons.Outlined.Dialpad,
+                    selected = isDialpadSelected
+                )
+                "oie_ai" -> ExpandableNavTabEntry(
+                    key = key, route = OieAiChatScreenDestination().route,
+                    label = "Oie Ai",
+                    selectedIcon = null, unselectedIcon = null,
+                    selected = isOieAiSelected,
+                    isOieAi = true
+                )
+                else -> null
+            }
+        }
+    }
 
     fun doHaptic() {
         if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
@@ -431,6 +571,8 @@ fun BottomBar(navController: NavController) {
     if (effectivePillNav) {
         if (!isOnTabScreen && pillAlpha <= 0.005f && pillOffsetY >= pillExitOffsetY * 0.95f) return
 
+        val drawerFraction = drawerProgress.value.coerceIn(0f, 1f)
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -438,14 +580,32 @@ fun BottomBar(navController: NavController) {
                 .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
                 .offset { IntOffset(0, pillOffsetY.toInt()) }
                 .graphicsLayer { alpha = pillAlpha },
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.BottomCenter
         ) {
+            if (drawerFraction > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(configuration.screenHeightDp.dp)
+                        .background(Color.Black.copy(alpha = 0.24f * drawerFraction))
+                        .pointerInput(Unit) {
+                            detectTapGestures { collapseTabDrawer() }
+                        }
+                )
+            }
             val pillShape = RoundedCornerShape(percent = 50)
+            val dockShape = if (drawerFraction > 0.01f) {
+                RoundedCornerShape(lerp(34.dp, 28.dp, drawerFraction))
+            } else {
+                pillShape
+            }
 
             val screenWidth = configuration.screenWidthDp.dp
             val horizontalGap = if (isExpressiveSplit) 16.dp else 24.dp
             val dialpadFabReserve = if (isExpressiveSplit) 66.dp else 0.dp
             val maxPillWidth = (screenWidth - (horizontalGap * 2) - dialpadFabReserve).coerceAtLeast(100.dp)
+            val expandedDrawerWidth = (screenWidth - (horizontalGap * 2)).coerceAtLeast(maxPillWidth)
+            val dynamicMaxDockWidth = lerp(maxPillWidth, expandedDrawerWidth, drawerFraction)
 
             val scrollState = rememberScrollState()
 
@@ -798,13 +958,15 @@ fun BottomBar(navController: NavController) {
                                         slideDragOffset = 0f
                                         hoveredTabKey = null
                                     },
+                                    onVerticalDragDelta = ::onDrawerVerticalDragDelta,
+                                    onVerticalDragEnd   = ::onDrawerVerticalDragEnd,
                                     onClick        = {
                                         triggerPillWidthAnimation()
                                         tab.onClick()
                                     },
                                     onLongClick    = {
                                         doHaptic()
-                                        showTabSectionsDialog = true
+                                        expandTabDrawer()
                                     }
                                 )
                             }
@@ -812,95 +974,227 @@ fun BottomBar(navController: NavController) {
                     }
                 }
 
+                val dockUnifiedContent: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier
+                            .then(
+                                if (drawerFraction > 0.01f) {
+                                    Modifier.fillMaxWidth()
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        onDrawerVerticalDragDelta(dragAmount)
+                                    },
+                                    onDragEnd = { onDrawerVerticalDragEnd() },
+                                    onDragCancel = { onDrawerVerticalDragEnd() }
+                                )
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        // Subtle top center grab-handle pill (28.dp x 3.5.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    doHaptic()
+                                    if (drawerFraction < 0.5f) expandTabDrawer() else collapseTabDrawer()
+                                }
+                                .padding(
+                                    top = if (drawerFraction > 0.01f) 10.dp else 6.dp,
+                                    bottom = if (drawerFraction > 0.01f) 6.dp else 0.dp
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 28.dp, height = 3.5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                            alpha = if (drawerFraction > 0.01f) 0.52f else 0.34f
+                                        )
+                                    )
+                            )
+                        }
+
+                        if (drawerFraction > 0.01f) {
+                            val drawerBodyHeight = (224f * drawerFraction).dp
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(drawerBodyHeight)
+                                    .padding(bottom = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                val headerAlpha = ((drawerFraction - 0.1f) / 0.9f).coerceIn(0f, 1f)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                                        .graphicsLayer { alpha = headerAlpha },
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Tab Elements",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${allDrawerTabs.size} tabs",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                ExpandableNavTabDrawerGrid(
+                                    tabs = allDrawerTabs,
+                                    progress = drawerFraction,
+                                    onSelectTab = { entry ->
+                                        doHaptic()
+                                        collapseTabDrawer()
+                                        if (entry.isOieAi || entry.key == "dialpad") {
+                                            navController.navigate(entry.route) {
+                                                launchSingleTop = true
+                                            }
+                                        } else {
+                                            navigate(entry.route)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        if (drawerFraction < 0.35f) {
+                            val collapsedAlpha = (1f - drawerFraction * 3.2f).coerceIn(0f, 1f)
+                            Box(
+                                modifier = Modifier.graphicsLayer { alpha = collapsedAlpha },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                pillContent()
+                            }
+                        }
+                    }
+                }
+
                 val mainPillModifier = Modifier
                     .graphicsLayer {
-                        scaleX = pillWidthScale.value
+                        scaleX = if (drawerFraction > 0.01f) 1f else pillWidthScale.value
                     }
-                    .animateContentSize(
-                        animationSpec = spring(
-                            stiffness = Spring.StiffnessMediumLow,
-                            dampingRatio = Spring.DampingRatioMediumBouncy
-                        )
+                    .then(
+                        if (drawerFraction > 0.01f) {
+                            Modifier.width(dynamicMaxDockWidth)
+                        } else {
+                            Modifier
+                                .animateContentSize(
+                                    animationSpec = spring(
+                                        stiffness = Spring.StiffnessMediumLow,
+                                        dampingRatio = Spring.DampingRatioMediumBouncy
+                                    )
+                                )
+                                .widthIn(max = maxPillWidth)
+                        }
                     )
-                    .widthIn(max = maxPillWidth)
 
                 val dockPill: @Composable (Modifier) -> Unit = { dockModifier ->
                     if (useLgBottomNav) {
                         Surface(
-                            shape           = pillShape,
-                            color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
+                            shape           = dockShape,
+                            color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (drawerFraction > 0.01f) 0.58f else 0.35f),
                             shadowElevation = 0.dp,
                             tonalElevation  = 0.dp,
                             modifier        = dockModifier.applyElementLiquidBlur(
                                 state = bottomNavBlurState,
-                                shape = pillShape,
+                                shape = dockShape,
                                 shadow = null
                             )
-                        ) { pillContent() }
+                        ) { dockUnifiedContent() }
                     } else if (useBlurBottomNav) {
                         Box(
                             modifier = dockModifier.applyElementLiquidBlur(
                                 state = bottomNavBlurState,
-                                shape = pillShape,
+                                shape = dockShape,
                                 shadow = null
                             )
                         ) {
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f), pillShape)
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                            alpha = if (drawerFraction > 0.01f) 0.55f else 0.25f
+                                        ),
+                                        dockShape
+                                    )
                             )
-                            pillContent()
+                            dockUnifiedContent()
                         }
                     } else if (isOxygenOsLook && bottomNavBlurState.isFeatureToggledOn) {
                         val isOxygenDark = oxygenOsIsDark()
                         Box(
                             modifier = dockModifier.oxygenGlass(
-                                shape = pillShape,
+                                shape = dockShape,
                                 isDark = isOxygenDark,
                                 elevated = true,
                                 useGlass = true,
                                 tintColor = if (isOxygenDark) {
-                                    Color(0xFF222224).copy(alpha = 0.88f)
+                                    Color(0xFF222224).copy(alpha = 0.90f)
                                 } else {
-                                    Color(0xFFFFFFFF).copy(alpha = 0.92f)
+                                    Color(0xFFFFFFFF).copy(alpha = 0.94f)
                                 }
                             )
                         ) {
-                            pillContent()
+                            dockUnifiedContent()
                         }
                     } else if (isEyeOsLiquidGlass && bottomNavBlurState.isFeatureToggledOn) {
                         Box(
-                            modifier = dockModifier.eyeOsGlassPill(elevated = true, useLiquidGlass = true)
+                            modifier = if (drawerFraction > 0.01f) {
+                                dockModifier.eyeOsGlassSurface(
+                                    shape = dockShape,
+                                    elevated = true,
+                                    useLiquidGlass = true
+                                )
+                            } else {
+                                dockModifier.eyeOsGlassPill(elevated = true, useLiquidGlass = true)
+                            }
                         ) {
-                            pillContent()
+                            dockUnifiedContent()
                         }
                     } else if (navBarGlass) {
                         Surface(
-                            shape           = pillShape,
-                            color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.80f),
+                            shape           = dockShape,
+                            color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (drawerFraction > 0.01f) 0.90f else 0.80f),
                             border          = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                            shadowElevation = if (isExpressiveSplit) 4.dp else 2.dp,
+                            shadowElevation = if (drawerFraction > 0.01f) 10.dp else if (isExpressiveSplit) 4.dp else 2.dp,
                             tonalElevation  = 0.dp,
                             modifier        = dockModifier
-                        ) { pillContent() }
+                        ) { dockUnifiedContent() }
                     } else if (isEyeOsGlass) {
                         Surface(
-                            shape           = pillShape,
+                            shape           = dockShape,
                             color           = EyeOsColors.barBackgroundColor(eyeOsPalette.isDark),
                             border          = BorderStroke(0.5.dp, EyeOsColors.dividerColor(eyeOsPalette.isDark)),
-                            shadowElevation = 6.dp,
+                            shadowElevation = if (drawerFraction > 0.01f) 12.dp else 6.dp,
                             tonalElevation  = 0.dp,
                             modifier        = dockModifier
-                        ) { pillContent() }
+                        ) { dockUnifiedContent() }
                     } else {
                         Surface(
-                            shape           = pillShape,
+                            shape           = dockShape,
                             color           = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shadowElevation = if (isExpressiveSplit) 4.dp else 0.dp,
+                            shadowElevation = if (drawerFraction > 0.01f) 10.dp else if (isExpressiveSplit) 4.dp else 0.dp,
                             tonalElevation  = if (isExpressiveSplit) 3.dp else 2.dp,
                             modifier        = dockModifier
-                        ) { pillContent() }
+                        ) { dockUnifiedContent() }
                     }
                 }
 
@@ -918,48 +1212,52 @@ fun BottomBar(navController: NavController) {
                     val dialpadBaseColor = MaterialTheme.colorScheme.primary
                     val dialpadContentColor = MaterialTheme.colorScheme.onPrimary
                     val dialpadGlassActive = useLgBottomNav || useBlurBottomNav || navBarGlass
+                    val fabVisibilityScale = (1f - drawerFraction * 2.5f).coerceIn(0f, 1f)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        horizontalArrangement = Arrangement.spacedBy((10f * fabVisibilityScale).dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         dockPill(mainPillModifier.weight(1f, fill = false))
-                        Surface(
-                            onClick = {
-                                doHaptic()
-                                navController.navigate(DialPadScreenDestination().route) {
-                                    launchSingleTop = true
+                        if (fabVisibilityScale > 0.01f) {
+                            Surface(
+                                onClick = {
+                                    doHaptic()
+                                    navController.navigate(DialPadScreenDestination().route) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                shape = CircleShape,
+                                color = if (dialpadGlassActive) dialpadBaseColor.copy(alpha = 0.80f) else dialpadBaseColor,
+                                contentColor = dialpadContentColor,
+                                border = if (dialpadGlassActive) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.35f)) else null,
+                                shadowElevation = if (dialpadGlassActive) 2.dp else 6.dp,
+                                tonalElevation = if (dialpadGlassActive) 0.dp else 3.dp,
+                                interactionSource = fabInteractionSource,
+                                modifier = Modifier
+                                    .size((56f * fabVisibilityScale).dp)
+                                    .then(
+                                        if (useLgBottomNav || useBlurBottomNav) {
+                                            Modifier.applyElementLiquidBlur(
+                                                state = bottomNavBlurState,
+                                                shape = CircleShape,
+                                                shadow = null
+                                            )
+                                        } else Modifier
+                                    )
+                                    .graphicsLayer {
+                                        scaleX = fabPressScale * fabVisibilityScale
+                                        scaleY = fabPressScale * fabVisibilityScale
+                                        alpha = fabVisibilityScale
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Dialpad,
+                                        contentDescription = "Dialpad",
+                                        modifier = Modifier.size(24.dp)
+                                    )
                                 }
-                            },
-                            shape = CircleShape,
-                            color = if (dialpadGlassActive) dialpadBaseColor.copy(alpha = 0.80f) else dialpadBaseColor,
-                            contentColor = dialpadContentColor,
-                            border = if (dialpadGlassActive) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.35f)) else null,
-                            shadowElevation = if (dialpadGlassActive) 2.dp else 6.dp,
-                            tonalElevation = if (dialpadGlassActive) 0.dp else 3.dp,
-                            interactionSource = fabInteractionSource,
-                            modifier = Modifier
-                                .size(56.dp)
-                                .then(
-                                    if (useLgBottomNav || useBlurBottomNav) {
-                                        Modifier.applyElementLiquidBlur(
-                                            state = bottomNavBlurState,
-                                            shape = CircleShape,
-                                            shadow = null
-                                        )
-                                    } else Modifier
-                                )
-                                .graphicsLayer {
-                                    scaleX = fabPressScale
-                                    scaleY = fabPressScale
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Dialpad,
-                                    contentDescription = "Dialpad",
-                                    modifier = Modifier.size(24.dp)
-                                )
                             }
                         }
                     }
@@ -1331,6 +1629,8 @@ fun BottomBar(navController: NavController) {
                                         standardSlideDragOffset = 0f
                                         standardHoveredTabKey = null
                                     },
+                                    onVerticalDragDelta = ::onDrawerVerticalDragDelta,
+                                    onVerticalDragEnd   = ::onDrawerVerticalDragEnd,
                                     onIndicatorPositioned = { coords ->
                                         standardChildCoordinates[tab.key] = coords
                                         standardRowCoordinates?.let { parentCoords ->
@@ -1348,10 +1648,45 @@ fun BottomBar(navController: NavController) {
                                     onClick        = tab.onClick,
                                     onLongClick    = {
                                         doHaptic()
-                                        showTabSectionsDialog = true
+                                        expandTabDrawer()
                                     }
                                 )
                             }
+                        }
+                    }
+
+                    val standardDrawerFraction = drawerProgress.value.coerceIn(0f, 1f)
+                    if (standardDrawerFraction > 0.01f) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((216f * standardDrawerFraction).dp)
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            onDrawerVerticalDragDelta(dragAmount)
+                                        },
+                                        onDragEnd = { onDrawerVerticalDragEnd() },
+                                        onDragCancel = { onDrawerVerticalDragEnd() }
+                                    )
+                                }
+                        ) {
+                            ExpandableNavTabDrawerGrid(
+                                tabs = allDrawerTabs,
+                                progress = standardDrawerFraction,
+                                onSelectTab = { entry ->
+                                    doHaptic()
+                                    collapseTabDrawer()
+                                    if (entry.isOieAi || entry.key == "dialpad") {
+                                        navController.navigate(entry.route) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        navigate(entry.route)
+                                    }
+                                }
+                            )
                         }
                     }
 
@@ -1448,10 +1783,6 @@ fun BottomBar(navController: NavController) {
             }
         }
     }
-
-    if (showTabSectionsDialog) {
-        TabSectionsDialog(onDismissRequest = { showTabSectionsDialog = false })
-    }
 }
 
 // ── Animated standard nav bar item ────────────────────────────────────────────
@@ -1474,6 +1805,8 @@ private fun AnimatedNavBarItem(
     onSlideDrag: (Float) -> Unit = {},
     onSlideDragEnd: () -> Unit = {},
     onSlideDragCancel: () -> Unit = {},
+    onVerticalDragDelta: (Float) -> Unit = {},
+    onVerticalDragEnd: () -> Unit = {},
     onIndicatorPositioned: (LayoutCoordinates) -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -1487,6 +1820,8 @@ private fun AnimatedNavBarItem(
     val currentOnSlideDrag by rememberUpdatedState(onSlideDrag)
     val currentOnSlideDragEnd by rememberUpdatedState(onSlideDragEnd)
     val currentOnSlideDragCancel by rememberUpdatedState(onSlideDragCancel)
+    val currentOnVerticalDragDelta by rememberUpdatedState(onVerticalDragDelta)
+    val currentOnVerticalDragEnd by rememberUpdatedState(onVerticalDragEnd)
     val coroutineScope = rememberCoroutineScope()
 
     val iconSize by animateDpAsState(
@@ -1573,6 +1908,7 @@ private fun AnimatedNavBarItem(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 var isDragging = false
+                var isVerticalDragging = false
                 var longClickFired = false
                 var pressInteraction: PressInteraction.Press? = null
 
@@ -1584,7 +1920,7 @@ private fun AnimatedNavBarItem(
 
                 val longPressJob = coroutineScope.launch {
                     delay(longPressTimeout)
-                    if (!isDragging) {
+                    if (!isDragging && !isVerticalDragging) {
                         longClickFired = true
                         currentOnLongClick()
                     }
@@ -1600,6 +1936,9 @@ private fun AnimatedNavBarItem(
                             if (isDragging) {
                                 change.consume()
                                 currentOnSlideDragEnd()
+                            } else if (isVerticalDragging) {
+                                change.consume()
+                                currentOnVerticalDragEnd()
                             } else if (!longClickFired) {
                                 change.consume()
                                 currentOnClick()
@@ -1610,13 +1949,14 @@ private fun AnimatedNavBarItem(
                         if (!change.pressed) {
                             longPressJob.cancel()
                             if (isDragging) currentOnSlideDragCancel()
+                            if (isVerticalDragging) currentOnVerticalDragEnd()
                             break
                         }
 
                         val totalDeltaX = change.position.x - down.position.x
                         val totalDeltaY = change.position.y - down.position.y
 
-                        if (!isDragging) {
+                        if (!isDragging && !isVerticalDragging) {
                             if (kotlin.math.abs(totalDeltaX) > touchSlop && kotlin.math.abs(totalDeltaX) > kotlin.math.abs(totalDeltaY)) {
                                 isDragging = true
                                 longPressJob.cancel()
@@ -1628,9 +1968,23 @@ private fun AnimatedNavBarItem(
                                 change.consume()
                                 currentOnSlideDragStart()
                                 currentOnSlideDrag(totalDeltaX)
+                            } else if (totalDeltaY < -touchSlop && kotlin.math.abs(totalDeltaY) > kotlin.math.abs(totalDeltaX)) {
+                                isVerticalDragging = true
+                                longPressJob.cancel()
+                                coroutineScope.launch {
+                                    pressInteraction?.let {
+                                        interactionSource.emit(PressInteraction.Cancel(it))
+                                    }
+                                }
+                                change.consume()
+                                currentOnVerticalDragDelta(totalDeltaY)
                             } else if (kotlin.math.abs(totalDeltaY) > touchSlop) {
                                 longPressJob.cancel()
                             }
+                        } else if (isVerticalDragging) {
+                            val deltaY = change.positionChange().y
+                            change.consume()
+                            currentOnVerticalDragDelta(deltaY)
                         } else {
                             val delta = change.positionChange().x
                             change.consume()
@@ -1726,6 +2080,8 @@ private fun PillNavItem(
     onSlideDrag: (Float) -> Unit = {},
     onSlideDragEnd: () -> Unit = {},
     onSlideDragCancel: () -> Unit = {},
+    onVerticalDragDelta: (Float) -> Unit = {},
+    onVerticalDragEnd: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1808,6 +2164,8 @@ private fun PillNavItem(
     val currentOnSlideDrag by rememberUpdatedState(onSlideDrag)
     val currentOnSlideDragEnd by rememberUpdatedState(onSlideDragEnd)
     val currentOnSlideDragCancel by rememberUpdatedState(onSlideDragCancel)
+    val currentOnVerticalDragDelta by rememberUpdatedState(onVerticalDragDelta)
+    val currentOnVerticalDragEnd by rememberUpdatedState(onVerticalDragEnd)
     val coroutineScope = rememberCoroutineScope()
 
     val gestureModifier = if (slideToOpen && selected) {
@@ -1818,6 +2176,7 @@ private fun PillNavItem(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 var isDragging = false
+                var isVerticalDragging = false
                 var longClickFired = false
                 var pressInteraction: PressInteraction.Press? = null
 
@@ -1829,7 +2188,7 @@ private fun PillNavItem(
 
                 val longPressJob = coroutineScope.launch {
                     delay(longPressTimeout)
-                    if (!isDragging) {
+                    if (!isDragging && !isVerticalDragging) {
                         longClickFired = true
                         currentOnLongClick()
                     }
@@ -1845,6 +2204,9 @@ private fun PillNavItem(
                             if (isDragging) {
                                 change.consume()
                                 currentOnSlideDragEnd()
+                            } else if (isVerticalDragging) {
+                                change.consume()
+                                currentOnVerticalDragEnd()
                             } else if (!longClickFired) {
                                 change.consume()
                                 currentOnClick()
@@ -1855,13 +2217,14 @@ private fun PillNavItem(
                         if (!change.pressed) {
                             longPressJob.cancel()
                             if (isDragging) currentOnSlideDragCancel()
+                            if (isVerticalDragging) currentOnVerticalDragEnd()
                             break
                         }
 
                         val totalDeltaX = change.position.x - down.position.x
                         val totalDeltaY = change.position.y - down.position.y
 
-                        if (!isDragging) {
+                        if (!isDragging && !isVerticalDragging) {
                             if (kotlin.math.abs(totalDeltaX) > touchSlop && kotlin.math.abs(totalDeltaX) > kotlin.math.abs(totalDeltaY)) {
                                 isDragging = true
                                 longPressJob.cancel()
@@ -1873,9 +2236,23 @@ private fun PillNavItem(
                                 change.consume()
                                 currentOnSlideDragStart()
                                 currentOnSlideDrag(totalDeltaX)
+                            } else if (totalDeltaY < -touchSlop && kotlin.math.abs(totalDeltaY) > kotlin.math.abs(totalDeltaX)) {
+                                isVerticalDragging = true
+                                longPressJob.cancel()
+                                coroutineScope.launch {
+                                    pressInteraction?.let {
+                                        interactionSource.emit(PressInteraction.Cancel(it))
+                                    }
+                                }
+                                change.consume()
+                                currentOnVerticalDragDelta(totalDeltaY)
                             } else if (kotlin.math.abs(totalDeltaY) > touchSlop) {
                                 longPressJob.cancel()
                             }
+                        } else if (isVerticalDragging) {
+                            val deltaY = change.positionChange().y
+                            change.consume()
+                            currentOnVerticalDragDelta(deltaY)
                         } else {
                             val delta = change.positionChange().x
                             change.consume()

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,7 +71,9 @@ import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
+import com.modiprincekr.thedialer.view.components.BentoFavouritesGrid
 import com.modiprincekr.thedialer.view.components.RivoScrollAnimatedItem
+import com.modiprincekr.thedialer.view.components.ScrollHapticsEffect
 import com.modiprincekr.thedialer.view.components.ScrollHapticsGridEffect
 import com.modiprincekr.thedialer.view.components.SimPickerDialog
 import com.modiprincekr.thedialer.view.components.TopBar
@@ -347,9 +350,11 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
                     Text(com.modiprincekr.thedialer.controller.util.tr("Star a contact to add them here"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp))
                 }
             } else {
-                val favoritesInList = remember(settingsVer) {
-                    prefs.getBoolean(PreferenceManager.KEY_FAVORITES_IN_LIST, false)
+                val favouritesLayoutStyle = remember(settingsVer) {
+                    prefs.getFavouritesLayoutStyle()
                 }
+                val favoritesInList = favouritesLayoutStyle == PreferenceManager.FAVOURITES_LAYOUT_LIST_VIEW
+                val isBentoLayout = favouritesLayoutStyle == PreferenceManager.FAVOURITES_LAYOUT_BENTO
 
                 Row(
                     modifier = Modifier
@@ -370,6 +375,59 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
                     )
                 }
 
+                if (isBentoLayout) {
+                    val bentoListState = rememberLazyListState()
+                    ScrollHapticsEffect(listState = bentoListState)
+                    fun triggerFavCall(contact: Contact) {
+                        val phoneNumber = contact.phoneNumbers.firstOrNull() ?: return
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                            placeCallHonoringContactSim(context, prefs, contact.id, phoneNumber) {
+                                pendingCallNumber = phoneNumber
+                                pendingCallContactKey = contact.id
+                                showSimPicker = true
+                            }
+                        } else {
+                            pendingCallNumber = phoneNumber
+                            pendingCallContactKey = contact.id
+                            callPermissionLauncher.launch(arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE))
+                        }
+                    }
+                    BentoFavouritesGrid(
+                        contacts = orderedFavorites,
+                        selectedIds = selectedFavorites,
+                        selectionMode = selectionMode,
+                        listState = bentoListState,
+                        modifier = Modifier.fillMaxSize(),
+                        headerContent = if (isLandscape) {
+                            {
+                                com.modiprincekr.thedialer.view.components.SearchBarPill(
+                                    navigator = navigator,
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                                )
+                            }
+                        } else null,
+                        onContactClick = { contact ->
+                            val directCall = prefs.getBoolean(PreferenceManager.KEY_DIRECT_CALL_ON_TAP, true)
+                            if (directCall && contact.phoneNumbers.isNotEmpty()) {
+                                triggerFavCall(contact)
+                            } else {
+                                navigator.navigate(ContactDetailsScreenDestination(contactId = contact.id))
+                            }
+                        },
+                        onCallClick = { contact -> triggerFavCall(contact) },
+                        onContactDetailsClick = { contact ->
+                            navigator.navigate(ContactDetailsScreenDestination(contactId = contact.id))
+                        },
+                        onSelectToggle = { contact ->
+                            val id = contact.id
+                            selectedFavorites = if (selectedFavorites.contains(id)) selectedFavorites - id else selectedFavorites + id
+                        },
+                        onSelectMode = { contact ->
+                            selectionMode = true
+                            selectedFavorites = setOf(contact.id)
+                        }
+                    )
+                } else {
                 ScrollHapticsGridEffect(gridState = gridState)
                 val gridColumns = if (favoritesInList) GridCells.Fixed(1) else GridCells.Adaptive(minSize = 100.dp)
                 val contentPadding = if (favoritesInList) PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp) else PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 100.dp)
@@ -493,6 +551,7 @@ fun FavoritesScreen(navController: NavController, navigator: DestinationsNavigat
                             )
                         }
                     }
+                }
                 }
             }
                 } // end Column
