@@ -1989,57 +1989,6 @@ fun SmsChatScreen(
                         }
                     }
                 }
-                if (showExtractCardChip) {
-                    val candidateMsg = actionableCandidateMsg
-                    Surface(
-                        onClick = {
-                            if (!isExtractingCard && candidateMsg != null) {
-                                performAppHaptic(context, "tick")
-                                isExtractingCard = true
-                                coroutineScope.launch {
-                                    val extracted = SmartSmsFlowEngine.extractCardOnDemand(
-                                        context = context,
-                                        threadId = effectiveThreadId,
-                                        address = candidateMsg.address.ifBlank { address },
-                                        body = candidateMsg.body,
-                                        timestamp = candidateMsg.date,
-                                        senderName = contactName ?: matchedContact?.name
-                                    )
-                                    isExtractingCard = false
-                                    if (extracted == null) {
-                                        Toast.makeText(context, "No structured card details detected", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(50),
-                        color = bottomGlassContainerColor,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            if (isExtractingCard) {
-                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.ReceiptLong,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                            Text(
-                                text = "✨ Extract Card",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -2546,57 +2495,6 @@ fun SmsChatScreen(
                                 contentDescription = "Discard attachment",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-                if (showExtractCardChip) {
-                    val candidateMsg = actionableCandidateMsg
-                    Surface(
-                        onClick = {
-                            if (!isExtractingCard && candidateMsg != null) {
-                                performAppHaptic(context, "tick")
-                                isExtractingCard = true
-                                coroutineScope.launch {
-                                    val extracted = SmartSmsFlowEngine.extractCardOnDemand(
-                                        context = context,
-                                        threadId = effectiveThreadId,
-                                        address = candidateMsg.address.ifBlank { address },
-                                        body = candidateMsg.body,
-                                        timestamp = candidateMsg.date,
-                                        senderName = contactName ?: matchedContact?.name
-                                    )
-                                    isExtractingCard = false
-                                    if (extracted == null) {
-                                        Toast.makeText(context, "No structured card details detected", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(50),
-                        color = bottomGlassContainerColor,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            if (isExtractingCard) {
-                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.ReceiptLong,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                            Text(
-                                text = "✨ Extract Card",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -4284,57 +4182,6 @@ fun TextScheduleDialog(
                                     { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                 } else null,
                                 modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-                if (showExtractCardChip) {
-                    val candidateMsg = actionableCandidateMsg
-                    Surface(
-                        onClick = {
-                            if (!isExtractingCard && candidateMsg != null) {
-                                performAppHaptic(context, "tick")
-                                isExtractingCard = true
-                                coroutineScope.launch {
-                                    val extracted = SmartSmsFlowEngine.extractCardOnDemand(
-                                        context = context,
-                                        threadId = effectiveThreadId,
-                                        address = candidateMsg.address.ifBlank { address },
-                                        body = candidateMsg.body,
-                                        timestamp = candidateMsg.date,
-                                        senderName = contactName ?: matchedContact?.name
-                                    )
-                                    isExtractingCard = false
-                                    if (extracted == null) {
-                                        Toast.makeText(context, "No structured card details detected", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(50),
-                        color = bottomGlassContainerColor,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            if (isExtractingCard) {
-                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.ReceiptLong,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                            Text(
-                                text = "✨ Extract Card",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
