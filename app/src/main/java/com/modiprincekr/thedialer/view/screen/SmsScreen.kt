@@ -37,6 +37,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import com.modiprincekr.thedialer.controller.sms.SmsEventBus
+import com.modiprincekr.thedialer.ai.SmartSmsFlowEngine
+import com.modiprincekr.thedialer.view.components.SmartActionCardItem
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -252,6 +254,8 @@ fun SmsScreen(
     val trashThreads = remember(settingsVer) { prefs.getSmsTrashThreadIds() }
     val locallyHiddenThreads = remember { mutableStateListOf<Long>() }
     val showArchiveDotPref = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SMS_ARCHIVE_NOTIF_DOT, true) }
+    val showSmartActionCards = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_ACTION_CARDS, true) }
+    val smartActionCards by SmartSmsFlowEngine.activeCards.collectAsState()
     val hasArchivedUnread = remember(rawConversations, archivedThreads, showArchiveDotPref) {
         showArchiveDotPref && rawConversations.any { archivedThreads.contains(it.threadId) && (!it.isRead || it.unreadCount > 0) }
     }
@@ -261,6 +265,12 @@ fun SmsScreen(
                 archivedThreads.contains(it.threadId) ||
                 trashThreads.contains(it.threadId) ||
                 locallyHiddenThreads.contains(it.threadId)
+        }
+    }
+    LaunchedEffect(activeRawConversations, showSmartActionCards) {
+        SmartSmsFlowEngine.initialize(context)
+        if (showSmartActionCards && activeRawConversations.isNotEmpty()) {
+            SmartSmsFlowEngine.processConversationsBatch(context, activeRawConversations)
         }
     }
     val starredMessages by smsVM.starredMessages.collectAsState()
@@ -1901,6 +1911,57 @@ fun SmsScreen(
                                     }
                                 }
                             )
+                        }
+                    }
+
+                    if (showSmartActionCards && currentFilter == "all" && searchQuery.isBlank() && smartActionCards.isNotEmpty()) {
+                        item(key = "smart_action_cards_carousel") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Smart Reminders & Actions",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 2.dp)
+                                ) {
+                                    items(
+                                        items = smartActionCards,
+                                        key = { it.id }
+                                    ) { card ->
+                                        val matchedConv = activeRawConversations.firstOrNull {
+                                            it.threadId == card.threadId || it.address == card.address
+                                        }
+                                        SmartActionCardItem(
+                                            card = card,
+                                            modifier = Modifier.width(288.dp),
+                                            onCardClick = {
+                                                navigator.navigate(
+                                                    SmsChatScreenDestination(
+                                                        threadId = matchedConv?.threadId ?: card.threadId,
+                                                        address = matchedConv?.address ?: card.address,
+                                                        contactName = matchedConv?.contactName,
+                                                        photoUri = matchedConv?.photoUri
+                                                    )
+                                                )
+                                            },
+                                            onDismiss = {
+                                                coroutineScope.launch {
+                                                    SmartSmsFlowEngine.dismissCard(context, card.id)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 

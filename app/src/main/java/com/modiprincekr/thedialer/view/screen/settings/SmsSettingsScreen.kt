@@ -87,6 +87,9 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
     val autoDeletePromoRule = remember(settingsVer) {
         prefs.getString(PreferenceManager.KEY_SMS_AUTO_DELETE_PROMO, "off") ?: "off"
     }
+    val showSmartActionCards = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_ACTION_CARDS, true)
+    }
     var showAutoDeleteOtpDialog by remember { mutableStateOf(false) }
     var showAutoDeletePromoDialog by remember { mutableStateOf(false) }
     var isRunningCleanup by remember { mutableStateOf(false) }
@@ -433,6 +436,17 @@ fun SmsSettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = 
                                                 ).show()
                                             }
                                         }
+                                    }
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                RivoSwitchListItem(
+                                    headline = "Smart Action Cards",
+                                    supporting = "Show Bill Due, Train PNR, Flight & Courier reminder cards in Inbox",
+                                    leadingIcon = Icons.Outlined.AutoAwesome,
+                                    iconContainerColor = ColorPurple,
+                                    checked = showSmartActionCards,
+                                    onCheckedChange = {
+                                        prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_ACTION_CARDS, it)
                                     }
                                 )
                             }

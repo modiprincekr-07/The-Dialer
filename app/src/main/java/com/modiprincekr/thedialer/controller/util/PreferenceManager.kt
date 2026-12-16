@@ -2779,6 +2779,7 @@ class PreferenceManager(context: Context) {
         const val KEY_OFFLINE_AI_BATTERY_GUARD = "offline_ai_battery_guard"
         const val KEY_OFFLINE_AI_WIFI_ONLY  = "offline_ai_wifi_only"
         const val KEY_OFFLINE_AI_TIER_OVERRIDE = "offline_ai_tier_override"
+        const val KEY_SMS_SHOW_ACTION_CARDS = "sms_show_smart_action_cards"
         const val KEY_SMS_AUTO_DELETE_OTP      = "sms_auto_delete_otp_rule"   // "off", "24h", "7d"
         const val KEY_SMS_AUTO_DELETE_PROMO    = "sms_auto_delete_promo_rule" // "off", "7d", "30d"
         const val KEY_SMS_UNREAD_ONLY          = "sms_inbox_unread_only"

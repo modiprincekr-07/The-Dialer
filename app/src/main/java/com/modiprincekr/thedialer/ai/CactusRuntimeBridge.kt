@@ -1,17 +1,35 @@
 package com.modiprincekr.thedialer.ai
 
+import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
+import android.os.SystemClock
 import androidx.annotation.Keep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+
+@Keep
+data class AiRuntimeTelemetry(
+    val activeLoadedModelsCount: Int = 0,
+    val lastInferenceMs: Long = 0L,
+    val lastUnloadReason: String = "None",
+    val totalNativeLoads: Int = 0,
+    val totalNativeUnloads: Int = 0,
+    val lastTrimLevel: Int? = null
+)
 
 /**
  * Thread-safe, RAM-aware Kotlin bridge around the Cactus C++ on-device inference engine.
@@ -19,6 +37,8 @@ import java.io.File
  * - Exposes [isNativeAvailable] so unsupported ABIs (e.g. armeabi-v7a/x86) gracefully fall back
  *   to deterministic Tier-0 regex logic.
  * - Supports automatic idle unload via [scheduleAutoUnload] governed by [DeviceCapabilityDetector].
+ * - Registers [ComponentCallbacks2] via [registerMemoryCallbacks] so system memory pressure
+ *   immediately frees native model memory.
  */
 @Keep
 object CactusRuntimeBridge {
@@ -31,11 +51,57 @@ object CactusRuntimeBridge {
     @Volatile
     private var autoUnloadJob: Job? = null
 
+    @Volatile
+    private var memoryCallbacksRegistered = false
+
+    private val _telemetry = MutableStateFlow(AiRuntimeTelemetry())
+    val telemetry: StateFlow<AiRuntimeTelemetry> = _telemetry.asStateFlow()
+
+    @Suppress("DEPRECATION")
+    private val memoryCallbacks = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            val shouldRelease =
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            _telemetry.update { it.copy(lastTrimLevel = level) }
+            if (shouldRelease) {
+                autoUnloadJob?.cancel()
+                autoUnloadJob = null
+                scope.launch {
+                    unloadNow(reason = "onTrimMemory($level)")
+                }
+            }
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+        override fun onLowMemory() {
+            autoUnloadJob?.cancel()
+            autoUnloadJob = null
+            scope.launch {
+                unloadNow(reason = "onLowMemory")
+            }
+        }
+    }
+
     val isNativeAvailable: Boolean
         get() = runCatching { CactusNative.isAvailable }.getOrDefault(false)
 
     val nativeLoadError: String?
         get() = runCatching { CactusNative.loadErrorMessage }.getOrNull()
+
+    fun registerMemoryCallbacks(application: Application) {
+        if (memoryCallbacksRegistered) return
+        synchronized(this) {
+            if (memoryCallbacksRegistered) return
+            runCatching {
+                application.registerComponentCallbacks(memoryCallbacks)
+                memoryCallbacksRegistered = true
+            }
+        }
+    }
 
     fun modelsDir(context: Context): File =
         File(context.applicationContext.filesDir, MODELS_DIR_NAME).apply { mkdirs() }
@@ -60,22 +126,39 @@ object CactusRuntimeBridge {
     fun scheduleAutoUnload(idleMs: Long) {
         autoUnloadJob?.cancel()
         if (idleMs <= 0L) {
-            scope.launch { unloadNow() }
+            scope.launch { unloadNow(reason = "Immediate idle release") }
             return
         }
         autoUnloadJob = scope.launch {
             delay(idleMs)
-            unloadNow()
+            unloadNow(reason = "Idle timeout (${idleMs / 1000L}s)")
         }
     }
 
-    suspend fun unloadNow() {
+    suspend fun unloadNow(reason: String = "Manual release") {
         autoUnloadJob?.cancel()
         autoUnloadJob = null
-        if (!isNativeAvailable) return
+        if (!isNativeAvailable) {
+            _telemetry.update {
+                it.copy(
+                    activeLoadedModelsCount = 0,
+                    lastUnloadReason = reason
+                )
+            }
+            return
+        }
         withContext(Dispatchers.Default) {
             runtimeMutex.withLock {
+                val hadLoaded = Integer.bitCount(loadedCapabilityMask()) > 0
                 runCatching { CactusNative.reset() }
+                val remaining = Integer.bitCount(loadedCapabilityMask())
+                _telemetry.update { current ->
+                    current.copy(
+                        activeLoadedModelsCount = remaining,
+                        lastUnloadReason = reason,
+                        totalNativeUnloads = if (hadLoaded) current.totalNativeUnloads + 1 else current.totalNativeUnloads
+                    )
+                }
             }
         }
     }
@@ -104,6 +187,7 @@ object CactusRuntimeBridge {
         }
 
         val profile = DeviceCapabilityDetector.detect(context)
+        val startMs = SystemClock.elapsedRealtime()
         val result = runtimeMutex.withLock {
             runCatching {
                 ensureModelLoadedLocked(file, CactusNative.TEXT)
@@ -113,6 +197,13 @@ object CactusRuntimeBridge {
                 }
                 raw
             }
+        }
+        val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+        _telemetry.update {
+            it.copy(
+                activeLoadedModelsCount = Integer.bitCount(loadedCapabilityMask()),
+                lastInferenceMs = elapsedMs
+            )
         }
         scheduleAutoUnload(profile.idleUnloadMs)
         result
@@ -142,6 +233,7 @@ object CactusRuntimeBridge {
         }
 
         val profile = DeviceCapabilityDetector.detect(context)
+        val startMs = SystemClock.elapsedRealtime()
         val result = runtimeMutex.withLock {
             runCatching {
                 ensureModelLoadedLocked(file, CactusNative.SPEECH)
@@ -151,6 +243,13 @@ object CactusRuntimeBridge {
                 }
                 raw
             }
+        }
+        val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+        _telemetry.update {
+            it.copy(
+                activeLoadedModelsCount = Integer.bitCount(loadedCapabilityMask()),
+                lastInferenceMs = elapsedMs
+            )
         }
         scheduleAutoUnload(profile.idleUnloadMs)
         result
@@ -162,6 +261,13 @@ object CactusRuntimeBridge {
         val err = CactusNative.load(file.absolutePath)
         if (err.isNotEmpty()) {
             throw IllegalStateException(err.removePrefix("!ERR").trim())
+        }
+        val afterMask = runCatching { CactusNative.models() }.getOrDefault(capabilityBit)
+        _telemetry.update {
+            it.copy(
+                activeLoadedModelsCount = Integer.bitCount(afterMask),
+                totalNativeLoads = it.totalNativeLoads + 1
+            )
         }
     }
 }

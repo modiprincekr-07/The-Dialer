@@ -1,5 +1,7 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import android.app.ActivityManager
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,9 +22,11 @@ import com.modiprincekr.thedialer.ai.AiModelCatalog
 import com.modiprincekr.thedialer.ai.AiModelSpec
 import com.modiprincekr.thedialer.ai.CactusRuntimeBridge
 import com.modiprincekr.thedialer.ai.DeviceCapabilityDetector
+import com.modiprincekr.thedialer.ai.FlowStressTestReport
 import com.modiprincekr.thedialer.ai.OfflineModelManager
 import com.modiprincekr.thedialer.ai.OfflineModelState
 import com.modiprincekr.thedialer.ai.RamTier
+import com.modiprincekr.thedialer.ai.SmartSmsFlowEngine
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.*
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
@@ -67,6 +71,13 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
     val showQuickRepliesEnabled = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_QUICK_REPLIES, true)
     }
+    val showActionCardsEnabled = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_ACTION_CARDS, true)
+    }
+    val runtimeTelemetry by CactusRuntimeBridge.telemetry.collectAsState()
+    var stressReport by remember { mutableStateOf<FlowStressTestReport?>(null) }
+    var isRunningStressTest by remember { mutableStateOf(false) }
+    var diagRefreshTick by remember { mutableIntStateOf(0) }
     val totalStorageBytes = remember(modelStates) {
         OfflineModelManager.totalStorageBytes(context)
     }
@@ -247,6 +258,17 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                 prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_QUICK_REPLIES, it)
                             }
                         )
+                        CardDivider()
+                        RivoSwitchListItem(
+                            headline = "Show Smart Action Cards",
+                            supporting = "Extract Bill Due, PNR, Flight & Courier reminder cards in Inbox",
+                            leadingIcon = Icons.Outlined.ReceiptLong,
+                            iconContainerColor = AiColorAmber,
+                            checked = showActionCardsEnabled,
+                            onCheckedChange = {
+                                prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_ACTION_CARDS, it)
+                            }
+                        )
                     }
                 }
             }
@@ -347,6 +369,134 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                             }
                                         }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Live Memory & Flow Diagnostics Card
+            item {
+                val diagSnapshot = remember(diagRefreshTick, runtimeTelemetry, modelStates) {
+                    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                    val memInfo = ActivityManager.MemoryInfo()
+                    runCatching { am?.getMemoryInfo(memInfo) }
+                    val rt = Runtime.getRuntime()
+                    val jvmUsedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)).coerceAtLeast(0L)
+                    val jvmMaxMb = (rt.maxMemory() / (1024L * 1024L)).coerceAtLeast(1L)
+                    val availRamGb = memInfo.availMem / (1024.0 * 1024.0 * 1024.0)
+                    Triple(availRamGb, jvmUsedMb, jvmMaxMb)
+                }
+                val (availRamGb, jvmUsedMb, jvmMaxMb) = diagSnapshot
+
+                RivoAnimatedSection(delayMs = 160L) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RivoSectionHeader(title = "Runtime & Memory Diagnostics")
+                        RivoExpressiveCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    InfoPillChip("Free RAM: %.2f GB".format(availRamGb))
+                                    InfoPillChip("JVM: ${jvmUsedMb}/${jvmMaxMb} MB")
+                                    InfoPillChip("Tier: ${profile.tier.name}")
+                                    InfoPillChip("Loaded Models: ${runtimeTelemetry.activeLoadedModelsCount}")
+                                    InfoPillChip("Last Inference: ${runtimeTelemetry.lastInferenceMs}ms")
+                                }
+
+                                Text(
+                                    text = "Last Unload: ${runtimeTelemetry.lastUnloadReason} · Loads: ${runtimeTelemetry.totalNativeLoads} · Unloads: ${runtimeTelemetry.totalNativeUnloads}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                stressReport?.let { report ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (report.passed) {
+                                            AiColorTeal.copy(alpha = 0.14f)
+                                        } else {
+                                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = report.summaryLine,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (report.passed) AiColorTeal else MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            if (!isRunningStressTest) {
+                                                isRunningStressTest = true
+                                                scope.launch {
+                                                    stressReport = SmartSmsFlowEngine.runStressTest(context)
+                                                    diagRefreshTick++
+                                                    isRunningStressTest = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !isRunningStressTest,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        if (isRunningStressTest) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                        }
+                                        Text(
+                                            text = if (isRunningStressTest) "Testing..." else "Run AI & Memory Stress Test",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            CactusRuntimeBridge.unloadNow("Manual release from Settings")
+                                            System.gc()
+                                            diagRefreshTick++
+                                            Toast.makeText(context, "Released AI model memory", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.CleaningServices,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Force Release AI Memory",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }

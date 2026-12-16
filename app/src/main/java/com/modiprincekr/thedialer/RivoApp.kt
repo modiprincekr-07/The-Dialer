@@ -46,6 +46,9 @@ class RivoApp : Application() {
         runCatching {
             com.modiprincekr.thedialer.controller.sms.SmsAutoCleanupWorker.ensureScheduled(this)
         }
+        runCatching {
+            com.modiprincekr.thedialer.ai.CactusRuntimeBridge.registerMemoryCallbacks(this)
+        }
     }
 
     private fun initMissedCallBadgeObserver() {
