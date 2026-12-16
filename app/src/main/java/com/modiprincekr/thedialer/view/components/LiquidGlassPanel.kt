@@ -152,6 +152,7 @@ fun rememberElementLiquidBlurState(
     lgKey: String,
     blurKey: String,
     defaultElementEnabled: Boolean = true,
+    overrideEnabled: Boolean = false,
     backdrop: Backdrop? = LocalLiquidGlassBackdrop.current
 ): ElementLiquidBlurState {
     val prefs = koinInject<PreferenceManager>()
@@ -164,7 +165,7 @@ fun rememberElementLiquidBlurState(
     val blurConfig = remember(settingsVer, blurKey) { prefs.getBlurConfig(blurKey) }
 
     val canRenderShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop != null
-    val lgActive = lgMaster && lgElem
+    val lgActive = (lgMaster && lgElem) || overrideEnabled
     val blurActive = blurMaster && blurElem
     val useLg = canRenderShader && lgActive
     val useBlur = canRenderShader && !useLg && blurActive

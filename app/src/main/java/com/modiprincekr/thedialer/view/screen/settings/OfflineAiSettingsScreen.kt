@@ -15,18 +15,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.ai.AiModality
 import com.modiprincekr.thedialer.ai.AiModelCatalog
 import com.modiprincekr.thedialer.ai.AiModelSpec
+import com.modiprincekr.thedialer.ai.AiTaskType
 import com.modiprincekr.thedialer.ai.CactusRuntimeBridge
 import com.modiprincekr.thedialer.ai.DeviceCapabilityDetector
 import com.modiprincekr.thedialer.ai.FlowStressTestReport
 import com.modiprincekr.thedialer.ai.OfflineModelManager
 import com.modiprincekr.thedialer.ai.OfflineModelState
+import com.modiprincekr.thedialer.ai.OieAiEngine
 import com.modiprincekr.thedialer.ai.RamTier
 import com.modiprincekr.thedialer.ai.SmartSmsFlowEngine
+import com.modiprincekr.thedialer.ai.VoiceLanguageMode
+import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.*
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
@@ -74,6 +79,25 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
     val showActionCardsEnabled = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SMS_SHOW_ACTION_CARDS, true)
     }
+    var selectedVoiceLang by remember(settingsVer) {
+        mutableStateOf(WhistleVoiceEngine.getLanguageMode(context))
+    }
+    val bhashiniEnabled = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_BHASHINI_ENABLED, false)
+    }
+    var bhashiniUserId by remember(settingsVer) {
+        mutableStateOf(prefs.getString(PreferenceManager.KEY_BHASHINI_USER_ID, "") ?: "")
+    }
+    var bhashiniApiKey by remember(settingsVer) {
+        mutableStateOf(prefs.getString(PreferenceManager.KEY_BHASHINI_API_KEY, "") ?: "")
+    }
+    val customModels by OfflineModelManager.customModels.collectAsState()
+    val autoFreeRam = remember(settingsVer, profile.tier) {
+        OieAiEngine.isAutoFreeRamEnabled(context)
+    }
+    val activeLlmId = remember(settingsVer, customModels) {
+        OfflineModelManager.getActiveLlmId(context)
+    }
     val runtimeTelemetry by CactusRuntimeBridge.telemetry.collectAsState()
     var stressReport by remember { mutableStateOf<FlowStressTestReport?>(null) }
     var isRunningStressTest by remember { mutableStateOf(false) }
@@ -106,9 +130,11 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
 
     val modelGroups = remember {
         listOf(
+            "Oie Ai Conversational LLMs" to AiModelCatalog.all.filter { it.taskType == AiTaskType.CONVERSATIONAL_LLM },
             "Voice & Call Audio" to AiModelCatalog.all.filter { it.modality == AiModality.SOUND },
             "Actions, Replies & Text Intelligence" to AiModelCatalog.all.filter {
-                it.modality == AiModality.ACTION || it.modality == AiModality.TEXT
+                (it.modality == AiModality.ACTION || it.modality == AiModality.TEXT) &&
+                    it.taskType != AiTaskType.CONVERSATIONAL_LLM
             },
             "Vision & OCR" to AiModelCatalog.all.filter { it.modality == AiModality.VISION }
         ).filter { it.second.isNotEmpty() }
@@ -269,6 +295,106 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                 prefs.setBoolean(PreferenceManager.KEY_SMS_SHOW_ACTION_CARDS, it)
                             }
                         )
+                        CardDivider()
+                        RivoSwitchListItem(
+                            headline = "Auto-Free RAM Immediately After Reply",
+                            supporting = "Release native LLM models as soon as Oie Ai finishes typing (0 MB idle)",
+                            leadingIcon = Icons.Outlined.CleaningServices,
+                            iconContainerColor = AiColorTeal,
+                            checked = autoFreeRam,
+                            onCheckedChange = {
+                                OieAiEngine.setAutoFreeRamEnabled(context, it)
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 1b. Hindi, Hinglish & Bhashini Voice ASR Card
+            item {
+                RivoAnimatedSection(delayMs = 25L) {
+                    RivoExpressiveCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Voice Dictation Language",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                VoiceLanguageMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = selectedVoiceLang == mode,
+                                        onClick = {
+                                            selectedVoiceLang = mode
+                                            WhistleVoiceEngine.setLanguageMode(context, mode)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = mode.displayLabel,
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Download Whisper Tiny Multilingual (~42 MB, 4GB safe) or Whisper Base Multilingual (~78 MB) below for 100% offline Hindi & Hinglish.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        CardDivider()
+                        RivoSwitchListItem(
+                            headline = "Bhashini ULCA ASR (Optional)",
+                            supporting = "Cloud Hindi & Indian language fallback using your ULCA User ID & API Key",
+                            leadingIcon = Icons.Outlined.Translate,
+                            iconContainerColor = AiColorTeal,
+                            checked = bhashiniEnabled,
+                            onCheckedChange = {
+                                prefs.setBoolean(PreferenceManager.KEY_BHASHINI_ENABLED, it)
+                            }
+                        )
+                        if (bhashiniEnabled) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = bhashiniUserId,
+                                    onValueChange = {
+                                        bhashiniUserId = it
+                                        prefs.setString(PreferenceManager.KEY_BHASHINI_USER_ID, it.trim())
+                                    },
+                                    label = { Text("Bhashini User ID") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                OutlinedTextField(
+                                    value = bhashiniApiKey,
+                                    onValueChange = {
+                                        bhashiniApiKey = it
+                                        prefs.setString(PreferenceManager.KEY_BHASHINI_API_KEY, it.trim())
+                                    },
+                                    label = { Text("Bhashini ULCA API Key") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -328,6 +454,16 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                 }
             }
 
+            // 2b. Import Local Conversational Model (.gguf / .litertlm / .bin)
+            item {
+                RivoAnimatedSection(delayMs = 60L) {
+                    CustomLlmImportSection(
+                        customModels = customModels,
+                        activeLlmId = activeLlmId
+                    )
+                }
+            }
+
             // 3. Single-Task Models Grouped by Capability
             modelGroups.forEachIndexed { groupIdx, (groupTitle, models) ->
                 item(key = "group_$groupTitle") {
@@ -338,7 +474,8 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                 models.forEachIndexed { idx, spec ->
                                     if (idx > 0) CardDivider()
                                     val state = modelStates[spec.id] ?: OfflineModelState.NotDownloaded
-                                    val isRecommended = spec.id in profile.recommendedModelIds
+                                    val isRecommended = spec.id in profile.recommendedModelIds ||
+                                        (spec.taskType == AiTaskType.CONVERSATIONAL_LLM && spec.minRamTier == profile.tier)
                                     val exceedsTier = OfflineModelManager.exceedsDeviceTier(spec, profile)
 
                                     ModelCatalogRow(

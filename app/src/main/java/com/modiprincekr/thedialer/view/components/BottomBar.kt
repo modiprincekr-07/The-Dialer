@@ -139,6 +139,9 @@ import com.modiprincekr.thedialer.view.theme.EyeOsTabBarShape
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass
 import com.modiprincekr.thedialer.view.theme.LocalEyeOsTabBarShape
+import com.modiprincekr.thedialer.view.theme.LocalNavBarGlass
+import com.modiprincekr.thedialer.view.theme.LocalNavBarStyle
+import com.modiprincekr.thedialer.view.theme.NavBarStyle
 import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
 import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
@@ -194,7 +197,10 @@ fun BottomBar(navController: NavController) {
     val isOxygenOsLook   = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val eyeOsTabShape    = LocalEyeOsTabBarShape.current
-    val effectivePillNav = if (isMaterialExpressiveLook || isOxygenOsLook) true else if (isEyeOsGlass) (eyeOsTabShape == EyeOsTabBarShape.PILL) else pillNav
+    val navBarStyle      = LocalNavBarStyle.current
+    val navBarGlass      = LocalNavBarGlass.current
+    val isExpressiveSplit = navBarStyle == NavBarStyle.EXPRESSIVE_SPLIT
+    val effectivePillNav = if (isExpressiveSplit || isMaterialExpressiveLook || isOxygenOsLook) true else if (isEyeOsGlass) (eyeOsTabShape == EyeOsTabBarShape.PILL) else pillNav
     val eyeOsPalette     = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val eyeOsAccentColor = MaterialTheme.colorScheme.primary
     val scrollIndication = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SCROLL_INDICATION, true) }
@@ -204,6 +210,7 @@ fun BottomBar(navController: NavController) {
     val bottomNavBlurState = rememberElementLiquidBlurState(
         lgKey = PreferenceManager.KEY_LG_BOTTOM_NAV,
         blurKey = PreferenceManager.KEY_BLUR_BOTTOM_NAV,
+        overrideEnabled = navBarGlass,
         backdrop = globalBackdrop
     )
     val useLgBottomNav   = bottomNavBlurState.useLiquidGlass
@@ -436,8 +443,8 @@ fun BottomBar(navController: NavController) {
             val pillShape = RoundedCornerShape(percent = 50)
 
             val screenWidth = configuration.screenWidthDp.dp
-            val horizontalGap = if (isMaterialExpressiveLook) 16.dp else 24.dp
-            val dialpadFabReserve = if (isMaterialExpressiveLook) 66.dp else 0.dp
+            val horizontalGap = if (isExpressiveSplit) 16.dp else 24.dp
+            val dialpadFabReserve = if (isExpressiveSplit) 66.dp else 0.dp
             val maxPillWidth = (screenWidth - (horizontalGap * 2) - dialpadFabReserve).coerceAtLeast(100.dp)
 
             val scrollState = rememberScrollState()
@@ -868,6 +875,15 @@ fun BottomBar(navController: NavController) {
                         ) {
                             pillContent()
                         }
+                    } else if (navBarGlass) {
+                        Surface(
+                            shape           = pillShape,
+                            color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.80f),
+                            border          = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                            shadowElevation = if (isExpressiveSplit) 4.dp else 2.dp,
+                            tonalElevation  = 0.dp,
+                            modifier        = dockModifier
+                        ) { pillContent() }
                     } else if (isEyeOsGlass) {
                         Surface(
                             shape           = pillShape,
@@ -881,14 +897,14 @@ fun BottomBar(navController: NavController) {
                         Surface(
                             shape           = pillShape,
                             color           = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shadowElevation = if (isMaterialExpressiveLook) 4.dp else 0.dp,
-                            tonalElevation  = if (isMaterialExpressiveLook) 3.dp else 2.dp,
+                            shadowElevation = if (isExpressiveSplit) 4.dp else 0.dp,
+                            tonalElevation  = if (isExpressiveSplit) 3.dp else 2.dp,
                             modifier        = dockModifier
                         ) { pillContent() }
                     }
                 }
 
-                if (isMaterialExpressiveLook) {
+                if (isExpressiveSplit) {
                     val fabInteractionSource = remember { MutableInteractionSource() }
                     val fabPressed by fabInteractionSource.collectIsPressedAsState()
                     val fabPressScale by animateFloatAsState(
@@ -899,6 +915,9 @@ fun BottomBar(navController: NavController) {
                         ),
                         label = "expressiveDialpadFabScale"
                     )
+                    val dialpadBaseColor = MaterialTheme.colorScheme.primary
+                    val dialpadContentColor = MaterialTheme.colorScheme.onPrimary
+                    val dialpadGlassActive = useLgBottomNav || useBlurBottomNav || navBarGlass
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
@@ -913,13 +932,23 @@ fun BottomBar(navController: NavController) {
                                 }
                             },
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shadowElevation = 6.dp,
-                            tonalElevation = 3.dp,
+                            color = if (dialpadGlassActive) dialpadBaseColor.copy(alpha = 0.80f) else dialpadBaseColor,
+                            contentColor = dialpadContentColor,
+                            border = if (dialpadGlassActive) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.35f)) else null,
+                            shadowElevation = if (dialpadGlassActive) 2.dp else 6.dp,
+                            tonalElevation = if (dialpadGlassActive) 0.dp else 3.dp,
                             interactionSource = fabInteractionSource,
                             modifier = Modifier
                                 .size(56.dp)
+                                .then(
+                                    if (useLgBottomNav || useBlurBottomNav) {
+                                        Modifier.applyElementLiquidBlur(
+                                            state = bottomNavBlurState,
+                                            shape = CircleShape,
+                                            shadow = null
+                                        )
+                                    } else Modifier
+                                )
                                 .graphicsLayer {
                                     scaleX = fabPressScale
                                     scaleY = fabPressScale

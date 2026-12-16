@@ -113,6 +113,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import kotlinx.coroutines.CancellationException
 import com.ramcosta.composedestinations.generated.destinations.FavoritesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NotesScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiChatScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.RecentScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import androidx.activity.compose.BackHandler
@@ -472,7 +473,38 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             },
         topBar = { TopBar(navController, navigator) },
         floatingActionButton = {
-            if (!(isMaterialExpressiveLook && !isLandscape)) {
+            val hasSplitDialpadInNav = com.modiprincekr.thedialer.view.theme.LocalNavBarStyle.current == com.modiprincekr.thedialer.view.theme.NavBarStyle.EXPRESSIVE_SPLIT
+            val fabSettingsVer by prefs.settingsChanged.collectAsState()
+            val showOieAiFab = remember(fabSettingsVer) {
+                prefs.getBoolean(PreferenceManager.KEY_OIE_AI_FAB_ENABLED, true)
+            }
+            if (hasSplitDialpadInNav && !isLandscape) {
+                if (showOieAiFab) {
+                    FloatingActionButton(
+                        onClick = {
+                            performAppHaptic(
+                                context,
+                                prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                            )
+                            navigator.navigate(OieAiChatScreenDestination())
+                        },
+                        containerColor = Color(0xFF1A1FBF),
+                        contentColor = Color.White,
+                        shape = CircleShape,
+                        elevation = FloatingActionButtonDefaults.elevation(
+                            defaultElevation = 6.dp,
+                            pressedElevation = 8.dp
+                        ),
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(bottom = if (pillNav) 92.dp else 80.dp)
+                            .size(56.dp)
+                    ) {
+                        OieAiOrbAvatar(size = 46.dp)
+                    }
+                }
+            } else {
             val recentsBlurState = rememberElementLiquidBlurState(
                 lgKey = PreferenceManager.KEY_LG_RECENTS_FAB,
                 blurKey = PreferenceManager.KEY_BLUR_RECENTS_FAB,
@@ -520,6 +552,21 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         Modifier.navigationBarsPadding().padding(bottom = 80.dp)
                     }
                 )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+            if (showOieAiFab && !isLandscape) {
+                SmallFloatingActionButton(
+                    onClick = { navigator.navigate(OieAiChatScreenDestination()) },
+                    containerColor = Color(0xFF1A1FBF),
+                    contentColor = Color.White,
+                    shape = CircleShape,
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    OieAiOrbAvatar(size = 38.dp)
+                }
+            }
             if (useLiquidGlass) {
                 FloatingActionButton(
                     onClick = onOpenDialpad,
@@ -596,6 +643,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     ),
                     modifier = baseModifier
                 ) { Icon(Icons.Default.Dialpad, "Dialpad") }
+            }
             }
             }
         },

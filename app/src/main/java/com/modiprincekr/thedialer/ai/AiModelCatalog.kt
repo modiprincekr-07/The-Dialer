@@ -14,6 +14,7 @@ enum class AiModality(val label: String) {
 }
 
 enum class AiTaskType {
+    CONVERSATIONAL_LLM,
     ACTION_ROUTER,
     SPEECH_TO_TEXT,
     VISION_OCR,
@@ -63,7 +64,86 @@ object AiModelCatalog {
     private const val HF_CACTUS_BASE = "https://huggingface.co/Cactus-Compute"
 
     val all: List<AiModelSpec> = listOf(
-        // Cactus native runtime models (.cact)
+        // RAM-Adaptive Oie Ai Conversational LLMs (.cact / GGUF quantized)
+        AiModelSpec(
+            id = "smollm2-360m-instruct",
+            name = "SmolLM2-360M-Instruct",
+            vendor = AiVendor.CACTUS,
+            modality = AiModality.TEXT,
+            taskType = AiTaskType.CONVERSATIONAL_LLM,
+            taskSummary = "Ultra-light 4GB conversational LLM (~230 MB)",
+            description = "Compact Q4 instruction model ideal for 4 GB RAM devices with near-instant RAM release after replies.",
+            sizeMb = 230.0,
+            downloadUrl = "$HF_CACTUS_BASE/SmolLM2-360M-Instruct/resolve/main/smollm2-360m-instruct.cact",
+            minRamTier = RamTier.BUDGET_4GB,
+            cactusCapabilityBit = CactusNative.TEXT
+        ),
+        AiModelSpec(
+            id = "qwen2.5-0.5b-instruct",
+            name = "Qwen2.5-0.5B-Instruct",
+            vendor = AiVendor.CACTUS,
+            modality = AiModality.TEXT,
+            taskType = AiTaskType.CONVERSATIONAL_LLM,
+            taskSummary = "4GB RAM multilingual Hinglish/Hindi LLM (~350 MB, Q4)",
+            description = "High-efficiency Q4 multilingual assistant handling Hinglish, Hindi, and English queries on 4 GB devices.",
+            sizeMb = 350.0,
+            downloadUrl = "$HF_CACTUS_BASE/Qwen2.5-0.5B-Instruct/resolve/main/qwen2.5-0.5b-instruct.cact",
+            minRamTier = RamTier.BUDGET_4GB,
+            cactusCapabilityBit = CactusNative.TEXT
+        ),
+        AiModelSpec(
+            id = "gemma-3-1b-it",
+            name = "Gemma-3-1B-IT",
+            vendor = AiVendor.CACTUS,
+            modality = AiModality.TEXT,
+            taskType = AiTaskType.CONVERSATIONAL_LLM,
+            taskSummary = "8GB RAM Google Gemma 3 1B conversational LLM (~700 MB, Q4)",
+            description = "Balanced 1B instruction-tuned LLM with strong Hindi/English reasoning and tool grounding on 8 GB phones.",
+            sizeMb = 700.0,
+            downloadUrl = "$HF_CACTUS_BASE/gemma-3-1b-it/resolve/main/gemma-3-1b-it.cact",
+            minRamTier = RamTier.MID_8GB,
+            cactusCapabilityBit = CactusNative.TEXT
+        ),
+        AiModelSpec(
+            id = "qwen2.5-1.5b-instruct",
+            name = "Qwen2.5-1.5B-Instruct",
+            vendor = AiVendor.CACTUS,
+            modality = AiModality.TEXT,
+            taskType = AiTaskType.CONVERSATIONAL_LLM,
+            taskSummary = "8GB RAM high-accuracy multilingual LLM (~950 MB, Q4)",
+            description = "Sharp Hinglish & Hindi structured summarization and financial Q&A model tuned for 8 GB devices.",
+            sizeMb = 950.0,
+            downloadUrl = "$HF_CACTUS_BASE/Qwen2.5-1.5B-Instruct/resolve/main/qwen2.5-1.5b-instruct.cact",
+            minRamTier = RamTier.MID_8GB,
+            cactusCapabilityBit = CactusNative.TEXT
+        ),
+        AiModelSpec(
+            id = "gemma-3n-e2b",
+            name = "Gemma-3n-E2B",
+            vendor = AiVendor.CACTUS,
+            modality = AiModality.TEXT,
+            taskType = AiTaskType.CONVERSATIONAL_LLM,
+            taskSummary = "12GB+ Flagship Gemini Nano architecture (~1.5 GB)",
+            description = "Flagship MatFormer on-device LLM engineered for mobile NPUs and 12 GB+ RAM flagships.",
+            sizeMb = 1500.0,
+            downloadUrl = "$HF_CACTUS_BASE/gemma-3n-E2B-it/resolve/main/gemma-3n-e2b.cact",
+            minRamTier = RamTier.FLAGSHIP_12GB,
+            cactusCapabilityBit = CactusNative.TEXT
+        ),
+        AiModelSpec(
+            id = "qwen2.5-3b-instruct",
+            name = "Qwen2.5-3B-Instruct",
+            vendor = AiVendor.CACTUS,
+            modality = AiModality.TEXT,
+            taskType = AiTaskType.CONVERSATIONAL_LLM,
+            taskSummary = "12GB+ Flagship multilingual 3B LLM (~1.8 GB, Q4)",
+            description = "Desktop-class multi-turn Hinglish, Hindi & English assistant with deep instruction following.",
+            sizeMb = 1800.0,
+            downloadUrl = "$HF_CACTUS_BASE/Qwen2.5-3B-Instruct/resolve/main/qwen2.5-3b-instruct.cact",
+            minRamTier = RamTier.FLAGSHIP_12GB,
+            cactusCapabilityBit = CactusNative.TEXT
+        ),
+        // Cactus native tiny task models (.cact)
         AiModelSpec(
             id = "needle3",
             name = "Needle 3",
@@ -88,6 +168,32 @@ object AiModelCatalog {
             sizeMb = 16.9,
             downloadUrl = "$HF_CACTUS_BASE/whistle/resolve/main/whistle.cact",
             minRamTier = RamTier.BUDGET_4GB,
+            cactusCapabilityBit = CactusNative.SPEECH
+        ),
+        AiModelSpec(
+            id = "whisper-tiny-multilingual",
+            name = "Whisper Tiny Multilingual",
+            vendor = AiVendor.CACTUS,
+            modality = AiModality.SOUND,
+            taskType = AiTaskType.SPEECH_TO_TEXT,
+            taskSummary = "Offline Hindi, Hinglish & 99 languages (4GB safe)",
+            description = "Compact multilingual Whisper speech-to-text supporting Devanagari Hindi, Hinglish, and English offline.",
+            sizeMb = 42.0,
+            downloadUrl = "$HF_CACTUS_BASE/whisper-tiny/resolve/main/whisper-tiny.cact",
+            minRamTier = RamTier.BUDGET_4GB,
+            cactusCapabilityBit = CactusNative.SPEECH
+        ),
+        AiModelSpec(
+            id = "whisper-base-multilingual",
+            name = "Whisper Base Multilingual",
+            vendor = AiVendor.CACTUS,
+            modality = AiModality.SOUND,
+            taskType = AiTaskType.SPEECH_TO_TEXT,
+            taskSummary = "Higher-accuracy Hindi, Hinglish & multilingual STT",
+            description = "Higher-accuracy multilingual Whisper speech model for clear Hindi, Hinglish, and Indian-accent dictation.",
+            sizeMb = 78.0,
+            downloadUrl = "$HF_CACTUS_BASE/whisper-base/resolve/main/whisper-base.cact",
+            minRamTier = RamTier.MID_8GB,
             cactusCapabilityBit = CactusNative.SPEECH
         ),
         AiModelSpec(
@@ -222,6 +328,15 @@ object AiModelCatalog {
     fun find(id: String): AiModelSpec? = byId[id]
 
     fun cactusModels(): List<AiModelSpec> = all.filter { it.vendor == AiVendor.CACTUS }
+
+    fun conversationalModels(): List<AiModelSpec> =
+        all.filter { it.taskType == AiTaskType.CONVERSATIONAL_LLM }
+
+    fun conversationalModelsForTier(tier: RamTier): List<AiModelSpec> = when (tier) {
+        RamTier.BUDGET_4GB -> listOfNotNull(byId["smollm2-360m-instruct"], byId["qwen2.5-0.5b-instruct"])
+        RamTier.MID_8GB -> listOfNotNull(byId["gemma-3-1b-it"], byId["qwen2.5-1.5b-instruct"])
+        RamTier.FLAGSHIP_12GB -> listOfNotNull(byId["gemma-3n-e2b"], byId["qwen2.5-3b-instruct"])
+    }
 
     fun recommendedForTier(tier: RamTier): List<AiModelSpec> = when (tier) {
         RamTier.BUDGET_4GB -> listOfNotNull(byId["whistle"], byId["needle3"], byId["tongue"])

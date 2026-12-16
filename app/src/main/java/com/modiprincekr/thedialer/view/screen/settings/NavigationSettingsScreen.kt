@@ -18,11 +18,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.*
+import com.modiprincekr.thedialer.view.theme.LocalNavBarGlass
+import com.modiprincekr.thedialer.view.theme.LocalNavBarStyle
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.SwipeActionsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.TabBarCustomizationScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 
@@ -138,6 +141,21 @@ fun NavigationSettingsScreen(
                         modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
                     )
                     RivoExpressiveCard {
+                        val activeNavStyle = LocalNavBarStyle.current
+                        val isNavGlass = LocalNavBarGlass.current
+                        RivoListItem(
+                            headline = "Tab Bar Customization",
+                            supporting = "${activeNavStyle.title} • Liquid Glass ${if (isNavGlass) "On" else "Off"}",
+                            leadingIcon = Icons.Outlined.Tune,
+                            iconContainerColor = ColorTeal,
+                            trailingIcon = Icons.Default.ChevronRight,
+                            modifier = Modifier.settingsSearchHighlight("tab_bar_customization", highlightedKey) { highlightedKey = null },
+                            onClick = { navigator.navigate(TabBarCustomizationScreenDestination()) }
+                        )
+                        HorizontalDivider(
+                            Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
                         RivoListItem(
                             headline = "Tab Sections",
                             supporting = "Toggle and drag to reorder tabs in the navigation bar",

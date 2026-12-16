@@ -40,8 +40,10 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.LocationOn
 import coil.ImageLoader
 import coil.request.ImageRequest
@@ -1577,7 +1579,7 @@ fun SmsChatScreen(
                     if (compactIconOnly) {
                         IconButton(
                             onClick = onClickSummarize,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             if (isSummarizingThread) {
                                 CircularProgressIndicator(
@@ -1587,58 +1589,44 @@ fun SmsChatScreen(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    imageVector = Icons.Rounded.AutoAwesome,
                                     contentDescription = "Summarize",
                                     tint = if (showSummaryCard) activeAccent else activeAccent.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
                     } else {
-                        Surface(
+                        FilledIconButton(
                             onClick = onClickSummarize,
-                            shape = RoundedCornerShape(50),
-                            color = if (showSummaryCard) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                topGlassContainerColor
-                            },
-                            modifier = Modifier
-                                .height(34.dp)
-                                .chatGlassBackdrop(chatBackdrop, RoundedCornerShape(50), useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (isSummarizingThread) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(13.dp),
-                                        color = activeAccent,
-                                        strokeWidth = 2.dp
-                                    )
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = if (showSummaryCard) {
+                                    MaterialTheme.colorScheme.primaryContainer
                                 } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AutoAwesome,
-                                        contentDescription = "Summarize thread",
-                                        tint = activeAccent,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "Summarize",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (showSummaryCard) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
+                                    topGlassContainerColor
+                                },
+                                contentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .chatGlassBackdrop(chatBackdrop, CircleShape, useLgTopBar, useBlurTopBar, topBarLg, topBarBlur)
+                        ) {
+                            if (isSummarizingThread) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Summarize thread",
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
                 }
 
@@ -2157,104 +2145,7 @@ fun SmsChatScreen(
             }
         }
 
-        // Offline Whistle Voice Recording Pill (active while dictating into composer)
-        val whistleListening by WhistleVoiceEngine.isListening.collectAsState()
-        val whistleTranscribing by WhistleVoiceEngine.isTranscribing.collectAsState()
-        val whistleAmp by WhistleVoiceEngine.amplitude.collectAsState()
-        AnimatedVisibility(
-            visible = isChatWhistleActive && (whistleListening || whistleTranscribing),
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (useLgBottomBar || useBlurBottomBar) 0.92f else 1f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary
-                        ) {
-                            Text(
-                                text = "Offline • Whistle",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                        if (whistleTranscribing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "Transcribing…",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        } else {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                listOf(0.55f, 0.9f, 1.0f, 0.75f).forEach { factor ->
-                                    val barHeight = (6f + (whistleAmp * 16f * factor)).dp
-                                    Box(
-                                        modifier = Modifier
-                                            .width(3.dp)
-                                            .height(barHeight)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(MaterialTheme.colorScheme.primary)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "Listening…",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
-                            onClick = {
-                                isChatWhistleActive = false
-                                WhistleVoiceEngine.cancelListening()
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text("Cancel", style = MaterialTheme.typography.labelMedium)
-                        }
-                        if (whistleListening) {
-                            Button(
-                                onClick = { WhistleVoiceEngine.stopAndTranscribe() },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                                modifier = Modifier.height(30.dp)
-                            ) {
-                                Text("Done", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // RAM-Adaptive Contextual Smart Quick Reply & Action Extraction Chips above Composer
+        // RAM-Adaptive Contextual Smart Quick Reply & Action Extraction Chips (above Voice Pill)
         val showExtractCardChip = showSmartActionCards && threadSmartCard == null && actionableCandidateMsg != null
         AnimatedVisibility(
             visible = (showQuickReplies || showExtractCardChip) && messages.isNotEmpty() && !isSelectionMode && pendingCountdown == 0,
@@ -2397,6 +2288,151 @@ fun SmsChatScreen(
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Offline / Multilingual Voice Recording Pill (directly above SMS composer)
+        val whistleListening by WhistleVoiceEngine.isListening.collectAsState()
+        val whistleTranscribing by WhistleVoiceEngine.isTranscribing.collectAsState()
+        val whistleAmp by WhistleVoiceEngine.amplitude.collectAsState()
+        val voiceLangMode by WhistleVoiceEngine.languageMode.collectAsState()
+        val voiceEngineLabel by WhistleVoiceEngine.activeEngineLabel.collectAsState()
+        LaunchedEffect(Unit) {
+            WhistleVoiceEngine.getLanguageMode(context)
+        }
+        AnimatedVisibility(
+            visible = isChatWhistleActive && (whistleListening || whistleTranscribing),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (useLgBottomBar || useBlurBottomBar) 0.94f else 1f),
+                tonalElevation = 3.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Text(
+                                text = voiceEngineLabel ?: WhistleVoiceEngine.activeBadgeForCurrentSetup(context),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        if (whistleTranscribing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Transcribing…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(0.55f, 0.9f, 1.0f, 0.75f).forEach { factor ->
+                                    val barHeight = (6f + (whistleAmp * 16f * factor)).dp
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(barHeight)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Listening…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            onClick = {
+                                performAppHaptic(context, "tick")
+                                WhistleVoiceEngine.cycleLanguageMode(context)
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = voiceLangMode.chipLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                        FilledIconButton(
+                            onClick = {
+                                isChatWhistleActive = false
+                                WhistleVoiceEngine.cancelListening()
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            ),
+                            shape = CircleShape,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Cancel voice recording",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        if (whistleListening) {
+                            FilledIconButton(
+                                onClick = { WhistleVoiceEngine.stopAndTranscribe() },
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                shape = CircleShape,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Finish and transcribe",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }

@@ -1395,6 +1395,16 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                 com.modiprincekr.thedialer.ai.RamTier.BUDGET_4GB -> "Budget 4GB"
                             }
                             RivoListItem(
+                                headline = "Oie Ai Assistant",
+                                supporting = "RAM-adaptive Hinglish/English on-device assistant, orb toggle & custom .gguf models",
+                                leadingIcon = Icons.Outlined.AutoAwesome,
+                                iconContainerColor = Color(0xFF2B32FF),
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("oie_ai_hub", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(OieAiHubScreenDestination()) }
+                            )
+                            CardDivider()
+                            RivoListItem(
                                 headline = "Offline AI & Models",
                                 supporting = "$aiTierShort • ${aiReadyPair.first}/${aiReadyPair.second} models downloaded",
                                 leadingIcon = Icons.Outlined.Memory,

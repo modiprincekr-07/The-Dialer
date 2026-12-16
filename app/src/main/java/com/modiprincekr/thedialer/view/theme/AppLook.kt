@@ -70,11 +70,44 @@ enum class EyeOsTabBarShape(val id: String, val label: String) {
     }
 }
 
+/**
+ * Extensible bottom navigation bar style registry shared across all AppLook skins.
+ * Defaults to [EXPRESSIVE_SPLIT] across every skin so users get the Material Expressive
+ * floating pill + independent circular Dialpad button out of the box, while keeping
+ * [CLASSIC_PILL] (and future styles) selectable under Settings -> Navigation -> Tab Bar Customization.
+ */
+enum class NavBarStyle(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val hasSplitDialpad: Boolean
+) {
+    EXPRESSIVE_SPLIT(
+        id = "expressive_split",
+        title = "Material Expressive Split",
+        subtitle = "Floating pill dock paired with a matching circular Dialpad button",
+        hasSplitDialpad = true
+    ),
+    CLASSIC_PILL(
+        id = "classic_pill",
+        title = "Classic Floating Pill",
+        subtitle = "The-Dialer's original unified floating bottom pill bar",
+        hasSplitDialpad = false
+    );
+
+    companion object {
+        fun fromId(id: String?): NavBarStyle =
+            entries.firstOrNull { it.id == id } ?: EXPRESSIVE_SPLIT
+    }
+}
+
 val LocalAppLook = compositionLocalOf { AppLook.THE_DIALER }
 val LocalAppBarMode = compositionLocalOf { AppBarMode.ONE_HANDED }
 val LocalEyeOsLiquidGlass = compositionLocalOf { false }
 val LocalEyeOsTabBarSurface = compositionLocalOf { EyeOsTabBarSurface.NORMAL }
 val LocalEyeOsTabBarShape = compositionLocalOf { EyeOsTabBarShape.PILL }
+val LocalNavBarStyle = compositionLocalOf { NavBarStyle.EXPRESSIVE_SPLIT }
+val LocalNavBarGlass = compositionLocalOf { false }
 
 @Composable
 fun isFrostedEyeOsGlass(): Boolean = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS

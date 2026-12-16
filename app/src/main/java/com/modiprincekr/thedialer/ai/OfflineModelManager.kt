@@ -3,7 +3,9 @@ package com.modiprincekr.thedialer.ai
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -18,14 +20,26 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
+
+data class CustomImportedModel(
+    val id: String,
+    val name: String,
+    val filePath: String,
+    val sizeBytes: Long,
+    val extension: String,
+    val importedAt: Long
+)
 
 sealed interface OfflineModelState {
     data object NotDownloaded : OfflineModelState
@@ -70,10 +84,16 @@ object OfflineModelManager {
     private val _isPackDownloading = MutableStateFlow(false)
     val isPackDownloading: StateFlow<Boolean> = _isPackDownloading.asStateFlow()
 
+    private val _customModels = MutableStateFlow<List<CustomImportedModel>>(emptyList())
+    val customModels: StateFlow<List<CustomImportedModel>> = _customModels.asStateFlow()
+
+    private val SUPPORTED_CUSTOM_EXTENSIONS = setOf("gguf", "litertlm", "bin", "cact")
+
     fun initialize(context: Context) {
         val appCtx = context.applicationContext
         synchronized(initLock) {
             scanDiskStates(appCtx)
+            loadCustomModelsLocked(appCtx)
             initialized = true
         }
     }
@@ -152,8 +172,183 @@ object OfflineModelManager {
 
     fun totalStorageBytes(context: Context): Long = runCatching {
         val dir = CactusRuntimeBridge.modelsDir(context)
-        dir.listFiles { f -> f.isFile && !f.name.endsWith(".part") }?.sumOf { it.length() } ?: 0L
+        val topBytes = dir.listFiles { f -> f.isFile && !f.name.endsWith(".part") }?.sumOf { it.length() } ?: 0L
+        val customBytes = File(dir, "custom").listFiles { f -> f.isFile }?.sumOf { it.length() } ?: 0L
+        topBytes + customBytes
     }.getOrDefault(0L)
+
+    fun getActiveLlmId(context: Context): String? {
+        val prefs = PreferenceManager(context.applicationContext)
+        return prefs.getString(PreferenceManager.KEY_OIE_AI_ACTIVE_LLM_ID, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setActiveLlmId(context: Context, id: String?) {
+        PreferenceManager(context.applicationContext)
+            .setString(PreferenceManager.KEY_OIE_AI_ACTIVE_LLM_ID, id.orEmpty())
+    }
+
+    /**
+     * Resolves the active conversational LLM File (imported custom `.gguf`/`.litertlm`/`.bin`/`.cact`
+     * or catalog conversational LLM tuned for the device's RAM tier), returning `Pair(label, file)`.
+     */
+    fun resolvePreferredConversationalModel(context: Context): Pair<String, File>? {
+        val appCtx = context.applicationContext
+        if (!initialized) initialize(appCtx)
+
+        val preferredId = getActiveLlmId(appCtx)
+        if (preferredId != null) {
+            _customModels.value.firstOrNull { it.id == preferredId }?.let { custom ->
+                val f = File(custom.filePath)
+                if (f.exists() && f.length() > 0L) return custom.name to f
+            }
+            AiModelCatalog.find(preferredId)?.let { spec ->
+                val f = CactusRuntimeBridge.modelFile(appCtx, spec.id)
+                if (f.exists() && f.length() > 0L) return spec.name to f
+            }
+        }
+
+        _customModels.value.firstOrNull { File(it.filePath).let { f -> f.exists() && f.length() > 0L } }?.let { custom ->
+            return custom.name to File(custom.filePath)
+        }
+
+        val profile = DeviceCapabilityDetector.detect(appCtx)
+        val tierSpecs = AiModelCatalog.conversationalModelsForTier(profile.tier)
+        for (spec in tierSpecs + AiModelCatalog.conversationalModels()) {
+            val f = CactusRuntimeBridge.modelFile(appCtx, spec.id)
+            if (f.exists() && f.length() > 0L) return spec.name to f
+        }
+
+        val needleFile = CactusRuntimeBridge.modelFile(appCtx, "needle3")
+        if (needleFile.exists() && needleFile.length() > 0L) {
+            return "Needle 3 (Tiny)" to needleFile
+        }
+        return null
+    }
+
+    suspend fun importCustomModel(context: Context, uri: Uri): Result<CustomImportedModel> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val appCtx = context.applicationContext
+                if (!initialized) initialize(appCtx)
+
+                val displayName = resolveDocumentDisplayName(appCtx, uri)
+                    ?: "custom_model_${System.currentTimeMillis()}.gguf"
+                val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                require(ext in SUPPORTED_CUSTOM_EXTENSIONS) {
+                    "Unsupported model format '.$ext'. Supported: .gguf, .litertlm, .bin, .cact"
+                }
+
+                val customDir = File(CactusRuntimeBridge.modelsDir(appCtx), "custom").apply { mkdirs() }
+                val safeBase = displayName.substringBeforeLast('.')
+                    .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    .take(40)
+                    .ifBlank { "custom_llm" }
+                val modelId = "custom_${safeBase}_${System.currentTimeMillis()}"
+                val destFile = File(customDir, "$modelId.$ext")
+
+                appCtx.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        val buf = ByteArray(128 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                        }
+                        output.flush()
+                    }
+                } ?: throw IOException("Unable to read selected file")
+
+                if (!destFile.exists() || destFile.length() <= 0L) {
+                    destFile.delete()
+                    throw IOException("Imported model file is empty")
+                }
+
+                val imported = CustomImportedModel(
+                    id = modelId,
+                    name = displayName.substringBeforeLast('.'),
+                    filePath = destFile.absolutePath,
+                    sizeBytes = destFile.length(),
+                    extension = ext,
+                    importedAt = System.currentTimeMillis()
+                )
+                synchronized(initLock) {
+                    val updated = listOf(imported) + _customModels.value.filterNot { it.id == imported.id }
+                    _customModels.value = updated
+                    saveCustomModelsLocked(appCtx, updated)
+                    setActiveLlmId(appCtx, imported.id)
+                }
+                imported
+            }
+        }
+
+    fun deleteCustomModel(context: Context, modelId: String) {
+        val appCtx = context.applicationContext
+        scope.launch {
+            runCatching { CactusRuntimeBridge.releaseAllModels("Custom model removed") }
+            synchronized(initLock) {
+                val target = _customModels.value.firstOrNull { it.id == modelId }
+                if (target != null) {
+                    runCatching { File(target.filePath).delete() }
+                }
+                val updated = _customModels.value.filterNot { it.id == modelId }
+                _customModels.value = updated
+                saveCustomModelsLocked(appCtx, updated)
+                if (getActiveLlmId(appCtx) == modelId) {
+                    setActiveLlmId(appCtx, updated.firstOrNull()?.id)
+                }
+            }
+        }
+    }
+
+    private fun resolveDocumentDisplayName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: uri.lastPathSegment?.substringAfterLast('/')
+    }.getOrNull()
+
+    private fun loadCustomModelsLocked(context: Context) {
+        runCatching {
+            val raw = PreferenceManager(context).getString(PreferenceManager.KEY_OIE_AI_CUSTOM_MODELS_JSON, "") ?: ""
+            if (raw.isBlank()) {
+                _customModels.value = emptyList()
+                return
+            }
+            val arr = JSONArray(raw)
+            val list = ArrayList<CustomImportedModel>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val filePath = obj.optString("filePath", "")
+                if (filePath.isBlank() || !File(filePath).exists()) continue
+                list.add(
+                    CustomImportedModel(
+                        id = obj.getString("id"),
+                        name = obj.getString("name"),
+                        filePath = filePath,
+                        sizeBytes = File(filePath).length(),
+                        extension = obj.optString("extension", "gguf"),
+                        importedAt = obj.optLong("importedAt", System.currentTimeMillis())
+                    )
+                )
+            }
+            _customModels.value = list
+        }
+    }
+
+    private fun saveCustomModelsLocked(context: Context, list: List<CustomImportedModel>) {
+        val arr = JSONArray()
+        list.forEach { m ->
+            arr.put(JSONObject().apply {
+                put("id", m.id)
+                put("name", m.name)
+                put("filePath", m.filePath)
+                put("sizeBytes", m.sizeBytes)
+                put("extension", m.extension)
+                put("importedAt", m.importedAt)
+            })
+        }
+        PreferenceManager(context).setString(PreferenceManager.KEY_OIE_AI_CUSTOM_MODELS_JSON, arr.toString())
+    }
 
     fun downloadedDownloadableCount(context: Context): Pair<Int, Int> {
         val downloadable = AiModelCatalog.all.filter { it.downloadUrl != null || it.bundled }
@@ -266,6 +461,10 @@ object OfflineModelManager {
                 CactusRuntimeBridge.modelsDir(appCtx).listFiles()?.forEach { f ->
                     if (f.isFile) f.delete()
                 }
+                File(CactusRuntimeBridge.modelsDir(appCtx), "custom").deleteRecursively()
+                _customModels.value = emptyList()
+                PreferenceManager(appCtx).setString(PreferenceManager.KEY_OIE_AI_CUSTOM_MODELS_JSON, "")
+                setActiveLlmId(appCtx, null)
             }
             scanDiskStates(appCtx)
         }
@@ -288,7 +487,7 @@ object OfflineModelManager {
             )
         }
         when (spec.taskType) {
-            AiTaskType.ACTION_ROUTER -> {
+            AiTaskType.ACTION_ROUTER, AiTaskType.CONVERSATIONAL_LLM -> {
                 CactusRuntimeBridge.completeText(
                     context = appCtx,
                     modelId = modelId,

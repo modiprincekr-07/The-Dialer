@@ -24,15 +24,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,22 +50,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.modiprincekr.thedialer.ai.VoiceLanguageMode
 import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
 
 object VoiceSearchHelper {
-    fun createSpeechIntent(): Intent {
+    fun createSpeechIntent(
+        languageMode: VoiceLanguageMode = VoiceLanguageMode.AUTO_HINGLISH
+    ): Intent {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search...")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageMode.androidLocaleTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageMode.androidLocaleTag)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search (${languageMode.chipLabel})...")
         }
     }
 
     fun launchVoiceSearch(
         context: Context,
-        launcher: androidx.activity.result.ActivityResultLauncher<Intent>
+        launcher: androidx.activity.result.ActivityResultLauncher<Intent>,
+        languageMode: VoiceLanguageMode = WhistleVoiceEngine.getLanguageMode(context)
     ) {
         try {
-            launcher.launch(createSpeechIntent())
+            launcher.launch(createSpeechIntent(languageMode))
         } catch (_: Exception) {
             Toast.makeText(context, "Voice search not available on this device", Toast.LENGTH_SHORT).show()
         }
@@ -87,8 +96,8 @@ fun rememberVoiceSearchLauncher(
 
 /**
  * Shared voice search action used across TopBar SearchBarPill, SearchScreen, and Settings Search.
- * Uses Cactus Offline Whistle when the `whistle` model is downloaded and inference is permitted;
- * seamlessly falls back to Android's native speech recognizer otherwise.
+ * Uses Cactus Offline Whisper / Whistle or optional Bhashini ASR when ready; seamlessly falls back
+ * to Android's native speech recognizer (with `hi-IN` / `en-IN` support) otherwise.
  */
 @Composable
 fun rememberAdaptiveVoiceSearchAction(
@@ -97,6 +106,10 @@ fun rememberAdaptiveVoiceSearchAction(
     val context = LocalContext.current
     val nativeLauncher = rememberVoiceSearchLauncher(onResult)
     var showWhistleDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        WhistleVoiceEngine.getLanguageMode(context)
+    }
 
     val startWhistleSession = {
         showWhistleDialog = true
@@ -144,6 +157,8 @@ fun rememberAdaptiveVoiceSearchAction(
         val isListening by WhistleVoiceEngine.isListening.collectAsState()
         val isTranscribing by WhistleVoiceEngine.isTranscribing.collectAsState()
         val amplitude by WhistleVoiceEngine.amplitude.collectAsState()
+        val langMode by WhistleVoiceEngine.languageMode.collectAsState()
+        val engineLabel by WhistleVoiceEngine.activeEngineLabel.collectAsState()
         val animatedScale by animateFloatAsState(
             targetValue = if (isListening) 1f + (amplitude * 0.35f) else 1f,
             animationSpec = tween(durationMillis = 90),
@@ -168,17 +183,35 @@ fun rememberAdaptiveVoiceSearchAction(
                         .padding(horizontal = 24.dp, vertical = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Offline • Whistle",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = engineLabel ?: WhistleVoiceEngine.activeBadgeForCurrentSetup(context),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = { WhistleVoiceEngine.cycleLanguageMode(context) },
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = langMode.chipLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                     Spacer(Modifier.height(20.dp))
                     Box(contentAlignment = Alignment.Center) {
@@ -205,7 +238,7 @@ fun rememberAdaptiveVoiceSearchAction(
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Mic,
-                                    contentDescription = "Listening offline",
+                                    contentDescription = "Listening",
                                     tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(26.dp)
                                 )
@@ -214,7 +247,7 @@ fun rememberAdaptiveVoiceSearchAction(
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = if (isTranscribing) "Transcribing on device…" else "Speak clearly to search…",
+                        text = if (isTranscribing) "Transcribing…" else "Speak (${langMode.displayLabel})…",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
@@ -222,21 +255,34 @@ fun rememberAdaptiveVoiceSearchAction(
                     Spacer(Modifier.height(18.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(
+                        FilledIconButton(
                             onClick = {
                                 showWhistleDialog = false
                                 WhistleVoiceEngine.cancelListening()
-                            }
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            ),
+                            shape = CircleShape,
+                            modifier = Modifier.size(44.dp)
                         ) {
-                            Text("Cancel")
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel")
                         }
                         if (isListening) {
-                            Button(
-                                onClick = { WhistleVoiceEngine.stopAndTranscribe() }
+                            FilledIconButton(
+                                onClick = { WhistleVoiceEngine.stopAndTranscribe() },
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                shape = CircleShape,
+                                modifier = Modifier.size(44.dp)
                             ) {
-                                Text("Done")
+                                Icon(Icons.Rounded.Check, contentDescription = "Confirm")
                             }
                         }
                     }

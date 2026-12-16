@@ -135,6 +135,10 @@ object CactusRuntimeBridge {
         }
     }
 
+    suspend fun releaseAllModels(reason: String = "Post-reply auto release") {
+        unloadNow(reason = reason)
+    }
+
     suspend fun unloadNow(reason: String = "Manual release") {
         autoUnloadJob?.cancel()
         autoUnloadJob = null
@@ -159,6 +163,66 @@ object CactusRuntimeBridge {
                         totalNativeUnloads = if (hadLoaded) current.totalNativeUnloads + 1 else current.totalNativeUnloads
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Runs on-device text completion against a concrete model [File] (supports both catalog `.cact`
+     * models and user-imported `.gguf` / `.litertlm` / `.bin` files).
+     * When [releaseAfterReply] is true, immediately invokes [releaseAllModels] in `finally`
+     * so background RAM returns to 0 MB as soon as the reply finishes generating.
+     */
+    suspend fun completeTextWithFile(
+        context: Context,
+        modelFile: File,
+        systemPrompt: String?,
+        toolsJson: String? = null,
+        input: String,
+        maxTokens: Int = 320,
+        releaseAfterReply: Boolean = false
+    ): Result<String> = withContext(Dispatchers.Default) {
+        if (!isNativeAvailable) {
+            return@withContext Result.failure(
+                UnsupportedOperationException(nativeLoadError ?: "Cactus native library unavailable on this ABI")
+            )
+        }
+        if (!DeviceCapabilityDetector.canRunAiInference(context)) {
+            return@withContext Result.failure(
+                IllegalStateException("Blocked by Battery/PowerSaver guard — use grounded fallback")
+            )
+        }
+        if (!modelFile.exists() || modelFile.length() <= 0L) {
+            return@withContext Result.failure(IllegalStateException("Model file not found: ${modelFile.name}"))
+        }
+
+        val profile = DeviceCapabilityDetector.detect(context)
+        val startMs = SystemClock.elapsedRealtime()
+        try {
+            val result = runtimeMutex.withLock {
+                runCatching {
+                    ensureModelLoadedLocked(modelFile, CactusNative.TEXT)
+                    val raw = CactusNative.complete(systemPrompt, toolsJson, input, maxTokens)
+                    if (raw.startsWith("!ERR")) {
+                        throw IllegalStateException(raw.removePrefix("!ERR").trim())
+                    }
+                    raw
+                }
+            }
+            val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+            _telemetry.update {
+                it.copy(
+                    activeLoadedModelsCount = Integer.bitCount(loadedCapabilityMask()),
+                    lastInferenceMs = elapsedMs
+                )
+            }
+            if (!releaseAfterReply) {
+                scheduleAutoUnload(profile.idleUnloadMs)
+            }
+            result
+        } finally {
+            if (releaseAfterReply) {
+                releaseAllModels("Auto-freed immediately after reply")
             }
         }
     }

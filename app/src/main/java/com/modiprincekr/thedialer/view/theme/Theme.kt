@@ -670,6 +670,19 @@ fun Rivo4Theme(
     }
     val eyeOsTabBarSurface = if (eyeOsLiquidGlass) EyeOsTabBarSurface.GLASS else EyeOsTabBarSurface.NORMAL
     val eyeOsTabBarShape = remember(settingsState) { EyeOsTabBarShape.fromId(prefs.getEyeOsTabBarShape()) }
+    val navBarStyle = remember(settingsState) {
+        NavBarStyle.fromId(
+            prefs.getString(
+                PreferenceManager.KEY_NAV_BAR_STYLE,
+                PreferenceManager.NAV_BAR_STYLE_EXPRESSIVE_SPLIT
+            )
+        )
+    }
+    val navBarGlass = remember(settingsState) {
+        prefs.getBoolean(PreferenceManager.KEY_NAV_BAR_LIQUID_GLASS, false) ||
+            (prefs.getBoolean(PreferenceManager.KEY_LIQUID_GLASS, false) && prefs.getBoolean(PreferenceManager.KEY_LG_BOTTOM_NAV, true)) ||
+            (prefs.getBoolean(PreferenceManager.KEY_BLUR_EFFECTS, false) && prefs.getBoolean(PreferenceManager.KEY_BLUR_BOTTOM_NAV, true))
+    }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDirection,
@@ -680,6 +693,8 @@ fun Rivo4Theme(
         LocalEyeOsLiquidGlass provides eyeOsLiquidGlass,
         LocalEyeOsTabBarSurface provides eyeOsTabBarSurface,
         LocalEyeOsTabBarShape provides eyeOsTabBarShape,
+        LocalNavBarStyle provides navBarStyle,
+        LocalNavBarGlass provides navBarGlass,
         com.modiprincekr.thedialer.controller.util.LocalAppLanguage provides appLanguage
     ) {
         MaterialTheme(
