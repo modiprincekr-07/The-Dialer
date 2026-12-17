@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.StatFs
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
@@ -228,15 +229,27 @@ object OfflineModelManager {
                 val appCtx = context.applicationContext
                 if (!initialized) initialize(appCtx)
 
-                val displayName = resolveDocumentDisplayName(appCtx, uri)
-                    ?: "custom_model_${System.currentTimeMillis()}.gguf"
-                val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val (displayName, reportedSizeBytes) = resolveDocumentMeta(appCtx, uri)
+                val safeDisplayName = displayName ?: "custom_model_${System.currentTimeMillis()}.gguf"
+                val ext = safeDisplayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
                 require(ext in SUPPORTED_CUSTOM_EXTENSIONS) {
                     "Unsupported model format '.$ext'. Supported: .gguf, .litertlm, .bin, .cact"
                 }
 
+                val profile = DeviceCapabilityDetector.detect(appCtx)
+                val safeRamCeilingBytes = (profile.totalRamGb * 0.85 * 1024.0 * 1024.0 * 1024.0).toLong()
+                if (reportedSizeBytes > 0L && reportedSizeBytes > safeRamCeilingBytes) {
+                    throw IllegalStateException(
+                        "Model (${formatBytes(reportedSizeBytes)}) exceeds safe RAM envelope for ${profile.tierLabel}"
+                    )
+                }
+
                 val customDir = File(CactusRuntimeBridge.modelsDir(appCtx), "custom").apply { mkdirs() }
-                val safeBase = displayName.substringBeforeLast('.')
+                if (reportedSizeBytes > 0L && !hasEnoughFreeStorage(customDir, reportedSizeBytes)) {
+                    throw IOException("Insufficient free storage to import ${formatBytes(reportedSizeBytes)}")
+                }
+
+                val safeBase = safeDisplayName.substringBeforeLast('.')
                     .replace(Regex("[^a-zA-Z0-9._-]"), "_")
                     .take(40)
                     .ifBlank { "custom_llm" }
@@ -256,14 +269,28 @@ object OfflineModelManager {
                     }
                 } ?: throw IOException("Unable to read selected file")
 
-                if (!destFile.exists() || destFile.length() <= 0L) {
-                    destFile.delete()
-                    throw IOException("Imported model file is empty")
+                if (!destFile.exists() || destFile.length() <= 4096L) {
+                    runCatching { destFile.delete() }
+                    throw IOException("Imported model file is empty or truncated")
+                }
+
+                if (destFile.length() > safeRamCeilingBytes) {
+                    runCatching { destFile.delete() }
+                    throw IllegalStateException(
+                        "Imported model (${formatBytes(destFile.length())}) exceeds safe RAM envelope for ${profile.tierLabel}"
+                    )
+                }
+
+                if (!verifyModelFormatIntegrity(destFile, ext)) {
+                    runCatching { destFile.delete() }
+                    throw IllegalArgumentException(
+                        "Invalid or corrupted .$ext file header (expected valid ${ext.uppercase(Locale.ROOT)} binary)"
+                    )
                 }
 
                 val imported = CustomImportedModel(
                     id = modelId,
-                    name = displayName.substringBeforeLast('.'),
+                    name = safeDisplayName.substringBeforeLast('.'),
                     filePath = destFile.absolutePath,
                     sizeBytes = destFile.length(),
                     extension = ext,
@@ -298,11 +325,39 @@ object OfflineModelManager {
         }
     }
 
-    private fun resolveDocumentDisplayName(context: Context, uri: Uri): String? = runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        } ?: uri.lastPathSegment?.substringAfterLast('/')
-    }.getOrNull()
+    private fun resolveDocumentMeta(context: Context, uri: Uri): Pair<String?, Long> = runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            null,
+            null,
+            null
+        )?.use { c ->
+            if (c.moveToFirst()) {
+                val name = c.getString(0)
+                val size = if (!c.isNull(1)) c.getLong(1) else -1L
+                name to size
+            } else {
+                null to -1L
+            }
+        } ?: (uri.lastPathSegment?.substringAfterLast('/') to -1L)
+    }.getOrDefault(null to -1L)
+
+    fun hasEnoughFreeStorage(dir: File, requiredBytes: Long, marginFactor: Double = 1.2): Boolean {
+        val needed = (requiredBytes * marginFactor).toLong().coerceAtLeast(requiredBytes)
+        val avail = runCatching { StatFs(dir.absolutePath).availableBytes }.getOrDefault(0L)
+        return avail >= needed
+    }
+
+    fun verifyModelFormatIntegrity(file: File, ext: String = file.extension): Boolean {
+        if (!file.exists() || !file.isFile) return false
+        return when (ext.lowercase(Locale.ROOT)) {
+            "gguf" -> LlamaCppBridge.isValidGgufFile(file)
+            "bin" -> WhisperCppBridge.isValidGgmlFile(file)
+            "cact" -> file.length() >= 64L * 1024L
+            else -> file.length() >= 4096L
+        }
+    }
 
     private fun loadCustomModelsLocked(context: Context) {
         runCatching {
@@ -505,9 +560,24 @@ object OfflineModelManager {
             }
             AiTaskType.SPEECH_TO_TEXT -> {
                 if (file.extension.equals("bin", ignoreCase = true)) {
-                    return@withContext Result.success(
-                        "GGML file verified (${formatBytes(file.length())}) · In-app Android STT active (native whisper.cpp planned in Phase 4)"
-                    )
+                    if (!WhisperCppBridge.isValidGgmlFile(file)) {
+                        return@withContext Result.failure(IllegalStateException("Corrupted GGML Whisper file"))
+                    }
+                    if (!WhisperCppBridge.isNativeAvailable) {
+                        return@withContext Result.success(
+                            "GGML Whisper verified (${formatBytes(file.length())}) · Build release APK via CI for native whisper.cpp"
+                        )
+                    }
+                    val silencePcm = FloatArray(16_000)
+                    return@withContext WhisperCppBridge.transcribePcm(
+                        context = appCtx,
+                        modelFile = file,
+                        modelId = modelId,
+                        pcm16k = silencePcm,
+                        languageHint = "auto"
+                    ).map { out ->
+                        "whisper.cpp passed (${out.transcribeMs}ms, RTF %.2fx)".format(out.rtf)
+                    }
                 }
                 val silencePcm = FloatArray(1600) // 100ms 16kHz silence frame
                 CactusRuntimeBridge.transcribePcm(
@@ -546,6 +616,21 @@ object OfflineModelManager {
         val url = spec.downloadUrl
         if (url.isNullOrBlank()) {
             updateState(modelId, OfflineModelState.Error("No download URL configured yet"))
+            return
+        }
+        if (!url.startsWith("https://", ignoreCase = true)) {
+            updateState(modelId, OfflineModelState.Error("Blocked non-HTTPS download URL"))
+            return
+        }
+
+        val modelsRoot = CactusRuntimeBridge.modelsDir(context)
+        val expectedBytes = (spec.sizeMb * 1024.0 * 1024.0).toLong().coerceAtLeast(1024L * 1024L)
+        if (!hasEnoughFreeStorage(modelsRoot, expectedBytes, marginFactor = 1.2)) {
+            val availMb = runCatching { StatFs(modelsRoot.absolutePath).availableBytes / (1024L * 1024L) }.getOrDefault(0L)
+            updateState(
+                modelId,
+                OfflineModelState.Error("Insufficient storage: need ~${(spec.sizeMb * 1.2).toInt()} MB, ${availMb} MB free")
+            )
             return
         }
 
@@ -610,6 +695,11 @@ object OfflineModelManager {
                     tempFile.delete()
                     throw SecurityException("SHA-256 checksum mismatch")
                 }
+            }
+
+            if (!verifyModelFormatIntegrity(tempFile, targetFile.extension)) {
+                runCatching { tempFile.delete() }
+                throw IOException("Downloaded file failed ${targetFile.extension.uppercase(Locale.ROOT)} format validation")
             }
 
             if (targetFile.exists()) {
@@ -734,6 +824,9 @@ object OfflineModelManager {
         var currentUrl = URL(initialUrl)
         var hops = 0
         while (true) {
+            if (!currentUrl.protocol.equals("https", ignoreCase = true)) {
+                throw SecurityException("Refused non-HTTPS redirect target: ${currentUrl.host}")
+            }
             val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = false

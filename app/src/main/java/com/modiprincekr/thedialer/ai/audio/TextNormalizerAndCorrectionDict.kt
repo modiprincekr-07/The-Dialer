@@ -2,6 +2,7 @@ package com.modiprincekr.thedialer.ai.audio
 
 import android.content.Context
 import com.modiprincekr.thedialer.ai.memory.AiDatabase
+import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -159,6 +160,39 @@ object TextNormalizerAndCorrectionDict {
         confidence: Float = 0.7f
     ): NormalizationOutput {
         val appCtx = context.applicationContext
+        runCatching { ensureStarterEntriesSeeded(appCtx) }
+        val dao = AiDatabase.getInstance(appCtx).vocabularyDao()
+        val rules = runCatching { dao.getAllEnabled() }.getOrDefault(emptyList())
+            .filterNot { HiddenContactGuard.isContactNameOrNumberHidden(appCtx, displayName = it.correctedPhrase) }
+
+        val appliedIds = ArrayList<String>()
+        val result = normalizeAndApplyRulesPure(
+            rawText = rawText,
+            language = language,
+            rules = rules,
+            noSpeechProb = noSpeechProb,
+            confidence = confidence,
+            onRuleMatched = { appliedIds.add(it.correctionId) }
+        )
+        val now = System.currentTimeMillis()
+        for (id in appliedIds) {
+            runCatching { dao.incrementUsage(id, now) }
+        }
+        return result
+    }
+
+    /**
+     * Pure Kotlin normalizer + hallucination filter + correction rule engine
+     * (invoked at runtime by [normalizeAndCorrect] and directly in JVM unit tests).
+     */
+    fun normalizeAndApplyRulesPure(
+        rawText: String,
+        language: TargetSpeechLanguage,
+        rules: List<VocabularyCorrectionEntity>,
+        noSpeechProb: Float = 0f,
+        confidence: Float = 0.7f,
+        onRuleMatched: ((VocabularyCorrectionEntity) -> Unit)? = null
+    ): NormalizationOutput {
         val cleanedRaw = BRACKETED_NOISE_REGEX.replace(rawText, " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
@@ -182,13 +216,8 @@ object TextNormalizerAndCorrectionDict {
             .replace(Regex("""\s+([,.!?])"""), "$1")
             .trim()
 
-        runCatching { ensureStarterEntriesSeeded(appCtx) }
-        val dao = AiDatabase.getInstance(appCtx).vocabularyDao()
-        val rules = runCatching { dao.getAllEnabled() }.getOrDefault(emptyList())
         val applied = ArrayList<String>()
-        val now = System.currentTimeMillis()
-
-        for (rule in rules) {
+        for (rule in rules.filter { it.isEnabled }.sortedByDescending { it.spokenPhrase.length }) {
             val matchesLanguage = rule.languageCode.equals("all", ignoreCase = true) ||
                 rule.languageCode.equals(language.code, ignoreCase = true) ||
                 (language == TargetSpeechLanguage.AUTO_HINGLISH && rule.languageCode in setOf("hinglish", "hi", "khortha"))
@@ -203,7 +232,7 @@ object TextNormalizerAndCorrectionDict {
             if (pattern.containsMatchIn(working)) {
                 working = pattern.replace(working, Regex.escapeReplacement(rule.correctedPhrase))
                 applied.add("${rule.spokenPhrase} → ${rule.correctedPhrase}")
-                runCatching { dao.incrementUsage(rule.correctionId, now) }
+                onRuleMatched?.invoke(rule)
             }
         }
 

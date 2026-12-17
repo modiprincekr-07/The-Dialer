@@ -2,7 +2,11 @@ package com.modiprincekr.thedialer.view.screen.settings
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +38,11 @@ import com.modiprincekr.thedialer.ai.VoiceLanguageMode
 import com.modiprincekr.thedialer.ai.WhisperCppBridge
 import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
 import com.modiprincekr.thedialer.ai.audio.AudioPipeline
+import com.modiprincekr.thedialer.ai.inference.AiBenchmarkRunner
+import com.modiprincekr.thedialer.ai.inference.OieAiRegressionRunner
+import com.modiprincekr.thedialer.ai.inference.RegressionSuiteReport
+import com.modiprincekr.thedialer.ai.security.PrivacyAuditInspector
+import com.modiprincekr.thedialer.ai.security.PrivacyAuditReport
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.*
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
@@ -42,6 +51,7 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.OieAiAudioLabScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -102,6 +112,17 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
     var stressReport by remember { mutableStateOf<FlowStressTestReport?>(null) }
     var isRunningStressTest by remember { mutableStateOf(false) }
     var diagRefreshTick by remember { mutableIntStateOf(0) }
+    val savedBenchmark by AiBenchmarkRunner.lastResult.collectAsState()
+    var benchmarkJob by remember { mutableStateOf<Job?>(null) }
+    var isRunningBenchmark by remember { mutableStateOf(false) }
+    var privacyAudit by remember { mutableStateOf<PrivacyAuditReport?>(null) }
+    var regressionReport by remember { mutableStateOf<RegressionSuiteReport?>(null) }
+    var isRunningRegression by remember { mutableStateOf(false) }
+
+    LaunchedEffect(diagRefreshTick) {
+        AiBenchmarkRunner.loadSavedResult(context)
+        privacyAudit = PrivacyAuditInspector.inspect(context)
+    }
     val totalStorageBytes = remember(modelStates) {
         OfflineModelManager.totalStorageBytes(context)
     }
@@ -619,6 +640,260 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Real On-Device LLM / STT / Room Benchmark Card
+            item {
+                RivoAnimatedSection(delayMs = 190L) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RivoSectionHeader(title = "On-Device Performance Benchmark")
+                        RivoExpressiveCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Measures cold model load, TTFT, tokens/sec, peak RAM delta, post-unload free RAM, thermal status, and Room FTS5/FTS4 query speed.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                savedBenchmark?.let { bm ->
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        InfoPillChip("Model: ${bm.llmModelId}")
+                                        InfoPillChip("Load: ${bm.loadTimeMs}ms")
+                                        InfoPillChip("TTFT: ${bm.ttftMs}ms")
+                                        InfoPillChip("TPS: %.1f".format(bm.tokensPerSec))
+                                        InfoPillChip("RAM Δ: ${bm.peakRamDeltaMb} MB")
+                                        InfoPillChip("Unloaded Free: ${bm.availRamAfterUnloadMb} MB")
+                                        InfoPillChip("Thermal: ${bm.thermalBefore} → ${bm.thermalAfter}")
+                                        InfoPillChip("DB: ${bm.dbQueryMs}ms (${if (bm.fts5Active) "FTS5" else "FTS4"})")
+                                    }
+                                    Text(
+                                        text = bm.summaryMessage,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            if (isRunningBenchmark) {
+                                                benchmarkJob?.cancel()
+                                                benchmarkJob = null
+                                                isRunningBenchmark = false
+                                                Toast.makeText(context, "Benchmark cancelled", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                isRunningBenchmark = true
+                                                benchmarkJob = scope.launch {
+                                                    try {
+                                                        val res = AiBenchmarkRunner.runBenchmark(context)
+                                                        res.onFailure { err ->
+                                                            Toast.makeText(
+                                                                context,
+                                                                err.message ?: "Benchmark failed",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    } finally {
+                                                        isRunningBenchmark = false
+                                                        benchmarkJob = null
+                                                        diagRefreshTick++
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        if (isRunningBenchmark) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Running Benchmark (Tap to Cancel)")
+                                        } else {
+                                            Text(
+                                                text = "Run LLM & Memory Benchmark",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. Privacy, Keystore & Permission Audit Card
+            item {
+                RivoAnimatedSection(delayMs = 220L) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RivoSectionHeader(title = "Privacy & Security Audit")
+                        RivoExpressiveCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val report = privacyAudit
+                                if (report != null) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        InfoPillChip("Checks: ${report.passedCount}/${report.items.size}")
+                                        InfoPillChip("Dialer Role: ${if (report.isDefaultDialer) "Active" else "Not Default"}")
+                                        InfoPillChip("SMS Role: ${if (report.isDefaultSms) "Active" else "Not Default"}")
+                                        InfoPillChip("Mic: ${if (report.hasMicrophone) "Granted" else "Denied"}")
+                                        InfoPillChip("Notifs: ${if (report.hasNotifications) "Granted" else "Denied"}")
+                                    }
+                                    report.items.forEachIndexed { idx, item ->
+                                        if (idx > 0) {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = item.title,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = item.status,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (item.passed) AiColorTeal else AiColorAmber
+                                                )
+                                            }
+                                            Text(
+                                                text = item.detail,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                        data = Uri.fromParts("package", context.packageName, null)
+                                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text("Open System Permissions & Defaults")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7. Non-Destructive Regression Self-Test Card
+            item {
+                RivoAnimatedSection(delayMs = 250L) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RivoSectionHeader(title = "Ecosystem Regression Self-Tests")
+                        RivoExpressiveCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Runs safe local dry-run assertions (routing, prompt-injection stripping, SMS confirmation gate, Hidden Contact isolation, Finance anti-hallucination, Schedule ambiguity, Room v3, corrupt GGUF check) without sending any SMS or modifying user data.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                regressionReport?.let { suite ->
+                                    Text(
+                                        text = "Result: ${suite.passedCount}/${suite.checks.size} checks passed",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (suite.allPassed) AiColorTeal else MaterialTheme.colorScheme.error
+                                    )
+                                    suite.checks.forEach { chk ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = chk.name,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = chk.detail,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Text(
+                                                text = if (chk.passed) "PASS" else "FAIL",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (chk.passed) AiColorTeal else MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (!isRunningRegression) {
+                                            isRunningRegression = true
+                                            scope.launch {
+                                                regressionReport = OieAiRegressionRunner.runSafeSuite(context)
+                                                isRunningRegression = false
+                                                diagRefreshTick++
+                                            }
+                                        }
+                                    },
+                                    enabled = !isRunningRegression,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    if (isRunningRegression) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Running Safe Self-Tests…")
+                                    } else {
+                                        Text(
+                                            text = "Run Ecosystem Self-Tests",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }

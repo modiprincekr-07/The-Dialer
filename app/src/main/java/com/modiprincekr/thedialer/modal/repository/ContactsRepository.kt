@@ -1633,7 +1633,7 @@ class ContactsRepository(private val contentResolver: ContentResolver, private v
                 false
             }
         } catch (e: Exception) {
-            android.util.Log.e("ContactsRepo", "Error deleting phone number $phoneNumber from contact $contactId", e)
+            com.modiprincekr.thedialer.ai.security.SafeLogger.e("ContactsRepo", "Error deleting phone number ${com.modiprincekr.thedialer.ai.security.SafeLogger.maskPhone(phoneNumber)} from contact $contactId", e)
             false
         }
     }

@@ -374,7 +374,7 @@ fun getSimSlotForPhoneAccountId(context: Context, phoneAccountId: String?): Int 
 fun makeCall(context: Context, number: String, accountHandle: PhoneAccountHandle? = null, skipConfirm: Boolean = false) {
     val sanitized = number.trim().replace(" ", "").replace("-", "").replace("(", "").replace(")", "")
     if (sanitized.isEmpty()) {
-        android.util.Log.w("EverDialerCall", "makeCall: empty number after sanitizing '$number', aborting")
+        com.modiprincekr.thedialer.ai.security.SafeLogger.w("EverDialerCall", "makeCall: empty number after sanitizing, aborting")
         return
     }
 
@@ -433,7 +433,7 @@ fun makeCall(context: Context, number: String, accountHandle: PhoneAccountHandle
                 context,
                 com.modiprincekr.thedialer.view.components.RippleTrigger.PLACE_CALL
             )
-            android.util.Log.d("EverDialerCall", "placeCall uri=$uri account=$accountHandle")
+            com.modiprincekr.thedialer.ai.security.SafeLogger.d("EverDialerCall", "placeCall uri=${com.modiprincekr.thedialer.ai.security.SafeLogger.maskPhone(sanitized)} account=$accountHandle")
             telecomManager.placeCall(uri, extras)
         } catch (e: Throwable) {
             // placeCall() can throw if appops, per-user restrictions, or stale handle occurs

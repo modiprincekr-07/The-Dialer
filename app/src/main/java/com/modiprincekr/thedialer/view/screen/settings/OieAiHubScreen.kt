@@ -336,8 +336,8 @@ fun OieAiHubScreen(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                             )
                             RivoListItem(
-                                headline = "Offline AI Models & Diagnostics",
-                                supporting = "Manage Whistle / Whisper voice models, GGUF LLMs & Stress Test",
+                                headline = "Diagnostics, Privacy & Benchmarks",
+                                supporting = "Manage AI models, LLM benchmarks, security audit & ecosystem self-tests",
                                 leadingIcon = Icons.Outlined.Memory,
                                 iconContainerColor = OiePurple,
                                 trailingIcon = Icons.Outlined.ChevronRight,

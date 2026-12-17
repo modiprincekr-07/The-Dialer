@@ -2,6 +2,7 @@ package com.modiprincekr.thedialer.controller.util
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.modiprincekr.thedialer.ai.security.KeystoreCryptoHelper
 import com.modiprincekr.thedialer.modal.data.SmsFilterTab
 import com.modiprincekr.thedialer.view.theme.AppLook
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -187,10 +188,44 @@ class PreferenceManager(context: Context) {
         syncTextAnimationFlows()
     }
 
+    private val sensitivePrefKeys = setOf(
+        KEY_BIOMETRICS_PIN,
+        KEY_BIOMETRICS_PASSWORD,
+        KEY_BIOMETRICS_PATTERN,
+        KEY_CONTACTS_HIDER_BACKED_UP_DATA
+    )
+
+    fun isRawPreferenceEncrypted(key: String): Boolean {
+        val raw = prefs.getString(key, null) ?: return false
+        return KeystoreCryptoHelper.isEncrypted(raw)
+    }
+
     fun getBoolean(key: String, defaultValue: Boolean) = prefs.getBoolean(key, defaultValue)
     fun setBoolean(key: String, value: Boolean)        { prefs.edit().putBoolean(key, value).apply(); if (key.startsWith("ripple_")) syncRippleFlows(); if (key.startsWith("text_anim_")) syncTextAnimationFlows(); _settingsChanged.value += 1 }
-    fun getString(key: String, defaultValue: String?)  = prefs.getString(key, defaultValue)
-    fun setString(key: String, value: String?)         { prefs.edit().putString(key, value).apply(); if (key.startsWith("text_anim_")) syncTextAnimationFlows(); _settingsChanged.value += 1 }
+    fun getString(key: String, defaultValue: String?): String? {
+        val raw = prefs.getString(key, defaultValue) ?: return defaultValue
+        if (key !in sensitivePrefKeys || raw.isEmpty()) return raw
+        if (KeystoreCryptoHelper.isEncrypted(raw)) {
+            return KeystoreCryptoHelper.decryptOrPlaintext(raw) ?: defaultValue
+        }
+        // Lazy non-destructive migration: overwrite plaintext only after round-trip check passes.
+        val encrypted = KeystoreCryptoHelper.encryptString(raw)
+        if (encrypted != null && KeystoreCryptoHelper.decryptOrPlaintext(encrypted) == raw) {
+            prefs.edit().putString(key, encrypted).apply()
+        }
+        return raw
+    }
+    fun setString(key: String, value: String?) {
+        val toStore = if (key in sensitivePrefKeys && !value.isNullOrEmpty()) {
+            val enc = KeystoreCryptoHelper.encryptString(value)
+            if (enc != null && KeystoreCryptoHelper.decryptOrPlaintext(enc) == value) enc else value
+        } else {
+            value
+        }
+        prefs.edit().putString(key, toStore).apply()
+        if (key.startsWith("text_anim_")) syncTextAnimationFlows()
+        _settingsChanged.value += 1
+    }
     fun getInt(key: String, defaultValue: Int)         = prefs.getInt(key, defaultValue)
     fun setInt(key: String, value: Int)                { prefs.edit().putInt(key, value).apply(); _settingsChanged.value += 1 }
     fun getFloat(key: String, defaultValue: Float)     = prefs.getFloat(key, defaultValue)

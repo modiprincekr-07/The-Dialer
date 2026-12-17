@@ -3,6 +3,8 @@ package com.modiprincekr.thedialer.ai
 import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.Keep
+import com.modiprincekr.thedialer.ai.inference.InferenceBackend
+import com.modiprincekr.thedialer.ai.inference.ModelSelector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,6 +66,10 @@ object LlamaCppBridge {
     private var autoUnloadJob: Job? = null
 
     @Volatile
+    var oomDowngradeSteps: Int = 0
+        private set
+
+    @Volatile
     var activeModelId: String? = null
         private set
 
@@ -82,24 +88,7 @@ object LlamaCppBridge {
 
     fun tierConfigFor(context: Context): LlamaTierConfig {
         val profile = DeviceCapabilityDetector.detect(context.applicationContext)
-        val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
-        return when (profile.tier) {
-            RamTier.BUDGET_4GB -> LlamaTierConfig(
-                nCtx = 1024,
-                nBatch = 128,
-                nThreads = cores.coerceIn(2, 4)
-            )
-            RamTier.MID_8GB -> LlamaTierConfig(
-                nCtx = 2048,
-                nBatch = 256,
-                nThreads = 4.coerceAtMost(cores)
-            )
-            RamTier.FLAGSHIP_12GB -> LlamaTierConfig(
-                nCtx = 4096,
-                nBatch = 512,
-                nThreads = cores.coerceIn(4, 6)
-            )
-        }
+        return ModelSelector.computeAdaptiveLlamaConfig(profile, oomDowngradeSteps)
     }
 
     fun isValidGgufFile(file: File): Boolean {
@@ -209,11 +198,12 @@ object LlamaCppBridge {
         }
 
         val tierCfg = tierConfigFor(appCtx)
+        ModelSelector.ensureSingleHeavyBackend(appCtx, InferenceBackend.LLAMA_CPP_GGUF)
         val effectiveId = modelId ?: modelFile.nameWithoutExtension
         val deferred = scope.async {
             try {
                 mutex.withLock {
-                    runCatching {
+                    try {
                         val needsLoad = activeModelPath != modelFile.absolutePath ||
                             !runCatching { LlamaCppNative.isLoaded() }.getOrDefault(false)
                         if (needsLoad) {
@@ -227,6 +217,12 @@ object LlamaCppBridge {
                             val loadMs = (SystemClock.elapsedRealtime() - loadStart).coerceAtLeast(1L)
                             if (loadErr.isNotEmpty()) {
                                 val cleaned = loadErr.removePrefix("!ERR").trim()
+                                if (cleaned.contains("alloc", ignoreCase = true) ||
+                                    cleaned.contains("memory", ignoreCase = true) ||
+                                    cleaned.contains("oom", ignoreCase = true)
+                                ) {
+                                    oomDowngradeSteps = (oomDowngradeSteps + 1).coerceAtMost(2)
+                                }
                                 _telemetry.update {
                                     it.copy(
                                         isModelLoaded = false,
@@ -273,7 +269,18 @@ object LlamaCppBridge {
                                 lastError = null
                             )
                         }
-                        raw.trim()
+                        Result.success(raw.trim())
+                    } catch (oom: OutOfMemoryError) {
+                        oomDowngradeSteps = (oomDowngradeSteps + 1).coerceAtMost(2)
+                        runCatching { LlamaCppNative.unloadModel() }
+                        activeModelId = null
+                        activeModelPath = null
+                        System.gc()
+                        val msg = "Low RAM triggered automatic context downgrade (retry now uses ${tierConfigFor(appCtx).nCtx} ctx)"
+                        _telemetry.update { it.copy(isModelLoaded = false, lastError = msg) }
+                        Result.failure(IllegalStateException(msg))
+                    } catch (t: Throwable) {
+                        Result.failure(t)
                     }
                 }
             } finally {

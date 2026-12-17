@@ -155,7 +155,7 @@ object MultiCallRecordStore {
 
         activeSessionId = updatedRecord.id
         saveRecords(context, existing)
-        Log.i(TAG, "Recorded multi-call session: ${updatedRecord.id} (merged=$isMerged, n1=$number1, n2=$number2)")
+        com.modiprincekr.thedialer.ai.security.SafeLogger.i(TAG, "Recorded multi-call session: ${updatedRecord.id} (merged=$isMerged)")
         return updatedRecord.id
     }
 

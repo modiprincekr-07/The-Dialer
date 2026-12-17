@@ -134,6 +134,19 @@ object MemoryRepository {
         val histFile = File(appCtx.filesDir, LEGACY_HISTORY_FILE)
 
         if (sp.getBoolean(KEY_JSON_MIGRATED, false) && !memFile.exists() && !histFile.exists()) {
+            // Safely purge stale .migrated.bak backups only after confirming Room DB is accessible.
+            val dbHealthy = runCatching {
+                db.memoryDao().getAllMemories()
+                true
+            }.getOrDefault(false)
+            if (dbHealthy) {
+                File(appCtx.filesDir, "$LEGACY_MEMORY_FILE.migrated.bak").takeIf { it.exists() }?.let {
+                    runCatching { it.delete() }
+                }
+                File(appCtx.filesDir, "$LEGACY_HISTORY_FILE.migrated.bak").takeIf { it.exists() }?.let {
+                    runCatching { it.delete() }
+                }
+            }
             _migrationDone.value = true
             return
         }

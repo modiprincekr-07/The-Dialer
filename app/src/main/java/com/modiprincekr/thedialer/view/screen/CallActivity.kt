@@ -2929,7 +2929,7 @@ fun ExpressiveCallScreen(
                     }
                     try {
                         val accountHandle = call.details?.accountHandle
-                        android.util.Log.d("EverDialerCall", "Add call: placing second call to $number with account=$accountHandle")
+                        com.modiprincekr.thedialer.ai.security.SafeLogger.d("EverDialerCall", "Add call: placing second call to ${com.modiprincekr.thedialer.ai.security.SafeLogger.maskPhone(number)} with account=$accountHandle")
                         makeCall(context, number, accountHandle)
                     } catch (e: Exception) {
                         android.util.Log.e("EverDialerCall", "Add call: makeCall() for second party threw", e)

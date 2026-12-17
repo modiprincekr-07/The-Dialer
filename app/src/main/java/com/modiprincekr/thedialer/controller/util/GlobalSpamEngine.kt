@@ -369,8 +369,8 @@ object GlobalSpamEngine {
         existingId: String? = null
     ): Result<CustomBlocklistEntry> {
         val trimmedUrl = rawUrl.trim()
-        if (!trimmedUrl.startsWith("https://") && !trimmedUrl.startsWith("http://")) {
-            return Result.failure(IllegalArgumentException("URL must start with https:// or http://"))
+        if (!trimmedUrl.startsWith("https://", ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("Blocklist URL must use HTTPS (https://)"))
         }
         return try {
             val text = downloadText(trimmedUrl)

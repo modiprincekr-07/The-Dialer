@@ -553,7 +553,7 @@ class CallService : InCallService() {
             redialJob?.cancel()
             redialJob = redialScope.launch {
                 try {
-                    android.util.Log.d("EverDialerCall", "AutoRedial: waiting 3000ms delay before redialing $targetUri")
+                    com.modiprincekr.thedialer.ai.security.SafeLogger.d("EverDialerCall", "AutoRedial: waiting 3000ms delay")
                     delay(3000L)
                     if (!isAutoRedialActive.value) {
                         android.util.Log.d("EverDialerCall", "AutoRedial: cancelled during delay")
@@ -581,7 +581,7 @@ class CallService : InCallService() {
                     var placed = false
                     if (telecomManager != null) {
                         try {
-                            android.util.Log.d("EverDialerCall", "AutoRedial: TelecomManager.placeCall($targetUri)")
+                            com.modiprincekr.thedialer.ai.security.SafeLogger.d("EverDialerCall", "AutoRedial: TelecomManager.placeCall")
                             telecomManager.placeCall(targetUri, extras)
                             placed = true
                         } catch (e: Throwable) {

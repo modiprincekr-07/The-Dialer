@@ -1,18 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <!--
-         Bug fix: an empty <cloud-backup>/<device-transfer> block backs up EVERYTHING by default,
-         including the call recorder's private-storage folder (files/call_recordings/). That let a
-         recording the user had already deleted come back after reinstalling the app or restoring
-         to a new device from a stale backup snapshot, making deletion look like it "doesn't work".
-         Excluded explicitly so recordings only ever exist where the user currently has them.
+         Exclude sensitive local recordings, local AI Room database, downloaded
+         models, consented ASR eval clips, financial caches, and all SharedPreferences
+         from both cloud backup and device-to-device transfer.
     -->
     <cloud-backup>
         <exclude domain="file" path="call_recordings/" />
+        <exclude domain="file" path="ai_models/" />
+        <exclude domain="file" path="asr_eval/" />
+        <exclude domain="file" path="custom_spam_lists/" />
+        <exclude domain="file" path="smart_sms_cards.json" />
+        <exclude domain="file" path="oie_ai_memory.json" />
+        <exclude domain="file" path="oie_ai_memory.json.migrated.bak" />
+        <exclude domain="file" path="oie_ai_chat_history.json" />
+        <exclude domain="file" path="oie_ai_action_history.json" />
+        <exclude domain="file" path="oie_ai_action_history.json.migrated.bak" />
+        <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="call_recordings/" />
+        <exclude domain="file" path="ai_models/" />
+        <exclude domain="file" path="asr_eval/" />
+        <exclude domain="file" path="custom_spam_lists/" />
+        <exclude domain="file" path="smart_sms_cards.json" />
+        <exclude domain="file" path="oie_ai_memory.json" />
+        <exclude domain="file" path="oie_ai_memory.json.migrated.bak" />
+        <exclude domain="file" path="oie_ai_chat_history.json" />
+        <exclude domain="file" path="oie_ai_action_history.json" />
+        <exclude domain="file" path="oie_ai_action_history.json.migrated.bak" />
+        <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="." />
     </device-transfer>
 </data-extraction-rules>
