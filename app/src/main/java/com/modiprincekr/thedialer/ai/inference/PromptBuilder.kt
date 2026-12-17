@@ -9,11 +9,11 @@ import com.modiprincekr.thedialer.ai.security.PromptSanitizer
 object PromptBuilder {
 
     fun languageDirective(langTag: String): String = when (langTag) {
-        "hi" -> "Reply naturally in concise Hindi."
-        "hinglish" -> "Reply naturally in concise Hinglish."
-        "ta" -> "Reply naturally in concise Tamil."
-        "ar" -> "Reply naturally in concise Arabic."
-        else -> "Reply warmly and concisely in clear English."
+        "hi" -> "Reply ONLY in natural, concise Hindi (Devanagari script). Do NOT switch languages."
+        "hinglish" -> "Reply ONLY in natural, concise Hinglish (Hindi words written in Latin script). Do NOT switch scripts."
+        "ta" -> "Reply ONLY in natural, concise Tamil."
+        "ar" -> "Reply ONLY in natural, concise Arabic."
+        else -> "Reply ONLY in clear, natural English. Do NOT reply in Hindi or Hinglish."
     }
 
     fun buildConversationalSystemPrompt(
@@ -64,7 +64,7 @@ object PromptBuilder {
         shortTermTurns: List<Pair<Boolean, String>> = emptyList()
     ): String = buildString {
         if (shortTermTurns.isNotEmpty()) {
-            shortTermTurns.takeLast(2).forEach { (isUser, text) ->
+            shortTermTurns.takeLast(4).forEach { (isUser, text) ->
                 val role = if (isUser) "user" else "assistant"
                 append("<|im_start|>").append(role).append('\n')
                 append(PromptSanitizer.sanitizeInline(text, maxChars = 160))
@@ -96,7 +96,7 @@ object PromptBuilder {
         append(PromptSanitizer.sanitizeInline(systemPrompt, maxChars = 600))
         append("<|eot_id|>")
         if (shortTermTurns.isNotEmpty()) {
-            shortTermTurns.takeLast(2).forEach { (isUser, text) ->
+            shortTermTurns.takeLast(4).forEach { (isUser, text) ->
                 val role = if (isUser) "user" else "assistant"
                 append("<|start_header_id|>").append(role).append("<|end_header_id|>\n\n")
                 append(PromptSanitizer.sanitizeInline(text, maxChars = 160))

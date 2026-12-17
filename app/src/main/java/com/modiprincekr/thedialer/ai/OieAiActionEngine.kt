@@ -758,20 +758,25 @@ object OieAiActionEngine {
         }
     }
 
+    val HINGLISH_AND_QUESTION_STOPWORDS: Set<String> = setOf(
+        "i", "is", "are", "you", "how", "for", "the", "my", "me", "to", "a", "an", "in", "on", "of",
+        "time", "left", "birthday", "bday", "ka", "ki", "ke", "ko", "hai", "he", "ho", "batao", "balao",
+        "btao", "btado", "hello", "hlo", "hi", "hey", "namaste", "thanks", "thank", "bye", "ok", "okay",
+        "am", "im", "were", "do", "does", "did", "it", "call", "calls", "history", "with", "from",
+        "sms", "msg", "message", "text", "sim", "recharge", "number", "phone", "mobile", "contact",
+        "contacts", "details", "last", "missed", "today", "month", "upi", "spend", "expense", "balance",
+        "summarize", "unread", "show", "find", "search", "please", "pls", "kiska", "tha", "thi", "the",
+        "aaj", "kiya", "kia", "kro", "karo", "kar", "bhejo", "bhej", "bheja", "kab", "kbb", "kya",
+        "kyu", "kaise", "kitna", "kitne", "hua", "huaa", "uska", "usko", "uski", "mera", "mere", "meri",
+        "aaya", "gaya", "diya", "nahi", "nhi", "aur", "or", "ya", "abhi", "dikhao", "se", "kharch",
+        "iss", "mahine", "who", "what", "when", "where", "why", "was", "much", "via", "this", "that",
+        "status", "mujhe", "mujhko", "unka", "unko", "krdo", "kardo"
+    )
+
     private fun extractSearchTokens(query: String): List<String> {
-        val stopWords = setOf(
-            "i", "is", "are", "you", "how", "for", "the", "my", "me", "to", "a", "an", "in", "on", "of",
-            "time", "left", "birthday", "bday", "ka", "ki", "ke", "hai", "ho", "batao", "hello", "hlo",
-            "hi", "hey", "namaste", "thanks", "thank", "bye", "ok", "okay", "am", "im", "were", "do", "does",
-            "call", "calls", "history", "with", "from", "sms", "message", "number", "phone", "mobile",
-            "contact", "contacts", "details", "last", "missed", "today", "month", "upi", "spend",
-            "expense", "balance", "summarize", "unread", "show", "find", "search", "please", "pls",
-            "kiska", "tha", "aaj", "ko", "karo", "dikhao", "se", "kitna", "kharch", "hua", "iss",
-            "mahine", "who", "what", "when", "where", "why", "was", "much", "did", "via", "this", "that"
-        )
         return query.lowercase(Locale.ROOT)
             .split(Regex("[^a-z0-9\\u0900-\\u097F]+"))
-            .filter { it.length >= 3 && it !in stopWords }
+            .filter { it.length >= 3 && it !in HINGLISH_AND_QUESTION_STOPWORDS }
             .distinct()
     }
 

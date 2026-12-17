@@ -262,6 +262,13 @@ object ToolRegistry {
             categories = setOf(AiIntentCategory.DIRECT_ACTION, AiIntentCategory.DATA_LOOKUP)
         ),
         ToolSpec(
+            name = "action.status",
+            description = "Check whether a recent/pending SMS, call, or agent action was sent, pending confirmation, or cancelled.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("target"),
+            categories = setOf(AiIntentCategory.ACTION_STATUS_QUERY, AiIntentCategory.DATA_LOOKUP)
+        ),
+        ToolSpec(
             name = "open_screen",
             description = "Navigate to an in-app screen.",
             riskLevel = RiskLevel.READ,

@@ -1,6 +1,7 @@
 package com.modiprincekr.thedialer.ai.core
 
 import android.content.Context
+import com.modiprincekr.thedialer.ai.OieAiActionEngine
 import com.modiprincekr.thedialer.ai.engines.CallEngine
 import com.modiprincekr.thedialer.ai.engines.ContactEngine
 import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
@@ -52,14 +53,21 @@ object ActionValidator {
             "call.place" -> validateTargetAction(appCtx, spec, canonicalRequest, actionLabel = "call", allowNoNumber = false)
             "sms.send", "schedule.sms" -> validateTargetAction(appCtx, spec, canonicalRequest, actionLabel = "message", allowNoNumber = false)
             "contact.edit", "contact.delete" -> validateTargetAction(appCtx, spec, canonicalRequest, actionLabel = "update", allowNoNumber = true)
-            "call.history" -> {
-                // Only disambiguate if a specific contact target was provided & multiple matches exist
+            "call.history", "sms.conversation" -> {
+                // Disambiguate when a contact target was provided and multiple contacts match
                 val target = canonicalRequest.args["target"].orEmpty().trim()
                 if (target.isBlank() || canonicalRequest.args["resolvedNumber"].orEmpty().isNotBlank()) {
                     ValidationOutcome.Valid(spec, ensureIdempotencyKey(canonicalRequest))
                 } else {
+                    val parsed = ContactEngine.parseTargetWithHint(target)
                     val candidates = ContactEngine.search(appCtx, target, limit = 5)
-                    val exact = candidates.filter { it.name.trim().equals(target, ignoreCase = true) }
+                    val exact = candidates.filter { c ->
+                        c.name.trim().equals(parsed.primary, ignoreCase = true) ||
+                            (!parsed.hint.isNullOrBlank() && c.name.trim().equals(parsed.hint, ignoreCase = true)) ||
+                            (!parsed.hint.isNullOrBlank() &&
+                                c.name.contains(parsed.primary, ignoreCase = true) &&
+                                c.name.contains(parsed.hint, ignoreCase = true))
+                    }
                     val effective = if (exact.size == 1) exact else candidates
                     if (effective.size > 1) {
                         val options = effective.take(4).map { c ->
@@ -103,11 +111,17 @@ object ActionValidator {
                 ValidationOutcome.Valid(spec, ensureIdempotencyKey(canonicalRequest))
             }
             "contact.search" -> {
-                val q = canonicalRequest.args["query"].orEmpty().trim()
-                if (q.length < 2) {
-                    return ValidationOutcome.Invalid("Please provide at least 2 characters for contact lookup.")
+                val rawQ = canonicalRequest.args["query"].orEmpty().trim()
+                val meaningfulTokens = rawQ.lowercase(Locale.ROOT)
+                    .split(Regex("[^a-z0-9\\u0900-\\u097F]+"))
+                    .filter { it.length >= 2 && it !in OieAiActionEngine.HINGLISH_AND_QUESTION_STOPWORDS }
+                if (meaningfulTokens.isEmpty()) {
+                    return ValidationOutcome.Invalid(
+                        "Please specify a contact name or phone number to look up."
+                    )
                 }
-                ValidationOutcome.Valid(spec, ensureIdempotencyKey(canonicalRequest))
+                val cleanQuery = meaningfulTokens.joinToString(" ")
+                ValidationOutcome.Valid(spec, ensureIdempotencyKey(canonicalRequest.copy(args = canonicalRequest.args + ("query" to cleanQuery))))
             }
             "privacy.toggle_ghost" -> {
                 val enabled = canonicalRequest.args["enabled"]
@@ -143,9 +157,11 @@ object ActionValidator {
         }
 
         val rawTarget = request.args["target"].orEmpty().trim()
-        if (rawTarget.isBlank()) {
+        if (rawTarget.isBlank() || rawTarget.lowercase(Locale.ROOT) in OieAiActionEngine.HINGLISH_AND_QUESTION_STOPWORDS) {
             return ValidationOutcome.Invalid("Please specify who you would like to $actionLabel.")
         }
+
+        val parsedTarget = ContactEngine.parseTargetWithHint(rawTarget)
 
         val digitsOnly = rawTarget.filter { it.isDigit() || it == '+' }
         if (digitsOnly.count { it.isDigit() } >= 6 && rawTarget.count { it.isLetter() } <= 1) {
@@ -184,7 +200,13 @@ object ActionValidator {
             )
         }
 
-        val exactMatches = candidates.filter { it.name.trim().equals(rawTarget, ignoreCase = true) }
+        val exactMatches = candidates.filter { c ->
+            c.name.trim().equals(parsedTarget.primary, ignoreCase = true) ||
+                (!parsedTarget.hint.isNullOrBlank() && c.name.trim().equals(parsedTarget.hint, ignoreCase = true)) ||
+                (!parsedTarget.hint.isNullOrBlank() &&
+                    c.name.contains(parsedTarget.primary, ignoreCase = true) &&
+                    c.name.contains(parsedTarget.hint, ignoreCase = true))
+        }
         val chosenList = if (exactMatches.size == 1) exactMatches else candidates
 
         if (chosenList.size == 1) {

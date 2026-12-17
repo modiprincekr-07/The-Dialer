@@ -286,6 +286,43 @@ object ToolExecutor {
             }
 
             "sms.conversation" -> {
+                val target = request.args["resolvedName"]?.ifBlank { request.args["target"] } ?: request.args["target"]
+                val number = request.args["resolvedNumber"]
+                if (!target.isNullOrBlank() || !number.isNullOrBlank()) {
+                    val latestSms = SmsEngine.getLatestSmsForContact(appCtx, target, number)
+                    val label = target?.takeIf { it.isNotBlank() } ?: number.orEmpty()
+                    if (latestSms == null) {
+                        return ExecutionResult.Reply(
+                            text = when (langTag) {
+                                "hi" -> "$label के साथ कोई SMS इतिहास नहीं मिला।"
+                                "hinglish" -> "$label ke saath koi SMS thread nahi mila."
+                                else -> "No SMS conversation was found with $label."
+                            },
+                            modelUsedLabel = "Messages"
+                        )
+                    }
+                    val dirLabel = if (latestSms.isIncoming) "received from" else "sent to"
+                    val timeStr = formatTime(latestSms.timestamp)
+                    val reply = when (langTag) {
+                        "hi" -> "${latestSms.displayName} से आखिरी SMS $timeStr पर ${if (latestSms.isIncoming) "आया" else "भेजा गया"} था: \"${latestSms.sanitizedSnippet}\""
+                        "hinglish" -> "${latestSms.displayName} ka last SMS $timeStr par ${if (latestSms.isIncoming) "aaya" else "bheja gaya"} tha: \"${latestSms.sanitizedSnippet}\""
+                        else -> "Last SMS $dirLabel ${latestSms.displayName} was at $timeStr: \"${latestSms.sanitizedSnippet}\""
+                    }
+                    return ExecutionResult.Reply(
+                        text = reply,
+                        actions = listOf(
+                            OieSuggestedAction(
+                                label = "Open Chat",
+                                type = OieActionType.OPEN_SMS_THREAD,
+                                threadId = latestSms.threadId,
+                                address = latestSms.address,
+                                title = latestSms.displayName
+                            )
+                        ),
+                        modelUsedLabel = "Messages"
+                    )
+                }
+
                 val unread = SmsEngine.getUnreadThreads(appCtx)
                 if (unread.isEmpty()) {
                     val latest = SmsEngine.getVisibleConversations(appCtx).firstOrNull()
@@ -389,12 +426,13 @@ object ToolExecutor {
                     val amtTxt = latest.amount?.let { "₹${FinanceLedgerRepository.formatBalance(it)}" } ?: "Amount not specified"
                     val dateTxt = formatTime(latest.timestamp)
                     val benefitTxt = latest.benefitSummary?.let { " · $it" }.orEmpty()
+                    val txnTxt = latest.referenceId?.let { " · Txn $it" }.orEmpty()
                     val listSuffix = if (recharges.size > 1) {
                         "\n\nEarlier (${recharges.size - 1} more): " + recharges.drop(1).take(3).joinToString("; ") { r ->
                             "${r.operatorName} ${r.amount?.let { "₹${FinanceLedgerRepository.formatBalance(it)}" } ?: ""} (${SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(r.timestamp))})"
                         }
                     } else ""
-                    "Last recharge: ${latest.operatorName} ($amtTxt$benefitTxt) on $dateTxt.\n• Validity: ${latest.validityStatusText}$listSuffix"
+                    "Last recharge: ${latest.operatorName} ($amtTxt$benefitTxt$txnTxt) on $dateTxt.\n• Validity: ${latest.validityStatusText}$listSuffix"
                 }
                 ExecutionResult.Reply(text = reply, modelUsedLabel = "Recharge Records")
             }
@@ -534,6 +572,66 @@ object ToolExecutor {
                     ),
                     modelUsedLabel = "Schedule"
                 )
+            }
+
+            "action.status" -> {
+                ActionHistoryStore.ensureLoaded(appCtx)
+                val targetFilter = request.args["target"]?.trim()?.takeIf { it.isNotBlank() }
+                val pending = ConfirmationManager.pendingConfirmation.value
+                if (pending != null && (targetFilter == null ||
+                        pending.targetDisplay.contains(targetFilter, ignoreCase = true) ||
+                        pending.summary.contains(targetFilter, ignoreCase = true))
+                ) {
+                    val reply = when (langTag) {
+                        "hi" -> "अभी कोई SMS नहीं भेजा गया है — \"${pending.title}\" (${pending.summary}) के लिए आपका कन्फ़र्मेशन कार्ड इंतज़ार कर रहा है।"
+                        "hinglish" -> "Abhi SMS nahi bheja gaya hai — \"${pending.title}\" (${pending.summary}) ke liye confirmation card approval ka wait kar raha hai."
+                        else -> "Nothing has been sent yet — a confirmation card for \"${pending.title}\" (${pending.summary}) is waiting for your approval above."
+                    }
+                    return ExecutionResult.Reply(text = reply, modelUsedLabel = "Action Status")
+                }
+
+                val smsEntries = ActionHistoryStore.entries.value.filter { entry ->
+                    entry.toolName == "sms.send" || entry.toolName == "schedule.sms"
+                }
+                val matchedEntry = if (targetFilter != null) {
+                    smsEntries.firstOrNull {
+                        it.title.contains(targetFilter, ignoreCase = true) ||
+                            it.redactedSummary.contains(targetFilter, ignoreCase = true)
+                    }
+                } else {
+                    smsEntries.firstOrNull()
+                }
+                val reply = when {
+                    matchedEntry == null -> when (langTag) {
+                        "hi" -> "कोई SMS नहीं भेजा गया था — पिछला अनुरोध निष्पादित नहीं हुआ।"
+                        "hinglish" -> "Abhi tak koi SMS nahi bheja gaya hai — pichli request execute nahi hui."
+                        else -> "No SMS was sent yet — your previous request didn't execute."
+                    }
+                    matchedEntry.status == ActionStatus.COMPLETED -> {
+                        val t = formatTime(matchedEntry.timestamp)
+                        when (langTag) {
+                            "hi" -> "हाँ — ${matchedEntry.title} को $t पर पूरा किया गया (${matchedEntry.verificationNote})."
+                            "hinglish" -> "Haan — ${matchedEntry.title} $t par send ho gaya (${matchedEntry.verificationNote})."
+                            else -> "Yes — ${matchedEntry.title} was sent at $t (${matchedEntry.verificationNote})."
+                        }
+                    }
+                    matchedEntry.status == ActionStatus.PENDING -> when (langTag) {
+                        "hi" -> "${matchedEntry.title} अभी आपकी पुष्टि का इंतज़ार कर रहा है — अभी भेजा नहीं गया।"
+                        "hinglish" -> "${matchedEntry.title} abhi confirmation ka wait kar raha hai — send nahi hua hai."
+                        else -> "${matchedEntry.title} is still pending confirmation and was not sent yet."
+                    }
+                    matchedEntry.status == ActionStatus.CANCELLED -> when (langTag) {
+                        "hi" -> "नहीं — ${matchedEntry.title} रद्द कर दिया गया था और भेजा नहीं गया।"
+                        "hinglish" -> "Nahi — ${matchedEntry.title} cancel kar diya gaya tha, send nahi hua."
+                        else -> "No — ${matchedEntry.title} was cancelled before sending."
+                    }
+                    else -> when (langTag) {
+                        "hi" -> "नहीं — ${matchedEntry.title} सफल नहीं हुआ (${matchedEntry.verificationNote})."
+                        "hinglish" -> "Nahi — ${matchedEntry.title} send nahi ho paaya (${matchedEntry.verificationNote})."
+                        else -> "No — ${matchedEntry.title} did not succeed (${matchedEntry.verificationNote})."
+                    }
+                }
+                ExecutionResult.Reply(text = reply, modelUsedLabel = "Action Status")
             }
 
             "open_screen" -> {

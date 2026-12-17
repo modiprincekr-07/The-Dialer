@@ -99,29 +99,62 @@ object TaskPlanner {
         return PlanOutcome.ConversationalFallback
     }
 
+    private fun extractQuotedBody(query: String): String? {
+        val m = Regex("""["“]([^"”]{1,240})["”]|'([^']{1,240})'""").find(query) ?: return null
+        return m.groupValues.drop(1).firstOrNull { it.isNotBlank() }?.trim()
+    }
+
+    private fun stripQuoted(query: String): String =
+        query.replace(Regex("""["“][^"”]{1,240}["”]|'[^']{1,240}'"""), " ").replace(Regex("\\s+"), " ").trim()
+
     private fun buildDeterministicMultiStep(
         query: String,
         q: String,
         langTag: String
     ): List<ToolCallRequest>? {
-        val hasSmsSend = (q.contains("message") || q.contains("sms") || q.contains("text ")) &&
-            (q.contains("bhejo") || q.contains("send"))
-        val hasCallHistory = q.contains("last") || q.contains("baat") || q.contains("talked") || q.contains("call")
-        if (hasSmsSend && hasCallHistory) {
-            val targetFromHinglish = Regex("""^([A-Za-z0-9\u0900-\u097F ._-]+?)\s+ko\s+(?:sms|message)""", RegexOption.IGNORE_CASE)
-                .find(query)?.groupValues?.getOrNull(1)?.trim()
-            val targetFromEnglish = Regex("""(?:to|with)\s+([A-Za-z0-9\u0900-\u097F ._-]+?)(?:\s+and|\s+saying|\s*$)""", RegexOption.IGNORE_CASE)
-                .find(query)?.groupValues?.getOrNull(1)?.trim()
+        val quotedBody = extractQuotedBody(query)
+        val unquoted = stripQuoted(query)
+        val uq = unquoted.lowercase(Locale.ROOT)
+
+        val hasSmsSendVerb = Regex(
+            """\b(?:sms\s*(?:kro|karo|bhejo|krdo|kardo)|msg\s*(?:kro|karo|bhejo|krdo|kardo)|message\s*(?:kro|karo|bhejo|krdo|kardo)|text\s*(?:kro|karo)|send\s+(?:an?\s+)?(?:sms|msg|message))\b"""
+        ).containsMatchIn(uq)
+        val asksLastSms = uq.contains("last sms") || uq.contains("last msg") || uq.contains("last message") ||
+            uq.contains("sms kbb") || uq.contains("sms kab") || uq.contains("msg kbb") || uq.contains("msg kab")
+        val asksLastCall = uq.contains("last call") || uq.contains("baat") || uq.contains("talked") ||
+            (uq.contains("call") && (uq.contains("last") || uq.contains("kab") || uq.contains("kbb")))
+
+        if (hasSmsSendVerb && (asksLastSms || asksLastCall)) {
+            val targetFromHinglish = Regex(
+                """^([A-Za-z0-9\u0900-\u097F ._()\-]+?)\s+ko\s+(?:sms|msg|message)\b""",
+                RegexOption.IGNORE_CASE
+            ).find(unquoted)?.groupValues?.getOrNull(1)?.trim()
+            val targetFromEnglish = Regex(
+                """(?:to|with)\s+([A-Za-z0-9\u0900-\u097F ._()\-]+?)(?:\s+(?:and|or|aur|saying|likho|that)\b|\s*$)""",
+                RegexOption.IGNORE_CASE
+            ).find(unquoted)?.groupValues?.getOrNull(1)?.trim()
             val target = (targetFromHinglish ?: targetFromEnglish)?.trim().orEmpty()
-            val msgBody = Regex("""(?:saying|likho|that)\s+(.+?)(?:\s+and\s+|$)""", RegexOption.IGNORE_CASE)
-                .find(query)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            val msgBody = quotedBody ?: Regex(
+                """(?:saying|likho|that|ki)\s+(.+?)(?:\s+(?:and|or|aur)\s+|$)""",
+                RegexOption.IGNORE_CASE
+            ).find(unquoted)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+
             if (target.isNotBlank()) {
-                return listOf(
+                val readStep = if (asksLastSms) {
+                    ToolCallRequest(
+                        toolName = "sms.conversation",
+                        args = mapOf("target" to target, "rawQuery" to query),
+                        langTag = langTag
+                    )
+                } else {
                     ToolCallRequest(
                         toolName = "call.history",
                         args = mapOf("target" to target, "rawQuery" to query),
                         langTag = langTag
-                    ),
+                    )
+                }
+                return listOf(
+                    readStep,
                     ToolCallRequest(
                         toolName = "sms.send",
                         args = mapOf("target" to target, "message" to msgBody, "rawQuery" to query),
@@ -132,8 +165,8 @@ object TaskPlanner {
         }
 
         // Batched independent read: missed calls + UPI spend
-        val hasMissed = q.contains("missed")
-        val hasFinance = q.contains("upi") || q.contains("spend") || q.contains("kharch") || q.contains("balance")
+        val hasMissed = uq.contains("missed")
+        val hasFinance = uq.contains("upi") || uq.contains("spend") || uq.contains("kharch") || uq.contains("balance")
         if (hasMissed && hasFinance) {
             return listOf(
                 ToolCallRequest("call.missed", mapOf("rawQuery" to query), langTag = langTag),
@@ -167,19 +200,36 @@ object TaskPlanner {
                 args["video"] = isVideo.toString()
             }
             "sms.send" -> {
+                val quotedBody = extractQuotedBody(query)
+                val unquoted = stripQuoted(query)
                 val englishMatch = Regex(
-                    """^(?:send\s+(?:an?\s+)?(?:sms|message|text)|message|text|sms)\s+(?:to\s+)?(.+?)(?:\s+(?:saying|that|with\s+text|message)\s+(.+))?$""",
+                    """^(?:send\s+(?:an?\s+)?(?:sms|msg|message|text)|message|msg|text|sms)\s+(?:to\s+)?(.+?)(?:\s+(?:saying|that|with\s+text|message)\s+(.+))?$""",
                     RegexOption.IGNORE_CASE
-                ).find(query)
+                ).find(unquoted)
                 val hinglishMatch = Regex(
-                    """^(.+?)\s+ko\s+(?:sms|message)\s+bhejo(?:\s+(?:ki|likho|saying)?\s*(.+))?$""",
+                    """^(.+?)\s+ko\s+(?:sms|msg|message)\s*(?:kro|karo|bhejo|krdo|kardo|bhej|likho)?(?:\s+(?:ki|likho|saying|that)?\s*(.+))?$""",
                     RegexOption.IGNORE_CASE
-                ).find(query)
+                ).find(unquoted)
                 val target = (hinglishMatch?.groupValues?.getOrNull(1) ?: englishMatch?.groupValues?.getOrNull(1))?.trim().orEmpty()
-                val msgBody = (hinglishMatch?.groupValues?.getOrNull(2) ?: englishMatch?.groupValues?.getOrNull(2))?.trim().orEmpty()
+                val msgBody = quotedBody ?: (hinglishMatch?.groupValues?.getOrNull(2) ?: englishMatch?.groupValues?.getOrNull(2))?.trim().orEmpty()
                 if (target.isBlank()) return null
                 args["target"] = target
                 args["message"] = msgBody
+            }
+            "sms.conversation" -> {
+                val targetFromEn = Regex("""(?:from|with|of|to)\s+([A-Za-z0-9\u0900-\u097F ._()\-]+?)(?:\s+(?:last|kab|kbb|\?|$))""", RegexOption.IGNORE_CASE)
+                    .find(query)?.groupValues?.getOrNull(1)?.trim()
+                val targetFromHi = Regex("""^([A-Za-z0-9\u0900-\u097F ._()\-]+?)\s+(?:ka|ki|ke|ko|se)\s+(?:last\s+)?(?:sms|msg|message)""", RegexOption.IGNORE_CASE)
+                    .find(query)?.groupValues?.getOrNull(1)?.trim()
+                val target = (targetFromHi ?: targetFromEn)?.takeIf {
+                    it.isNotBlank() && it.lowercase(Locale.ROOT) !in setOf("unread", "all", "recent", "iska", "uska", "inka", "unka")
+                }
+                if (target != null) args["target"] = target
+            }
+            "action.status" -> {
+                val target = Regex("""^([A-Za-z0-9\u0900-\u097F ._()\-]+?)\s+ko\s+(?:sms|msg|message)""", RegexOption.IGNORE_CASE)
+                    .find(query)?.groupValues?.getOrNull(1)?.trim()
+                if (!target.isNullOrBlank()) args["target"] = target
             }
             "call.history" -> {
                 val target = Regex("""(?:with|to|from)\s+([A-Za-z0-9\u0900-\u097F ._-]+?)(?:\?|$)""", RegexOption.IGNORE_CASE)

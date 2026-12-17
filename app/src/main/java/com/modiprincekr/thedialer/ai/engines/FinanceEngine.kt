@@ -50,17 +50,51 @@ internal object FinanceParsingHelpers {
         RegexOption.IGNORE_CASE
     )
     val PLAN_BENEFIT_REGEX = Regex(
-        """\b(UL\s*5G\s*\+\s*\d+(?:\.\d+)?\s*(?:GB|MB)/day|\d+(?:\.\d+)?\s*(?:GB|MB)/day|unlimited\s*5G|unlimited\s*calls)\b""",
+        """\b(UL\s*5G\s*\+\s*\d+(?:\.\d+)?\s*(?:GB|MB)/day|\d+(?:\.\d+)?\s*(?:GB|MB)/day|unlimited\s*5G|unlimited\s*calls|\d+\s*SMS/day)\b""",
         RegexOption.IGNORE_CASE
     )
     val RECHARGE_CONFIRM_REGEX = Regex(
-        """\b(recharge\s+(?:of|with|for|successful|done)|plan\s+(?:activated|recharged)|successful(?:ly)?\s+recharged|jio\s+number.*recharged|airtel.*recharge)\b""",
+        """\b(is\s+successful|recharge\s+successful(?:ly)?|recharged?\s+successfully|plan\s+activated|thank\s+you\s+for\s+recharging|successfully\s+recharged)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    val RECHARGE_COMPLETION_KEYWORD_REGEX = Regex(
+        """\b(?:is\s+successful|recharge\s+successful(?:ly)?|recharged?\s+successfully|credited|plan\s+activated|thank\s+you\s+for\s+recharging|successfully\s+recharged)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    val RECHARGE_CONTEXT_REGEX = Regex(
+        """\b(?:recharge|recharged|recharging|prepaid|postpaid|dth|pack|plan|jio|airtel|vodafone|bsnl|tata\s*play)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    val RECHARGE_EXCLUDE_REGEX = Regex(
+        """\b(?:recharge\s+is\s+pending|due\s+to\s+no\s+recharge|services\s+[^.]{0,40}\s+are\s+not\s+working|incoming\s+calls\s+are\s+not\s+working|ignore\s+if\s+(?:already\s+)?recharged|recharge\s+now\s+with|special\s+offer|missing\s+out|offer|upgrade\s+to)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    val TRANSACTION_ID_REGEX = Regex(
+        """\b(?:transaction\s*(?:id|no\.?|#)|txn\s*(?:id|no\.?|#)|trxn\s*(?:id|no\.?)|ref(?:erence)?\s*(?:id|no\.?))\s*[:#=-]?\s*([A-Z0-9]{6,24})\b""",
         RegexOption.IGNORE_CASE
     )
     val REVERSED_OR_FAILED_REGEX = Regex(
         """\b(failed|declined|unsuccessful|rejected|reversed|refund\s+initiated)\b""",
         RegexOption.IGNORE_CASE
     )
+
+    fun normalizeOperatorSender(address: String): String {
+        var s = address.trim().uppercase(Locale.ROOT)
+        s = s.replace(Regex("^[A-Z]{2}[-_]"), "")
+        s = s.replace(Regex("[-_][PSTG]$"), "")
+        return s.filter { it.isLetterOrDigit() }
+    }
+
+    fun isValidCompletedRechargeSms(address: String, body: String): Boolean {
+        if (body.isBlank()) return false
+        if (address.trim().endsWith("-P", ignoreCase = true)) return false
+        if (REVERSED_OR_FAILED_REGEX.containsMatchIn(body)) return false
+        if (RECHARGE_EXCLUDE_REGEX.containsMatchIn(body)) return false
+        if (!RECHARGE_COMPLETION_KEYWORD_REGEX.containsMatchIn(body)) return false
+        if (!RECHARGE_CONTEXT_REGEX.containsMatchIn("$address $body")) return false
+        if (extractAmount(body) == null) return false
+        return true
+    }
 
     fun extractAmount(body: String): Double? {
         val m = AMOUNT_REGEX.find(body) ?: return null
@@ -157,75 +191,133 @@ object FinanceEngine {
         }
     }
 
+    private data class SmsRow(
+        val id: Long,
+        val threadId: Long,
+        val address: String,
+        val normSender: String,
+        val body: String,
+        val date: Long
+    )
+
     /**
      * Queries mobile/DTH recharge confirmations over the last [daysBack] days.
-     * STRICT HONESTY RULE: Only computes expiry if plan validity/date is explicitly present in
-     * the stored SMS; otherwise sets `validityStatusText = "Validity not found in the stored SMS/record"`.
+     * STRICT HONESTY RULE:
+     * - Requires BOTH completion keywords and a concrete numeric amount (`INR`/`Rs.`/`₹`).
+     * - Excludes pending/reminder/offer SMS (`recharge is pending`, `ignore if recharged`, `offer`, etc.).
+     * - Merges split operator SMS from the same normalized sender/thread within ±5 minutes
+     *   to correlate validity days, benefits, and transaction IDs accurately.
+     * - NEVER invents expiry if explicit validity is missing.
      */
     fun getRechargeHistory(context: Context, daysBack: Int = 90): List<RechargeRecord> {
         val appCtx = context.applicationContext
         if (!PermissionManager.hasSmsReadPermission(appCtx)) return emptyList()
 
         val sinceMs = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(daysBack.toLong())
-        val records = mutableListOf<RechargeRecord>()
+        val rows = ArrayList<SmsRow>()
 
         runCatching {
             appCtx.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                arrayOf(
+                    Telephony.Sms._ID,
+                    Telephony.Sms.THREAD_ID,
+                    Telephony.Sms.ADDRESS,
+                    Telephony.Sms.BODY,
+                    Telephony.Sms.DATE
+                ),
                 "${Telephony.Sms.DATE} >= ?",
                 arrayOf(sinceMs.toString()),
                 "${Telephony.Sms.DATE} DESC"
             )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(Telephony.Sms._ID)
+                val threadIdx = cursor.getColumnIndex(Telephony.Sms.THREAD_ID)
                 val addrIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
                 val bodyIdx = cursor.getColumnIndex(Telephony.Sms.BODY)
                 val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
                 var scanned = 0
                 while (cursor.moveToNext() && scanned < 900) {
                     scanned++
-                    val addr = cursor.getString(addrIdx) ?: ""
                     val body = cursor.getString(bodyIdx) ?: ""
-                    val date = cursor.getLong(dateIdx)
                     if (body.isBlank()) continue
-                    if (addr.trim().endsWith("-P", ignoreCase = true)) continue
-                    if (FinanceParsingHelpers.REVERSED_OR_FAILED_REGEX.containsMatchIn(body)) continue
-                    if (!FinanceParsingHelpers.RECHARGE_CONFIRM_REGEX.containsMatchIn(body)) continue
-
-                    val op = FinanceParsingHelpers.detectOperator(addr, body)
-                    val amt = FinanceParsingHelpers.extractAmount(body)
-                    val explicitDays = FinanceParsingHelpers.extractExplicitValidityDays(body)
-                    val explicitExpiry = explicitDays?.let { date + TimeUnit.DAYS.toMillis(it.toLong()) }
-                    val benefits = FinanceParsingHelpers.PLAN_BENEFIT_REGEX.findAll(body)
-                        .map { it.value.trim() }.distinct().take(2).joinToString(", ").takeIf { it.isNotBlank() }
-
-                    val validityStatus = when {
-                        explicitExpiry != null -> {
-                            val daysRemaining = TimeUnit.MILLISECONDS.toDays(explicitExpiry - System.currentTimeMillis())
-                            val dateFmt = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(explicitExpiry))
-                            when {
-                                daysRemaining < 0 -> "Explicit validity ($explicitDays d) ended on $dateFmt"
-                                daysRemaining == 0L -> "Explicit validity ($explicitDays d) expires today ($dateFmt)"
-                                else -> "Explicit validity: $explicitDays days ($daysRemaining days remaining, till $dateFmt)"
-                            }
-                        }
-                        else -> "Validity not found in the stored SMS/record"
-                    }
-
-                    records.add(
-                        RechargeRecord(
-                            operatorName = op,
-                            amount = amt,
-                            currency = "INR",
-                            timestamp = date,
-                            referenceId = null,
-                            explicitValidityDays = explicitDays,
-                            explicitExpiryMillis = explicitExpiry,
-                            validityStatusText = validityStatus,
-                            benefitSummary = benefits
+                    val addr = cursor.getString(addrIdx) ?: ""
+                    rows.add(
+                        SmsRow(
+                            id = if (idIdx >= 0) cursor.getLong(idIdx) else scanned.toLong(),
+                            threadId = if (threadIdx >= 0) cursor.getLong(threadIdx) else -1L,
+                            address = addr,
+                            normSender = FinanceParsingHelpers.normalizeOperatorSender(addr),
+                            body = body,
+                            date = cursor.getLong(dateIdx)
                         )
                     )
                 }
             }
+        }
+
+        val splitWindowMs = TimeUnit.MINUTES.toMillis(5)
+        val records = mutableListOf<RechargeRecord>()
+        val nowMs = System.currentTimeMillis()
+        val dateFormatter = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+
+        for (row in rows) {
+            if (!FinanceParsingHelpers.isValidCompletedRechargeSms(row.address, row.body)) continue
+
+            // Correlate split operator SMS (±5 min from same normalized sender or same thread)
+            val adjacentBodies = rows.filter { other ->
+                other.id != row.id &&
+                    kotlin.math.abs(other.date - row.date) <= splitWindowMs &&
+                    (
+                        (row.normSender.isNotBlank() && other.normSender == row.normSender) ||
+                            (row.threadId > 0L && other.threadId == row.threadId)
+                        ) &&
+                    !FinanceParsingHelpers.RECHARGE_EXCLUDE_REGEX.containsMatchIn(other.body)
+            }.map { it.body }
+
+            val mergedText = buildString {
+                append(row.body)
+                adjacentBodies.forEach { append('\n').append(it) }
+            }
+
+            val op = FinanceParsingHelpers.detectOperator(row.address, mergedText)
+            val amt = FinanceParsingHelpers.extractAmount(row.body)
+            val explicitDays = FinanceParsingHelpers.extractExplicitValidityDays(row.body)
+                ?: adjacentBodies.firstNotNullOfOrNull { FinanceParsingHelpers.extractExplicitValidityDays(it) }
+            val explicitExpiry = explicitDays?.let { row.date + TimeUnit.DAYS.toMillis(it.toLong()) }
+            val txnId = FinanceParsingHelpers.TRANSACTION_ID_REGEX.find(mergedText)?.groupValues?.getOrNull(1)
+            val benefits = FinanceParsingHelpers.PLAN_BENEFIT_REGEX.findAll(mergedText)
+                .map { it.value.trim() }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+                .take(3)
+                .joinToString(", ")
+                .takeIf { it.isNotBlank() }
+
+            val validityStatus = when {
+                explicitExpiry != null -> {
+                    val diffDays = TimeUnit.MILLISECONDS.toDays(explicitExpiry - nowMs)
+                    val dateFmt = dateFormatter.format(Date(explicitExpiry))
+                    when {
+                        diffDays < 0L -> "Expired (${kotlin.math.abs(diffDays)} days ago on $dateFmt • $explicitDays-day pack)"
+                        diffDays == 0L -> "Expires today ($dateFmt • $explicitDays-day pack)"
+                        else -> "Active ($diffDays days left • expires $dateFmt • $explicitDays-day pack)"
+                    }
+                }
+                else -> "Validity not found in the stored SMS/record"
+            }
+
+            records.add(
+                RechargeRecord(
+                    operatorName = op,
+                    amount = amt,
+                    currency = "INR",
+                    timestamp = row.date,
+                    referenceId = txnId,
+                    explicitValidityDays = explicitDays,
+                    explicitExpiryMillis = explicitExpiry,
+                    validityStatusText = validityStatus,
+                    benefitSummary = benefits
+                )
+            )
         }
         return records.distinctBy { "${it.operatorName}_${it.amount}_${it.timestamp / 120_000L}" }
     }

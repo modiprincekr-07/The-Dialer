@@ -20,6 +20,7 @@ object InferenceSession {
         systemPrompt: String,
         toolsJson: String? = null,
         userInput: String,
+        shortTermTurns: List<Pair<Boolean, String>> = emptyList(),
         maxTokens: Int? = null,
         timeoutMs: Long? = null,
         rawStructuredOutput: Boolean = (toolsJson != null),
@@ -31,7 +32,8 @@ object InferenceSession {
                 val formatted = PromptBuilder.buildFormattedTurnPrompt(
                     systemPrompt = systemPrompt,
                     userQuery = userInput,
-                    isLlama3Format = candidate.isLlama3Format
+                    isLlama3Format = candidate.isLlama3Format,
+                    shortTermTurns = shortTermTurns
                 )
                 LlamaCppBridge.runWarmTurnStep(
                     context = context,
@@ -70,6 +72,7 @@ object InferenceSession {
         candidate: SelectedLlmCandidate,
         systemPrompt: String,
         userInput: String,
+        shortTermTurns: List<Pair<Boolean, String>> = emptyList(),
         maxTokens: Int? = null,
         timeoutMs: Long? = null,
         onToken: ((String) -> Unit)? = null
@@ -83,7 +86,8 @@ object InferenceSession {
                 val formatted = PromptBuilder.buildFormattedTurnPrompt(
                     systemPrompt = systemPrompt,
                     userQuery = userInput,
-                    isLlama3Format = candidate.isLlama3Format
+                    isLlama3Format = candidate.isLlama3Format,
+                    shortTermTurns = shortTermTurns
                 )
                 val res = LlamaCppBridge.runWarmTurnStep(
                     context = appCtx,

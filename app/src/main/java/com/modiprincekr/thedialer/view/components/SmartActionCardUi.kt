@@ -1,6 +1,5 @@
 package com.modiprincekr.thedialer.view.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -70,7 +69,6 @@ fun SmartActionCardItem(
         enabled = onCardClick != null,
         shape = RoundedCornerShape(18.dp),
         color = resolvedBg,
-        border = BorderStroke(0.75.dp, accentColor.copy(alpha = 0.28f)),
         tonalElevation = 2.dp,
         modifier = modifier
     ) {
@@ -235,5 +233,6 @@ private fun cardTypeVisual(type: SmartCardType): Pair<ImageVector, Color> = when
     SmartCardType.FLIGHT_BOOKING -> Icons.Outlined.Flight to Color(0xFF00838F)
     SmartCardType.COURIER_DELIVERY -> Icons.Outlined.LocalShipping to Color(0xFF2E7D32)
     SmartCardType.RECHARGE_EXPIRY -> Icons.Outlined.PhoneAndroid to Color(0xFF6A1B9A)
+    SmartCardType.RECHARGE_PENDING -> Icons.Outlined.PhoneAndroid to Color(0xFFE65100)
     SmartCardType.RECHARGE_OFFER -> Icons.Outlined.LocalOffer to Color(0xFF00897B)
 }

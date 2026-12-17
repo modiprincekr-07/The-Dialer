@@ -33,6 +33,7 @@ enum class SmartCardType(val label: String) {
     FLIGHT_BOOKING("Flight"),
     COURIER_DELIVERY("Courier"),
     RECHARGE_EXPIRY("Recharge Expiry"),
+    RECHARGE_PENDING("Recharge Pending"),
     RECHARGE_OFFER("Recharge Offer")
 }
 
@@ -158,8 +159,15 @@ object SmartSmsFlowEngine {
         """\b(?:expir(?:e|es|ed|ing)\s+(?:on|today|tomorrow|soon)|validity\s+ends|will\s+expire|last\s+day\s+to\s+renew)\b""",
         RegexOption.IGNORE_CASE
     )
+    private val RECHARGE_PENDING_REGEX = Regex(
+        """\b(?:recharge\s+is\s+pending|due\s+to\s+no\s+recharge|services\s+[^.]{0,40}\s+are\s+not\s+working|incoming\s+calls\s+are\s+not\s+working|outgoing\s+(?:calls|sms)\s+(?:are\s+)?(?:barred|stopped|not\s+working)|service\s+validity\s+has\s+expired)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val MOBILE_OR_MASKED_REGEX = Regex(
+        """\b(?:\+?91[- ]?)?([6-9]\d{9}|[6-9]\d[xX*]{4,6}\d{2,4}|[xX*]{4,}\d{3,4})\b"""
+    )
     private val PROMO_OFFER_PHRASE_REGEX = Regex(
-        """\b(?:recharge\s+now\s+with|please\s+ignore\s+if\s+already\s+recharged|ignore\s+if\s+recharged|missing\s+out\s+on|special\s+offer|recommended\s+pack|enjoy\s+unlimited|exclusive\s+offer|upgrade\s+to)\b""",
+        """\b(?:recharge\s+now\s+with|missing\s+out\s+on|special\s+offer|recommended\s+pack|enjoy\s+unlimited|exclusive\s+offer|upgrade\s+to)\b""",
         RegexOption.IGNORE_CASE
     )
     private val PLAN_VALIDITY_REGEX = com.modiprincekr.thedialer.ai.engines.FinanceParsingHelpers.PLAN_VALIDITY_REGEX
@@ -287,6 +295,76 @@ object SmartSmsFlowEngine {
     }
 
     /**
+     * Thread-aware on-demand card extraction inspecting the latest 4–5 messages and merging
+     * split messages from the same sender within ±5 minutes (e.g. recharge confirmation + validity).
+     */
+    suspend fun extractThreadCardOnDemand(
+        context: Context,
+        threadId: Long,
+        address: String,
+        recentMessages: List<Pair<String, Long>>,
+        senderName: String? = null
+    ): SmartActionCard? = withContext(Dispatchers.IO) {
+        val sorted = recentMessages
+            .filter { it.first.isNotBlank() }
+            .sortedByDescending { it.second }
+            .take(5)
+        if (sorted.isEmpty()) return@withContext null
+
+        val appCtx = context.applicationContext
+        val windowMs = TimeUnit.MINUTES.toMillis(5)
+        val anchor = sorted.first()
+        val sameWindow = sorted.filter { kotlin.math.abs(anchor.second - it.second) <= windowMs }
+        val mergedBody = sameWindow
+            .sortedBy { it.second }
+            .joinToString("\n") { it.first.trim() }
+
+        val candidatesToTry = buildList {
+            if (sameWindow.size > 1) add(mergedBody to anchor.second)
+            sorted.forEach { add(it) }
+        }
+
+        var chosenBase: SmartActionCard? = null
+        var chosenBody = anchor.first
+        for ((candBody, candTs) in candidatesToTry) {
+            val cardId = buildCardId(threadId, address, candBody)
+            val card = extractDeterministicCard(
+                cardId = cardId,
+                threadId = threadId,
+                address = address,
+                body = candBody,
+                timestamp = candTs,
+                senderName = senderName
+            )
+            if (card != null) {
+                chosenBase = card
+                chosenBody = candBody
+                break
+            }
+        }
+        val baseCard = chosenBase ?: return@withContext null
+
+        val profile = DeviceCapabilityDetector.detect(appCtx)
+        val canUseAi = CactusRuntimeBridge.isNativeAvailable &&
+            OfflineModelManager.isModelDownloaded(appCtx, "needle3") &&
+            DeviceCapabilityDetector.canRunAiInference(appCtx)
+
+        val resolved = if (canUseAi) {
+            val enriched = enrichOrRunFlowWithAi(appCtx, profile, baseCard, chosenBody)
+            CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
+            enriched
+        } else {
+            baseCard
+        }
+
+        storeMutex.withLock {
+            ensureLoadedLocked(appCtx)
+            upsertCardsLocked(appCtx, listOf(resolved))
+        }
+        resolved
+    }
+
+    /**
      * Quick check if a conversation snippet or message looks actionable for on-demand "Extract Card".
      */
     fun looksActionable(body: String): Boolean {
@@ -297,6 +375,7 @@ object SmartSmsFlowEngine {
             (COURIER_BRAND_REGEX.containsMatchIn(body) &&
                 (body.contains("deliver", ignoreCase = true) || body.contains("dispatch", ignoreCase = true) || body.contains("shipped", ignoreCase = true) || body.contains("out for", ignoreCase = true))) ||
             BILL_DUE_KEYWORD_REGEX.containsMatchIn(body) ||
+            RECHARGE_PENDING_REGEX.containsMatchIn(body) ||
             RECHARGE_EXPIRY_REGEX.containsMatchIn(body) ||
             PROMO_OFFER_PHRASE_REGEX.containsMatchIn(body)
     }
@@ -617,13 +696,37 @@ object SmartSmsFlowEngine {
             )
         }
 
+        val isRechargePending = RECHARGE_PENDING_REGEX.containsMatchIn(cleanBody)
+
+        // 4. Recharge Pending / Disconnected Alert (check BEFORE Recharge Offer so empty-amount notices aren't mislabeled!)
+        if (isRechargePending) {
+            val phoneHint = MOBILE_OR_MASKED_REGEX.find(cleanBody)?.groupValues?.getOrNull(1)
+            val subtitle = buildString {
+                append("Services paused • Recharge needed")
+                phoneHint?.let { append(" • $it") }
+            }
+            return SmartActionCard(
+                id = cardId,
+                type = SmartCardType.RECHARGE_PENDING,
+                threadId = threadId,
+                address = address,
+                title = "$senderLabel Recharge Pending",
+                subtitle = subtitle,
+                amount = null,
+                dueDateMillis = null,
+                referenceCode = phoneHint,
+                actionUrl = safeUrl,
+                createdAt = timestamp
+            )
+        }
+
         val isPromoSender = address.trim().endsWith("-P", ignoreCase = true)
         val hasPromoOfferPhrase = PROMO_OFFER_PHRASE_REGEX.containsMatchIn(cleanBody) ||
             (cleanBody.contains("offer", ignoreCase = true) && cleanBody.contains("recharge", ignoreCase = true))
-        val isPromoOffer = isPromoSender || hasPromoOfferPhrase
+        val isPromoOffer = !isRechargePending && (isPromoSender || hasPromoOfferPhrase)
 
-        // 4. Promotional Recharge Offer (never misclassified as Plan Expiry!)
-        if (isPromoOffer && (amount != null || cleanBody.contains("recharge", ignoreCase = true) || cleanBody.contains("pack", ignoreCase = true))) {
+        // 5. Promotional Recharge Offer (never misclassified as Plan Expiry or Recharge Pending!)
+        if (isPromoOffer && (amount != null || cleanBody.contains("offer", ignoreCase = true))) {
             val normalizedAmt = amount?.replace("Rs.", "₹")?.replace("Rs", "₹")?.replace("INR", "₹")?.replace(" ", "")
             val validity = PLAN_VALIDITY_REGEX.find(cleanBody)?.groupValues?.getOrNull(1)
             val benefits = PLAN_BENEFIT_REGEX.findAll(cleanBody).map { it.value.trim() }.distinct().take(2).joinToString(", ")

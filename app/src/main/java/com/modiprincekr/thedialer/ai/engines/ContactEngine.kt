@@ -1,6 +1,7 @@
 package com.modiprincekr.thedialer.ai.engines
 
 import android.content.Context
+import com.modiprincekr.thedialer.ai.OieAiActionEngine
 import com.modiprincekr.thedialer.ai.core.PermissionManager
 import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
 import com.modiprincekr.thedialer.ai.security.PromptSanitizer
@@ -63,48 +64,111 @@ object ContactEngine {
         return HiddenContactGuard.filterVisibleContacts(appCtx, listOf(contact)).firstOrNull()
     }
 
+    data class ParsedContactTarget(val primary: String, val hint: String?)
+
+    fun parseTargetWithHint(raw: String): ParsedContactTarget {
+        val cleaned = raw.trim().trim('"', '\'', '?', '!', ',', '.')
+        val parenMatch = Regex("""^(.+?)\(([^()]{1,40})\)\s*$""").find(cleaned)
+        if (parenMatch != null) {
+            val p = parenMatch.groupValues[1].trim()
+            val h = parenMatch.groupValues[2].trim()
+            if (p.isNotBlank() && h.isNotBlank()) return ParsedContactTarget(p, h)
+        }
+        return ParsedContactTarget(cleaned, null)
+    }
+
     /**
-     * Searches visible contacts by partial name, normalized phone digits, or fuzzy spelling similarity.
+     * Searches visible contacts by partial name, normalized phone digits, parenthetical hints
+     * (`Bhai(prem)`), or fuzzy spelling similarity (strictly guarded against Hinglish stopwords).
      * Never silently collapses multiple matching candidates into a single result.
      */
     fun search(context: Context, rawQuery: String, limit: Int = 8): List<Contact> {
-        val query = rawQuery.trim()
-        if (query.isBlank()) return emptyList()
+        val parsed = parseTargetWithHint(rawQuery)
+        val primary = parsed.primary.trim()
+        val hint = parsed.hint?.trim()
+        if (primary.isBlank() && hint.isNullOrBlank()) return emptyList()
+
+        val pLower = primary.lowercase(Locale.ROOT)
+        val hLower = hint?.lowercase(Locale.ROOT)
+        // Guard against Hinglish/question stopwords ("kiya" -> "Kiran") matching via fuzzy Levenshtein
+        if (hint == null && pLower in OieAiActionEngine.HINGLISH_AND_QUESTION_STOPWORDS) {
+            val visible = getVisibleContacts(context)
+            return visible.filter { it.name.trim().equals(primary, ignoreCase = true) }.take(limit)
+        }
+
         val visible = getVisibleContacts(context)
         if (visible.isEmpty()) return emptyList()
 
-        val qLower = query.lowercase(Locale.ROOT)
-        val qDigits = normalizeNumberDigits(query)
-        val hasDigitsQuery = qDigits.length >= 4
+        val primaryAliases = relationSynonyms(pLower)
 
         val scored = visible.mapNotNull { contact ->
             val nameLower = contact.name.trim().lowercase(Locale.ROOT)
-            val phoneMatch = contact.phoneNumbers.any { num ->
-                (hasDigitsQuery && numbersLikelyMatch(num, query)) ||
-                    num.contains(query, ignoreCase = true) ||
-                    (hasDigitsQuery && normalizeNumberDigits(num).contains(qDigits))
-            }
-            val score = when {
-                nameLower == qLower -> 100
-                nameLower.startsWith(qLower) -> 85
-                phoneMatch -> 80
-                nameLower.contains(qLower) -> 70
-                else -> {
-                    val tokens = nameLower.split(Regex("\\s+")).filter { it.length >= 2 }
-                    val bestDist = tokens.minOfOrNull { tok ->
-                        levenshtein(tok, qLower)
-                    } ?: levenshtein(nameLower, qLower)
-                    val maxAllowed = if (qLower.length <= 4) 1 else 2
-                    if (qLower.length >= 3 && bestDist <= maxAllowed) 55 - bestDist * 5 else 0
+            val primaryScore = if (pLower.isBlank() || pLower in OieAiActionEngine.HINGLISH_AND_QUESTION_STOPWORDS) {
+                0
+            } else {
+                var best = scoreSingleTerm(contact, nameLower, primary, pLower, allowFuzzy = true)
+                if (best == 0 && primaryAliases.isNotEmpty()) {
+                    for (alias in primaryAliases) {
+                        val s = scoreSingleTerm(contact, nameLower, alias, alias, allowFuzzy = false)
+                        if (s > best) best = (s - 10).coerceAtLeast(50)
+                    }
                 }
+                best
             }
-            if (score > 0) contact to score else null
+
+            val hintScore = if (!hint.isNullOrBlank() && hLower != null && hLower !in OieAiActionEngine.HINGLISH_AND_QUESTION_STOPWORDS) {
+                scoreSingleTerm(contact, nameLower, hint, hLower, allowFuzzy = true)
+            } else 0
+
+            val total = when {
+                primaryScore > 0 && hintScore > 0 -> primaryScore + hintScore + 60 // Strong match on both "Bhai" and "prem"
+                hintScore > 0 -> hintScore + 25 // Hint ("prem") prioritized over generic role ("Bhai")
+                else -> primaryScore
+            }
+            if (total > 0) contact to total else null
         }
 
         return scored
             .sortedWith(compareByDescending<Pair<Contact, Int>> { it.second }.thenBy { it.first.name.lowercase(Locale.ROOT) })
             .take(limit)
             .map { it.first }
+    }
+
+    private fun scoreSingleTerm(
+        contact: Contact,
+        nameLower: String,
+        term: String,
+        tLower: String,
+        allowFuzzy: Boolean
+    ): Int {
+        val qDigits = normalizeNumberDigits(term)
+        val hasDigitsQuery = qDigits.length >= 4
+        val phoneMatch = contact.phoneNumbers.any { num ->
+            (hasDigitsQuery && numbersLikelyMatch(num, term)) ||
+                num.contains(term, ignoreCase = true) ||
+                (hasDigitsQuery && normalizeNumberDigits(num).contains(qDigits))
+        }
+        return when {
+            nameLower == tLower -> 100
+            nameLower.startsWith(tLower) -> 85
+            phoneMatch -> 80
+            nameLower.contains(tLower) -> 70
+            allowFuzzy && tLower.length >= 3 && tLower !in OieAiActionEngine.HINGLISH_AND_QUESTION_STOPWORDS -> {
+                val tokens = nameLower.split(Regex("\\s+")).filter { it.length >= 2 }
+                val bestDist = tokens.minOfOrNull { tok -> levenshtein(tok, tLower) } ?: levenshtein(nameLower, tLower)
+                val maxAllowed = if (tLower.length <= 4) 1 else 2
+                if (bestDist <= maxAllowed) 55 - bestDist * 5 else 0
+            }
+            else -> 0
+        }
+    }
+
+    private fun relationSynonyms(qLower: String): List<String> = when (qLower) {
+        "bhai", "bro", "brother" -> listOf("bhai", "brother", "bro")
+        "maa", "mom", "mother", "mummy" -> listOf("maa", "mom", "mother", "mummy")
+        "papa", "dad", "father", "pita" -> listOf("papa", "dad", "father")
+        "didi", "sis", "sister" -> listOf("didi", "sis", "sister")
+        else -> emptyList()
     }
 
     fun findDuplicates(context: Context): List<DuplicateContactGroup> {

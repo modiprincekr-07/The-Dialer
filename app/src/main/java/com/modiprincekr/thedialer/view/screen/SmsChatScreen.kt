@@ -327,8 +327,11 @@ fun SmsChatScreen(
             it.threadId == effectiveThreadId || (address.isNotBlank() && it.address == address)
         }
     }
-    val actionableCandidateMsg = remember(messages) {
-        messages.sortedByDescending { it.date }.firstOrNull { SmartSmsFlowEngine.looksActionable(it.body) }
+    val actionableCandidateMsgs = remember(messages) {
+        messages.sortedByDescending { it.date }.take(5)
+    }
+    val actionableCandidateMsg = remember(actionableCandidateMsgs) {
+        actionableCandidateMsgs.firstOrNull { SmartSmsFlowEngine.looksActionable(it.body) }
     }
     var isExtractingCard by remember(effectiveThreadId) { mutableStateOf(false) }
 
@@ -336,12 +339,12 @@ fun SmsChatScreen(
         SmartSmsFlowEngine.initialize(context)
         val candidate = actionableCandidateMsg
         if (showSmartActionCards && candidate != null && threadSmartCard == null && aiProfile.tier != RamTier.BUDGET_4GB) {
-            SmartSmsFlowEngine.extractCardOnDemand(
+            SmartSmsFlowEngine.extractThreadCardOnDemand(
                 context = context,
                 threadId = effectiveThreadId,
                 address = candidate.address.ifBlank { address },
-                body = candidate.body,
-                timestamp = candidate.date
+                recentMessages = actionableCandidateMsgs.map { it.body to it.date },
+                senderName = contactName ?: matchedContact?.name
             )
         }
     }
@@ -2266,18 +2269,19 @@ fun SmsChatScreen(
                                 performAppHaptic(context, "tick")
                                 isExtractingCard = true
                                 coroutineScope.launch {
-                                    val extracted = SmartSmsFlowEngine.extractCardOnDemand(
+                                    val extracted = SmartSmsFlowEngine.extractThreadCardOnDemand(
                                         context = context,
                                         threadId = effectiveThreadId,
                                         address = candidateMsg.address.ifBlank { address },
-                                        body = candidateMsg.body,
-                                        timestamp = candidateMsg.date,
+                                        recentMessages = actionableCandidateMsgs.map { it.body to it.date },
                                         senderName = contactName ?: matchedContact?.name
                                     )
                                     isExtractingCard = false
-                                    if (extracted == null) {
-                                        Toast.makeText(context, "No structured card details detected", Toast.LENGTH_SHORT).show()
-                                    }
+                                    Toast.makeText(
+                                        context,
+                                        if (extracted != null) "Action card extracted" else "No new actionable card found",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         },

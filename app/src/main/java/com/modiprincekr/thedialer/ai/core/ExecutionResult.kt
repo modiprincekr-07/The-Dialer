@@ -12,6 +12,7 @@ enum class AiIntentCategory {
     GREETING,
     MEMORY_TEACH,
     BIRTHDAY,
+    ACTION_STATUS_QUERY,
     DIRECT_ACTION,
     DATA_LOOKUP,
     COMPLEX_OR_OPEN_CHAT

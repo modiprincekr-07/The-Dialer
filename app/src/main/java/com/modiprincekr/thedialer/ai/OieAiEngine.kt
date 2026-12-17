@@ -79,6 +79,11 @@ object OieAiEngine {
         if (query.isBlank() || _isGenerating.value) return
         val appCtx = context.applicationContext
 
+        val recentTurns = _messages.value
+            .filter { it.text.isNotBlank() && it.modelUsedLabel != "Streaming…" }
+            .takeLast(4)
+            .map { it.isUser to it.text }
+
         val userMsg = OieChatMessage(
             id = "u_${System.currentTimeMillis()}",
             isUser = true,
@@ -92,7 +97,11 @@ object OieAiEngine {
         var streamedToUi = false
 
         try {
-            val result = AiOrchestrator.handleUserQuery(appCtx, query) { tokenChunk ->
+            val result = AiOrchestrator.handleUserQuery(
+                context = appCtx,
+                rawQuery = query,
+                shortTermTurns = recentTurns
+            ) { tokenChunk ->
                 synchronized(streamBuffer) {
                     streamBuffer.append(tokenChunk)
                     val textSoFar = streamBuffer.toString()
@@ -219,11 +228,17 @@ object OieAiEngine {
 
             is ExecutionResult.NeedsConfirmation -> {
                 val conf = result.confirmation
+                val bubbleText = if (conf.priorSummaries.isNotEmpty()) {
+                    conf.priorSummaries.joinToString("\n\n")
+                } else {
+                    conf.summary
+                }
                 _messages.update {
                     it + OieChatMessage(
                         id = "a_${System.currentTimeMillis()}",
                         isUser = false,
-                        text = conf.summary,
+                        text = bubbleText,
+                        actions = conf.priorActions,
                         modelUsedLabel = result.modelUsedLabel,
                         pendingConfirmation = conf
                     )

@@ -28,8 +28,19 @@ object IntentRouter {
             )
         }
 
-        // Compound / multi-step check ("A and B", "A aur B")
-        if (looksLikeCompoundMultiStep(q)) {
+        // Action status follow-up questions ("sms kiya?", "bheja?", "bhai ko sms kiya?", "did you send it?", "status?")
+        if (isActionStatusFollowUp(query, q)) {
+            return RoutingDecision(
+                category = AiIntentCategory.ACTION_STATUS_QUERY,
+                domains = setOf(DataDomain.MEMORY),
+                fastToolName = "action.status"
+            )
+        }
+
+        val unquotedQ = stripQuotedSegments(q)
+
+        // Compound / multi-step check ("A and B", "A aur B", "A or B", "A or mujhe...")
+        if (looksLikeCompoundMultiStep(unquotedQ)) {
             return RoutingDecision(
                 category = AiIntentCategory.COMPLEX_OR_OPEN_CHAT,
                 domains = setOf(DataDomain.CALLS, DataDomain.CONTACTS, DataDomain.SMS, DataDomain.FINANCE),
@@ -37,13 +48,13 @@ object IntentRouter {
             )
         }
 
-        val isQuestion = query.endsWith("?") ||
-            q.startsWith("when ") || q.startsWith("how ") || q.startsWith("what ") || q.startsWith("who ") ||
-            q.contains("kab hai") || q.contains("time is left") || q.contains("how many days") || q.contains("कब है")
+        val isQuestion = unquotedQ.trimEnd().endsWith("?") ||
+            unquotedQ.startsWith("when ") || unquotedQ.startsWith("how ") || unquotedQ.startsWith("what ") || unquotedQ.startsWith("who ") ||
+            unquotedQ.contains("kab hai") || unquotedQ.contains("time is left") || unquotedQ.contains("how many days") || unquotedQ.contains("कब है")
 
         // Birthday lookup vs teaching
-        if (q.contains("birthday") || q.contains("bday") || q.contains("janamdin") || q.contains("जन्मदिन")) {
-            return if (isQuestion || q.contains("upcoming") || q.contains("left") || q.contains("when")) {
+        if (unquotedQ.contains("birthday") || unquotedQ.contains("bday") || unquotedQ.contains("janamdin") || unquotedQ.contains("जन्मदिन")) {
+            return if (isQuestion || unquotedQ.contains("upcoming") || unquotedQ.contains("left") || unquotedQ.contains("when")) {
                 RoutingDecision(
                     category = AiIntentCategory.BIRTHDAY,
                     domains = setOf(DataDomain.MEMORY, DataDomain.CONTACTS),
@@ -58,7 +69,7 @@ object IntentRouter {
             }
         }
 
-        if (!isQuestion && looksLikeMemoryTeach(q)) {
+        if (!isQuestion && looksLikeMemoryTeach(unquotedQ)) {
             return RoutingDecision(
                 category = AiIntentCategory.MEMORY_TEACH,
                 domains = setOf(DataDomain.MEMORY),
@@ -66,7 +77,7 @@ object IntentRouter {
             )
         }
 
-        detectDirectActionTool(q)?.let { (tool, domains) ->
+        detectDirectActionTool(unquotedQ)?.let { (tool, domains) ->
             return RoutingDecision(
                 category = AiIntentCategory.DIRECT_ACTION,
                 domains = domains,
@@ -74,7 +85,7 @@ object IntentRouter {
             )
         }
 
-        detectLookupTool(query, q)?.let { (tool, domains) ->
+        detectLookupTool(query, unquotedQ)?.let { (tool, domains) ->
             return RoutingDecision(
                 category = AiIntentCategory.DATA_LOOKUP,
                 domains = domains,
@@ -94,13 +105,37 @@ object IntentRouter {
         )
     }
 
+    private fun stripQuotedSegments(input: String): String =
+        input.replace(Regex("""["'“”][^"'“”]{1,240}["'“”]"""), " ").replace(Regex("\\s+"), " ").trim()
+
+    private fun isActionStatusFollowUp(raw: String, q: String): Boolean {
+        val unquoted = stripQuotedSegments(q)
+        val hasActiveSendVerb = Regex("""\b(?:kro|karo|bhejo|krdo|kardo|send\s+to|please\s+send)\b""").containsMatchIn(unquoted)
+        if (hasActiveSendVerb) return false
+        if (unquoted.contains("last sms") || unquoted.contains("last msg") || unquoted.contains("last message") ||
+            unquoted.contains("kab aaya") || unquoted.contains("kbb aaya")
+        ) {
+            return false
+        }
+        return Regex(
+            """\b(?:sms\s+(?:kiya|kia|bheja|sent|hua|huaa)|msg\s+(?:kiya|kia|bheja|sent)|message\s+(?:kiya|kia|bheja|sent)|(?:did\s+you\s+send|was\s+it\s+sent|is\s+it\s+sent)|(?:^|\s)bheja\??|(?:^|\s)status\??)\b"""
+        ).containsMatchIn(unquoted) ||
+            (raw.trim().endsWith("?") && (unquoted.contains("kiya") || unquoted.contains("kia") || unquoted.contains("bheja")) &&
+                (unquoted.contains("sms") || unquoted.contains("msg") || unquoted.contains("message") || unquoted.contains("call")))
+    }
+
     private fun looksLikeCompoundMultiStep(q: String): Boolean {
-        val hasJoiner = q.contains(" and ") || q.contains(" aur ") || q.contains(" और ") || q.contains(" also ")
+        val hasJoiner = q.contains(" and ") || q.contains(" aur ") || q.contains(" और ") ||
+            q.contains(" or ") || q.contains(" also ")
         if (!hasJoiner) return false
 
-        val hasSmsSend = q.contains("message") || q.contains("sms") || q.contains("text ")
-        val hasCallHistory = q.contains("last") || q.contains("baat") || q.contains("talked") || q.contains("call")
-        if (hasSmsSend && hasCallHistory && (q.contains("bhejo") || q.contains("send"))) return true
+        val hasSmsSendVerb = Regex(
+            """\b(?:sms\s*(?:kro|karo|bhejo|krdo|kardo)|msg\s*(?:kro|karo|bhejo|krdo|kardo)|message\s*(?:kro|karo|bhejo|krdo|kardo)|text\s*(?:kro|karo)|send\s+(?:an?\s+)?(?:sms|msg|message))\b"""
+        ).containsMatchIn(q)
+        val hasLookupCue = q.contains("last") || q.contains("baat") || q.contains("talked") ||
+            q.contains("call") || q.contains("kab") || q.contains("kbb") || q.contains("aaya") ||
+            q.contains("history") || q.contains("balao") || q.contains("batao") || q.contains("btao") || q.contains("btado")
+        if (hasSmsSendVerb && hasLookupCue) return true
 
         val hasMissed = q.contains("missed")
         val hasUpiOrFinance = q.contains("upi") || q.contains("spend") || q.contains("kharch") || q.contains("balance")
@@ -182,11 +217,14 @@ object IntentRouter {
             return "call.place" to setOf(DataDomain.CONTACTS, DataDomain.CALLS)
         }
 
-        if (!(q.contains("unread") || q.contains("summarize") || q.contains("upi") || q.contains("bank")) &&
-            (q.startsWith("send sms") || q.startsWith("send message") || q.startsWith("sms ") ||
-                q.startsWith("text ") || q.startsWith("message ") ||
-                q.contains("message bhejo") || q.contains("sms bhejo") || q.contains("मैसेज भेजो"))
-        ) {
+        val isSmsQuestionOrRead = q.contains("unread") || q.contains("summarize") || q.contains("upi") ||
+            q.contains("bank") || q.contains("last sms") || q.contains("last msg") || q.contains("last message") ||
+            q.contains("kab aaya") || q.contains("kbb aaya") ||
+            Regex("""\b(?:kiya|kia|bheja)\b""").containsMatchIn(q)
+        val hasSmsSendCommand = Regex(
+            """\b(?:send\s+(?:an?\s+)?(?:sms|msg|message|text)|(?:sms|msg|message|text)\s+(?:kro|karo|bhejo|krdo|kardo|to\s+)|(?:ko\s+(?:sms|msg|message)))\b"""
+        ).containsMatchIn(q) || q.contains("मैसेज भेजो")
+        if (!isSmsQuestionOrRead && hasSmsSendCommand) {
             return "sms.send" to setOf(DataDomain.CONTACTS, DataDomain.CALLS)
         }
 
@@ -240,11 +278,14 @@ object IntentRouter {
         ) {
             return "finance.summary" to setOf(DataDomain.FINANCE)
         }
-        if (q.contains("unread") || q.contains("summarize") || q.contains("अनपढ़े") || q.contains("समराइज़") ||
+        if (q.contains("last sms") || q.contains("last msg") || q.contains("last message") ||
+            q.contains("sms kab") || q.contains("sms kbb") || q.contains("msg kab") || q.contains("msg kbb") ||
+            q.contains("unread") || q.contains("summarize") || q.contains("अनपढ़े") || q.contains("समराइज़") ||
             ((q.contains("message") || q.contains("sms") || q.contains("मैसेज")) &&
-                (q.contains("show") || q.contains("summary") || q.contains("dikhao") || q.contains("read")))
+                (q.contains("show") || q.contains("summary") || q.contains("dikhao") || q.contains("read") ||
+                    q.contains("batao") || q.contains("balao") || q.contains("btao") || q.contains("btado")))
         ) {
-            return "sms.conversation" to setOf(DataDomain.SMS)
+            return "sms.conversation" to setOf(DataDomain.SMS, DataDomain.CONTACTS)
         }
         if (q.contains("scheduled") || q.contains("fake calls list")) {
             return "schedule.list" to emptySet()

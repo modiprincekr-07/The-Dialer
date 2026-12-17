@@ -21,6 +21,7 @@ object AiOrchestrator {
     suspend fun handleUserQuery(
         context: Context,
         rawQuery: String,
+        shortTermTurns: List<Pair<Boolean, String>> = emptyList(),
         onStreamToken: ((String) -> Unit)? = null
     ): ExecutionResult {
         val appCtx = context.applicationContext
@@ -101,6 +102,7 @@ object AiOrchestrator {
                     candidate = candidate,
                     systemPrompt = sysPrompt,
                     userInput = query,
+                    shortTermTurns = shortTermTurns,
                     onToken = onStreamToken
                 )
                 val replyText = llmRes.getOrNull()?.takeIf { it.isNotBlank() }

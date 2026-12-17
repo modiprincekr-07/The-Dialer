@@ -32,6 +32,15 @@ data class OtpMatchResult(
     val redactedPreview: String
 )
 
+data class ContactSmsLatestResult(
+    val displayName: String,
+    val address: String,
+    val threadId: Long,
+    val timestamp: Long,
+    val isIncoming: Boolean,
+    val sanitizedSnippet: String
+)
+
 data class SmsSendResult(
     val success: Boolean,
     val openedThreadOnly: Boolean,
@@ -85,6 +94,53 @@ object SmsEngine {
                 .getOrDefault(emptyList())
                 .takeLast(limit)
         }
+
+    /**
+     * Fetches the latest visible SMS for a specific contact (prioritizing incoming message timestamp,
+     * falling back to latest thread activity if only outgoing exists).
+     */
+    suspend fun getLatestSmsForContact(
+        context: Context,
+        targetName: String?,
+        phoneNumber: String?
+    ): ContactSmsLatestResult? = withContext(Dispatchers.IO) {
+        val convs = getVisibleConversations(context)
+        if (convs.isEmpty()) return@withContext null
+
+        val cleanNum = phoneNumber?.trim().orEmpty()
+        val parsed = targetName?.let { ContactEngine.parseTargetWithHint(it) }
+        val terms = listOfNotNull(
+            parsed?.hint?.takeIf { it.isNotBlank() },
+            parsed?.primary?.takeIf { it.isNotBlank() }
+        ).distinct()
+
+        val matchedConv = when {
+            cleanNum.isNotBlank() -> convs.firstOrNull { numbersLikelyMatch(it.address, cleanNum) }
+            else -> null
+        } ?: convs.firstOrNull { conv ->
+            val cname = conv.contactName.orEmpty()
+            terms.any { term ->
+                cname.contains(term, ignoreCase = true) || conv.address.contains(term, ignoreCase = true)
+            }
+        } ?: return@withContext null
+
+        val msgs = getThreadMessages(context, matchedConv.threadId, limit = 15)
+            .sortedByDescending { it.date }
+        val bestMsg = msgs.firstOrNull { it.type == Telephony.Sms.MESSAGE_TYPE_INBOX } ?: msgs.firstOrNull()
+        val bodyText = bestMsg?.body ?: matchedConv.snippet
+        val ts = bestMsg?.date ?: matchedConv.date
+        val incoming = bestMsg?.type == Telephony.Sms.MESSAGE_TYPE_INBOX
+        val label = matchedConv.contactName?.takeIf { it.isNotBlank() } ?: targetName ?: matchedConv.address
+
+        ContactSmsLatestResult(
+            displayName = label,
+            address = matchedConv.address,
+            threadId = matchedConv.threadId,
+            timestamp = ts,
+            isIncoming = incoming,
+            sanitizedSnippet = PromptSanitizer.sanitizeInline(bodyText, maxChars = 110)
+        )
+    }
 
     suspend fun findLatestOtp(context: Context, senderHint: String? = null): OtpMatchResult? =
         withContext(Dispatchers.IO) {
