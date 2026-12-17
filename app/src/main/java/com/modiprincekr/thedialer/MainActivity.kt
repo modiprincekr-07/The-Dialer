@@ -142,6 +142,7 @@ import com.ramcosta.composedestinations.generated.destinations.SmsChatScreenDest
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.outlined.Chat
 import com.ramcosta.composedestinations.generated.destinations.UpdatesScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiScheduledTasksScreenDestination
 import org.koin.core.context.GlobalContext
 import com.modiprincekr.thedialer.view.components.TabSectionsDialog
 import com.modiprincekr.thedialer.view.components.performAppHaptic
@@ -1392,6 +1393,11 @@ class MainActivity : FragmentActivity() {
         }
 
         when (action) {
+            "com.modiprincekr.thedialer.OPEN_OIE_SCHEDULED_TASKS" -> {
+                navController.navigate(OieAiScheduledTasksScreenDestination.route) {
+                    launchSingleTop = true
+                }
+            }
             "com.modiprincekr.thedialer.OPEN_UPDATES", "com.coolappstore.everdialer.OPEN_UPDATES" -> {
                 navController.navigate(UpdatesScreenDestination.route) {
                     popUpTo(navController.graph.findStartDestination().id) { saveState = true }

@@ -136,6 +136,7 @@ import com.ramcosta.composedestinations.generated.destinations.NotesScreenDestin
 import com.ramcosta.composedestinations.generated.destinations.OfflineAiSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiHubScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiMemoryScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiScheduledTasksScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.RecentScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsChatScreenDestination
@@ -231,6 +232,7 @@ fun OieAiChatScreen(
             OieAiAgentExecutor.ROUTE_CONTACTS -> navigator.navigate(ContactScreenDestination)
             OieAiAgentExecutor.ROUTE_MESSAGES -> navigator.navigate(SmsScreenDestination())
             OieAiAgentExecutor.ROUTE_SETTINGS -> navigator.navigate(SettingsScreenDestination())
+            "oie_scheduled_tasks" -> navigator.navigate(OieAiScheduledTasksScreenDestination)
         }
     }
 

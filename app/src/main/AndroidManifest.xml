@@ -2476,6 +2476,30 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".ai.scheduling.ScheduledTaskReceiver"
+            android:exported="false"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="com.modiprincekr.thedialer.ai.ACTION_TRIGGER_SCHEDULED_TASK" />
+                <action android:name="com.modiprincekr.thedialer.ai.ACTION_TASK_MARK_DONE" />
+                <action android:name="com.modiprincekr.thedialer.ai.ACTION_TASK_SNOOZE_10M" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".ai.scheduling.ScheduledTaskBootReceiver"
+            android:exported="false"
+            android:directBootAware="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

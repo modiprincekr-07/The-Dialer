@@ -13,6 +13,10 @@ import com.modiprincekr.thedialer.ai.engines.MemoryEngine
 import com.modiprincekr.thedialer.ai.engines.PrivacyEngine
 import com.modiprincekr.thedialer.ai.engines.ScheduleEngine
 import com.modiprincekr.thedialer.ai.engines.SmsEngine
+import com.modiprincekr.thedialer.ai.scheduling.NaturalLanguageTimeParser
+import com.modiprincekr.thedialer.ai.scheduling.ParsedScheduleResult
+import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskRepository
+import com.modiprincekr.thedialer.ai.scheduling.TaskRecurrence
 import com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository
 import com.modiprincekr.thedialer.modal.data.SmsFilterTab
 import java.text.SimpleDateFormat
@@ -518,6 +522,81 @@ object ToolExecutor {
                 )
             }
 
+            "schedule.create" -> {
+                val parsed = ScheduleEngine.parseNaturalSchedule(appCtx, rawQuery, langTag)
+                val overrideTriggerMs = request.args["overrideTriggerMs"]?.toLongOrNull()
+                val overrideHm = request.args["overrideHourMinute"].orEmpty().split(":")
+                val draft = when (parsed) {
+                    is ParsedScheduleResult.Success -> parsed.draft
+                    is ParsedScheduleResult.NeedsClarification -> parsed.partialDraft.copy(
+                        triggerAtMillis = overrideTriggerMs ?: parsed.partialDraft.triggerAtMillis,
+                        localHour = overrideHm.getOrNull(0)?.toIntOrNull() ?: parsed.partialDraft.localHour,
+                        localMinute = overrideHm.getOrNull(1)?.toIntOrNull() ?: parsed.partialDraft.localMinute
+                    )
+                    is ParsedScheduleResult.MissingTaskTitle -> {
+                        return ExecutionResult.Error(parsed.question)
+                    }
+                }
+                val res = ScheduleEngine.createAiScheduledTask(
+                    context = appCtx,
+                    draft = draft,
+                    idempotencyKey = request.idempotencyKey,
+                    targetContactId = request.args["resolvedContactId"]?.takeUnless { it == "TIME_CLARIFY" },
+                    targetContactName = request.args["resolvedName"] ?: draft.targetHint,
+                    targetPhoneNumber = request.args["resolvedNumber"],
+                    langTag = langTag
+                )
+                recordAndReturnMutation(
+                    appCtx, spec.name, draft.title.ifBlank { "Scheduled Reminder" }, res.summary, res.success, res.verificationNote,
+                    request.idempotencyKey, res.undoPayload, existingPendingHistoryId,
+                    actions = listOf(
+                        OieSuggestedAction(
+                            label = "View Scheduled Tasks",
+                            type = OieActionType.NAVIGATE_SCREEN,
+                            screenRoute = "oie_scheduled_tasks"
+                        )
+                    )
+                )
+            }
+
+            "schedule.cancel" -> {
+                val taskId = request.args["taskId"].orEmpty()
+                val res = ScheduleEngine.cancelAiTask(appCtx, taskId, langTag)
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Cancel Reminder", res.summary, res.success, res.verificationNote,
+                    request.idempotencyKey, res.undoPayload, existingPendingHistoryId
+                )
+            }
+
+            "schedule.complete" -> {
+                val taskId = request.args["taskId"].orEmpty()
+                val res = ScheduleEngine.completeAiTask(appCtx, taskId, langTag)
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Complete Reminder", res.summary, res.success, res.verificationNote,
+                    request.idempotencyKey, null, existingPendingHistoryId
+                )
+            }
+
+            "schedule.update" -> {
+                val taskId = request.args["taskId"].orEmpty()
+                val parsed = NaturalLanguageTimeParser.parse(rawQuery, langTag)
+                val nextMs = when (parsed) {
+                    is ParsedScheduleResult.Success -> parsed.draft.triggerAtMillis
+                    is ParsedScheduleResult.NeedsClarification -> parsed.options.firstOrNull()?.triggerAtMillis
+                    is ParsedScheduleResult.MissingTaskTitle -> null
+                }
+                if (nextMs == null) {
+                    return ExecutionResult.Error("Please specify the new date or time for that reminder.")
+                }
+                val h = if (parsed is ParsedScheduleResult.Success) parsed.draft.localHour else 9
+                val m = if (parsed is ParsedScheduleResult.Success) parsed.draft.localMinute else 0
+                val res = ScheduleEngine.updateAiTaskTime(appCtx, taskId, nextMs, h, m, langTag)
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Reschedule Reminder", res.summary, res.success, res.verificationNote,
+                    request.idempotencyKey, null, existingPendingHistoryId
+                )
+            }
+
             "schedule.fake_call" -> {
                 val caller = request.args["caller"].orEmpty().ifBlank { "Boss" }
                 val delayMs = request.args["delayMs"]?.toLongOrNull() ?: 60_000L
@@ -543,13 +622,32 @@ object ToolExecutor {
             }
 
             "schedule.list" -> {
-                val ov = ScheduleEngine.listScheduledItems(appCtx)
+                val ov = ScheduleEngine.listUpcomingTasksSuspend(appCtx)
                 val lines = buildList {
+                    ov.aiTasks.forEach { t ->
+                        val titleTxt = if (t.isHiddenTarget) "Private Reminder" else t.title
+                        val recTxt = if (t.recurrenceEnum() != TaskRecurrence.NONE) " • ${t.recurrenceEnum().label}" else ""
+                        add("• $titleTxt — ${formatTime(t.triggerAtMillis)}$recTxt (${t.statusEnum().label})")
+                    }
                     ov.fakeCalls.forEach { add("• Fake Call: ${it.displayName} (${"%02d:%02d".format(it.hour, it.minute)})") }
-                    ov.scheduledSms.forEach { add("• Scheduled SMS to ${it.address} at ${formatTime(it.scheduledTime)}") }
+                    ov.scheduledSms.forEach { add("• Legacy Scheduled SMS to ${it.address} at ${formatTime(it.scheduledTime)}") }
                 }
-                val reply = if (lines.isEmpty()) "No active fake calls or scheduled SMS entries." else lines.joinToString("\n")
-                ExecutionResult.Reply(text = reply, modelUsedLabel = "Schedule")
+                val reply = if (lines.isEmpty()) {
+                    "No upcoming reminders, fake calls, or scheduled SMS entries."
+                } else {
+                    "Upcoming Schedules (${lines.size}):\n" + lines.joinToString("\n")
+                }
+                ExecutionResult.Reply(
+                    text = reply,
+                    actions = listOf(
+                        OieSuggestedAction(
+                            label = "Manage Schedules",
+                            type = OieActionType.NAVIGATE_SCREEN,
+                            screenRoute = "oie_scheduled_tasks"
+                        )
+                    ),
+                    modelUsedLabel = "Schedule"
+                )
             }
 
             "save_note" -> {

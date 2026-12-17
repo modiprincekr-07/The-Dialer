@@ -238,14 +238,28 @@ object AiOrchestrator {
             ?: return ExecutionResult.Denied("No active selection pending.")
         ConfirmationManager.clearDisambiguation()
 
-        if (HiddenContactGuard.isContactNameOrNumberHidden(appCtx, option.resolvedName, option.resolvedNumber)) {
+        val isInternalMarker = option.resolvedContactId == "TIME_CLARIFY" ||
+            option.resolvedContactId?.startsWith("TASK_SELECT:") == true
+        if (!isInternalMarker &&
+            HiddenContactGuard.isContactNameOrNumberHidden(appCtx, option.resolvedName, option.resolvedNumber)
+        ) {
             return ExecutionResult.Denied("This contact is protected by Contacts Hider.")
         }
 
-        val resolutionArgs = buildMap {
-            option.resolvedNumber?.let { put("resolvedNumber", it) }
-            option.resolvedName?.let { put("resolvedName", it) }
-            option.resolvedContactId?.let { put("resolvedContactId", it) }
+        val resolutionArgs = when {
+            option.resolvedContactId == "TIME_CLARIFY" -> buildMap {
+                option.resolvedNumber?.let { put("overrideTriggerMs", it) }
+                option.resolvedName?.let { put("overrideHourMinute", it) }
+            }
+            option.resolvedContactId?.startsWith("TASK_SELECT:") == true -> buildMap {
+                put("taskId", option.resolvedContactId.removePrefix("TASK_SELECT:"))
+                option.resolvedName?.let { put("resolvedTitle", it) }
+            }
+            else -> buildMap {
+                option.resolvedNumber?.let { put("resolvedNumber", it) }
+                option.resolvedName?.let { put("resolvedName", it) }
+                option.resolvedContactId?.let { put("resolvedContactId", it) }
+            }
         }
         val resolvedFirst = clarification.baseRequest.copy(
             args = clarification.baseRequest.args + resolutionArgs,
@@ -453,6 +467,29 @@ object AiOrchestrator {
             .joinToString(" • ")
 
         return when (spec.name) {
+            "schedule.create" -> {
+                val title = request.args["resolvedTitle"].orEmpty().ifBlank { "Reminder" }
+                val triggerMs = request.args["resolvedTriggerMs"]?.toLongOrNull() ?: System.currentTimeMillis()
+                val rec = request.args["resolvedRecurrence"].orEmpty()
+                val timeFmt = java.text.SimpleDateFormat("EEE, MMM d • h:mm a", java.util.Locale.getDefault())
+                    .format(java.util.Date(triggerMs))
+                val recPart = if (rec.isNotBlank() && rec != "NONE") " ($rec)" else ""
+                val isHidden = request.args["isHiddenTarget"] == "true"
+                val safeTitle = if (isHidden) "Private Reminder" else title
+                Triple(
+                    if (spec.riskLevel == RiskLevel.CONFIRM_HIGH) "Confirm Scheduled Action" else "Confirm Reminder",
+                    "Schedule \"$safeTitle\" for $timeFmt$recPart?",
+                    safeTitle
+                )
+            }
+            "schedule.cancel" -> {
+                val title = request.args["resolvedTitle"].orEmpty().ifBlank { "Reminder" }
+                Triple("Confirm Cancel Reminder", "Cancel scheduled reminder \"$title\"?", title)
+            }
+            "schedule.update" -> {
+                val title = request.args["resolvedTitle"].orEmpty().ifBlank { "Reminder" }
+                Triple("Confirm Reschedule", "Update time for \"$title\"?", title)
+            }
             "sms.send", "schedule.sms" -> {
                 val msgBody = request.args["message"].orEmpty()
                 val title = when (langTag) {

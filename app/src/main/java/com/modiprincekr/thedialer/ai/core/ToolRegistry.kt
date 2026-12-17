@@ -210,6 +210,34 @@ object ToolRegistry {
 
         // Schedule / Audio / Memory / Navigation
         ToolSpec(
+            name = "schedule.create",
+            description = "Schedule a persistent natural-language reminder, recurring check, call reminder, or confirmed SMS reminder.",
+            riskLevel = RiskLevel.CONFIRM_MEDIUM,
+            argKeys = listOf("rawQuery", "overrideTriggerMs", "overrideHour", "overrideMinute", "target"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION, AiIntentCategory.COMPLEX_OR_OPEN_CHAT)
+        ),
+        ToolSpec(
+            name = "schedule.update",
+            description = "Update or reschedule an active reminder or task.",
+            riskLevel = RiskLevel.CONFIRM_MEDIUM,
+            argKeys = listOf("taskId", "query", "rawQuery"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION)
+        ),
+        ToolSpec(
+            name = "schedule.cancel",
+            description = "Cancel an active scheduled reminder or task (supports Undo).",
+            riskLevel = RiskLevel.CONFIRM_MEDIUM,
+            argKeys = listOf("taskId", "query"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION)
+        ),
+        ToolSpec(
+            name = "schedule.complete",
+            description = "Mark a scheduled reminder as completed.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("taskId", "query"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION, AiIntentCategory.DATA_LOOKUP)
+        ),
+        ToolSpec(
             name = "schedule.fake_call",
             description = "Schedule a fake call timer.",
             riskLevel = RiskLevel.READ,
@@ -309,6 +337,9 @@ object ToolRegistry {
                     spec.name in setOf("finance.summary", "finance.transactions")
                 q.contains("call") && (q.contains("sms") || q.contains("message")) ->
                     spec.name in setOf("contact.search", "call.history", "sms.send")
+                q.contains("remind") || q.contains("schedule") || q.contains("yaad") ||
+                    q.contains("alarm") || q.contains("baje") || q.contains("subah") || q.contains("parso") ->
+                    spec.name in setOf("schedule.create", "schedule.list", "schedule.cancel", "schedule.complete")
                 q.contains("call") ->
                     spec.name in setOf("call.last", "call.history", "call.missed", "call.place")
                 q.contains("sms") || q.contains("message") ->

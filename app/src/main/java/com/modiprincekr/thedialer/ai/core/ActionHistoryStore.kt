@@ -216,7 +216,7 @@ object ActionHistoryStore {
                     ?: SmsEngine.undoCategoryCorrection(appCtx, payload)
                     ?: FinanceEngine.undoTransactionCorrection(appCtx, payload)
                     ?: PrivacyEngine.undoPrivacyMutation(appCtx, payload)
-                    ?: ScheduleEngine.undoSchedule(appCtx, payload)
+                    ?: ScheduleEngine.undoScheduleSuspend(appCtx, payload)
                     ?: AudioEngine.undoNoteMutation(appCtx, payload)
                     ?: MemoryEngine.undoMemorySave(appCtx, payload)
             }

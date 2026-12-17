@@ -164,7 +164,8 @@ object IntentRouter {
                 "call log", "history", "contact", "sms", "message", "inbox", "setting"
             )
             val isDataQuery = q.contains("missed") || q.contains("unread") || q.contains("summarize") ||
-                q.contains("duplicate") || q.contains("recharge") || q.contains("transaction")
+                q.contains("duplicate") || q.contains("recharge") || q.contains("transaction") ||
+                q.contains("my reminder") || q.contains("upcoming") || q.contains("reminders dikhao")
             if (!isDataQuery && screenKeywords.any { q.contains(it) }) {
                 return "open_screen" to emptySet()
             }
@@ -202,6 +203,34 @@ object IntentRouter {
         if (q.contains("fake call") || q.contains("नकली कॉल")) {
             return "schedule.fake_call" to emptySet()
         }
+        if ((q.contains("cancel") || q.contains("delete") || q.contains("remove") || q.contains("hatao")) &&
+            (q.contains("reminder") || q.contains("task") || q.contains("schedule"))
+        ) {
+            return "schedule.cancel" to emptySet()
+        }
+        if ((q.contains("reschedule") || q.contains("move") || q.contains("change time") || q.contains("postpone")) &&
+            (q.contains("reminder") || q.contains("task") || q.contains("schedule"))
+        ) {
+            return "schedule.update" to emptySet()
+        }
+        if ((q.contains("mark") || q.contains("complete") || q.contains("finish")) &&
+            q.contains("reminder") && q.contains("done")
+        ) {
+            return "schedule.complete" to emptySet()
+        }
+        val isScheduledSmsCommand = Regex(
+            """\b(?:sms\s+bhej\s+dena|msg\s+bhej\s+dena|message\s+bhej\s+dena|send\s+(?:an?\s+)?(?:sms|msg|message)\s+.+?(?:tomorrow|kal|parso|at\s+\d|subah|shaam|raat))\b"""
+        ).containsMatchIn(q)
+        val isNaturalScheduleCreate = isScheduledSmsCommand ||
+            q.contains("remind") || q.contains("yaad") || q.contains("याद") ||
+            Regex("""\b(?:set\s+(?:a\s+)?reminder|schedule\s+(?:a\s+)?(?:task|reminder|call|check))\b""").containsMatchIn(q) ||
+            (Regex("""\b(?:kal|kl|parso|har\s+sunday|har\s+monday|every\s+sunday|every\s+day|baje|bje)\b""").containsMatchIn(q) &&
+                (q.contains("call karne") || q.contains("check karne") || q.contains("uthne") || q.contains("reminder")))
+        if (isNaturalScheduleCreate &&
+            !q.contains("show my reminder") && !q.contains("upcoming reminder") && !q.contains("reminders dikhao")
+        ) {
+            return "schedule.create" to setOf(DataDomain.CONTACTS)
+        }
         if (q.startsWith("save note") || q.startsWith("create note") || q.startsWith("add note") ||
             q.startsWith("take a note") || q.contains("note save") || q.contains("note likh") ||
             q.startsWith("note:")
@@ -230,8 +259,10 @@ object IntentRouter {
             return "sms.send" to setOf(DataDomain.CONTACTS, DataDomain.CALLS)
         }
 
-        if (q.contains("remind") || q.contains("yaad") || q.contains("याद")) {
-            return "create_reminder" to emptySet()
+        if (!(q.contains("unread") || q.contains("summarize") || q.contains("upi") || q.contains("bank")) &&
+            false
+        ) {
+            return null
         }
 
         return null
@@ -289,7 +320,10 @@ object IntentRouter {
         ) {
             return "sms.conversation" to setOf(DataDomain.SMS, DataDomain.CONTACTS)
         }
-        if (q.contains("scheduled") || q.contains("fake calls list")) {
+        if (q.contains("scheduled") || q.contains("fake calls list") ||
+            q.contains("my reminder") || q.contains("upcoming reminder") ||
+            q.contains("reminders dikhao") || q.contains("what reminders")
+        ) {
             return "schedule.list" to emptySet()
         }
         val isMemoryRecall = q.contains("what did we decide") || q.contains("kya decide kiya") ||

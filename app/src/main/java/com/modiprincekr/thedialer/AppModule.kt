@@ -43,6 +43,9 @@ val appModule = module {
     single {
         com.modiprincekr.thedialer.ai.memory.MemoryRepository
     }
+    single {
+        com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskRepository
+    }
     viewModel { ContactsViewModel(androidApplication(), get(), get()) }
     viewModel { CallLogViewModel(androidApplication(), get(), get()) }
     viewModel { SmsViewModel(androidApplication(), get(), get()) }

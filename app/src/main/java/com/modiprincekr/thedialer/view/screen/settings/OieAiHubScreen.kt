@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +75,8 @@ import com.modiprincekr.thedialer.ai.OieAiMemoryManager
 import com.modiprincekr.thedialer.ai.core.ActionHistoryStore
 import com.modiprincekr.thedialer.ai.core.ActionStatus
 import com.modiprincekr.thedialer.ai.memory.MemoryRepository
+import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskRepository
+import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskStatus
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.LearnedMemoryRow
 import com.modiprincekr.thedialer.view.components.OieAiOrbAvatar
@@ -94,6 +97,7 @@ import com.ramcosta.composedestinations.generated.destinations.OfflineAiSettings
 import com.ramcosta.composedestinations.generated.destinations.OieAiActionHistoryScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiChatScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiMemoryScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiScheduledTasksScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -119,6 +123,7 @@ fun OieAiHubScreen(
         OfflineModelManager.initialize(context)
         OieAiMemoryManager.initialize(context)
         MemoryRepository.initializeAsync(context)
+        ScheduledTaskRepository.initializeAsync(context)
         ActionHistoryStore.initialize(context)
     }
 
@@ -127,6 +132,7 @@ fun OieAiHubScreen(
     val learnedMemories by OieAiMemoryManager.memories.collectAsState()
     val roomMemories by MemoryRepository.memories.collectAsState()
     val fts5Active by MemoryRepository.isFts5Active.collectAsState()
+    val scheduledTasks by ScheduledTaskRepository.tasks.collectAsState()
     val actionHistoryEntries by ActionHistoryStore.entries.collectAsState()
     var showTeachDialog by remember { mutableStateOf(false) }
     val profile = remember(settingsVer, modelStates) { DeviceCapabilityDetector.detect(context) }
@@ -279,6 +285,27 @@ fun OieAiHubScreen(
                                 iconContainerColor = OieRoyalBlue,
                                 trailingIcon = Icons.Outlined.ChevronRight,
                                 onClick = { navigator.navigate(OieAiMemoryScreenDestination) }
+                            )
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+                            val activeTaskCount = remember(scheduledTasks) {
+                                scheduledTasks.count {
+                                    it.statusEnum() in setOf(
+                                        ScheduledTaskStatus.SCHEDULED,
+                                        ScheduledTaskStatus.SNOOZED,
+                                        ScheduledTaskStatus.MISSED
+                                    )
+                                }
+                            }
+                            RivoListItem(
+                                headline = "Scheduled Tasks & Reminders",
+                                supporting = if (activeTaskCount == 0) "Manage persistent alarms, recurring & follow-up reminders" else "$activeTaskCount active or due reminder${if (activeTaskCount == 1) "" else "s"}",
+                                leadingIcon = Icons.Outlined.Schedule,
+                                iconContainerColor = OieTeal,
+                                trailingIcon = Icons.Outlined.ChevronRight,
+                                onClick = { navigator.navigate(OieAiScheduledTasksScreenDestination) }
                             )
                             HorizontalDivider(
                                 Modifier.padding(horizontal = 16.dp),

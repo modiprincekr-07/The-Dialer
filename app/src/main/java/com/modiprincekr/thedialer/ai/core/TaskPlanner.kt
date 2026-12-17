@@ -265,6 +265,16 @@ object TaskPlanner {
                 args["setting"] = setting
                 args["enabled"] = turnOn.toString()
             }
+            "schedule.create" -> {
+                args["rawQuery"] = query
+            }
+            "schedule.cancel", "schedule.complete", "schedule.update" -> {
+                val clean = query
+                    .replace(Regex("""\b(?:cancel|delete|remove|mark|done|complete|reschedule|reminder|task|schedule|the|my|please)\b""", RegexOption.IGNORE_CASE), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                if (clean.isNotBlank()) args["query"] = clean
+            }
             "schedule.fake_call" -> {
                 val delaySecs = Regex("""in\s+(\d+)\s*(sec|secs|second|seconds|s)\b""", RegexOption.IGNORE_CASE).find(q)
                 val delayMins = Regex("""(\d+)\s*(min|mins|minute|minutes|m)\b""", RegexOption.IGNORE_CASE).find(q)

@@ -52,6 +52,9 @@ class RivoApp : Application() {
         runCatching {
             com.modiprincekr.thedialer.ai.memory.MemoryRepository.initializeAsync(this)
         }
+        runCatching {
+            com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskRepository.initializeAsync(this)
+        }
     }
 
     private fun initMissedCallBadgeObserver() {

@@ -4,6 +4,11 @@ import android.content.Context
 import com.modiprincekr.thedialer.ai.OieAiActionEngine
 import com.modiprincekr.thedialer.ai.engines.CallEngine
 import com.modiprincekr.thedialer.ai.engines.ContactEngine
+import com.modiprincekr.thedialer.ai.engines.ScheduleEngine
+import com.modiprincekr.thedialer.ai.scheduling.ParsedScheduleResult
+import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskRepository
+import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskStatus
+import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskType
 import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
 import java.security.MessageDigest
 import java.util.Locale
@@ -41,15 +46,22 @@ object ActionValidator {
             return ValidationOutcome.Invalid(permError)
         }
 
-        // Block unauthorized natural-language probes targeting hidden contacts
+        // Block unauthorized natural-language probes targeting hidden contacts (except internal TIME_CLARIFY markers)
+        val resolvedIdHint = canonicalRequest.args["resolvedContactId"].orEmpty()
         val targetArg = canonicalRequest.args["target"].orEmpty().ifBlank { canonicalRequest.args["query"].orEmpty() }
-        if (targetArg.isNotBlank() && HiddenContactGuard.isContactNameOrNumberHidden(appCtx, displayName = targetArg, phoneNumber = targetArg)) {
+        if (resolvedIdHint != "TIME_CLARIFY" &&
+            canonicalRequest.toolName != "schedule.create" &&
+            targetArg.isNotBlank() &&
+            HiddenContactGuard.isContactNameOrNumberHidden(appCtx, displayName = targetArg, phoneNumber = targetArg)
+        ) {
             return ValidationOutcome.Invalid(
                 "This contact is protected by Contacts Hider. Unlock Hidden Contacts first to access it."
             )
         }
 
         return when (spec.name) {
+            "schedule.create" -> validateScheduleCreate(appCtx, spec, canonicalRequest)
+            "schedule.cancel", "schedule.complete", "schedule.update" -> validateScheduleLookup(appCtx, spec, canonicalRequest)
             "call.place" -> validateTargetAction(appCtx, spec, canonicalRequest, actionLabel = "call", allowNoNumber = false)
             "sms.send", "schedule.sms" -> validateTargetAction(appCtx, spec, canonicalRequest, actionLabel = "message", allowNoNumber = false)
             "contact.edit", "contact.delete" -> validateTargetAction(appCtx, spec, canonicalRequest, actionLabel = "update", allowNoNumber = true)
@@ -138,6 +150,158 @@ object ActionValidator {
             }
             else -> ValidationOutcome.Valid(spec, ensureIdempotencyKey(canonicalRequest))
         }
+    }
+
+    private fun validateScheduleCreate(
+        context: Context,
+        spec: ToolSpec,
+        request: ToolCallRequest
+    ): ValidationOutcome {
+        val rawQuery = request.args["rawQuery"].orEmpty().trim()
+        if (rawQuery.isBlank()) {
+            return ValidationOutcome.Invalid("Please tell me what and when to remind you.")
+        }
+
+        val overrideTriggerMs = request.args["overrideTriggerMs"]?.toLongOrNull()
+        val parsed = ScheduleEngine.parseNaturalSchedule(context, rawQuery, request.langTag)
+
+        val draft = when (parsed) {
+            is ParsedScheduleResult.MissingTaskTitle -> return ValidationOutcome.Invalid(parsed.question)
+            is ParsedScheduleResult.NeedsClarification -> {
+                if (overrideTriggerMs != null) {
+                    val hm = request.args["overrideHourMinute"].orEmpty().split(":")
+                    val h = hm.getOrNull(0)?.toIntOrNull() ?: parsed.partialDraft.localHour
+                    val m = hm.getOrNull(1)?.toIntOrNull() ?: parsed.partialDraft.localMinute
+                    parsed.partialDraft.copy(
+                        triggerAtMillis = overrideTriggerMs,
+                        localHour = h,
+                        localMinute = m
+                    )
+                } else {
+                    val options = parsed.options.map { opt ->
+                        DisambiguationOption(
+                            id = "time_${opt.triggerAtMillis}",
+                            displayTitle = opt.label,
+                            subtitle = parsed.partialDraft.title,
+                            resolvedNumber = opt.triggerAtMillis.toString(),
+                            resolvedName = "${opt.localHour}:${opt.localMinute}",
+                            resolvedContactId = "TIME_CLARIFY"
+                        )
+                    }
+                    return ValidationOutcome.Ambiguous(
+                        spec = spec,
+                        prompt = parsed.question,
+                        options = options,
+                        baseRequest = request
+                    )
+                }
+            }
+            is ParsedScheduleResult.Success -> parsed.draft
+        }
+
+        val updatedArgs = LinkedHashMap(request.args).apply {
+            put("resolvedTitle", draft.title)
+            put("resolvedTaskType", draft.taskType.name)
+            put("resolvedTriggerMs", (overrideTriggerMs ?: draft.triggerAtMillis ?: System.currentTimeMillis()).toString())
+            put("resolvedRecurrence", draft.recurrence.name)
+        }
+
+        // If external contact target exists (Call/SMS reminder) and contact isn't resolved yet, resolve via ContactEngine
+        val targetHint = draft.targetHint
+        if (!targetHint.isNullOrBlank() && updatedArgs["resolvedNumber"].isNullOrBlank() && updatedArgs["resolvedContactId"].isNullOrBlank()) {
+            val isHidden = HiddenContactGuard.isContactNameOrNumberHidden(context, displayName = targetHint, phoneNumber = targetHint)
+            if (isHidden) {
+                // Allow privacy-safe "Private Reminder" without surfacing hidden details in chat/lockscreen
+                updatedArgs["resolvedName"] = targetHint
+                updatedArgs["isHiddenTarget"] = "true"
+            } else {
+                val candidates = ContactEngine.search(context, targetHint, limit = 5)
+                    .filter { it.phoneNumbers.isNotEmpty() }
+                if (candidates.size > 1) {
+                    val options = candidates.take(4).map { c ->
+                        val num = c.phoneNumbers.firstOrNull().orEmpty()
+                        DisambiguationOption(
+                            id = c.id,
+                            displayTitle = c.name,
+                            subtitle = num,
+                            resolvedNumber = num,
+                            resolvedName = c.name,
+                            resolvedContactId = c.id
+                        )
+                    }
+                    return ValidationOutcome.Ambiguous(
+                        spec = spec,
+                        prompt = "Multiple contacts match \"$targetHint\". Which one should this reminder link to?",
+                        options = options,
+                        baseRequest = request.copy(args = updatedArgs)
+                    )
+                } else if (candidates.size == 1) {
+                    val c = candidates.first()
+                    updatedArgs["resolvedName"] = c.name
+                    updatedArgs["resolvedNumber"] = c.phoneNumbers.firstOrNull().orEmpty()
+                    updatedArgs["resolvedContactId"] = c.id
+                }
+            }
+        }
+
+        val escalatedRisk = if (draft.taskType == ScheduledTaskType.CALL_REMINDER ||
+            draft.taskType == ScheduledTaskType.SCHEDULED_SMS_CONFIRMED
+        ) RiskLevel.CONFIRM_HIGH else spec.riskLevel
+
+        return ValidationOutcome.Valid(
+            spec = spec.copy(riskLevel = escalatedRisk),
+            normalizedRequest = ensureIdempotencyKey(request.copy(args = updatedArgs))
+        )
+    }
+
+    private fun validateScheduleLookup(
+        context: Context,
+        spec: ToolSpec,
+        request: ToolCallRequest
+    ): ValidationOutcome {
+        val explicitId = request.args["taskId"].orEmpty().trim()
+        if (explicitId.isNotBlank()) {
+            return ValidationOutcome.Valid(spec, ensureIdempotencyKey(request))
+        }
+        val active = ScheduledTaskRepository.tasks.value.filter {
+            it.statusEnum() in setOf(
+                ScheduledTaskStatus.SCHEDULED,
+                ScheduledTaskStatus.SNOOZED,
+                ScheduledTaskStatus.MISSED
+            )
+        }
+        if (active.isEmpty()) {
+            return ValidationOutcome.Invalid("You have no active scheduled reminders right now.")
+        }
+        val q = request.args["query"].orEmpty().lowercase(Locale.ROOT).trim()
+        val matched = if (q.isBlank()) active else active.filter {
+            it.title.lowercase(Locale.ROOT).contains(q) ||
+                (it.targetContactName?.lowercase(Locale.ROOT)?.contains(q) == true)
+        }
+        val pool = if (matched.isNotEmpty()) matched else active
+        if (pool.size == 1) {
+            return ValidationOutcome.Valid(
+                spec = spec,
+                normalizedRequest = ensureIdempotencyKey(
+                    request.copy(args = request.args + mapOf("taskId" to pool.first().taskId, "resolvedTitle" to pool.first().title))
+                )
+            )
+        }
+        val options = pool.take(4).map { t ->
+            DisambiguationOption(
+                id = t.taskId,
+                displayTitle = if (t.isHiddenTarget) "Private Reminder" else t.title,
+                subtitle = t.recurrenceEnum().label,
+                resolvedName = t.title,
+                resolvedContactId = "TASK_SELECT:${t.taskId}"
+            )
+        }
+        return ValidationOutcome.Ambiguous(
+            spec = spec,
+            prompt = "Which reminder do you want to ${spec.name.removePrefix("schedule.")}?",
+            options = options,
+            baseRequest = request
+        )
     }
 
     private fun validateTargetAction(
