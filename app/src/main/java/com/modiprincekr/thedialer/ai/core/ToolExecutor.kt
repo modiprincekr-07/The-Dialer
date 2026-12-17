@@ -21,7 +21,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Deterministic dispatcher routing every validated tool strictly to the 8 `ai/engines/*` modules.
+ * Deterministic dispatcher routing every validated tool strictly to the 8 `ai.engines` modules.
  * Records all state mutations + post-execution verification notes into [ActionHistoryStore].
  */
 object ToolExecutor {
