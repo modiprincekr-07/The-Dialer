@@ -330,11 +330,15 @@ fun OieAiMemoryScreen(
                             }
                             val searchEngineLabel = if (fts5Active) "SQLite FTS5 (BM25)" else "Room FTS4"
                             val migLabel = if (migrationDone) " • Migrated" else ""
+                            val storageSummary = "${allMemories.size} records ($confirmedCount confirmed) • $searchEngineLabel$migLabel"
                             RivoListItem(
                                 headline = "Storage & Search Index",
-                                supporting = "${allMemories.size} records ($confirmedCount confirmed) • $searchEngineLabel$migLabel",
+                                supporting = storageSummary,
                                 leadingIcon = Icons.Outlined.Storage,
-                                iconContainerColor = Color(0xFF455A64)
+                                iconContainerColor = Color(0xFF455A64),
+                                onClick = {
+                                    Toast.makeText(context, storageSummary, Toast.LENGTH_SHORT).show()
+                                }
                             )
                         }
                     }
