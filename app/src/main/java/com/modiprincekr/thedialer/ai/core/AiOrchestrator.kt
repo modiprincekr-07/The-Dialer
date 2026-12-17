@@ -3,25 +3,18 @@ package com.modiprincekr.thedialer.ai.core
 import android.content.Context
 import com.modiprincekr.thedialer.ai.MemoryCategory
 import com.modiprincekr.thedialer.ai.OieAiActionEngine
-import com.modiprincekr.thedialer.ai.OieAiAgentExecutor
 import com.modiprincekr.thedialer.ai.OieAiMemoryManager
+import com.modiprincekr.thedialer.ai.OieSuggestedAction
+import com.modiprincekr.thedialer.ai.engines.MemoryEngine
 import com.modiprincekr.thedialer.ai.inference.InferenceSession
 import com.modiprincekr.thedialer.ai.inference.ModelSelector
 import com.modiprincekr.thedialer.ai.inference.PromptBuilder
 import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
 
 /**
- * Single unified orchestrator for Oie Ai:
- * `IntentRouter -> TaskPlanner -> ActionValidator -> ConfirmationManager / ToolExecutor -> InferenceSession`
- *
- * Ensures:
- * - Zero greedy contact hijacks on greetings/questions.
- * - Contacts Hider entries remain hidden via [HiddenContactGuard].
- * - Ambiguous contacts trigger Disambiguation UI instead of guessing.
- * - Medium/high-risk mutations (`send_sms`, `place_call`, `toggle_ghost_mode`, `block_number`,
- *   `toggle_setting`) require explicit Confirmation Cards with idempotent execution.
- * - Turn-scoped warm LLM weights across multi-step plans, releasing RAM after the final reply
- *   when Auto-Free RAM is enabled.
+ * Single unified orchestrator for Oie Ai supporting multi-step sequential & batched plans,
+ * interactive ambiguity resolution, risk-gated confirmations, post-execution verification,
+ * persistent Action History, and turn-scoped LLM warm execution.
  */
 object AiOrchestrator {
 
@@ -33,11 +26,12 @@ object AiOrchestrator {
         val appCtx = context.applicationContext
         val query = rawQuery.trim()
         if (query.isBlank()) {
-            return ExecutionResult.Error("Empty prompt")
+            return ExecutionResult.Error("Please enter a request.")
         }
 
         val langTag = OieAiActionEngine.resolveEffectiveLanguageTag(appCtx, query)
-        OieAiMemoryManager.initialize(appCtx)
+        MemoryEngine.initialize(appCtx)
+        ActionHistoryStore.ensureLoaded(appCtx)
 
         val decision = IntentRouter.route(query)
         val plan = TaskPlanner.plan(appCtx, query, decision, langTag)
@@ -48,9 +42,13 @@ object AiOrchestrator {
         try {
             when (plan) {
                 is PlanOutcome.DeterministicTools -> {
-                    val req = plan.requests.firstOrNull()
-                    if (req != null) {
-                        return validateAndDispatch(appCtx, req, langTag)
+                    if (plan.requests.isNotEmpty()) {
+                        return executeStepSequence(
+                            appCtx = appCtx,
+                            steps = plan.requests,
+                            langTag = langTag,
+                            modelLabel = null
+                        )
                     }
                 }
                 is PlanOutcome.LlmToolPlan -> {
@@ -64,21 +62,21 @@ object AiOrchestrator {
                             ramReleasedImmediately = released
                         )
                     }
-                    val req = plan.requests.firstOrNull()
-                    if (req != null) {
-                        val execResult = validateAndDispatch(appCtx, req, langTag, modelLabel = plan.modelLabel)
+                    if (plan.requests.isNotEmpty()) {
+                        val res = executeStepSequence(
+                            appCtx = appCtx,
+                            steps = plan.requests,
+                            langTag = langTag,
+                            modelLabel = plan.modelLabel
+                        )
                         val released = InferenceSession.finishTurn(appCtx)
-                        return when (execResult) {
-                            is ExecutionResult.Reply -> execResult.copy(ramReleasedImmediately = released)
-                            is ExecutionResult.ActionExecuted -> execResult.copy(ramReleasedImmediately = released)
-                            else -> execResult
-                        }
+                        return attachRamReleased(res, released)
                     }
                 }
                 is PlanOutcome.ConversationalFallback -> Unit
             }
 
-            // Greetings & Open-Ended Chat -> Downloaded Conversational LLM (or friendly localized fallback)
+            // Greetings & Open-Ended Conversational Response
             val isGreeting = decision.category == AiIntentCategory.GREETING
             val userNameMemory = OieAiMemoryManager.memories.value
                 .firstOrNull { it.category == MemoryCategory.PREFERENCE && it.subject.equals("User Name", ignoreCase = true) }
@@ -88,15 +86,15 @@ object AiOrchestrator {
                 OieAiActionEngine.buildGreetingFallbackReply(langTag, userNameMemory)
             } else {
                 when (langTag) {
-                    "hi" -> "मैं आपकी मदद करने के लिए तैयार हूँ! आप मुझसे कॉल लॉग, UPI खर्च, जन्मदिन, या कोई ऐप एक्शन पूछ सकते हैं।"
-                    "hinglish" -> "Main aapki madad ke liye ready hoon! Aap calls, UPI spend, birthdays ya koi bhi action pooch sakte hain."
-                    else -> "I'm ready to help! Ask me about your calls, UPI spend, birthdays, teach me things to remember, or ask me to take an action."
+                    "hi" -> "मैं आपकी मदद करने के लिए तैयार हूँ! आप मुझसे कॉल लॉग, UPI खर्च, रिचार्ज, जन्मदिन, या कोई ऐप एक्शन पूछ सकते हैं।"
+                    "hinglish" -> "Main aapki madad ke liye ready hoon! Aap calls, UPI spend, recharge validity, birthdays ya koi bhi action pooch sakte hain."
+                    else -> "I'm ready to help! Ask me about your calls, UPI spend, recharge history, birthdays, or ask me to take an action."
                 }
             }
 
             val candidate = ModelSelector.selectConversationalModel(appCtx)
             if (candidate != null && ModelSelector.canRunNativeInference(appCtx, candidate)) {
-                val memContext = OieAiMemoryManager.buildPromptMemoryContext(appCtx, query, maxItems = 8)
+                val memContext = MemoryEngine.buildPromptContext(appCtx, query, maxItems = 8)
                 val sysPrompt = PromptBuilder.buildConversationalSystemPrompt(langTag, memContext)
                 val (llmRes, released) = InferenceSession.completeFinalStep(
                     context = appCtx,
@@ -113,7 +111,6 @@ object AiOrchestrator {
                         ramReleasedImmediately = released
                     )
                 }
-                // Ensure weights/sessions are released cleanly on error too
                 val releasedAfterFail = if (llmUsedThisTurn) InferenceSession.finishTurn(appCtx) else released
                 return ExecutionResult.Reply(
                     text = fallbackReply,
@@ -128,28 +125,81 @@ object AiOrchestrator {
                 modelUsedLabel = if (isGreeting) "Friendly Assistant" else llmLabel ?: "Grounded Engine",
                 ramReleasedImmediately = releasedAtEnd
             )
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             if (llmUsedThisTurn) {
                 runCatching { InferenceSession.finishTurn(appCtx) }
             }
-            return ExecutionResult.Error(t.message ?: "Unexpected orchestrator error")
+            return ExecutionResult.Error("Something went wrong while handling that request.")
         }
     }
 
     suspend fun confirmPendingAction(context: Context, confirmationId: String): ExecutionResult {
+        val appCtx = context.applicationContext
         val pending = ConfirmationManager.consumeForExecution(confirmationId)
             ?: return ExecutionResult.Denied("Confirmation expired or already executed.")
-        return ToolExecutor.execute(context.applicationContext, pending.toolRequest, modelLabel = "Confirmed Action")
+
+        val stepRes = ToolExecutor.execute(
+            context = appCtx,
+            request = pending.toolRequest,
+            modelLabel = "Confirmed Action",
+            existingPendingHistoryId = pending.historyActionId
+        )
+
+        val (stepText, stepActions, navRoute, smsThread) = extractSummaryAndMeta(stepRes)
+        val combinedSummaries = pending.priorSummaries + listOfNotNull(stepText.takeIf { it.isNotBlank() })
+        val combinedActions = (pending.priorActions + stepActions).distinctBy { "${it.type}_${it.label}" }
+
+        if (pending.remainingSteps.isNotEmpty() && stepRes !is ExecutionResult.Denied) {
+            val langTag = pending.toolRequest.langTag.ifBlank { OieAiActionEngine.resolveEffectiveLanguageTag(appCtx) }
+            return executeStepSequence(
+                appCtx = appCtx,
+                steps = pending.remainingSteps,
+                langTag = langTag,
+                modelLabel = "Multi-Step Executed",
+                initialSummaries = combinedSummaries,
+                initialActions = combinedActions
+            )
+        }
+
+        val finalText = combinedSummaries.joinToString("\n\n").ifBlank { stepText }
+        return when (stepRes) {
+            is ExecutionResult.ActionExecuted -> stepRes.copy(
+                text = finalText,
+                actions = combinedActions,
+                pendingScreenRoute = navRoute,
+                pendingSmsThread = smsThread
+            )
+            is ExecutionResult.Error -> ExecutionResult.Error(finalText)
+            else -> ExecutionResult.Reply(text = finalText, actions = combinedActions, modelUsedLabel = "Confirmed")
+        }
     }
 
-    fun cancelPendingAction(confirmationId: String, langTag: String): ExecutionResult.Reply {
-        ConfirmationManager.cancel(confirmationId)
-        val msg = when (langTag) {
-            "hi" -> "कार्य रद्द कर दिया गया।"
+    suspend fun cancelPendingAction(context: Context, confirmationId: String, langTag: String): ExecutionResult.Reply {
+        val appCtx = context.applicationContext
+        val removed = ConfirmationManager.cancel(confirmationId)
+        removed?.historyActionId?.let { hid ->
+            ActionHistoryStore.updateStatus(
+                context = appCtx,
+                actionId = hid,
+                newStatus = ActionStatus.CANCELLED,
+                verificationNote = "Cancelled by user before execution"
+            )
+        }
+        val cancelNote = when (langTag) {
+            "hi" -> "कार्रवाई रद्द कर दी गई।"
             "hinglish" -> "Action cancel kar diya gaya."
             else -> "Action cancelled."
         }
-        return ExecutionResult.Reply(text = msg, modelUsedLabel = "Cancelled")
+        val text = if (removed != null && removed.priorSummaries.isNotEmpty()) {
+            (removed.priorSummaries + cancelNote).joinToString("\n\n")
+        } else {
+            cancelNote
+        }
+        return ExecutionResult.Reply(
+            text = text,
+            actions = removed?.priorActions.orEmpty(),
+            modelUsedLabel = "Cancelled"
+        )
     }
 
     suspend fun selectDisambiguationOption(
@@ -165,58 +215,168 @@ object AiOrchestrator {
             return ExecutionResult.Denied("This contact is protected by Contacts Hider.")
         }
 
-        val updatedArgs = clarification.baseRequest.args + mapOf(
-            "resolvedNumber" to (option.resolvedNumber ?: ""),
-            "resolvedName" to (option.resolvedName ?: option.displayTitle)
+        val resolutionArgs = buildMap {
+            option.resolvedNumber?.let { put("resolvedNumber", it) }
+            option.resolvedName?.let { put("resolvedName", it) }
+            option.resolvedContactId?.let { put("resolvedContactId", it) }
+        }
+        val resolvedFirst = clarification.baseRequest.copy(
+            args = clarification.baseRequest.args + resolutionArgs,
+            idempotencyKey = ""
         )
-        val resolvedReq = clarification.baseRequest.copy(args = updatedArgs, idempotencyKey = "")
-        val langTag = resolvedReq.langTag.ifBlank { OieAiActionEngine.resolveEffectiveLanguageTag(appCtx) }
-        return validateAndDispatch(appCtx, resolvedReq, langTag)
-    }
-
-    suspend fun undoAction(context: Context, undoToken: String): String {
-        return OieAiAgentExecutor.executeUndo(context.applicationContext, undoToken)
-    }
-
-    private suspend fun validateAndDispatch(
-        appCtx: Context,
-        request: ToolCallRequest,
-        langTag: String,
-        modelLabel: String? = null
-    ): ExecutionResult {
-        return when (val outcome = ActionValidator.validate(appCtx, request)) {
-            is ValidationOutcome.Invalid -> ExecutionResult.Denied(outcome.reason)
-            is ValidationOutcome.Ambiguous -> {
-                val clarification = ExecutionResult.NeedsClarification(
-                    prompt = outcome.prompt,
-                    candidates = outcome.options,
-                    baseRequest = outcome.baseRequest
-                )
-                ConfirmationManager.setDisambiguation(clarification)
-                clarification
+        // Propagate contact resolution into any subsequent steps for the same target
+        val updatedRemaining = clarification.remainingSteps.map { step ->
+            if (step.args["target"].equals(clarification.baseRequest.args["target"], ignoreCase = true)) {
+                step.copy(args = step.args + resolutionArgs)
+            } else {
+                step
             }
-            is ValidationOutcome.Valid -> {
-                val spec = outcome.spec
-                val normReq = outcome.normalizedRequest
-                if (spec.riskLevel != RiskLevel.READ) {
-                    val (title, summary, targetDisplay) = describeConfirmation(appCtx, spec, normReq, langTag)
-                    val pending = ConfirmationManager.enqueueConfirmation(
-                        request = normReq,
-                        spec = spec,
-                        title = title,
-                        summary = summary,
-                        targetDisplay = targetDisplay
+        }
+        val langTag = resolvedFirst.langTag.ifBlank { OieAiActionEngine.resolveEffectiveLanguageTag(appCtx) }
+        return executeStepSequence(
+            appCtx = appCtx,
+            steps = listOf(resolvedFirst) + updatedRemaining,
+            langTag = langTag,
+            modelLabel = null,
+            initialSummaries = clarification.priorSummaries,
+            initialActions = clarification.priorActions
+        )
+    }
+
+    suspend fun undoAction(context: Context, undoTokenOrId: String): String {
+        val appCtx = context.applicationContext
+        ActionHistoryStore.ensureLoaded(appCtx)
+        val byId = ActionHistoryStore.entries.value.firstOrNull {
+            it.actionId == undoTokenOrId || it.undoToken == undoTokenOrId
+        }
+        if (byId != null && byId.undoAvailable) {
+            return ActionHistoryStore.undoAction(appCtx, byId.actionId).second
+        }
+        return com.modiprincekr.thedialer.ai.OieAiAgentExecutor.executeUndo(appCtx, undoTokenOrId)
+    }
+
+    private suspend fun executeStepSequence(
+        appCtx: Context,
+        steps: List<ToolCallRequest>,
+        langTag: String,
+        modelLabel: String?,
+        initialSummaries: List<String> = emptyList(),
+        initialActions: List<OieSuggestedAction> = emptyList()
+    ): ExecutionResult {
+        val summaries = initialSummaries.toMutableList()
+        val actions = initialActions.toMutableList()
+        var lastExecuted: ExecutionResult.ActionExecuted? = null
+        var anyFailed = false
+
+        for ((idx, step) in steps.withIndex()) {
+            val remaining = if (idx + 1 < steps.size) steps.subList(idx + 1, steps.size) else emptyList()
+            when (val outcome = ActionValidator.validate(appCtx, step)) {
+                is ValidationOutcome.Invalid -> {
+                    anyFailed = true
+                    summaries.add(outcome.reason)
+                }
+                is ValidationOutcome.Ambiguous -> {
+                    val clarification = ExecutionResult.NeedsClarification(
+                        prompt = outcome.prompt,
+                        candidates = outcome.options,
+                        baseRequest = outcome.baseRequest,
+                        remainingSteps = remaining,
+                        priorSummaries = summaries.toList(),
+                        priorActions = actions.toList()
                     )
-                    ExecutionResult.NeedsConfirmation(confirmation = pending)
-                } else {
-                    ToolExecutor.execute(appCtx, normReq, modelLabel = modelLabel)
+                    ConfirmationManager.setDisambiguation(clarification)
+                    return clarification
+                }
+                is ValidationOutcome.Valid -> {
+                    val spec = outcome.spec
+                    val normReq = outcome.normalizedRequest
+                    if (spec.riskLevel != RiskLevel.READ) {
+                        val (title, confirmSummary, targetDisplay) = describeConfirmation(spec, normReq, langTag)
+                        val pendingHist = ActionHistoryStore.recordSuspending(
+                            context = appCtx,
+                            toolName = spec.name,
+                            title = title,
+                            summary = confirmSummary,
+                            status = ActionStatus.PENDING,
+                            verificationNote = "Awaiting user confirmation",
+                            idempotencyKey = normReq.idempotencyKey
+                        )
+                        val pending = ConfirmationManager.enqueueConfirmation(
+                            request = normReq,
+                            spec = spec,
+                            title = title,
+                            summary = confirmSummary,
+                            targetDisplay = targetDisplay,
+                            remainingSteps = remaining,
+                            priorSummaries = summaries.toList(),
+                            priorActions = actions.toList(),
+                            historyActionId = pendingHist.actionId
+                        )
+                        return ExecutionResult.NeedsConfirmation(confirmation = pending)
+                    } else {
+                        val res = ToolExecutor.execute(appCtx, normReq, modelLabel = modelLabel)
+                        when (res) {
+                            is ExecutionResult.Reply -> {
+                                summaries.add(res.text)
+                                actions.addAll(res.actions)
+                            }
+                            is ExecutionResult.ActionExecuted -> {
+                                lastExecuted = res
+                                summaries.add(res.text)
+                                actions.addAll(res.actions)
+                            }
+                            is ExecutionResult.Denied -> {
+                                anyFailed = true
+                                summaries.add(res.reason)
+                            }
+                            is ExecutionResult.Error -> {
+                                anyFailed = true
+                                summaries.add(res.message)
+                            }
+                            is ExecutionResult.NeedsClarification, is ExecutionResult.NeedsConfirmation -> Unit
+                        }
+                    }
                 }
             }
         }
+
+        val combinedText = summaries.filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+            .ifBlank { "Done." }
+        val distinctActions = actions.distinctBy { "${it.type}_${it.label}" }
+
+        return if (lastExecuted != null && !anyFailed) {
+            lastExecuted.copy(
+                text = combinedText,
+                actions = distinctActions
+            )
+        } else {
+            ExecutionResult.Reply(
+                text = combinedText,
+                actions = distinctActions,
+                modelUsedLabel = modelLabel ?: if (steps.size > 1) "Multi-Step" else "Grounded Engine"
+            )
+        }
+    }
+
+    private fun extractSummaryAndMeta(
+        res: ExecutionResult
+    ): Tuple4<String, List<OieSuggestedAction>, String?, Triple<Long, String, String?>?> = when (res) {
+        is ExecutionResult.ActionExecuted -> Tuple4(res.text, res.actions, res.pendingScreenRoute, res.pendingSmsThread)
+        is ExecutionResult.Reply -> Tuple4(res.text, res.actions, null, null)
+        is ExecutionResult.Denied -> Tuple4(res.reason, emptyList(), null, null)
+        is ExecutionResult.Error -> Tuple4(res.message, emptyList(), null, null)
+        else -> Tuple4("", emptyList(), null, null)
+    }
+
+    private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+    private fun attachRamReleased(res: ExecutionResult, released: Boolean): ExecutionResult = when (res) {
+        is ExecutionResult.Reply -> res.copy(ramReleasedImmediately = released)
+        is ExecutionResult.ActionExecuted -> res.copy(ramReleasedImmediately = released)
+        else -> res
     }
 
     private fun describeConfirmation(
-        context: Context,
         spec: ToolSpec,
         request: ToolCallRequest,
         langTag: String
@@ -228,7 +388,7 @@ object AiOrchestrator {
             .joinToString(" • ")
 
         return when (spec.name) {
-            "send_sms" -> {
+            "sms.send", "schedule.sms" -> {
                 val msgBody = request.args["message"].orEmpty()
                 val title = when (langTag) {
                     "hi" -> "SMS भेजने की पुष्टि करें"
@@ -242,7 +402,7 @@ object AiOrchestrator {
                 }
                 Triple(title, summary, display)
             }
-            "place_call" -> {
+            "call.place" -> {
                 val isWhatsApp = request.args["channel"].equals("whatsapp", ignoreCase = true)
                 val isVideo = request.args["video"].equals("true", ignoreCase = true)
                 val kind = when {
@@ -252,15 +412,25 @@ object AiOrchestrator {
                 }
                 Triple("Confirm $kind", "Call $display via $kind?", display)
             }
-            "block_number" -> {
+            "contact.create" -> {
+                val name = request.args["name"].orEmpty()
+                val phone = request.args["phone"].orEmpty()
+                Triple("Confirm Create Contact", "Save new contact \"$name\" ($phone)?", "$name • $phone")
+            }
+            "contact.edit" -> {
+                Triple("Confirm Edit Contact", "Save changes to $display?", display)
+            }
+            "contact.delete" -> {
+                Triple("Confirm Delete Contact", "Delete $display from Contacts (Undo backup saved)?", display)
+            }
+            "privacy.block_number" -> {
                 val wantsUnblock = request.args["action"].equals("unblock", ignoreCase = true)
                 val verb = if (wantsUnblock) "Unblock" else "Block"
-                Triple("Confirm $verb Caller", "$verb the most recent caller number?", "Last Caller")
+                Triple("Confirm $verb Caller", "$verb ${display.ifBlank { "the most recent caller" }}?", display.ifBlank { "Last Caller" })
             }
-            "toggle_ghost_mode" -> {
+            "privacy.toggle_ghost" -> {
                 val on = request.args["enabled"].equals("true", ignoreCase = true)
-                val verb = if (on) "Enable" else "Disable"
-                Triple("Confirm Ghost Mode", "$verb Ghost Mode network/SIM masking?", "Ghost Mode")
+                Triple("Confirm Ghost Mode", "${if (on) "Enable" else "Disable"} Ghost Mode?", "Ghost Mode")
             }
             else -> {
                 val setting = request.args["setting"].orEmpty().replace('_', ' ')

@@ -9,117 +9,247 @@ data class ToolSpec(
     val description: String,
     val riskLevel: RiskLevel,
     val argKeys: List<String>,
-    val categories: Set<AiIntentCategory>
+    val categories: Set<AiIntentCategory>,
+    val aliases: List<String> = emptyList()
 )
 
 /**
- * Authoritative registry of deterministic Oie Ai tools with explicit risk gates and
- * dynamic per-intent subset filtering (`toolsForIntent`) so on-device LLM prompts stay compact.
+ * Authoritative Phase 2 registry mapping canonical dotted engine tools + Phase 1 aliases
+ * with explicit risk gates and compact per-intent subset selection (`toolsForIntent`).
  */
 object ToolRegistry {
 
     val allTools: List<ToolSpec> = listOf(
+        // Contacts Engine
         ToolSpec(
-            name = "get_last_call",
-            description = "Get details of the most recent call log entry.",
+            name = "contact.search",
+            description = "Search visible contacts by partial name, phone, or fuzzy spelling.",
             riskLevel = RiskLevel.READ,
-            argKeys = emptyList(),
-            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT)
+            argKeys = listOf("query"),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT),
+            aliases = listOf("lookup_contact")
         ),
         ToolSpec(
-            name = "get_call_history",
-            description = "Get recent call history optionally filtered by contact name or number.",
-            riskLevel = RiskLevel.READ,
-            argKeys = listOf("target"),
-            categories = setOf(AiIntentCategory.DATA_LOOKUP)
-        ),
-        ToolSpec(
-            name = "get_missed_calls",
-            description = "List missed calls received today.",
+            name = "contact.find_duplicates",
+            description = "Detect duplicate visible contacts by phone or name.",
             riskLevel = RiskLevel.READ,
             argKeys = emptyList(),
             categories = setOf(AiIntentCategory.DATA_LOOKUP)
         ),
         ToolSpec(
-            name = "lookup_contact",
-            description = "Search saved contacts by name or phone number.",
+            name = "contact.merge_preview",
+            description = "Preview merging duplicate contacts non-destructively.",
             riskLevel = RiskLevel.READ,
             argKeys = listOf("query"),
             categories = setOf(AiIntentCategory.DATA_LOOKUP)
         ),
         ToolSpec(
-            name = "get_finance_summary",
-            description = "Get monthly UPI/bank spend, credits, and latest balance.",
+            name = "contact.create",
+            description = "Create a new saved contact.",
+            riskLevel = RiskLevel.CONFIRM_MEDIUM,
+            argKeys = listOf("name", "phone", "email"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION)
+        ),
+        ToolSpec(
+            name = "contact.edit",
+            description = "Edit an existing visible contact's name, phone, or note.",
+            riskLevel = RiskLevel.CONFIRM_MEDIUM,
+            argKeys = listOf("target", "newName", "newPhone", "newNote"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION)
+        ),
+        ToolSpec(
+            name = "contact.delete",
+            description = "Delete a visible contact (with Undo backup snapshot).",
+            riskLevel = RiskLevel.CONFIRM_HIGH,
+            argKeys = listOf("target"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION)
+        ),
+
+        // SMS Engine
+        ToolSpec(
+            name = "sms.search",
+            description = "Search visible SMS conversations by sender or text.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("query"),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP)
+        ),
+        ToolSpec(
+            name = "sms.find_otp",
+            description = "Find the latest verification OTP SMS.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("sender"),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP)
+        ),
+        ToolSpec(
+            name = "sms.conversation",
+            description = "Summarize unread SMS threads or view recent conversation snippets.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("target"),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT),
+            aliases = listOf("summarize_unread_sms")
+        ),
+        ToolSpec(
+            name = "sms.correct_category",
+            description = "Correct an SMS thread's inbox category tab.",
+            riskLevel = RiskLevel.CONFIRM_MEDIUM,
+            argKeys = listOf("target", "category"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION)
+        ),
+        ToolSpec(
+            name = "sms.send",
+            description = "Send an SMS message (with SIM slot & confirmation gate) or open chat.",
+            riskLevel = RiskLevel.CONFIRM_HIGH,
+            argKeys = listOf("target", "message", "simSlot"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION, AiIntentCategory.COMPLEX_OR_OPEN_CHAT),
+            aliases = listOf("send_sms")
+        ),
+
+        // Call Engine
+        ToolSpec(
+            name = "call.last",
+            description = "Get details of the most recent visible call.",
             riskLevel = RiskLevel.READ,
             argKeys = emptyList(),
-            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT)
+            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT),
+            aliases = listOf("get_last_call")
         ),
         ToolSpec(
-            name = "summarize_unread_sms",
-            description = "Summarize unread SMS threads.",
+            name = "call.history",
+            description = "Get recent call history with a specific contact or alias.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("target"),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT),
+            aliases = listOf("get_call_history")
+        ),
+        ToolSpec(
+            name = "call.missed",
+            description = "List today's visible missed calls.",
             riskLevel = RiskLevel.READ,
             argKeys = emptyList(),
-            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT)
+            categories = setOf(AiIntentCategory.DATA_LOOKUP),
+            aliases = listOf("get_missed_calls")
         ),
         ToolSpec(
-            name = "get_birthday_countdown",
-            description = "Get birthday countdown from memory or contacts events.",
-            riskLevel = RiskLevel.READ,
-            argKeys = listOf("subject"),
-            categories = setOf(AiIntentCategory.BIRTHDAY, AiIntentCategory.DATA_LOOKUP)
-        ),
-        ToolSpec(
-            name = "save_memory",
-            description = "Save a personal fact, birthday, or preference.",
-            riskLevel = RiskLevel.READ,
-            argKeys = listOf("category", "subject", "value"),
-            categories = setOf(AiIntentCategory.MEMORY_TEACH)
-        ),
-        ToolSpec(
-            name = "place_call",
-            description = "Call a contact or phone number (phone or WhatsApp).",
+            name = "call.place",
+            description = "Place a phone or WhatsApp call to a contact or number.",
             riskLevel = RiskLevel.CONFIRM_MEDIUM,
             argKeys = listOf("target", "channel", "video"),
-            categories = setOf(AiIntentCategory.DIRECT_ACTION, AiIntentCategory.COMPLEX_OR_OPEN_CHAT)
+            categories = setOf(AiIntentCategory.DIRECT_ACTION, AiIntentCategory.COMPLEX_OR_OPEN_CHAT),
+            aliases = listOf("place_call")
+        ),
+
+        // Finance Engine
+        ToolSpec(
+            name = "finance.summary",
+            description = "Get monthly recorded UPI/bank debits, credits, and app-calculated ledger info.",
+            riskLevel = RiskLevel.READ,
+            argKeys = emptyList(),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT),
+            aliases = listOf("get_finance_summary")
         ),
         ToolSpec(
-            name = "send_sms",
-            description = "Send an SMS message or open an SMS thread with a contact.",
-            riskLevel = RiskLevel.CONFIRM_HIGH,
-            argKeys = listOf("target", "message"),
-            categories = setOf(AiIntentCategory.DIRECT_ACTION, AiIntentCategory.COMPLEX_OR_OPEN_CHAT)
+            name = "finance.transactions",
+            description = "List recent recorded UPI/bank transactions.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("query"),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP)
         ),
         ToolSpec(
-            name = "block_number",
-            description = "Block or unblock the last caller number.",
+            name = "finance.recharge_history",
+            description = "Check recent telecom recharges and explicit stored validity.",
+            riskLevel = RiskLevel.READ,
+            argKeys = emptyList(),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT)
+        ),
+        ToolSpec(
+            name = "finance.correct_transaction",
+            description = "Correct category or amount on a recorded transaction.",
             riskLevel = RiskLevel.CONFIRM_MEDIUM,
-            argKeys = listOf("action", "target"),
+            argKeys = listOf("txId", "category", "amount"),
             categories = setOf(AiIntentCategory.DIRECT_ACTION)
         ),
+
+        // Privacy Engine
         ToolSpec(
-            name = "toggle_ghost_mode",
-            description = "Turn Ghost Mode ON or OFF.",
+            name = "privacy.status",
+            description = "Check Ghost Mode, Spam protection, Blocked count, and Hidden Contacts lock status.",
+            riskLevel = RiskLevel.READ,
+            argKeys = emptyList(),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP)
+        ),
+        ToolSpec(
+            name = "privacy.hidden_access_check",
+            description = "Verify whether Hidden Contacts are unlocked for AI access.",
+            riskLevel = RiskLevel.READ,
+            argKeys = emptyList(),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.DIRECT_ACTION)
+        ),
+        ToolSpec(
+            name = "privacy.toggle_ghost",
+            description = "Enable or disable Ghost Mode.",
             riskLevel = RiskLevel.CONFIRM_HIGH,
             argKeys = listOf("enabled"),
-            categories = setOf(AiIntentCategory.DIRECT_ACTION)
+            categories = setOf(AiIntentCategory.DIRECT_ACTION),
+            aliases = listOf("toggle_ghost_mode")
+        ),
+        ToolSpec(
+            name = "privacy.block_number",
+            description = "Block or unblock the last caller or specified number.",
+            riskLevel = RiskLevel.CONFIRM_MEDIUM,
+            argKeys = listOf("action", "target"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION),
+            aliases = listOf("block_number")
         ),
         ToolSpec(
             name = "toggle_setting",
-            description = "Toggle silence unknown callers or spam auto-block.",
+            description = "Toggle Silence Unknown Callers or Global Spam Auto-Block.",
             riskLevel = RiskLevel.CONFIRM_MEDIUM,
             argKeys = listOf("setting", "enabled"),
             categories = setOf(AiIntentCategory.DIRECT_ACTION)
         ),
+
+        // Schedule / Audio / Memory / Navigation
         ToolSpec(
-            name = "schedule_fake_call",
-            description = "Schedule an incoming fake call timer.",
+            name = "schedule.fake_call",
+            description = "Schedule a fake call timer.",
             riskLevel = RiskLevel.READ,
             argKeys = listOf("caller", "delayMs"),
+            categories = setOf(AiIntentCategory.DIRECT_ACTION),
+            aliases = listOf("schedule_fake_call")
+        ),
+        ToolSpec(
+            name = "schedule.sms",
+            description = "Schedule a future SMS message.",
+            riskLevel = RiskLevel.CONFIRM_HIGH,
+            argKeys = listOf("target", "message", "delayMs"),
             categories = setOf(AiIntentCategory.DIRECT_ACTION)
         ),
         ToolSpec(
+            name = "schedule.list",
+            description = "List upcoming scheduled SMS messages and fake calls.",
+            riskLevel = RiskLevel.READ,
+            argKeys = emptyList(),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP)
+        ),
+        ToolSpec(
+            name = "memory.query",
+            description = "Look up birthday countdowns or saved personal memories.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("subject"),
+            categories = setOf(AiIntentCategory.BIRTHDAY, AiIntentCategory.DATA_LOOKUP),
+            aliases = listOf("get_birthday_countdown")
+        ),
+        ToolSpec(
+            name = "memory.save",
+            description = "Save a birthday, relationship, fact, or preference to memory.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("category", "subject", "value"),
+            categories = setOf(AiIntentCategory.MEMORY_TEACH),
+            aliases = listOf("save_memory")
+        ),
+        ToolSpec(
             name = "save_note",
-            description = "Save a local note inside The Dialer.",
+            description = "Save a note inside The Dialer.",
             riskLevel = RiskLevel.READ,
             argKeys = listOf("body"),
             categories = setOf(AiIntentCategory.DIRECT_ACTION)
@@ -140,21 +270,39 @@ object ToolRegistry {
         )
     )
 
-    private val byName: Map<String, ToolSpec> = allTools.associateBy { it.name }
+    private val lookupMap: Map<String, ToolSpec> = buildMap {
+        allTools.forEach { spec ->
+            put(spec.name.lowercase(Locale.ROOT), spec)
+            spec.aliases.forEach { alias -> put(alias.lowercase(Locale.ROOT), spec) }
+        }
+    }
 
-    fun find(name: String): ToolSpec? = byName[name.trim().lowercase(Locale.ROOT)]
+    fun find(name: String): ToolSpec? = lookupMap[name.trim().lowercase(Locale.ROOT)]
 
     fun toolsForIntent(category: AiIntentCategory, query: String): List<ToolSpec> {
         val q = query.lowercase(Locale.ROOT)
-        val filtered = allTools.filter { spec ->
-            category in spec.categories || when {
-                q.contains("call") && spec.name in setOf("get_last_call", "place_call", "get_missed_calls") -> true
-                (q.contains("sms") || q.contains("message")) && spec.name in setOf("send_sms", "summarize_unread_sms") -> true
-                (q.contains("upi") || q.contains("spend") || q.contains("balance")) && spec.name == "get_finance_summary" -> true
-                else -> false
+        val matched = allTools.filter { spec ->
+            when {
+                q.contains("recharge") || q.contains("validity") || q.contains("expire") ->
+                    spec.name in setOf("finance.recharge_history", "finance.summary")
+                q.contains("duplicate") || q.contains("merge") ->
+                    spec.name in setOf("contact.find_duplicates", "contact.merge_preview")
+                q.contains("otp") ->
+                    spec.name in setOf("sms.find_otp", "sms.search")
+                q.contains("ghost") || q.contains("privacy") || q.contains("hidden") || q.contains("block") ->
+                    spec.name in setOf("privacy.status", "privacy.toggle_ghost", "privacy.block_number", "privacy.hidden_access_check")
+                q.contains("upi") || q.contains("spend") || q.contains("balance") || q.contains("transaction") ->
+                    spec.name in setOf("finance.summary", "finance.transactions")
+                q.contains("call") && (q.contains("sms") || q.contains("message")) ->
+                    spec.name in setOf("contact.search", "call.history", "sms.send")
+                q.contains("call") ->
+                    spec.name in setOf("call.last", "call.history", "call.missed", "call.place")
+                q.contains("sms") || q.contains("message") ->
+                    spec.name in setOf("sms.conversation", "sms.search", "sms.send", "contact.search")
+                else -> category in spec.categories
             }
         }
-        return filtered.distinctBy { it.name }.take(4)
+        return matched.distinctBy { it.name }.take(4)
     }
 
     fun buildCompactToolsJson(tools: List<ToolSpec>): String {

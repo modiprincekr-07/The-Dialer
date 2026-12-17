@@ -54,6 +54,13 @@ object OieAiEngine {
 
     val actionHistory: StateFlow<List<ActionHistoryEntry>> = ActionHistoryStore.entries
 
+    fun initializeHistory(context: Context) {
+        ActionHistoryStore.initialize(context.applicationContext)
+    }
+
+    suspend fun undoAction(context: Context, undoTokenOrId: String): String =
+        AiOrchestrator.undoAction(context.applicationContext, undoTokenOrId)
+
     fun isAutoFreeRamEnabled(context: Context): Boolean =
         ModelSelector.isAutoFreeRamEnabled(context)
 
@@ -146,14 +153,14 @@ object OieAiEngine {
         }
     }
 
-    fun cancelPendingAction(context: Context, messageId: String, confirmationId: String) {
+    suspend fun cancelPendingAction(context: Context, messageId: String, confirmationId: String) {
         val langTag = OieAiActionEngine.resolveEffectiveLanguageTag(context.applicationContext)
         _messages.update { list ->
             list.map { m ->
                 if (m.id == messageId) m.copy(resolvedConfirmationState = "Cancelled") else m
             }
         }
-        val res = AiOrchestrator.cancelPendingAction(confirmationId, langTag)
+        val res = AiOrchestrator.cancelPendingAction(context.applicationContext, confirmationId, langTag)
         _messages.update {
             it + OieChatMessage(
                 id = "a_${System.currentTimeMillis()}",

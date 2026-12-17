@@ -582,7 +582,9 @@ fun OieAiChatScreen(
                                 },
                                 onCancelAction = { confId ->
                                     performAppHaptic(context, "tick")
-                                    OieAiEngine.cancelPendingAction(context, msg.id, confId)
+                                    scope.launch {
+                                        OieAiEngine.cancelPendingAction(context, msg.id, confId)
+                                    }
                                 },
                                 onSelectDisambiguation = { option ->
                                     performAppHaptic(context, "tick")
@@ -619,7 +621,7 @@ fun OieAiChatScreen(
                                         onUndoResult = { token ->
                                             if (token.isNotBlank()) {
                                                 scope.launch {
-                                                    val undoMsg = OieAiAgentExecutor.executeUndo(context, token)
+                                                    val undoMsg = OieAiEngine.undoAction(context, token)
                                                     Toast.makeText(context, undoMsg, Toast.LENGTH_SHORT).show()
                                                 }
                                             }

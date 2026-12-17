@@ -606,12 +606,9 @@ object SmartSmsAiProcessor {
         senderLabel: String
     ): List<String> {
         val bullets = ArrayList<String>(4)
-        val amountRegex = Regex("""(?:₹|Rs\.?|INR|\$)\s?([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
-        val validityRegex = Regex("""\b(\d{1,3}\s*(?:days?|months?|yrs?|years?))\b""", RegexOption.IGNORE_CASE)
-        val benefitRegex = Regex(
-            """\b(UL\s*5G\s*\+\s*\d+(?:\.\d+)?\s*(?:GB|MB)/day|\d+(?:\.\d+)?\s*(?:GB|MB)/day|unlimited\s*5G|unlimited\s*calls)\b""",
-            RegexOption.IGNORE_CASE
-        )
+        val amountRegex = com.modiprincekr.thedialer.ai.engines.FinanceParsingHelpers.AMOUNT_REGEX
+        val validityRegex = com.modiprincekr.thedialer.ai.engines.FinanceParsingHelpers.PLAN_VALIDITY_REGEX
+        val benefitRegex = com.modiprincekr.thedialer.ai.engines.FinanceParsingHelpers.PLAN_BENEFIT_REGEX
 
         val promoMessages = recentChronological.filter { msg ->
             !msg.isOutgoing && isPromotionalSms(msg.address.ifBlank { senderAddress }, msg.body)

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -70,6 +71,8 @@ import com.modiprincekr.thedialer.ai.OfflineModelManager
 import com.modiprincekr.thedialer.ai.OfflineModelState
 import com.modiprincekr.thedialer.ai.OieAiEngine
 import com.modiprincekr.thedialer.ai.OieAiMemoryManager
+import com.modiprincekr.thedialer.ai.core.ActionHistoryStore
+import com.modiprincekr.thedialer.ai.core.ActionStatus
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.LearnedMemoryRow
 import com.modiprincekr.thedialer.view.components.OieAiOrbAvatar
@@ -87,6 +90,7 @@ import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.OfflineAiSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiActionHistoryScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiChatScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
@@ -112,11 +116,13 @@ fun OieAiHubScreen(
     LaunchedEffect(Unit) {
         OfflineModelManager.initialize(context)
         OieAiMemoryManager.initialize(context)
+        ActionHistoryStore.initialize(context)
     }
 
     val modelStates by OfflineModelManager.states.collectAsState()
     val customModels by OfflineModelManager.customModels.collectAsState()
     val learnedMemories by OieAiMemoryManager.memories.collectAsState()
+    val actionHistoryEntries by ActionHistoryStore.entries.collectAsState()
     var showTeachDialog by remember { mutableStateOf(false) }
     val profile = remember(settingsVer, modelStates) { DeviceCapabilityDetector.detect(context) }
 
@@ -257,9 +263,31 @@ fun OieAiHubScreen(
                                 Modifier.padding(horizontal = 16.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                             )
+                            val pendingHistoryCount = remember(actionHistoryEntries) {
+                                actionHistoryEntries.count { it.status == ActionStatus.PENDING }
+                            }
+                            val historySupporting = remember(actionHistoryEntries.size, pendingHistoryCount) {
+                                when {
+                                    actionHistoryEntries.isEmpty() -> "View verified AI executions & 1-tap Undo"
+                                    pendingHistoryCount > 0 -> "${actionHistoryEntries.size} recorded • $pendingHistoryCount pending confirmation"
+                                    else -> "${actionHistoryEntries.size} recorded action${if (actionHistoryEntries.size == 1) "" else "s"} • 1-tap Undo"
+                                }
+                            }
+                            RivoListItem(
+                                headline = "Action History & Undo",
+                                supporting = historySupporting,
+                                leadingIcon = Icons.Outlined.History,
+                                iconContainerColor = OieRoyalBlue,
+                                trailingIcon = Icons.Outlined.ChevronRight,
+                                onClick = { navigator.navigate(OieAiActionHistoryScreenDestination) }
+                            )
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
                             RivoListItem(
                                 headline = "Offline AI Models & Diagnostics",
-                                supporting = "Manage Whistle / Whisper voice models, Bhashini & Stress Test",
+                                supporting = "Manage Whistle / Whisper voice models, GGUF LLMs & Stress Test",
                                 leadingIcon = Icons.Outlined.Memory,
                                 iconContainerColor = OiePurple,
                                 trailingIcon = Icons.Outlined.ChevronRight,

@@ -25,6 +25,24 @@ enum class DataDomain {
     MEMORY
 }
 
+enum class ActionStatus(val label: String) {
+    COMPLETED("Completed"),
+    FAILED("Failed"),
+    PENDING("Pending"),
+    CANCELLED("Cancelled"),
+    UNDONE("Undone")
+}
+
+enum class ActionCategory(val label: String) {
+    CONTACTS("Contacts"),
+    SMS("SMS"),
+    CALLS("Calls"),
+    FINANCE("Finance"),
+    PRIVACY("Privacy"),
+    SCHEDULE("Schedule"),
+    MEMORY("Memory")
+}
+
 data class ToolCallRequest(
     val toolName: String,
     val args: Map<String, String> = emptyMap(),
@@ -37,7 +55,8 @@ data class DisambiguationOption(
     val displayTitle: String,
     val subtitle: String,
     val resolvedNumber: String? = null,
-    val resolvedName: String? = null
+    val resolvedName: String? = null,
+    val resolvedContactId: String? = null
 )
 
 data class PendingConfirmation(
@@ -48,16 +67,32 @@ data class PendingConfirmation(
     val riskLevel: RiskLevel,
     val targetDisplay: String,
     val idempotencyKey: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val remainingSteps: List<ToolCallRequest> = emptyList(),
+    val priorSummaries: List<String> = emptyList(),
+    val priorActions: List<OieSuggestedAction> = emptyList(),
+    val historyActionId: String? = null
 )
 
 data class ActionHistoryEntry(
-    val id: String,
+    val actionId: String,
+    val idempotencyKey: String = "",
     val toolName: String,
-    val summary: String,
-    val undoToken: String? = null,
-    val executedAt: Long = System.currentTimeMillis()
-)
+    val category: ActionCategory = ActionCategory.PRIVACY,
+    val title: String = "",
+    val redactedSummary: String,
+    val status: ActionStatus = ActionStatus.COMPLETED,
+    val verificationNote: String = "",
+    val timestamp: Long = System.currentTimeMillis(),
+    val undoPayload: String? = null,
+    val undoToken: String? = null
+) {
+    val id: String get() = actionId
+    val summary: String get() = redactedSummary
+    val executedAt: Long get() = timestamp
+    val undoAvailable: Boolean
+        get() = status == ActionStatus.COMPLETED && (!undoPayload.isNullOrBlank() || !undoToken.isNullOrBlank())
+}
 
 sealed interface ExecutionResult {
     data class Reply(
@@ -71,6 +106,9 @@ sealed interface ExecutionResult {
         val prompt: String,
         val candidates: List<DisambiguationOption>,
         val baseRequest: ToolCallRequest,
+        val remainingSteps: List<ToolCallRequest> = emptyList(),
+        val priorSummaries: List<String> = emptyList(),
+        val priorActions: List<OieSuggestedAction> = emptyList(),
         val modelUsedLabel: String? = "Clarification"
     ) : ExecutionResult
 

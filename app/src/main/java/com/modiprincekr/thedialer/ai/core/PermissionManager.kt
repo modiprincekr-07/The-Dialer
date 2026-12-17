@@ -17,6 +17,9 @@ object PermissionManager {
     fun hasContactsPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
+    fun hasContactsWritePermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
     fun hasSmsReadPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
@@ -29,15 +32,17 @@ object PermissionManager {
     fun hasRecordAudioPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    fun checkToolRequirement(context: Context, toolName: String): String? = when (toolName) {
-        "get_last_call", "get_call_history", "get_missed_calls" ->
+    fun checkToolRequirement(context: Context, canonicalToolName: String): String? = when (canonicalToolName) {
+        "call.last", "call.history", "call.missed", "privacy.block_number" ->
             if (hasCallLogPermission(context)) null else "Call log permission is required."
-        "lookup_contact" ->
-            if (hasContactsPermission(context)) null else "Contacts permission is required."
-        "get_finance_summary", "summarize_unread_sms" ->
+        "contact.search", "contact.find_duplicates", "contact.merge_preview" ->
+            if (hasContactsPermission(context)) null else "Contacts read permission is required."
+        "contact.create", "contact.edit", "contact.delete" ->
+            if (hasContactsPermission(context) && hasContactsWritePermission(context)) null
+            else "Contacts read & write permission is required."
+        "finance.summary", "finance.transactions", "finance.recharge_history",
+        "sms.search", "sms.find_otp", "sms.conversation" ->
             if (hasSmsReadPermission(context)) null else "SMS permission is required."
-        "block_number" ->
-            if (hasCallLogPermission(context)) null else "Call log permission is required to identify the caller."
         else -> null
     }
 

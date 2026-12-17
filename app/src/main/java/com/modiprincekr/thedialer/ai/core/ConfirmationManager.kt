@@ -1,5 +1,6 @@
 package com.modiprincekr.thedialer.ai.core
 
+import com.modiprincekr.thedialer.ai.OieSuggestedAction
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -8,8 +9,7 @@ import java.util.UUID
 
 /**
  * Manages explicit user confirmation for `CONFIRM_MEDIUM` and `CONFIRM_HIGH` actions
- * (`place_call`, `send_sms`, `block_number`, `toggle_ghost_mode`, `toggle_setting`)
- * and guarantees idempotent execution so tapping Confirm twice never double-sends or double-dials.
+ * (single-step or multi-step plans) and guarantees idempotent execution.
  */
 object ConfirmationManager {
 
@@ -30,7 +30,11 @@ object ConfirmationManager {
         spec: ToolSpec,
         title: String,
         summary: String,
-        targetDisplay: String
+        targetDisplay: String,
+        remainingSteps: List<ToolCallRequest> = emptyList(),
+        priorSummaries: List<String> = emptyList(),
+        priorActions: List<OieSuggestedAction> = emptyList(),
+        historyActionId: String? = null
     ): PendingConfirmation {
         val normalized = ActionValidator.ensureIdempotencyKey(request)
         val confirmation = PendingConfirmation(
@@ -40,7 +44,11 @@ object ConfirmationManager {
             summary = summary,
             riskLevel = spec.riskLevel,
             targetDisplay = targetDisplay,
-            idempotencyKey = normalized.idempotencyKey
+            idempotencyKey = normalized.idempotencyKey,
+            remainingSteps = remainingSteps,
+            priorSummaries = priorSummaries,
+            priorActions = priorActions,
+            historyActionId = historyActionId
         )
         synchronized(lock) {
             activeConfirmations[confirmation.id] = confirmation

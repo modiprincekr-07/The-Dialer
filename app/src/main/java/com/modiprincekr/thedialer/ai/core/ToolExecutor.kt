@@ -1,60 +1,58 @@
 package com.modiprincekr.thedialer.ai.core
 
 import android.content.Context
+import com.modiprincekr.thedialer.ai.OieActionType
 import com.modiprincekr.thedialer.ai.OieAiActionEngine
 import com.modiprincekr.thedialer.ai.OieAiAgentExecutor
-import com.modiprincekr.thedialer.ai.OieAiMemoryManager
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import com.modiprincekr.thedialer.ai.OieSuggestedAction
+import com.modiprincekr.thedialer.ai.engines.AudioEngine
+import com.modiprincekr.thedialer.ai.engines.CallEngine
+import com.modiprincekr.thedialer.ai.engines.ContactEngine
+import com.modiprincekr.thedialer.ai.engines.FinanceEngine
+import com.modiprincekr.thedialer.ai.engines.MemoryEngine
+import com.modiprincekr.thedialer.ai.engines.PrivacyEngine
+import com.modiprincekr.thedialer.ai.engines.ScheduleEngine
+import com.modiprincekr.thedialer.ai.engines.SmsEngine
+import com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository
+import com.modiprincekr.thedialer.modal.data.SmsFilterTab
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
-import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
- * In-memory Action History log for Phase 1 tool executions (persisted via Room in Phase 3),
- * pairing every state-changing action with its summary and undo token.
- */
-object ActionHistoryStore {
-
-    private const val MAX_HISTORY = 50
-    private val _entries = MutableStateFlow<List<ActionHistoryEntry>>(emptyList())
-    val entries: StateFlow<List<ActionHistoryEntry>> = _entries.asStateFlow()
-
-    fun record(toolName: String, summary: String, undoToken: String? = null): ActionHistoryEntry {
-        val entry = ActionHistoryEntry(
-            id = "act_${UUID.randomUUID()}",
-            toolName = toolName,
-            summary = summary,
-            undoToken = undoToken
-        )
-        _entries.update { list -> (listOf(entry) + list).take(MAX_HISTORY) }
-        return entry
-    }
-}
-
-/**
- * Executes validated, risk-checked [ToolCallRequest]s against the deterministic Dialer helpers
- * and records mutating actions in [ActionHistoryStore].
+ * Deterministic dispatcher routing every validated tool strictly to the 8 `ai/engines/*` modules.
+ * Records all state mutations + post-execution verification notes into [ActionHistoryStore].
  */
 object ToolExecutor {
 
     suspend fun execute(
         context: Context,
         request: ToolCallRequest,
-        modelLabel: String? = null
+        modelLabel: String? = null,
+        existingPendingHistoryId: String? = null
     ): ExecutionResult {
         val appCtx = context.applicationContext
+        val spec = ToolRegistry.find(request.toolName)
+            ?: return ExecutionResult.Error("Action unavailable.")
         val rawQuery = request.args["rawQuery"].orEmpty()
         val langTag = request.langTag.ifBlank {
             OieAiActionEngine.resolveEffectiveLanguageTag(appCtx, rawQuery)
         }
 
-        return when (request.toolName) {
-            "save_memory" -> {
-                val learned = OieAiMemoryManager.tryLearnFromMessage(appCtx, rawQuery, langTag)
+        return when (spec.name) {
+            "memory.save" -> {
+                val learned = MemoryEngine.learnFromChat(appCtx, rawQuery, langTag)
                 if (learned != null) {
-                    val hist = ActionHistoryStore.record("save_memory", learned)
+                    val hist = ActionHistoryStore.recordSuspending(
+                        context = appCtx,
+                        toolName = spec.name,
+                        title = "Saved Memory",
+                        summary = learned,
+                        status = ActionStatus.COMPLETED,
+                        verificationNote = "Persisted to memory store",
+                        idempotencyKey = request.idempotencyKey
+                    )
                     ExecutionResult.ActionExecuted(
                         text = learned,
                         historyEntry = hist,
@@ -65,163 +63,554 @@ object ToolExecutor {
                 }
             }
 
-            "get_birthday_countdown" -> {
+            "memory.query" -> {
                 val targetQuery = rawQuery.ifBlank {
                     request.args["subject"].orEmpty().let { "$it birthday" }
                 }
-                val reply = OieAiMemoryManager.answerBirthdayQueryIfMatched(appCtx, targetQuery, langTag)
-                if (reply != null) {
-                    ExecutionResult.Reply(text = reply, modelUsedLabel = "Memory & Events")
-                } else {
-                    ExecutionResult.Error("Could not evaluate birthday countdown.")
-                }
+                val reply = MemoryEngine.answerBirthdayQuery(appCtx, targetQuery, langTag)
+                    ?: "No matching saved memory or birthday was found."
+                ExecutionResult.Reply(text = reply, modelUsedLabel = "Memory & Events")
             }
 
-            "open_screen" -> {
-                val res = OieAiAgentExecutor.executeNavigationOnly(rawQuery.ifBlank {
-                    "open ${request.args["route"].orEmpty()}"
-                }, langTag)
-                if (res != null) {
-                    ExecutionResult.ActionExecuted(
-                        text = res.reply,
-                        actions = res.actions,
-                        pendingScreenRoute = res.pendingScreenRoute,
-                        modelUsedLabel = "Agent Executor"
+            "contact.search" -> {
+                val q = request.args["query"].orEmpty().ifBlank { rawQuery }
+                val hits = ContactEngine.search(appCtx, q, limit = 5)
+                if (hits.isEmpty()) {
+                    return ExecutionResult.Reply(
+                        text = "No matching visible contacts found for \"$q\".",
+                        modelUsedLabel = modelLabel ?: "Contacts"
                     )
-                } else {
-                    ExecutionResult.Error("Unknown destination requested.")
                 }
-            }
-
-            "schedule_fake_call" -> {
-                val res = OieAiAgentExecutor.executeFakeCallOnly(appCtx, rawQuery, langTag)
-                val undoTok = res.actions.firstOrNull { !it.undoToken.isNullOrBlank() }?.undoToken
-                val hist = ActionHistoryStore.record("schedule_fake_call", res.reply, undoTok)
-                ExecutionResult.ActionExecuted(
-                    text = res.reply,
-                    actions = res.actions,
-                    historyEntry = hist,
-                    modelUsedLabel = "Agent Executor"
+                val lines = hits.take(4).joinToString("\n") { c ->
+                    "• ${c.name} — ${c.phoneNumbers.firstOrNull() ?: "No number"}"
+                }
+                val top = hits.first()
+                val phone = top.phoneNumbers.firstOrNull().orEmpty()
+                val actions = buildList {
+                    if (phone.isNotBlank()) {
+                        add(OieSuggestedAction("Call ${top.name}", OieActionType.CALL_CONTACT, targetNumber = phone, title = top.name))
+                        add(OieSuggestedAction("SMS ${top.name}", OieActionType.OPEN_SMS_THREAD, address = phone, title = top.name))
+                    }
+                }
+                ExecutionResult.Reply(
+                    text = "Matching contacts:\n$lines",
+                    actions = actions,
+                    modelUsedLabel = modelLabel ?: "Contacts"
                 )
             }
 
-            "save_note" -> {
-                val noteBody = request.args["body"].orEmpty().trim()
-                val res = OieAiAgentExecutor.executeSaveNoteOnly(appCtx, noteBody, langTag)
-                    ?: return ExecutionResult.Denied("Note content cannot be empty.")
-                val undoTok = res.actions.firstOrNull { !it.undoToken.isNullOrBlank() }?.undoToken
-                val hist = ActionHistoryStore.record("save_note", res.reply, undoTok)
-                ExecutionResult.ActionExecuted(
-                    text = res.reply,
-                    actions = res.actions,
-                    historyEntry = hist,
-                    modelUsedLabel = "Agent Executor"
+            "contact.find_duplicates" -> {
+                val dups = ContactEngine.findDuplicates(appCtx)
+                val reply = if (dups.isEmpty()) {
+                    "No duplicate contacts were found in your visible phonebook."
+                } else {
+                    val lines = dups.take(4).joinToString("\n") { g ->
+                        "• ${g.contacts.joinToString(" / ") { it.name }} (${g.reason})"
+                    }
+                    "Found ${dups.size} potential duplicate contact group(s):\n$lines"
+                }
+                ExecutionResult.Reply(text = reply, modelUsedLabel = "Contacts")
+            }
+
+            "contact.merge_preview" -> {
+                val preview = ContactEngine.previewMerge(appCtx, request.args["query"].orEmpty())
+                val reply = if (preview == null) {
+                    "No duplicate contacts are available to merge right now."
+                } else {
+                    "Merge preview (non-destructive):\n• Primary: ${preview.primary.name}\n• Merging: ${preview.duplicates.joinToString { it.name }}\n• Combined numbers: ${preview.mergedContact.phoneNumbers.joinToString()}"
+                }
+                ExecutionResult.Reply(text = reply, modelUsedLabel = "Contacts")
+            }
+
+            "contact.create" -> {
+                val res = ContactEngine.createContact(
+                    context = appCtx,
+                    name = request.args["name"].orEmpty(),
+                    phone = request.args["phone"].orEmpty(),
+                    email = request.args["email"]
+                )
+                recordAndReturnMutation(appCtx, spec.name, "Create Contact", res.summary, res.success, res.verificationNote, request.idempotencyKey, res.undoSnapshotJson, existingPendingHistoryId)
+            }
+
+            "contact.edit" -> {
+                val res = ContactEngine.editContact(
+                    context = appCtx,
+                    contactId = request.args["resolvedContactId"].orEmpty(),
+                    newName = request.args["newName"],
+                    newPhone = request.args["newPhone"],
+                    newNote = request.args["newNote"]
+                )
+                recordAndReturnMutation(appCtx, spec.name, "Edit Contact", res.summary, res.success, res.verificationNote, request.idempotencyKey, res.undoSnapshotJson, existingPendingHistoryId)
+            }
+
+            "contact.delete" -> {
+                val res = ContactEngine.deleteContact(appCtx, request.args["resolvedContactId"].orEmpty())
+                recordAndReturnMutation(appCtx, spec.name, "Delete Contact", res.summary, res.success, res.verificationNote, request.idempotencyKey, res.undoSnapshotJson, existingPendingHistoryId)
+            }
+
+            "call.last" -> {
+                val last = CallEngine.getLastCall(appCtx)
+                if (last == null) {
+                    return ExecutionResult.Reply(
+                        text = when (langTag) {
+                            "hi" -> "आपके कॉल लॉग में अभी कोई हाल की कॉल नहीं मिली।"
+                            "hinglish" -> "Abhi aapke call log mein koi recent call nahi mili."
+                            else -> "There are no recent visible calls recorded yet."
+                        },
+                        modelUsedLabel = "Calls"
+                    )
+                }
+                val who = last.name?.takeIf { it.isNotBlank() } ?: last.number.ifBlank { "Unknown" }
+                val timeStr = formatTime(last.date)
+                val kind = buildString {
+                    append(CallEngine.formatTypeLabel(last.type))
+                    if (last.isWhatsApp) append(" WhatsApp")
+                    if (last.isWifiCall) append(" (Wi-Fi)")
+                }
+                val durStr = formatDuration(last.duration)
+                val reply = when (langTag) {
+                    "hi" -> "आपकी आखिरी कॉल $who (${last.number}) के साथ $kind थी — समय $timeStr ($durStr)।"
+                    "hinglish" -> "Aapki last call $who (${last.number}) ke saath $kind thi, $timeStr par ($durStr)."
+                    else -> "Your last call was $kind with $who (${last.number}) at $timeStr ($durStr)."
+                }
+                val actions = buildList {
+                    if (last.number.isNotBlank()) {
+                        add(OieSuggestedAction("Call $who", OieActionType.CALL_CONTACT, targetNumber = last.number, title = who))
+                        add(OieSuggestedAction("Message $who", OieActionType.OPEN_SMS_THREAD, address = last.number, title = who))
+                    }
+                }
+                ExecutionResult.Reply(text = reply, actions = actions, modelUsedLabel = "Calls")
+            }
+
+            "call.history" -> {
+                val target = request.args["resolvedName"]?.ifBlank { request.args["target"] } ?: request.args["target"]
+                val number = request.args["resolvedNumber"]
+                val history = CallEngine.getCallHistoryWithTarget(appCtx, target, number, limit = 5)
+                if (history.isEmpty()) {
+                    val label = target ?: "that contact"
+                    return ExecutionResult.Reply(
+                        text = when (langTag) {
+                            "hi" -> "$label के साथ हाल में कोई कॉल इतिहास नहीं मिला।"
+                            "hinglish" -> "$label ke saath koi recent call history nahi mili."
+                            else -> "No recent call history was found with $label."
+                        },
+                        modelUsedLabel = "Calls"
+                    )
+                }
+                val top = history.first()
+                val label = top.name?.takeIf { it.isNotBlank() } ?: target ?: top.number
+                val lines = history.take(3).joinToString("\n") { c ->
+                    "• ${CallEngine.formatTypeLabel(c.type)}${if (c.isWifiCall) " (Wi-Fi)" else ""} at ${formatTime(c.date)} (${formatDuration(c.duration)})"
+                }
+                val reply = when (langTag) {
+                    "hi" -> "$label के साथ आखिरी कॉल:\n$lines"
+                    "hinglish" -> "$label ke saath recent calls:\n$lines"
+                    else -> "Recent calls with $label:\n$lines"
+                }
+                val actions = buildList {
+                    if (top.number.isNotBlank()) {
+                        add(OieSuggestedAction("Call $label", OieActionType.CALL_CONTACT, targetNumber = top.number, title = label))
+                        add(OieSuggestedAction("SMS $label", OieActionType.OPEN_SMS_THREAD, address = top.number, title = label))
+                    }
+                }
+                ExecutionResult.Reply(text = reply, actions = actions, modelUsedLabel = "Calls")
+            }
+
+            "call.missed" -> {
+                val missed = CallEngine.getTodayMissedCalls(appCtx)
+                if (missed.isEmpty()) {
+                    return ExecutionResult.Reply(
+                        text = when (langTag) {
+                            "hi" -> "आज आपकी कोई भी मिस्ड कॉल नहीं आई है।"
+                            "hinglish" -> "Aaj aapki koi bhi missed call nahi aayi hai."
+                            else -> "You have no missed calls today."
+                        },
+                        modelUsedLabel = "Calls"
+                    )
+                }
+                val listStr = missed.take(5).joinToString("\n") { m ->
+                    val who = m.name?.takeIf { it.isNotBlank() } ?: m.number
+                    "• $who (${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(m.date))})"
+                }
+                val actions = missed.distinctBy { it.number }.take(2).map { m ->
+                    val label = m.name?.takeIf { it.isNotBlank() } ?: m.number
+                    OieSuggestedAction("Call back $label", OieActionType.CALL_CONTACT, targetNumber = m.number, title = label)
+                }
+                ExecutionResult.Reply(
+                    text = "Today's missed calls (${missed.size}):\n$listStr",
+                    actions = actions,
+                    modelUsedLabel = "Calls"
                 )
             }
 
-            "block_number" -> {
-                val wantsUnblock = request.args["action"].equals("unblock", ignoreCase = true)
-                val res = OieAiAgentExecutor.executeBlockLastCallerOnly(appCtx, wantsUnblock, langTag)
-                val undoTok = res.actions.firstOrNull { !it.undoToken.isNullOrBlank() }?.undoToken
-                val hist = ActionHistoryStore.record("block_number", res.reply, undoTok)
-                ExecutionResult.ActionExecuted(
-                    text = res.reply,
-                    actions = res.actions,
-                    historyEntry = hist,
-                    modelUsedLabel = "Agent Executor"
+            "call.place" -> {
+                val phone = request.args["resolvedNumber"].orEmpty()
+                val name = request.args["resolvedName"].orEmpty().ifBlank { phone }
+                val isWa = request.args["channel"].equals("whatsapp", ignoreCase = true)
+                val isVideo = request.args["video"].equals("true", ignoreCase = true)
+                val res = CallEngine.placeCall(appCtx, phone, name, isWa, isVideo, langTag)
+                val actions = buildList {
+                    if (isWa) {
+                        add(OieSuggestedAction("Dial Phone Instead", OieActionType.CALL_CONTACT, targetNumber = phone, title = name))
+                    } else {
+                        add(OieSuggestedAction("SMS $name", OieActionType.OPEN_SMS_THREAD, address = phone, title = name))
+                    }
+                }
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Call $name", res.replyText, res.launched, res.verificationNote,
+                    request.idempotencyKey, null, existingPendingHistoryId, actions
                 )
             }
 
-            "toggle_ghost_mode" -> {
+            "sms.search" -> {
+                val q = request.args["query"].orEmpty().ifBlank { rawQuery }
+                val hits = SmsEngine.searchMessages(appCtx, q, limit = 5)
+                val reply = if (hits.isEmpty()) {
+                    "No matching visible SMS conversations found for \"$q\"."
+                } else {
+                    "Matching SMS threads:\n" + hits.take(4).joinToString("\n") { c ->
+                        "• ${c.contactName ?: c.address}: ${c.snippet.replace('\n', ' ').take(75)}"
+                    }
+                }
+                ExecutionResult.Reply(text = reply, modelUsedLabel = "Messages")
+            }
+
+            "sms.find_otp" -> {
+                val otp = SmsEngine.findLatestOtp(appCtx, request.args["sender"])
+                val reply = if (otp == null) {
+                    "No recent verification OTP SMS was found."
+                } else {
+                    "Latest OTP from ${otp.sender} (${formatTime(otp.timestamp)}): ${otp.code}"
+                }
+                ExecutionResult.Reply(text = reply, modelUsedLabel = "Messages • OTP")
+            }
+
+            "sms.conversation" -> {
+                val unread = SmsEngine.getUnreadThreads(appCtx)
+                if (unread.isEmpty()) {
+                    val latest = SmsEngine.getVisibleConversations(appCtx).firstOrNull()
+                    val extra = latest?.let { "\nLatest thread: ${it.contactName ?: it.address} — \"${it.snippet.take(75)}\"" }.orEmpty()
+                    return ExecutionResult.Reply(text = "You have no unread messages right now.$extra", modelUsedLabel = "Messages")
+                }
+                val bullets = unread.take(4).joinToString("\n") { s ->
+                    "• ${s.contactName ?: s.address}: ${s.snippet.replace('\n', ' ').take(90)}"
+                }
+                val actions = unread.take(2).map { s ->
+                    OieSuggestedAction(
+                        label = "Open ${s.contactName ?: s.address}",
+                        type = OieActionType.OPEN_SMS_THREAD,
+                        threadId = s.threadId,
+                        address = s.address,
+                        title = s.contactName
+                    )
+                }
+                ExecutionResult.Reply(
+                    text = "You have ${unread.size} unread SMS thread(s):\n$bullets",
+                    actions = actions,
+                    modelUsedLabel = "Messages"
+                )
+            }
+
+            "sms.correct_category" -> {
+                val tid = request.args["threadId"]?.toLongOrNull() ?: 0L
+                val addr = request.args["address"].orEmpty()
+                val cat = SmsFilterTab.fromId(request.args["category"].orEmpty())
+                val (ok, undo) = SmsEngine.correctCategory(appCtx, tid, addr, cat)
+                recordAndReturnMutation(
+                    appCtx, spec.name, "SMS Category -> ${cat.displayName}",
+                    if (ok) "Updated SMS category to ${cat.displayName}." else "Could not update category.",
+                    ok, if (ok) "Saved category override" else "Invalid thread ID",
+                    request.idempotencyKey, undo, existingPendingHistoryId
+                )
+            }
+
+            "sms.send" -> {
+                val phone = request.args["resolvedNumber"].orEmpty()
+                val name = request.args["resolvedName"].orEmpty().ifBlank { phone }
+                val msgBody = request.args["message"].orEmpty()
+                val subId = SmsEngine.resolvePreferredSimSubId(appCtx, request.args["simSlot"])
+                val res = SmsEngine.sendSms(appCtx, phone, name, msgBody, subId, request.idempotencyKey, langTag)
+                val openAction = listOf(
+                    OieSuggestedAction("Open Chat", OieActionType.OPEN_SMS_THREAD, threadId = res.threadId, address = phone, title = name)
+                )
+                recordAndReturnMutation(
+                    appCtx, spec.name, "SMS to $name", res.replyText, res.success, res.verificationNote,
+                    request.idempotencyKey, null, existingPendingHistoryId, openAction,
+                    pendingSmsThread = if (res.openedThreadOnly) Triple(res.threadId, phone, name) else null
+                )
+            }
+
+            "finance.summary" -> {
+                val summary = FinanceEngine.getMonthlySummary(appCtx)
+                val debits = FinanceLedgerRepository.formatBalance(summary.recordedDebits)
+                val credits = FinanceLedgerRepository.formatBalance(summary.recordedCredits)
+                val calcNote = summary.appCalculatedBalance?.let {
+                    "\n• App-calculated passbook balance (not a live bank query): ₹${FinanceLedgerRepository.formatBalance(it)}"
+                }.orEmpty()
+                val smsHint = summary.smsAvailableBalanceHint?.let {
+                    "\n• Last SMS available-balance note: ₹${FinanceLedgerRepository.formatBalance(it)}"
+                }.orEmpty()
+                val reply = if (summary.transactionCount == 0) {
+                    "No recorded bank/UPI SMS transactions were detected this month.$calcNote$smsHint"
+                } else {
+                    "Recorded transactions this month (${summary.transactionCount} alerts):\n• Debits: ₹$debits\n• Credits: ₹$credits$calcNote$smsHint"
+                }
+                ExecutionResult.Reply(
+                    text = reply,
+                    actions = listOf(OieSuggestedAction("Open Finance Passbook", OieActionType.OPEN_FINANCE)),
+                    modelUsedLabel = "Finance Passbook"
+                )
+            }
+
+            "finance.transactions" -> {
+                val txs = FinanceEngine.getMonthlyTransactions(appCtx, request.args["query"])
+                val reply = if (txs.isEmpty()) {
+                    "No matching recorded transactions found this month."
+                } else {
+                    "Recent recorded transactions:\n" + txs.take(5).joinToString("\n") { tx ->
+                        val sign = if (tx.isDebit) "-" else "+"
+                        val m = tx.merchantOrNote.ifBlank { tx.accountLabel }
+                        "• $sign₹${FinanceLedgerRepository.formatBalance(tx.amount)} $m (${tx.spendCategory ?: "Other"}, ${formatTime(tx.timestamp)})"
+                    }
+                }
+                ExecutionResult.Reply(
+                    text = reply,
+                    actions = listOf(OieSuggestedAction("Open Finance Passbook", OieActionType.OPEN_FINANCE)),
+                    modelUsedLabel = "Finance Passbook"
+                )
+            }
+
+            "finance.recharge_history" -> {
+                val recharges = FinanceEngine.getRechargeHistory(appCtx)
+                val reply = if (recharges.isEmpty()) {
+                    "No telecom/DTH recharge confirmation SMS records were found in the last 90 days."
+                } else {
+                    val latest = recharges.first()
+                    val amtTxt = latest.amount?.let { "₹${FinanceLedgerRepository.formatBalance(it)}" } ?: "Amount not specified"
+                    val dateTxt = formatTime(latest.timestamp)
+                    val benefitTxt = latest.benefitSummary?.let { " · $it" }.orEmpty()
+                    val listSuffix = if (recharges.size > 1) {
+                        "\n\nEarlier (${recharges.size - 1} more): " + recharges.drop(1).take(3).joinToString("; ") { r ->
+                            "${r.operatorName} ${r.amount?.let { "₹${FinanceLedgerRepository.formatBalance(it)}" } ?: ""} (${SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(r.timestamp))})"
+                        }
+                    } else ""
+                    "Last recharge: ${latest.operatorName} ($amtTxt$benefitTxt) on $dateTxt.\n• Validity: ${latest.validityStatusText}$listSuffix"
+                }
+                ExecutionResult.Reply(text = reply, modelUsedLabel = "Recharge Records")
+            }
+
+            "finance.correct_transaction" -> {
+                val txId = request.args["txId"].orEmpty()
+                val cat = request.args["category"]
+                val amt = request.args["amount"]?.toDoubleOrNull()
+                val (ok, undo) = FinanceEngine.correctTransaction(appCtx, txId, cat, amt)
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Correct Finance Entry",
+                    if (ok) "Updated transaction categorization." else "Transaction entry could not be updated.",
+                    ok, if (ok) "Saved to Finance correction log" else "Invalid tx ID",
+                    request.idempotencyKey, undo, existingPendingHistoryId
+                )
+            }
+
+            "privacy.status" -> {
+                val status = PrivacyEngine.getStatus(appCtx)
+                val reply = buildString {
+                    appendLine("Privacy Status:")
+                    appendLine("• Ghost Mode: ${if (status.ghostModeOn) "ON" else "OFF"}")
+                    appendLine("• Global Spam Protection: ${if (status.spamProtectionEnabled) "ON (${status.spamMode})" else "OFF"}")
+                    appendLine("• Silence Unknown Callers: ${if (status.silenceUnknownEnabled) "ON" else "OFF"}")
+                    appendLine("• Blocked Numbers: ${status.blockedCount}")
+                    appendLine("• Hidden Contacts AI Lock: ${if (status.hiddenContactsAccessUnlocked) "Unlocked" else "Locked"}")
+                    append(status.ghostLimitationNote)
+                }.trim()
+                ExecutionResult.Reply(
+                    text = reply,
+                    actions = listOf(OieSuggestedAction("Open Ghost Mode", OieActionType.NAVIGATE_SCREEN, screenRoute = OieAiAgentExecutor.ROUTE_GHOST_MODE)),
+                    modelUsedLabel = "Privacy"
+                )
+            }
+
+            "privacy.hidden_access_check" -> {
+                val (unlocked, msg) = PrivacyEngine.checkHiddenContactsAccess()
+                ExecutionResult.Reply(text = msg, modelUsedLabel = if (unlocked) "Privacy Unlocked" else "Privacy Guard")
+            }
+
+            "privacy.toggle_ghost" -> {
                 val enable = request.args["enabled"].equals("true", ignoreCase = true)
-                val res = OieAiAgentExecutor.executeGhostModeOnly(appCtx, enable, langTag)
-                    ?: return ExecutionResult.Error("Ghost Mode engine is unavailable.")
-                val undoTok = res.actions.firstOrNull { !it.undoToken.isNullOrBlank() }?.undoToken
-                val hist = ActionHistoryStore.record("toggle_ghost_mode", res.reply, undoTok)
-                ExecutionResult.ActionExecuted(
-                    text = res.reply,
-                    actions = res.actions,
-                    historyEntry = hist,
-                    modelUsedLabel = "Agent Executor"
+                val res = PrivacyEngine.toggleGhostMode(appCtx, enable, langTag)
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Ghost Mode", res.summary, res.success, res.verificationNote,
+                    request.idempotencyKey, res.undoPayload, existingPendingHistoryId,
+                    listOf(OieSuggestedAction("Open Ghost Mode", OieActionType.NAVIGATE_SCREEN, screenRoute = OieAiAgentExecutor.ROUTE_GHOST_MODE))
+                )
+            }
+
+            "privacy.block_number" -> {
+                val wantsUnblock = request.args["action"].equals("unblock", ignoreCase = true)
+                val explicitNum = request.args["resolvedNumber"]?.takeIf { it.isNotBlank() }
+                val (num, label) = if (explicitNum != null) {
+                    explicitNum to (request.args["resolvedName"] ?: explicitNum)
+                } else {
+                    val last = CallEngine.getLastCall(appCtx)
+                    val n = last?.number?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
+                        ?: return ExecutionResult.Denied("No valid recent caller number was found.")
+                    n to (last.name?.takeIf { it.isNotBlank() } ?: n)
+                }
+                val res = PrivacyEngine.blockOrUnblockNumber(appCtx, num, label, block = !wantsUnblock)
+                recordAndReturnMutation(
+                    appCtx, spec.name, if (wantsUnblock) "Unblock $label" else "Block $label",
+                    res.summary, res.success, res.verificationNote, request.idempotencyKey, res.undoPayload, existingPendingHistoryId,
+                    listOf(OieSuggestedAction("Blocked List", OieActionType.NAVIGATE_SCREEN, screenRoute = OieAiAgentExecutor.ROUTE_BLOCKED_NUMBERS))
                 )
             }
 
             "toggle_setting" -> {
                 val setting = request.args["setting"].orEmpty()
                 val enable = request.args["enabled"].equals("true", ignoreCase = true)
-                val res = OieAiAgentExecutor.executeSettingToggleOnly(appCtx, setting, enable, langTag)
-                val undoTok = res.actions.firstOrNull { !it.undoToken.isNullOrBlank() }?.undoToken
-                val hist = ActionHistoryStore.record("toggle_setting", res.reply, undoTok)
-                ExecutionResult.ActionExecuted(
-                    text = res.reply,
-                    actions = res.actions,
-                    historyEntry = hist,
-                    modelUsedLabel = "Agent Executor"
+                val res = PrivacyEngine.toggleSetting(appCtx, setting, enable)
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Privacy Setting", res.summary, res.success, res.verificationNote,
+                    request.idempotencyKey, res.undoPayload, existingPendingHistoryId
                 )
             }
 
-            "place_call" -> {
-                val phone = request.args["resolvedNumber"].orEmpty()
-                val name = request.args["resolvedName"].orEmpty().ifBlank { phone }
-                val isWhatsApp = request.args["channel"].equals("whatsapp", ignoreCase = true)
-                val isVideo = request.args["video"].equals("true", ignoreCase = true)
-                val res = OieAiAgentExecutor.executeConfirmedCall(appCtx, phone, name, isWhatsApp, isVideo, langTag)
-                val hist = ActionHistoryStore.record("place_call", res.reply)
-                ExecutionResult.ActionExecuted(
-                    text = res.reply,
-                    actions = res.actions,
-                    historyEntry = hist,
-                    modelUsedLabel = "Agent Executor"
+            "schedule.fake_call" -> {
+                val caller = request.args["caller"].orEmpty().ifBlank { "Boss" }
+                val delayMs = request.args["delayMs"]?.toLongOrNull() ?: 60_000L
+                val res = ScheduleEngine.scheduleFakeCall(appCtx, caller, delayMs)
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Fake Call ($caller)", res.summary, res.success, res.verificationNote,
+                    request.idempotencyKey, res.undoPayload, existingPendingHistoryId,
+                    listOf(OieSuggestedAction("Fake Calls", OieActionType.OPEN_FAKE_CALL))
                 )
             }
 
-            "send_sms" -> {
+            "schedule.sms" -> {
                 val phone = request.args["resolvedNumber"].orEmpty()
                 val name = request.args["resolvedName"].orEmpty().ifBlank { phone }
                 val body = request.args["message"].orEmpty()
-                val res = OieAiAgentExecutor.executeConfirmedSms(appCtx, phone, name, body, langTag)
-                val hist = ActionHistoryStore.record("send_sms", res.reply)
-                ExecutionResult.ActionExecuted(
-                    text = res.reply,
-                    actions = res.actions,
-                    historyEntry = hist,
-                    pendingSmsThread = res.pendingSmsThread,
-                    modelUsedLabel = "Agent Executor"
+                val delayMs = request.args["delayMs"]?.toLongOrNull() ?: 600_000L
+                val tid = runCatching { android.provider.Telephony.Threads.getOrCreateThreadId(appCtx, phone) }.getOrDefault(-1L)
+                val res = ScheduleEngine.scheduleSms(appCtx, tid, phone, name, body, System.currentTimeMillis() + delayMs)
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Schedule SMS ($name)", res.summary, res.success, res.verificationNote,
+                    request.idempotencyKey, res.undoPayload, existingPendingHistoryId
                 )
             }
 
-            "get_last_call", "get_call_history", "get_missed_calls",
-            "get_finance_summary", "summarize_unread_sms", "lookup_contact", "create_reminder" -> {
-                val domain = when (request.toolName) {
-                    "get_last_call", "get_call_history", "get_missed_calls" -> setOf(DataDomain.CALLS)
-                    "get_finance_summary" -> setOf(DataDomain.FINANCE)
-                    "summarize_unread_sms" -> setOf(DataDomain.SMS)
-                    "lookup_contact" -> setOf(DataDomain.CONTACTS)
-                    else -> emptySet()
+            "schedule.list" -> {
+                val ov = ScheduleEngine.listScheduledItems(appCtx)
+                val lines = buildList {
+                    ov.fakeCalls.forEach { add("• Fake Call: ${it.displayName} (${"%02d:%02d".format(it.hour, it.minute)})") }
+                    ov.scheduledSms.forEach { add("• Scheduled SMS to ${it.address} at ${formatTime(it.scheduledTime)}") }
                 }
-                val effectiveQuery = when (request.toolName) {
-                    "lookup_contact" -> rawQuery.ifBlank { "find contact ${request.args["query"].orEmpty()}" }
-                    else -> rawQuery.ifBlank { request.toolName.replace('_', ' ') }
-                }
-                val scopedCtx = OieAiActionEngine.gatherScopedContext(appCtx, effectiveQuery, domain)
-                val structured = OieAiActionEngine.buildStructuredDataReplyIfMatched(effectiveQuery, scopedCtx, langTag)
-                if (structured != null) {
-                    ExecutionResult.Reply(
-                        text = structured.first,
-                        actions = structured.second,
-                        modelUsedLabel = modelLabel ?: "Instant Grounded"
+                val reply = if (lines.isEmpty()) "No active fake calls or scheduled SMS entries." else lines.joinToString("\n")
+                ExecutionResult.Reply(text = reply, modelUsedLabel = "Schedule")
+            }
+
+            "save_note" -> {
+                val res = AudioEngine.saveNote(appCtx, request.args["body"].orEmpty())
+                recordAndReturnMutation(
+                    appCtx, spec.name, "Save Note", res.summary, res.success, res.verificationNote,
+                    request.idempotencyKey, res.undoPayload, existingPendingHistoryId,
+                    listOf(OieSuggestedAction("Open Notes", OieActionType.OPEN_NOTES))
+                )
+            }
+
+            "create_reminder" -> {
+                val cleanTitle = rawQuery
+                    .replace(Regex("""^(set\s+a?\s*reminder\s*(for|to)?|remind\s+me\s*(to)?)\s*""", RegexOption.IGNORE_CASE), "")
+                    .trim().ifBlank { request.args["title"].orEmpty().ifBlank { "Dialer Reminder" } }
+                ExecutionResult.Reply(
+                    text = "Ready to create a calendar reminder for \"$cleanTitle\".",
+                    actions = listOf(
+                        OieSuggestedAction(
+                            label = "Add Reminder",
+                            type = OieActionType.SET_REMINDER,
+                            title = cleanTitle,
+                            subtitle = "Created via Oie Ai",
+                            timestampMillis = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1)
+                        )
+                    ),
+                    modelUsedLabel = "Schedule"
+                )
+            }
+
+            "open_screen" -> {
+                val res = OieAiAgentExecutor.executeNavigationOnly(
+                    rawQuery.ifBlank { "open ${request.args["route"].orEmpty()}" }, langTag
+                )
+                if (res != null) {
+                    ExecutionResult.ActionExecuted(
+                        text = res.reply,
+                        actions = res.actions,
+                        pendingScreenRoute = res.pendingScreenRoute,
+                        modelUsedLabel = "Navigation"
                     )
                 } else {
-                    val emptyMsg = when (langTag.lowercase(Locale.ROOT)) {
-                        "hi" -> "इस अनुरोध के लिए कोई मिलान डेटा नहीं मिला।"
-                        "hinglish" -> "Is query ke liye koi matching data nahi mila."
-                        else -> "No matching data was found for that request."
-                    }
-                    ExecutionResult.Reply(text = emptyMsg, modelUsedLabel = "Instant Grounded")
+                    ExecutionResult.Error("Could not find that destination screen.")
                 }
             }
 
-            else -> ExecutionResult.Error("Unsupported tool: ${request.toolName}")
+            else -> ExecutionResult.Error("Unsupported request.")
         }
+    }
+
+    private suspend fun recordAndReturnMutation(
+        appCtx: Context,
+        toolName: String,
+        title: String,
+        summary: String,
+        success: Boolean,
+        verificationNote: String,
+        idempotencyKey: String,
+        undoPayload: String?,
+        existingPendingHistoryId: String?,
+        actions: List<OieSuggestedAction> = emptyList(),
+        pendingSmsThread: Triple<Long, String, String?>? = null
+    ): ExecutionResult {
+        val status = if (success) ActionStatus.COMPLETED else ActionStatus.FAILED
+        val hist = if (!existingPendingHistoryId.isNullOrBlank()) {
+            ActionHistoryStore.updateStatus(
+                context = appCtx,
+                actionId = existingPendingHistoryId,
+                newStatus = status,
+                verificationNote = verificationNote,
+                newSummary = summary,
+                undoPayload = undoPayload
+            )
+            ActionHistoryStore.entries.value.firstOrNull { it.actionId == existingPendingHistoryId }
+        } else {
+            ActionHistoryStore.recordSuspending(
+                context = appCtx,
+                toolName = toolName,
+                title = title,
+                summary = summary,
+                status = status,
+                verificationNote = verificationNote,
+                idempotencyKey = idempotencyKey,
+                undoPayload = undoPayload
+            )
+        }
+        return if (success) {
+            ExecutionResult.ActionExecuted(
+                text = summary,
+                actions = actions,
+                historyEntry = hist,
+                pendingSmsThread = pendingSmsThread,
+                modelUsedLabel = "Verified"
+            )
+        } else {
+            ExecutionResult.Error("$summary ($verificationNote)")
+        }
+    }
+
+    private fun formatTime(millis: Long): String =
+        SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(millis))
+
+    private fun formatDuration(sec: Long): String = when {
+        sec <= 0L -> "0s"
+        sec < 60L -> "${sec}s"
+        else -> "${sec / 60L}m ${sec % 60L}s"
     }
 }

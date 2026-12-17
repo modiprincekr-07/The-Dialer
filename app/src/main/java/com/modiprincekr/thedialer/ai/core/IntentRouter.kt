@@ -6,14 +6,14 @@ import java.util.Locale
 data class RoutingDecision(
     val category: AiIntentCategory,
     val domains: Set<DataDomain>,
-    val fastToolName: String? = null
+    val fastToolName: String? = null,
+    val isCompoundQuery: Boolean = false
 )
 
 /**
  * Deterministic intent classifier & domain selector:
- * - Prevents greedy substring contact search hijacks on greetings or open questions.
- * - Ensures [OieAiActionEngine] reads ONLY the ContentProvider domains required by the query
- *   (no unconditional 800-row SMS scans or full contact dumps on unrelated chat turns).
+ * - Prevents greedy contact hijacks on greetings/questions.
+ * - Detects compound multi-step requests cleanly for [TaskPlanner].
  */
 object IntentRouter {
 
@@ -28,23 +28,32 @@ object IntentRouter {
             )
         }
 
+        // Compound / multi-step check ("A and B", "A aur B")
+        if (looksLikeCompoundMultiStep(q)) {
+            return RoutingDecision(
+                category = AiIntentCategory.COMPLEX_OR_OPEN_CHAT,
+                domains = setOf(DataDomain.CALLS, DataDomain.CONTACTS, DataDomain.SMS, DataDomain.FINANCE),
+                isCompoundQuery = true
+            )
+        }
+
         val isQuestion = query.endsWith("?") ||
             q.startsWith("when ") || q.startsWith("how ") || q.startsWith("what ") || q.startsWith("who ") ||
             q.contains("kab hai") || q.contains("time is left") || q.contains("how many days") || q.contains("कब है")
 
-        // Birthday lookup vs Birthday/Fact teaching
+        // Birthday lookup vs teaching
         if (q.contains("birthday") || q.contains("bday") || q.contains("janamdin") || q.contains("जन्मदिन")) {
             return if (isQuestion || q.contains("upcoming") || q.contains("left") || q.contains("when")) {
                 RoutingDecision(
                     category = AiIntentCategory.BIRTHDAY,
                     domains = setOf(DataDomain.MEMORY, DataDomain.CONTACTS),
-                    fastToolName = "get_birthday_countdown"
+                    fastToolName = "memory.query"
                 )
             } else {
                 RoutingDecision(
                     category = AiIntentCategory.MEMORY_TEACH,
                     domains = setOf(DataDomain.MEMORY),
-                    fastToolName = "save_memory"
+                    fastToolName = "memory.save"
                 )
             }
         }
@@ -53,11 +62,10 @@ object IntentRouter {
             return RoutingDecision(
                 category = AiIntentCategory.MEMORY_TEACH,
                 domains = setOf(DataDomain.MEMORY),
-                fastToolName = "save_memory"
+                fastToolName = "memory.save"
             )
         }
 
-        // Direct in-app commands (Action Executor)
         detectDirectActionTool(q)?.let { (tool, domains) ->
             return RoutingDecision(
                 category = AiIntentCategory.DIRECT_ACTION,
@@ -66,7 +74,6 @@ object IntentRouter {
             )
         }
 
-        // Structured device data lookups
         detectLookupTool(query, q)?.let { (tool, domains) ->
             return RoutingDecision(
                 category = AiIntentCategory.DATA_LOOKUP,
@@ -75,17 +82,31 @@ object IntentRouter {
             )
         }
 
-        // General open-ended conversation or complex multi-step request
         val inferredDomains = linkedSetOf(DataDomain.MEMORY)
         if (q.contains("call") || q.contains("missed")) inferredDomains += DataDomain.CALLS
         if (q.contains("sms") || q.contains("message") || q.contains("unread")) inferredDomains += DataDomain.SMS
-        if (q.contains("upi") || q.contains("spend") || q.contains("balance") || q.contains("bank")) inferredDomains += DataDomain.FINANCE
+        if (q.contains("upi") || q.contains("spend") || q.contains("balance") || q.contains("recharge")) inferredDomains += DataDomain.FINANCE
         if (OieAiActionEngine.isExplicitContactSearchQuery(query)) inferredDomains += DataDomain.CONTACTS
 
         return RoutingDecision(
             category = AiIntentCategory.COMPLEX_OR_OPEN_CHAT,
             domains = inferredDomains
         )
+    }
+
+    private fun looksLikeCompoundMultiStep(q: String): Boolean {
+        val hasJoiner = q.contains(" and ") || q.contains(" aur ") || q.contains(" और ") || q.contains(" also ")
+        if (!hasJoiner) return false
+
+        val hasSmsSend = q.contains("message") || q.contains("sms") || q.contains("text ")
+        val hasCallHistory = q.contains("last") || q.contains("baat") || q.contains("talked") || q.contains("call")
+        if (hasSmsSend && hasCallHistory && (q.contains("bhejo") || q.contains("send"))) return true
+
+        val hasMissed = q.contains("missed")
+        val hasUpiOrFinance = q.contains("upi") || q.contains("spend") || q.contains("kharch") || q.contains("balance")
+        if (hasMissed && hasUpiOrFinance) return true
+
+        return false
     }
 
     private fun looksLikeMemoryTeach(q: String): Boolean {
@@ -105,10 +126,9 @@ object IntentRouter {
                 "fav", "blocked", "blocklist", "ghost", "spam", "note", "fake call", "recent",
                 "call log", "history", "contact", "sms", "message", "inbox", "setting"
             )
-            // Keep "show missed calls" / "dikhao missed calls" as DATA_LOOKUP rather than navigation unless screen is named
-            val isMissedCallQuery = q.contains("missed")
-            val isUnreadSummaryQuery = q.contains("unread") || q.contains("summarize")
-            if (!isMissedCallQuery && !isUnreadSummaryQuery && screenKeywords.any { q.contains(it) }) {
+            val isDataQuery = q.contains("missed") || q.contains("unread") || q.contains("summarize") ||
+                q.contains("duplicate") || q.contains("recharge") || q.contains("transaction")
+            if (!isDataQuery && screenKeywords.any { q.contains(it) }) {
                 return "open_screen" to emptySet()
             }
         }
@@ -117,7 +137,7 @@ object IntentRouter {
             (q.contains("last caller") || q.contains("last call") || q.contains("recent") ||
                 q.contains("aakhri") || q.contains("pichla") || q.contains("आखिरी"))
         ) {
-            return "block_number" to setOf(DataDomain.CALLS)
+            return "privacy.block_number" to setOf(DataDomain.CALLS)
         }
 
         val hasOnOff = q.contains("turn on") || q.contains("enable") || q.contains("activate") ||
@@ -126,7 +146,7 @@ object IntentRouter {
             q.contains("stop") || q.contains("off karo") || q.contains("band karo") || q.contains("बंद")
 
         if ((q.contains("ghost mode") || q.contains("ghost")) && hasOnOff) {
-            return "toggle_ghost_mode" to emptySet()
+            return "privacy.toggle_ghost" to emptySet()
         }
         if ((q.contains("silence unknown") || (q.contains("unknown") && (q.contains("silence") || q.contains("mute")))) && hasOnOff) {
             return "toggle_setting" to emptySet()
@@ -135,8 +155,15 @@ object IntentRouter {
             return "toggle_setting" to emptySet()
         }
 
+        if (q.contains("create contact") || q.contains("add contact") || q.contains("save contact") || q.contains("new contact")) {
+            return "contact.create" to setOf(DataDomain.CONTACTS)
+        }
+        if (q.contains("delete contact") || q.contains("remove contact")) {
+            return "contact.delete" to setOf(DataDomain.CONTACTS)
+        }
+
         if (q.contains("fake call") || q.contains("नकली कॉल")) {
-            return "schedule_fake_call" to emptySet()
+            return "schedule.fake_call" to emptySet()
         }
         if (q.startsWith("save note") || q.startsWith("create note") || q.startsWith("add note") ||
             q.startsWith("take a note") || q.contains("note save") || q.contains("note likh") ||
@@ -152,7 +179,7 @@ object IntentRouter {
                 q.contains("call lagao") || q.contains("call karo") ||
                 q.contains("फोन लगाओ") || q.contains("कॉल करो"))
         ) {
-            return "place_call" to setOf(DataDomain.CONTACTS, DataDomain.CALLS)
+            return "call.place" to setOf(DataDomain.CONTACTS, DataDomain.CALLS)
         }
 
         if (!(q.contains("unread") || q.contains("summarize") || q.contains("upi") || q.contains("bank")) &&
@@ -160,7 +187,7 @@ object IntentRouter {
                 q.startsWith("text ") || q.startsWith("message ") ||
                 q.contains("message bhejo") || q.contains("sms bhejo") || q.contains("मैसेज भेजो"))
         ) {
-            return "send_sms" to setOf(DataDomain.CONTACTS, DataDomain.CALLS)
+            return "sms.send" to setOf(DataDomain.CONTACTS, DataDomain.CALLS)
         }
 
         if (q.contains("remind") || q.contains("yaad") || q.contains("याद")) {
@@ -171,34 +198,59 @@ object IntentRouter {
     }
 
     private fun detectLookupTool(query: String, q: String): Pair<String, Set<DataDomain>>? {
+        if (q.contains("hidden contact")) {
+            return "privacy.hidden_access_check" to emptySet()
+        }
+        if (q.contains("ghost status") || q.contains("privacy status") || q.contains("is ghost mode")) {
+            return "privacy.status" to emptySet()
+        }
+        if (q.contains("duplicate") && q.contains("contact")) {
+            return "contact.find_duplicates" to setOf(DataDomain.CONTACTS)
+        }
+        if (q.contains("merge") && q.contains("contact")) {
+            return "contact.merge_preview" to setOf(DataDomain.CONTACTS)
+        }
+        if (q.contains("recharge") || q.contains("validity") || q.contains("plan expire")) {
+            return "finance.recharge_history" to setOf(DataDomain.FINANCE)
+        }
+        if (q.contains("otp") && (q.contains("find") || q.contains("last") || q.contains("latest") || q.contains("show") || q.contains("batao"))) {
+            return "sms.find_otp" to setOf(DataDomain.SMS)
+        }
         if ((q.contains("last call") || q.contains("who called") || q.contains("recent call") ||
                 q.contains("aakhri call") || q.contains("kiska") || q.contains("आखिरी कॉल") || q.contains("किसका")) &&
             !q.contains("missed") && !q.contains("मिस्ड") && !q.contains("history")
         ) {
-            return "get_last_call" to setOf(DataDomain.CALLS)
+            return "call.last" to setOf(DataDomain.CALLS)
         }
         if (q.contains("call history") || q.contains("calls with") || q.contains("calls from") ||
-            q.contains("call log") || q.contains("ke saath calls")
+            q.contains("call log") || q.contains("ke saath calls") || q.contains("last time i talked") ||
+            q.contains("kab baat")
         ) {
-            return "get_call_history" to setOf(DataDomain.CALLS)
+            return "call.history" to setOf(DataDomain.CALLS, DataDomain.CONTACTS)
         }
         if (q.contains("missed") || q.contains("chhoot") || q.contains("not picked") || q.contains("मिस्ड")) {
-            return "get_missed_calls" to setOf(DataDomain.CALLS)
+            return "call.missed" to setOf(DataDomain.CALLS)
+        }
+        if (q.contains("transaction") && (q.contains("list") || q.contains("show") || q.contains("recent") || q.contains("dikhao"))) {
+            return "finance.transactions" to setOf(DataDomain.FINANCE)
         }
         if (q.contains("upi") || q.contains("spend") || q.contains("expense") || q.contains("kharch") ||
             q.contains("balance") || q.contains("paisa") || q.contains("money") || q.contains("passbook") ||
             q.contains("finance") || q.contains("खर्च") || q.contains("बैलेंस")
         ) {
-            return "get_finance_summary" to setOf(DataDomain.FINANCE)
+            return "finance.summary" to setOf(DataDomain.FINANCE)
         }
         if (q.contains("unread") || q.contains("summarize") || q.contains("अनपढ़े") || q.contains("समराइज़") ||
             ((q.contains("message") || q.contains("sms") || q.contains("मैसेज")) &&
                 (q.contains("show") || q.contains("summary") || q.contains("dikhao") || q.contains("read")))
         ) {
-            return "summarize_unread_sms" to setOf(DataDomain.SMS)
+            return "sms.conversation" to setOf(DataDomain.SMS)
+        }
+        if (q.contains("scheduled") || q.contains("fake calls list")) {
+            return "schedule.list" to emptySet()
         }
         if (OieAiActionEngine.isExplicitContactSearchQuery(query)) {
-            return "lookup_contact" to setOf(DataDomain.CONTACTS)
+            return "contact.search" to setOf(DataDomain.CONTACTS)
         }
         return null
     }

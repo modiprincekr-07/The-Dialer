@@ -162,15 +162,9 @@ object SmartSmsFlowEngine {
         """\b(?:recharge\s+now\s+with|please\s+ignore\s+if\s+already\s+recharged|ignore\s+if\s+recharged|missing\s+out\s+on|special\s+offer|recommended\s+pack|enjoy\s+unlimited|exclusive\s+offer|upgrade\s+to)\b""",
         RegexOption.IGNORE_CASE
     )
-    private val PLAN_VALIDITY_REGEX = Regex("""\b(\d{1,3}\s*(?:days?|months?|yrs?|years?))\b""", RegexOption.IGNORE_CASE)
-    private val PLAN_BENEFIT_REGEX = Regex(
-        """\b(UL\s*5G\s*\+\s*\d+(?:\.\d+)?\s*(?:GB|MB)/day|\d+(?:\.\d+)?\s*(?:GB|MB)/day|unlimited\s*5G|unlimited\s*calls)\b""",
-        RegexOption.IGNORE_CASE
-    )
-    private val AMOUNT_REGEX = Regex(
-        """(?:₹|Rs\.?|INR|\$)\s?([\d,]+(?:\.\d{1,2})?)""",
-        RegexOption.IGNORE_CASE
-    )
+    private val PLAN_VALIDITY_REGEX = com.modiprincekr.thedialer.ai.engines.FinanceParsingHelpers.PLAN_VALIDITY_REGEX
+    private val PLAN_BENEFIT_REGEX = com.modiprincekr.thedialer.ai.engines.FinanceParsingHelpers.PLAN_BENEFIT_REGEX
+    private val AMOUNT_REGEX = com.modiprincekr.thedialer.ai.engines.FinanceParsingHelpers.AMOUNT_REGEX
     private val URL_REGEX = Regex("""https?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
     private val BLOCKED_URL_EXTENSIONS = listOf(".apk", ".exe", ".bat", ".sh")
 
