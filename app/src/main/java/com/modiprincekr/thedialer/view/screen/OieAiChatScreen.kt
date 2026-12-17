@@ -53,12 +53,15 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhoneCallback
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -69,6 +72,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -98,6 +102,8 @@ import com.modiprincekr.thedialer.ai.OfflineModelManager
 import com.modiprincekr.thedialer.ai.OfflineModelState
 import com.modiprincekr.thedialer.ai.OieActionType
 import com.modiprincekr.thedialer.ai.OieAiActionEngine
+import com.modiprincekr.thedialer.ai.core.DisambiguationOption
+import com.modiprincekr.thedialer.ai.core.RiskLevel
 import com.modiprincekr.thedialer.ai.OieAiAgentExecutor
 import com.modiprincekr.thedialer.ai.OieAiEngine
 import com.modiprincekr.thedialer.ai.OieAiMemoryManager
@@ -568,6 +574,22 @@ fun OieAiChatScreen(
                             OieChatBubble(
                                 msg = msg,
                                 cardBg = cardBg,
+                                onConfirmAction = { confId ->
+                                    performAppHaptic(context, "tick")
+                                    scope.launch {
+                                        OieAiEngine.confirmPendingAction(context, msg.id, confId)
+                                    }
+                                },
+                                onCancelAction = { confId ->
+                                    performAppHaptic(context, "tick")
+                                    OieAiEngine.cancelPendingAction(context, msg.id, confId)
+                                },
+                                onSelectDisambiguation = { option ->
+                                    performAppHaptic(context, "tick")
+                                    scope.launch {
+                                        OieAiEngine.selectDisambiguationOption(context, msg.id, option)
+                                    }
+                                },
                                 onActionClick = { action ->
                                     OieAiActionEngine.executeAction(
                                         context = context,
@@ -946,6 +968,9 @@ fun OieAiChatScreen(
 private fun OieChatBubble(
     msg: OieChatMessage,
     cardBg: Color,
+    onConfirmAction: (String) -> Unit,
+    onCancelAction: (String) -> Unit,
+    onSelectDisambiguation: (DisambiguationOption) -> Unit,
     onActionClick: (com.modiprincekr.thedialer.ai.OieSuggestedAction) -> Unit
 ) {
     Column(
@@ -996,6 +1021,126 @@ private fun OieChatBubble(
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
+                        }
+                        if (!msg.resolvedConfirmationState.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                            ) {
+                                Text(
+                                    text = msg.resolvedConfirmationState,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val pendingConf = msg.pendingConfirmation
+        if (!msg.isUser && pendingConf != null && msg.resolvedConfirmationState == null) {
+            Spacer(Modifier.height(6.dp))
+            val isHighRisk = pendingConf.riskLevel == RiskLevel.CONFIRM_HIGH
+            val borderColor = if (isHighRisk) {
+                MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+            } else {
+                Color(0xFF2B32FF).copy(alpha = 0.35f)
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = cardBg,
+                border = BorderStroke(0.9.dp, borderColor),
+                modifier = Modifier.widthIn(max = 310.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Security,
+                            contentDescription = null,
+                            tint = if (isHighRisk) MaterialTheme.colorScheme.error else Color(0xFF2B32FF),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = pendingConf.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (pendingConf.targetDisplay.isNotBlank()) {
+                        Text(
+                            text = pendingConf.targetDisplay,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = { onCancelAction(pendingConf.id) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text("Cancel")
+                        }
+                        FilledTonalButton(
+                            onClick = { onConfirmAction(pendingConf.id) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = if (isHighRisk) MaterialTheme.colorScheme.errorContainer else Color(0xFF2B32FF),
+                                contentColor = if (isHighRisk) MaterialTheme.colorScheme.onErrorContainer else Color.White
+                            )
+                        ) {
+                            Text("Confirm")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!msg.isUser && msg.disambiguationOptions.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                msg.disambiguationOptions.forEach { opt ->
+                    Surface(
+                        onClick = { onSelectDisambiguation(opt) },
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+                        border = BorderStroke(0.7.dp, Color(0xFF2B32FF).copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Person,
+                                contentDescription = null,
+                                tint = Color(0xFF2B32FF),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${opt.displayTitle} • ${opt.subtitle}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
                         }
                     }
                 }

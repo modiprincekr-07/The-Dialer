@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
+import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -323,10 +324,12 @@ object OieAiMemoryManager {
                 }
             }
 
-        // 2. Android Contacts Birthday Events
+        // 2. Android Contacts Birthday Events (strictly filtered by HiddenContactGuard)
         if (ContextCompat.checkSelfPermission(appCtx, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             runCatching {
+                val hiddenIds = HiddenContactGuard.hiddenContactIds(appCtx)
                 val projection = arrayOf(
+                    ContactsContract.Data.CONTACT_ID,
                     ContactsContract.Contacts.DISPLAY_NAME,
                     ContactsContract.CommonDataKinds.Event.START_DATE
                 )
@@ -343,11 +346,15 @@ object OieAiMemoryManager {
                     selectionArgs,
                     null
                 )?.use { cursor ->
+                    val cidIdx = cursor.getColumnIndex(ContactsContract.Data.CONTACT_ID)
                     val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
                     val dateIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Event.START_DATE)
                     while (cursor.moveToNext()) {
+                        val contactId = if (cidIdx >= 0) cursor.getString(cidIdx)?.trim().orEmpty() else ""
                         val name = cursor.getString(nameIdx)?.trim().orEmpty()
                         val rawDate = cursor.getString(dateIdx)?.trim().orEmpty()
+                        if (contactId.isNotEmpty() && contactId in hiddenIds) continue
+                        if (name.isNotBlank() && HiddenContactGuard.isContactNameOrNumberHidden(appCtx, displayName = name)) continue
                         if (name.isNotBlank() && rawDate.isNotBlank()) {
                             parseMonthDay(rawDate)?.let { md ->
                                 if (entries.none { it.first.equals(name, ignoreCase = true) }) {

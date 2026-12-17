@@ -31,17 +31,20 @@ data class AiRuntimeTelemetry(
     val lastUnloadReason: String = "None",
     val totalNativeLoads: Int = 0,
     val totalNativeUnloads: Int = 0,
-    val lastTrimLevel: Int? = null
+    val lastTrimLevel: Int? = null,
+    val activeModelId: String? = null,
+    val activeModelPath: String? = null,
+    val mappedRegionsCount: Int = 0
 )
 
 /**
  * Thread-safe, RAM-aware Kotlin bridge around the Cactus C++ on-device inference engine.
  * - Loads `libcactus.so` lazily on demand (zero cold-start cost or crash risk).
- * - Exposes [isNativeAvailable] so unsupported ABIs (e.g. armeabi-v7a/x86) gracefully fall back
- *   to deterministic Tier-0 regex logic.
- * - Supports automatic idle unload via [scheduleAutoUnload] governed by [DeviceCapabilityDetector].
- * - Registers [ComponentCallbacks2] via [registerMemoryCallbacks] so system memory pressure
- *   immediately frees native model memory.
+ * - Tracks [activeModelId] & [activeModelPath] per capability so swapping LLMs is never skipped.
+ * - Exposes [unloadNow] (calling `CactusNative.unload()` -> `cactus_reset()` + `munmap()` on `g_maps`)
+ *   separate from [resetKvCacheOnly] (turn-scoped KV-cache reset keeping weights warm across steps).
+ * - Note: `cactus.h` v4.0.0 (`cactus_init`) does not expose `nCtx`, `nBatch`, or `threads` parameters,
+ *   so [CactusFastInferenceConfig] enforces `maxTokens` + `hardTimeoutMs` at the Kotlin boundary.
  */
 @Keep
 data class CactusFastInferenceConfig(
@@ -73,6 +76,20 @@ object CactusRuntimeBridge {
 
     @Volatile
     private var memoryCallbacksRegistered = false
+
+    @Volatile
+    var activeModelId: String? = null
+        private set
+
+    @Volatile
+    var activeModelPath: String? = null
+        private set
+
+    @Volatile
+    private var activeTextModelPath: String? = null
+
+    @Volatile
+    private var activeSpeechModelPath: String? = null
 
     private val _telemetry = MutableStateFlow(AiRuntimeTelemetry())
     val telemetry: StateFlow<AiRuntimeTelemetry> = _telemetry.asStateFlow()
@@ -200,29 +217,87 @@ object CactusRuntimeBridge {
         autoUnloadJob?.cancel()
         autoUnloadJob = null
         if (!isNativeAvailable) {
+            activeModelId = null
+            activeModelPath = null
+            activeTextModelPath = null
+            activeSpeechModelPath = null
             _telemetry.update {
                 it.copy(
                     activeLoadedModelsCount = 0,
-                    lastUnloadReason = reason
+                    lastUnloadReason = reason,
+                    activeModelId = null,
+                    activeModelPath = null,
+                    mappedRegionsCount = 0
                 )
             }
             return
         }
         withContext(Dispatchers.Default) {
             runtimeMutex.withLock {
-                val hadLoaded = Integer.bitCount(loadedCapabilityMask()) > 0
-                runCatching { CactusNative.reset() }
+                val hadMapped = runCatching { CactusNative.mappedCount() }.getOrDefault(0) > 0 ||
+                    Integer.bitCount(loadedCapabilityMask()) > 0
+                runCatching { CactusNative.unload() }
+                activeModelId = null
+                activeModelPath = null
+                activeTextModelPath = null
+                activeSpeechModelPath = null
                 val remaining = Integer.bitCount(loadedCapabilityMask())
+                val mapped = runCatching { CactusNative.mappedCount() }.getOrDefault(0)
                 _telemetry.update { current ->
                     current.copy(
                         activeLoadedModelsCount = remaining,
                         lastUnloadReason = reason,
-                        totalNativeUnloads = if (hadLoaded) current.totalNativeUnloads + 1 else current.totalNativeUnloads
+                        totalNativeUnloads = if (hadMapped) current.totalNativeUnloads + 1 else current.totalNativeUnloads,
+                        activeModelId = null,
+                        activeModelPath = null,
+                        mappedRegionsCount = mapped
                     )
                 }
             }
         }
     }
+
+    /**
+     * Resets only the runtime KV/session state without unmapping weights from memory,
+     * allowing multi-step turns on 8 GB devices to stay warm between planning and final response.
+     */
+    suspend fun resetKvCacheOnly() {
+        if (!isNativeAvailable) return
+        withContext(Dispatchers.Default) {
+            runtimeMutex.withLock {
+                runCatching { CactusNative.reset() }
+            }
+        }
+    }
+
+    /**
+     * Runs one step inside a turn-scoped warm session (does not unmap weights unless
+     * [releaseAfterStep] is true). Keeps model weights mapped across multi-step turn calls.
+     */
+    suspend fun runWarmTurnStep(
+        context: Context,
+        modelFile: File,
+        modelId: String?,
+        systemPrompt: String?,
+        toolsJson: String? = null,
+        input: String,
+        maxTokens: Int = 96,
+        timeoutMs: Long = 8000L,
+        releaseAfterStep: Boolean = false,
+        rawStructuredOutput: Boolean = (toolsJson != null)
+    ): Result<String> = completeTextWithFileInternal(
+        context = context,
+        modelFile = modelFile,
+        modelId = modelId,
+        systemPrompt = systemPrompt,
+        toolsJson = toolsJson,
+        input = input,
+        maxTokens = maxTokens,
+        timeoutMs = timeoutMs,
+        releaseAfterReply = releaseAfterStep,
+        resetOnlyBetweenSteps = true,
+        rawStructuredOutput = rawStructuredOutput
+    )
 
     /**
      * Runs on-device text completion against a concrete model [File] (supports both catalog `.cact`
@@ -239,6 +314,32 @@ object CactusRuntimeBridge {
         maxTokens: Int = 96,
         timeoutMs: Long = 8000L,
         releaseAfterReply: Boolean = false
+    ): Result<String> = completeTextWithFileInternal(
+        context = context,
+        modelFile = modelFile,
+        modelId = modelFile.nameWithoutExtension,
+        systemPrompt = systemPrompt,
+        toolsJson = toolsJson,
+        input = input,
+        maxTokens = maxTokens,
+        timeoutMs = timeoutMs,
+        releaseAfterReply = releaseAfterReply,
+        resetOnlyBetweenSteps = false,
+        rawStructuredOutput = (toolsJson != null)
+    )
+
+    private suspend fun completeTextWithFileInternal(
+        context: Context,
+        modelFile: File,
+        modelId: String?,
+        systemPrompt: String?,
+        toolsJson: String?,
+        input: String,
+        maxTokens: Int,
+        timeoutMs: Long,
+        releaseAfterReply: Boolean,
+        resetOnlyBetweenSteps: Boolean,
+        rawStructuredOutput: Boolean
     ): Result<String> = withContext(Dispatchers.Default) {
         if (!isNativeAvailable) {
             return@withContext Result.failure(
@@ -262,12 +363,22 @@ object CactusRuntimeBridge {
             try {
                 runtimeMutex.withLock {
                     runCatching {
-                        ensureModelLoadedLocked(modelFile, CactusNative.TEXT)
-                        val raw = CactusNative.complete(systemPrompt, toolsJson, input, effectiveTokens)
+                        ensureModelLoadedLocked(modelFile, CactusNative.TEXT, modelId ?: modelFile.nameWithoutExtension)
+                        val raw = if (resetOnlyBetweenSteps) {
+                            val initErr = CactusNative.initSession(systemPrompt, toolsJson)
+                            if (initErr.startsWith("!ERR")) {
+                                throw IllegalStateException(initErr.removePrefix("!ERR").trim())
+                            }
+                            val res = CactusNative.completeTurn(input, effectiveTokens)
+                            runCatching { CactusNative.reset() }
+                            res
+                        } else {
+                            CactusNative.complete(systemPrompt, toolsJson, input, effectiveTokens)
+                        }
                         if (raw.startsWith("!ERR")) {
                             throw IllegalStateException(raw.removePrefix("!ERR").trim())
                         }
-                        sanitizeLlmTextOutput(raw)
+                        if (rawStructuredOutput) raw.trim() else sanitizeLlmTextOutput(raw)
                     }
                 }
             } finally {
@@ -292,10 +403,11 @@ object CactusRuntimeBridge {
         _telemetry.update {
             it.copy(
                 activeLoadedModelsCount = Integer.bitCount(loadedCapabilityMask()),
-                lastInferenceMs = elapsedMs
+                lastInferenceMs = elapsedMs,
+                mappedRegionsCount = runCatching { CactusNative.mappedCount() }.getOrDefault(0)
             )
         }
-        if (!releaseAfterReply) {
+        if (!releaseAfterReply && !resetOnlyBetweenSteps) {
             scheduleAutoUnload(profile.idleUnloadMs)
         }
         timedResult
@@ -328,7 +440,7 @@ object CactusRuntimeBridge {
         val startMs = SystemClock.elapsedRealtime()
         val result = runtimeMutex.withLock {
             runCatching {
-                ensureModelLoadedLocked(file, CactusNative.TEXT)
+                ensureModelLoadedLocked(file, CactusNative.TEXT, modelId)
                 val raw = CactusNative.complete(systemPrompt, toolsJson, input, maxTokens)
                 if (raw.startsWith("!ERR")) {
                     throw IllegalStateException(raw.removePrefix("!ERR").trim())
@@ -374,7 +486,7 @@ object CactusRuntimeBridge {
         val startMs = SystemClock.elapsedRealtime()
         val result = runtimeMutex.withLock {
             runCatching {
-                ensureModelLoadedLocked(file, CactusNative.SPEECH)
+                ensureModelLoadedLocked(file, CactusNative.SPEECH, modelId)
                 val raw = CactusNative.transcribe(pcm16k, language, keywords, wordTimestamps)
                 if (raw.startsWith("!ERR")) {
                     throw IllegalStateException(raw.removePrefix("!ERR").trim())
@@ -393,18 +505,52 @@ object CactusRuntimeBridge {
         result
     }
 
-    private fun ensureModelLoadedLocked(file: File, capabilityBit: Int) {
+    private fun ensureModelLoadedLocked(
+        file: File,
+        capabilityBit: Int,
+        modelId: String = file.nameWithoutExtension
+    ) {
+        val desiredPath = file.absolutePath
+        val currentPathForBit = when (capabilityBit) {
+            CactusNative.TEXT -> activeTextModelPath
+            CactusNative.SPEECH -> activeSpeechModelPath
+            else -> activeModelPath
+        }
         val currentMask = CactusNative.models()
-        if ((currentMask and capabilityBit) != 0) return
-        val err = CactusNative.load(file.absolutePath)
+        val bitActive = (currentMask and capabilityBit) != 0
+        if (bitActive && currentPathForBit == desiredPath) {
+            return
+        }
+
+        // If swapping a different model into the same capability (or stale native state), unmap cleanly first
+        if (currentPathForBit != null && currentPathForBit != desiredPath) {
+            runCatching { CactusNative.unload() }
+            activeTextModelPath = null
+            activeSpeechModelPath = null
+            activeModelId = null
+            activeModelPath = null
+        }
+
+        val err = CactusNative.load(desiredPath)
         if (err.isNotEmpty()) {
             throw IllegalStateException(err.removePrefix("!ERR").trim())
         }
+        when (capabilityBit) {
+            CactusNative.TEXT -> activeTextModelPath = desiredPath
+            CactusNative.SPEECH -> activeSpeechModelPath = desiredPath
+        }
+        activeModelId = modelId
+        activeModelPath = desiredPath
+
         val afterMask = runCatching { CactusNative.models() }.getOrDefault(capabilityBit)
+        val mapped = runCatching { CactusNative.mappedCount() }.getOrDefault(1)
         _telemetry.update {
             it.copy(
                 activeLoadedModelsCount = Integer.bitCount(afterMask),
-                totalNativeLoads = it.totalNativeLoads + 1
+                totalNativeLoads = it.totalNativeLoads + 1,
+                activeModelId = modelId,
+                activeModelPath = desiredPath,
+                mappedRegionsCount = mapped
             )
         }
     }

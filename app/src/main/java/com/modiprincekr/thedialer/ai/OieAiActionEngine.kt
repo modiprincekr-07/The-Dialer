@@ -10,6 +10,9 @@ import android.provider.Telephony
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import com.modiprincekr.thedialer.ai.core.DataDomain
+import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
+import com.modiprincekr.thedialer.ai.security.PromptSanitizer
 import com.modiprincekr.thedialer.controller.util.FinanceLedgerRepository
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.makeCall
@@ -197,6 +200,18 @@ object OieAiActionEngine {
     }
 
     suspend fun gatherGroundedContext(context: Context, query: String): OieGroundedContext =
+        gatherScopedContext(context, query, DataDomain.entries.toSet())
+
+    /**
+     * Queries ONLY the [DataDomain]s requested by [IntentRouter] / [ToolExecutor], preventing
+     * unnecessary 800-row SMS scans or contact queries on greetings and unrelated turns, and
+     * enforcing [HiddenContactGuard] across Contacts and Call Logs.
+     */
+    suspend fun gatherScopedContext(
+        context: Context,
+        query: String,
+        domains: Set<DataDomain>
+    ): OieGroundedContext =
         withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext
             val koin = runCatching { GlobalContext.get() }.getOrNull()
@@ -211,13 +226,15 @@ object OieAiActionEngine {
                 appCtx, Manifest.permission.READ_SMS
             ) == PackageManager.PERMISSION_GRANTED
 
-            val recentCalls = if (hasCallLog) {
+            val needsCalls = DataDomain.CALLS in domains
+            val rawRecentCalls = if (hasCallLog && needsCalls) {
                 runCatching {
                     koin?.getOrNull<ICallLogRepository>()?.getCallLogs(limit = 60).orEmpty()
                 }.getOrDefault(emptyList())
             } else {
                 emptyList()
             }
+            val recentCalls = HiddenContactGuard.filterVisibleCallLogs(appCtx, rawRecentCalls)
 
             val todayStartMs = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, 0)
@@ -231,28 +248,25 @@ object OieAiActionEngine {
                 it.date >= todayStartMs && it.type == CallLog.Calls.MISSED_TYPE
             }
 
-            val allContacts = if (hasContacts) {
-                runCatching {
+            val wantsContactLookup = DataDomain.CONTACTS in domains &&
+                (isExplicitContactSearchQuery(query) || qLowerHasCallHistory(query))
+            val tokens = if (wantsContactLookup) extractSearchTokens(query) else emptyList()
+            val matchedContacts = if (hasContacts && tokens.isNotEmpty()) {
+                val rawContacts = runCatching {
                     koin?.getOrNull<IContactsRepository>()?.getContacts().orEmpty()
                 }.getOrDefault(emptyList())
+                HiddenContactGuard.filterVisibleContacts(appCtx, rawContacts)
+                    .filter { contact ->
+                        val nameLower = contact.name.lowercase(Locale.ROOT)
+                        tokens.any { tok -> nameLower.contains(tok) } ||
+                            contact.phoneNumbers.any { num -> tokens.any { tok -> num.contains(tok) } }
+                    }
+                    .take(5)
             } else {
                 emptyList()
             }
 
-            val wantsContactLookup = isExplicitContactSearchQuery(query) ||
-                qLowerHasCallHistory(query)
-            val tokens = if (wantsContactLookup) extractSearchTokens(query) else emptyList()
-            val matchedContacts = if (tokens.isEmpty()) {
-                emptyList()
-            } else {
-                allContacts.filter { contact ->
-                    val nameLower = contact.name.lowercase(Locale.ROOT)
-                    tokens.any { tok -> nameLower.contains(tok) } ||
-                        contact.phoneNumbers.any { num -> tokens.any { tok -> num.contains(tok) } }
-                }.take(5)
-            }
-
-            val conversations = if (hasSms) {
+            val conversations = if (hasSms && DataDomain.SMS in domains) {
                 runCatching {
                     koin?.getOrNull<ISmsRepository>()?.getConversations().orEmpty()
                 }.getOrDefault(emptyList())
@@ -264,7 +278,7 @@ object OieAiActionEngine {
             var monthSpend = 0.0
             var monthCredit = 0.0
             var monthTxCount = 0
-            if (hasSms) {
+            if (hasSms && DataDomain.FINANCE in domains) {
                 runCatching {
                     val monthStartMs = Calendar.getInstance().apply {
                         set(Calendar.DAY_OF_MONTH, 1)
@@ -307,12 +321,20 @@ object OieAiActionEngine {
                 }
             }
 
-            runCatching { FinanceLedgerRepository.initialize(appCtx) }
-            val ledger = FinanceLedgerRepository.dailyLedgerState.value
-            val latestBal = ledger.latestAvailableBalance ?: ledger.closingBalance.takeIf { it != 0.0 }
+            val latestBal = if (DataDomain.FINANCE in domains) {
+                runCatching { FinanceLedgerRepository.initialize(appCtx) }
+                val ledger = FinanceLedgerRepository.dailyLedgerState.value
+                ledger.latestAvailableBalance ?: ledger.closingBalance.takeIf { it != 0.0 }
+            } else {
+                null
+            }
 
-            SmartSmsFlowEngine.initialize(appCtx)
-            val smartCards = SmartSmsFlowEngine.activeCards.value
+            val smartCards = if (DataDomain.SMS in domains) {
+                SmartSmsFlowEngine.initialize(appCtx)
+                SmartSmsFlowEngine.activeCards.value
+            } else {
+                emptyList()
+            }
 
             OieGroundedContext(
                 lastCall = lastCall,
@@ -343,11 +365,14 @@ object OieAiActionEngine {
         appendLine("MONTH_FINANCE: debitSpend=INR ${FinanceLedgerRepository.formatBalance(ctx.monthUpiSpend)}, credits=INR ${FinanceLedgerRepository.formatBalance(ctx.monthCredits)}, txCount=${ctx.monthTxCount}, latestBal=${ctx.latestBalance?.let { FinanceLedgerRepository.formatBalance(it) } ?: "N/A"}")
         appendLine("UNREAD_SMS_THREADS: ${ctx.unreadSmsThreads.size}")
         ctx.unreadSmsThreads.take(5).forEach { s ->
-            appendLine("  UNREAD: from=${s.contactName ?: s.address} (${s.unreadCount}): ${s.snippet.take(90)}")
+            val sender = PromptSanitizer.sanitizeInline(s.contactName ?: s.address, 48)
+            val bodyBlock = PromptSanitizer.wrapUntrustedBlock("SMS", s.snippet, 90)
+            appendLine("  UNREAD: from=$sender (${s.unreadCount}): $bodyBlock")
         }
         if (ctx.matchedContacts.isNotEmpty()) {
             ctx.matchedContacts.forEach { contact ->
-                appendLine("CONTACT_MATCH: ${contact.name} -> ${contact.phoneNumbers.firstOrNull().orEmpty()}")
+                val safeName = PromptSanitizer.sanitizeInline(contact.name, 48)
+                appendLine("CONTACT_MATCH: $safeName -> ${contact.phoneNumbers.firstOrNull().orEmpty()}")
             }
         }
         if (ctx.activeCards.isNotEmpty()) {

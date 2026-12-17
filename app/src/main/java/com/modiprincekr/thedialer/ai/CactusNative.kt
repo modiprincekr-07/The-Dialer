@@ -6,6 +6,9 @@ import androidx.annotation.Keep
  * Low-level JNI interface bound to `libcactus.so` (`cactus_jni.cpp`).
  * Guarded with [Keep] + explicit ProGuard rules so R8 never renames or strips native symbols.
  * Native loading is performed lazily and safely — never in `Application.onCreate()`.
+ *
+ * Note: `libcactus.a` (v4.0.0) accepts format-v2 `.cact` weight containers in [load] and
+ * provides `cactus_init(systemPrompt, toolsJson, toolIndexPath)` without context/thread args.
  */
 @Keep
 internal object CactusNative {
@@ -26,7 +29,19 @@ internal object CactusNative {
     external fun load(path: String): String
 
     @Keep
+    external fun unload(): Int
+
+    @Keep
+    external fun mappedCount(): Int
+
+    @Keep
     external fun models(): Int
+
+    @Keep
+    external fun initSession(system: String?, toolsJson: String?): String
+
+    @Keep
+    external fun completeTurn(input: String, maxTokens: Int): String
 
     @Keep
     external fun complete(system: String?, toolsJson: String?, input: String, maxTokens: Int): String

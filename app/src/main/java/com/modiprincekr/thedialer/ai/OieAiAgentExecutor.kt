@@ -12,6 +12,7 @@ import android.os.Looper
 import android.provider.Telephony
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
+import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
 import com.modiprincekr.thedialer.controller.sms.SmsEventBus
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
@@ -116,6 +117,331 @@ object OieAiAgentExecutor {
         }
 
         null
+    }
+
+    fun executeNavigationOnly(query: String, langTag: String): OieAgentCommandResult? =
+        resolveScreenNavigation(query.lowercase(Locale.ROOT), langTag)
+
+    fun executeFakeCallOnly(appCtx: Context, query: String, langTag: String): OieAgentCommandResult =
+        tryScheduleFakeCall(appCtx, query, query.lowercase(Locale.ROOT), langTag)
+            ?: OieAgentCommandResult(reply = "Could not schedule fake call.")
+
+    fun executeSaveNoteOnly(appCtx: Context, noteBody: String, langTag: String): OieAgentCommandResult? {
+        val body = noteBody.trim()
+        if (body.isBlank()) return null
+        val noteName = "Oie Ai Note"
+        val noteKey = (System.currentTimeMillis() / 1000L).toString()
+        NoteManager.writeNote(appCtx, noteName, noteKey, body)
+
+        val undoId = registerUndo { c ->
+            NoteManager.deleteNote(c, noteName, noteKey)
+            "Deleted saved note"
+        }
+
+        val reply = when (langTag) {
+            "hi" -> "नोट सेव हो गया है: \"$body\""
+            "hinglish" -> "Note save ho gaya hai: \"$body\""
+            else -> "Saved note: \"$body\""
+        }
+        return OieAgentCommandResult(
+            reply = reply,
+            actions = listOf(
+                OieSuggestedAction("Undo", OieActionType.UNDO_AGENT_ACTION, undoToken = undoId),
+                OieSuggestedAction("Open Notes", OieActionType.OPEN_NOTES)
+            )
+        )
+    }
+
+    suspend fun executeBlockLastCallerOnly(
+        appCtx: Context,
+        wantsUnblock: Boolean,
+        langTag: String
+    ): OieAgentCommandResult {
+        val prefs = PreferenceManager(appCtx)
+        val hasLogPerm = ContextCompat.checkSelfPermission(
+            appCtx, Manifest.permission.READ_CALL_LOG
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasLogPerm) {
+            return OieAgentCommandResult(
+                reply = when (langTag) {
+                    "hi" -> "कॉल लॉग अनुमति के बिना आखिरी कॉलर को ब्लॉक नहीं किया जा सकता।"
+                    "hinglish" -> "Call log permission ke bina last caller check nahi ho paaya."
+                    else -> "Call log permission is required to identify the last caller."
+                }
+            )
+        }
+        val koin = runCatching { GlobalContext.getOrNull() }.getOrNull()
+        val lastCalls = runCatching {
+            koin?.getOrNull<ICallLogRepository>()?.getCallLogs(limit = 10).orEmpty()
+        }.getOrDefault(emptyList())
+        val lastCall = HiddenContactGuard.filterVisibleCallLogs(appCtx, lastCalls).firstOrNull()
+        val num = lastCall?.number?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
+            ?: return OieAgentCommandResult(
+                reply = when (langTag) {
+                    "hi" -> "ब्लॉक करने के लिए कोई वैध हालिया नंबर नहीं मिला।"
+                    "hinglish" -> "Block karne ke liye koi valid recent number nahi mila."
+                    else -> "No valid recent caller number was found to block."
+                }
+            )
+        val label = lastCall.name?.takeIf { it.isNotBlank() } ?: num
+        return if (wantsUnblock) {
+            BlockedNumbersManager.unblock(appCtx, prefs, num)
+            val undoId = registerUndo { c ->
+                BlockedNumbersManager.block(c, PreferenceManager(c), num)
+                "Re-blocked $label"
+            }
+            OieAgentCommandResult(
+                reply = when (langTag) {
+                    "hi" -> "$label ($num) को अनब्लॉक कर दिया गया है।"
+                    "hinglish" -> "$label ($num) ko unblock kar diya hai."
+                    else -> "Unblocked $label ($num)."
+                },
+                actions = listOf(
+                    OieSuggestedAction("Undo", OieActionType.UNDO_AGENT_ACTION, undoToken = undoId),
+                    OieSuggestedAction("Blocked List", OieActionType.NAVIGATE_SCREEN, screenRoute = ROUTE_BLOCKED_NUMBERS)
+                )
+            )
+        } else {
+            BlockedNumbersManager.block(appCtx, prefs, num)
+            val undoId = registerUndo { c ->
+                BlockedNumbersManager.unblock(c, PreferenceManager(c), num)
+                "Unblocked $label"
+            }
+            OieAgentCommandResult(
+                reply = when (langTag) {
+                    "hi" -> "आखिरी कॉलर $label ($num) को ब्लॉक कर दिया गया है।"
+                    "hinglish" -> "Last caller $label ($num) ko block kar diya hai."
+                    else -> "Blocked last caller $label ($num)."
+                },
+                actions = listOf(
+                    OieSuggestedAction("Undo", OieActionType.UNDO_AGENT_ACTION, undoToken = undoId),
+                    OieSuggestedAction("Blocked List", OieActionType.NAVIGATE_SCREEN, screenRoute = ROUTE_BLOCKED_NUMBERS)
+                )
+            )
+        }
+    }
+
+    suspend fun executeGhostModeOnly(
+        appCtx: Context,
+        turnOn: Boolean,
+        langTag: String
+    ): OieAgentCommandResult? {
+        val ghostGraph = runCatching { GhostEngine.get(appCtx) }.getOrNull() ?: return null
+        val prevOn = ghostGraph.state.isOn.value
+        val outcome = if (turnOn) ghostGraph.controller.turnOn() else ghostGraph.controller.turnOff()
+        val undoId = registerUndo { c ->
+            val ctl = GhostEngine.get(c).controller
+            if (prevOn) ctl.turnOn() else ctl.turnOff()
+            if (prevOn) "Ghost Mode restored On" else "Ghost Mode restored Off"
+        }
+        val nowOn = ghostGraph.state.isOn.value
+        val statusNote = if (turnOn && !nowOn) {
+            when (outcome) {
+                is TurnOutcome.Failure ->
+                    " (${outcome.reason.name.lowercase(Locale.ROOT).replace('_', ' ')})"
+                is TurnOutcome.Partial ->
+                    " (partial — check Ghost Mode)"
+                is TurnOutcome.Success -> ""
+            }
+        } else ""
+        val reply = when (langTag) {
+            "hi" -> if (turnOn) "घोस्ट मोड चालू करने का अनुरोध चलाया गया$statusNote।" else "घोस्ट मोड बंद कर दिया गया है।"
+            "hinglish" -> if (turnOn) "Ghost Mode on kiya gaya$statusNote." else "Ghost Mode band kar diya hai."
+            else -> if (turnOn) "Ghost Mode ${if (nowOn) "enabled" else "triggered"}$statusNote." else "Ghost Mode disabled."
+        }
+        return OieAgentCommandResult(
+            reply = reply,
+            actions = listOf(
+                OieSuggestedAction("Undo", OieActionType.UNDO_AGENT_ACTION, undoToken = undoId),
+                OieSuggestedAction("Open Ghost Mode", OieActionType.NAVIGATE_SCREEN, screenRoute = ROUTE_GHOST_MODE)
+            )
+        )
+    }
+
+    fun executeSettingToggleOnly(
+        appCtx: Context,
+        setting: String,
+        turnOn: Boolean,
+        langTag: String
+    ): OieAgentCommandResult {
+        val prefs = PreferenceManager(appCtx)
+        return if (setting == "silence_unknown") {
+            val prev = prefs.getBoolean(PreferenceManager.KEY_SILENCE_UNKNOWN, false)
+            prefs.setBoolean(PreferenceManager.KEY_SILENCE_UNKNOWN, turnOn)
+            val undoId = registerUndo { c ->
+                PreferenceManager(c).setBoolean(PreferenceManager.KEY_SILENCE_UNKNOWN, prev)
+                "Silence Unknown Callers restored to ${if (prev) "On" else "Off"}"
+            }
+            val reply = when (langTag) {
+                "hi" -> if (turnOn) "अज्ञात कॉलर साइलेंस मोड चालू कर दिया गया है।" else "अज्ञात कॉलर साइलेंस मोड बंद कर दिया गया है।"
+                "hinglish" -> if (turnOn) "Silence Unknown Callers ON kar diya hai." else "Silence Unknown Callers OFF kar diya hai."
+                else -> if (turnOn) "Silence Unknown Callers is now enabled." else "Silence Unknown Callers is now disabled."
+            }
+            OieAgentCommandResult(
+                reply = reply,
+                actions = listOf(OieSuggestedAction("Undo", OieActionType.UNDO_AGENT_ACTION, undoToken = undoId))
+            )
+        } else {
+            val prevEnabled = prefs.getBoolean(PreferenceManager.KEY_GLOBAL_SPAM_ENABLED, true)
+            val prevMode = prefs.getString(PreferenceManager.KEY_GLOBAL_SPAM_ACTION_MODE, PreferenceManager.SPAM_ACTION_WARN)
+                ?: PreferenceManager.SPAM_ACTION_WARN
+            if (turnOn) {
+                prefs.setBoolean(PreferenceManager.KEY_GLOBAL_SPAM_ENABLED, true)
+                prefs.setString(PreferenceManager.KEY_GLOBAL_SPAM_ACTION_MODE, PreferenceManager.SPAM_ACTION_BLOCK)
+            } else {
+                prefs.setString(PreferenceManager.KEY_GLOBAL_SPAM_ACTION_MODE, PreferenceManager.SPAM_ACTION_WARN)
+            }
+            val undoId = registerUndo { c ->
+                val p = PreferenceManager(c)
+                p.setBoolean(PreferenceManager.KEY_GLOBAL_SPAM_ENABLED, prevEnabled)
+                p.setString(PreferenceManager.KEY_GLOBAL_SPAM_ACTION_MODE, prevMode)
+                "Restored Global Spam settings"
+            }
+            val reply = when (langTag) {
+                "hi" -> if (turnOn) "ग्लोबल स्पैम ऑटो-ब्लॉक चालू कर दिया गया है।" else "ग्लोबल स्पैम ऑटो-ब्लॉक को केवल चेतावनी मोड पर सेट किया गया है।"
+                "hinglish" -> if (turnOn) "Global Spam Auto-Block ON kar diya hai." else "Global Spam Auto-Block OFF (Warn mode) kar diya hai."
+                else -> if (turnOn) "Global Spam Auto-Block is now enabled." else "Global Spam switched back to Warn & Label mode."
+            }
+            OieAgentCommandResult(
+                reply = reply,
+                actions = listOf(
+                    OieSuggestedAction("Undo", OieActionType.UNDO_AGENT_ACTION, undoToken = undoId),
+                    OieSuggestedAction("Spam Settings", OieActionType.NAVIGATE_SCREEN, screenRoute = ROUTE_GLOBAL_SPAM)
+                )
+            )
+        }
+    }
+
+    fun executeConfirmedCall(
+        appCtx: Context,
+        phone: String,
+        displayName: String,
+        isWhatsApp: Boolean,
+        isVideo: Boolean,
+        langTag: String
+    ): OieAgentCommandResult {
+        if (isWhatsApp) {
+            Handler(Looper.getMainLooper()).post {
+                runCatching {
+                    if (isVideo) {
+                        startWhatsAppVideoCall(appCtx, phone) || startWhatsAppBusinessVideoCall(appCtx, phone)
+                    } else {
+                        startWhatsAppVoiceCall(appCtx, phone) || startWhatsAppBusinessVoiceCall(appCtx, phone)
+                    }
+                }
+            }
+            val kindLabel = if (isVideo) "WhatsApp video call" else "WhatsApp call"
+            val reply = when (langTag) {
+                "hi" -> "$displayName ($phone) को $kindLabel लगाया जा रहा है।"
+                "hinglish" -> "$displayName ($phone) ko $kindLabel lagaya ja raha hai."
+                else -> "Starting $kindLabel with $displayName ($phone)."
+            }
+            return OieAgentCommandResult(
+                reply = reply,
+                actions = listOf(
+                    OieSuggestedAction("Dial Phone Instead", OieActionType.CALL_CONTACT, targetNumber = phone, title = displayName)
+                )
+            )
+        }
+
+        val hasCallPerm = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        Handler(Looper.getMainLooper()).post {
+            runCatching {
+                if (hasCallPerm) {
+                    makeCall(appCtx, phone, null)
+                } else {
+                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    appCtx.startActivity(dialIntent)
+                }
+            }
+        }
+        val reply = when (langTag) {
+            "hi" -> "$displayName ($phone) को कॉल किया जा रहा है।"
+            "hinglish" -> "$displayName ($phone) ko call lagaya ja raha hai."
+            else -> if (hasCallPerm) "Calling $displayName ($phone)..." else "Opening dialer for $displayName ($phone)."
+        }
+        return OieAgentCommandResult(
+            reply = reply,
+            actions = listOf(
+                OieSuggestedAction("Call $displayName", OieActionType.CALL_CONTACT, targetNumber = phone, title = displayName),
+                OieSuggestedAction("SMS $displayName", OieActionType.OPEN_SMS_THREAD, address = phone, title = displayName)
+            )
+        )
+    }
+
+    fun executeConfirmedSms(
+        appCtx: Context,
+        phone: String,
+        displayName: String,
+        msgBody: String,
+        langTag: String
+    ): OieAgentCommandResult {
+        val threadId = runCatching { Telephony.Threads.getOrCreateThreadId(appCtx, phone) }.getOrDefault(-1L)
+        val hasSendPerm = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+
+        if (msgBody.isNotBlank() && hasSendPerm) {
+            val sentOk = runCatching {
+                val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    appCtx.getSystemService(SmsManager::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    SmsManager.getDefault()
+                }
+                smsManager?.sendTextMessage(phone, null, msgBody, null, null)
+                val values = ContentValues().apply {
+                    put(Telephony.Sms.ADDRESS, phone)
+                    put(Telephony.Sms.BODY, msgBody)
+                    put(Telephony.Sms.DATE, System.currentTimeMillis())
+                    put(Telephony.Sms.READ, 1)
+                    put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT)
+                    if (threadId > 0L) put(Telephony.Sms.THREAD_ID, threadId)
+                }
+                runCatching { appCtx.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values) }
+                SmsEventBus.notifyNewSms(if (threadId > 0L) threadId else null)
+                true
+            }.getOrDefault(false)
+
+            if (sentOk) {
+                val reply = when (langTag) {
+                    "hi" -> "$displayName को SMS भेजा गया: \"$msgBody\""
+                    "hinglish" -> "$displayName ko SMS bhej diya gaya: \"$msgBody\""
+                    else -> "Sent SMS to $displayName: \"$msgBody\""
+                }
+                return OieAgentCommandResult(
+                    reply = reply,
+                    actions = listOf(
+                        OieSuggestedAction(
+                            label = "Open Chat",
+                            type = OieActionType.OPEN_SMS_THREAD,
+                            threadId = threadId,
+                            address = phone,
+                            title = displayName
+                        )
+                    )
+                )
+            }
+        }
+
+        val reply = when (langTag) {
+            "hi" -> "$displayName के साथ SMS चैट खोली जा रही है।"
+            "hinglish" -> "$displayName ki SMS chat open kar raha hoon."
+            else -> "Opening SMS conversation with $displayName."
+        }
+        return OieAgentCommandResult(
+            reply = reply,
+            actions = listOf(
+                OieSuggestedAction(
+                    label = "Open Chat",
+                    type = OieActionType.OPEN_SMS_THREAD,
+                    threadId = threadId,
+                    address = phone,
+                    title = displayName
+                )
+            ),
+            pendingSmsThread = Triple(threadId, phone, displayName)
+        )
     }
 
     private fun matchesNavigationIntent(q: String): Boolean {
@@ -661,9 +987,10 @@ object OieAiAgentExecutor {
         ) == PackageManager.PERMISSION_GRANTED
         if (hasContacts) {
             val koin = runCatching { GlobalContext.getOrNull() }.getOrNull()
-            val contacts: List<Contact> = runCatching {
+            val rawContacts: List<Contact> = runCatching {
                 koin?.getOrNull<IContactsRepository>()?.getContacts().orEmpty()
             }.getOrDefault(emptyList())
+            val contacts = HiddenContactGuard.filterVisibleContacts(appCtx, rawContacts)
             val qLower = trimmed.lowercase(Locale.ROOT)
             val best = contacts.firstOrNull { it.name.trim().equals(trimmed, ignoreCase = true) && it.phoneNumbers.isNotEmpty() }
                 ?: contacts.firstOrNull { it.name.lowercase(Locale.ROOT).startsWith(qLower) && it.phoneNumbers.isNotEmpty() }
@@ -677,9 +1004,10 @@ object OieAiAgentExecutor {
         ) == PackageManager.PERMISSION_GRANTED
         if (hasCallLog) {
             val koin = runCatching { GlobalContext.getOrNull() }.getOrNull()
-            val logs = runCatching {
+            val rawLogs = runCatching {
                 koin?.getOrNull<ICallLogRepository>()?.getCallLogs(limit = 50).orEmpty()
             }.getOrDefault(emptyList())
+            val logs = HiddenContactGuard.filterVisibleCallLogs(appCtx, rawLogs)
             val qLower = trimmed.lowercase(Locale.ROOT)
             val matchedLog = logs.firstOrNull {
                 !it.name.isNullOrBlank() && it.name.lowercase(Locale.ROOT).contains(qLower) && it.number.isNotBlank()

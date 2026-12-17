@@ -1,8 +1,15 @@
 package com.modiprincekr.thedialer.ai
 
 import android.content.Context
+import com.modiprincekr.thedialer.ai.core.ActionHistoryEntry
+import com.modiprincekr.thedialer.ai.core.ActionHistoryStore
+import com.modiprincekr.thedialer.ai.core.AiOrchestrator
+import com.modiprincekr.thedialer.ai.core.ConfirmationManager
+import com.modiprincekr.thedialer.ai.core.DisambiguationOption
+import com.modiprincekr.thedialer.ai.core.ExecutionResult
+import com.modiprincekr.thedialer.ai.core.PendingConfirmation
+import com.modiprincekr.thedialer.ai.inference.ModelSelector
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withContext
 
 data class OieChatMessage(
     val id: String,
@@ -20,7 +26,10 @@ data class OieChatMessage(
     val actions: List<OieSuggestedAction> = emptyList(),
     val modelUsedLabel: String? = null,
     val ramReleasedImmediately: Boolean = false,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val pendingConfirmation: PendingConfirmation? = null,
+    val disambiguationOptions: List<DisambiguationOption> = emptyList(),
+    val resolvedConfirmationState: String? = null
 )
 
 sealed class OieNavigationEvent {
@@ -29,15 +38,8 @@ sealed class OieNavigationEvent {
 }
 
 /**
- * RAM-Adaptive Conversational, Learning & Agentic Engine powering "Oie Ai":
- * 1. Continuous Learning (`OieAiMemoryManager.tryLearnFromMessage`) extracts & persists personal facts,
- *    birthdays, relationships, preferences & corrections directly from chat.
- * 2. Birthday Countdown (`OieAiMemoryManager.answerBirthdayQueryIfMatched`) checks Learned Memory +
- *    Contacts birthday events with relationship normalization (`mother` -> `Maa`).
- * 3. In-App Agentic Control (`OieAiAgentExecutor.tryExecuteCommand`) executes real Dialer actions in <150ms.
- * 4. Structured Stats & Explicit Contact Search (`OieAiActionEngine.buildStructuredDataReplyIfMatched`) in <150ms.
- * 5. Greetings, Small Talk & Open-Ended Chat route to the downloaded conversational LLM (`Qwen2.5` /
- *    `Llama-3.2`) grounded with top 8 learned memories, streaming tokens and releasing RAM immediately.
+ * Unified UI facade for Oie Ai delegating all routing, planning, validation, ambiguity handling,
+ * risk-gated confirmations, memory grounding, and turn-scoped LLM sessions to [AiOrchestrator].
  */
 object OieAiEngine {
 
@@ -50,12 +52,10 @@ object OieAiEngine {
     private val _navigationEvents = MutableSharedFlow<OieNavigationEvent>(extraBufferCapacity = 8)
     val navigationEvents: SharedFlow<OieNavigationEvent> = _navigationEvents.asSharedFlow()
 
-    fun isAutoFreeRamEnabled(context: Context): Boolean {
-        val appCtx = context.applicationContext
-        val prefs = PreferenceManager(appCtx)
-        val defaultOn = DeviceCapabilityDetector.detect(appCtx).tier != RamTier.FLAGSHIP_12GB
-        return prefs.getBoolean(PreferenceManager.KEY_OIE_AI_AUTO_FREE_RAM, defaultOn)
-    }
+    val actionHistory: StateFlow<List<ActionHistoryEntry>> = ActionHistoryStore.entries
+
+    fun isAutoFreeRamEnabled(context: Context): Boolean =
+        ModelSelector.isAutoFreeRamEnabled(context)
 
     fun setAutoFreeRamEnabled(context: Context, enabled: Boolean) {
         PreferenceManager(context.applicationContext)
@@ -63,6 +63,7 @@ object OieAiEngine {
     }
 
     fun clearConversation() {
+        ConfirmationManager.clearAll()
         _messages.value = emptyList()
     }
 
@@ -80,190 +81,194 @@ object OieAiEngine {
         _isGenerating.value = true
 
         try {
-            val langTag = OieAiActionEngine.resolveEffectiveLanguageTag(appCtx, query)
-            OieAiMemoryManager.initialize(appCtx)
-
-            // Stage 1: Continuous Chat Memory Learning (<20ms)
-            val learnedReply = withContext(Dispatchers.IO) {
-                OieAiMemoryManager.tryLearnFromMessage(appCtx, query, langTag)
-            }
-            if (learnedReply != null) {
-                _messages.update {
-                    it + OieChatMessage(
-                        id = "a_${System.currentTimeMillis()}",
-                        isUser = false,
-                        text = learnedReply,
-                        modelUsedLabel = "Memory Saved"
-                    )
-                }
-                return
-            }
-
-            // Stage 2: Birthday Countdown (Learned Memory + Android Contacts Events)
-            val birthdayReply = withContext(Dispatchers.IO) {
-                OieAiMemoryManager.answerBirthdayQueryIfMatched(appCtx, query, langTag)
-            }
-            if (birthdayReply != null) {
-                _messages.update {
-                    it + OieChatMessage(
-                        id = "a_${System.currentTimeMillis()}",
-                        isUser = false,
-                        text = birthdayReply,
-                        modelUsedLabel = "Memory & Events"
-                    )
-                }
-                return
-            }
-
-            // Stage 3: In-App Agentic Command Execution (<150ms)
-            val agentResult = withContext(Dispatchers.IO) {
-                OieAiAgentExecutor.tryExecuteCommand(appCtx, query, langTag)
-            }
-            if (agentResult != null) {
-                _messages.update {
-                    it + OieChatMessage(
-                        id = "a_${System.currentTimeMillis()}",
-                        isUser = false,
-                        text = agentResult.reply,
-                        actions = agentResult.actions,
-                        modelUsedLabel = "Agent Executor"
-                    )
-                }
-                agentResult.pendingScreenRoute?.let { routeKey ->
-                    _navigationEvents.tryEmit(OieNavigationEvent.OpenScreen(routeKey))
-                }
-                agentResult.pendingSmsThread?.let { (tid, addr, title) ->
-                    _navigationEvents.tryEmit(OieNavigationEvent.OpenSmsThread(tid, addr, title))
-                }
-                return
-            }
-
-            val isGreeting = OieAiActionEngine.isGreetingOrSmallTalk(query)
-
-            // Stage 4: Exact Device Stat Lookups / Explicit Contact Search (<150ms)
-            val grounded = withContext(Dispatchers.IO) {
-                OieAiActionEngine.gatherGroundedContext(appCtx, query)
-            }
-            if (!isGreeting) {
-                val structuredMatch = withContext(Dispatchers.IO) {
-                    OieAiActionEngine.buildStructuredDataReplyIfMatched(query, grounded, langTag)
-                }
-                if (structuredMatch != null) {
-                    _messages.update {
-                        it + OieChatMessage(
-                            id = "a_${System.currentTimeMillis()}",
-                            isUser = false,
-                            text = structuredMatch.first,
-                            actions = structuredMatch.second,
-                            modelUsedLabel = "Instant Grounded"
-                        )
-                    }
-                    return
-                }
-            }
-
-            // Stage 5: Greetings & Open-Ended Chat -> Downloaded Conversational LLM (with Learned Memory grounding)
-            val userNameMemory = OieAiMemoryManager.memories.value
-                .firstOrNull { it.category == MemoryCategory.PREFERENCE && it.subject.equals("User Name", ignoreCase = true) }
-                ?.value
-            val fallbackReply = if (isGreeting) {
-                OieAiActionEngine.buildGreetingFallbackReply(langTag, userNameMemory)
-            } else {
-                when (langTag) {
-                    "hi" -> "मैं आपकी मदद करने के लिए तैयार हूँ! आप मुझसे कॉल लॉग, UPI खर्च, जन्मदिन, या कोई ऐप एक्शन पूछ सकते हैं — या बेहतर बातचीत के लिए Qwen2.5 डाउनलोड करें।"
-                    "hinglish" -> "Main aapki madad ke liye ready hoon! Aap calls, UPI spend, birthdays ya koi bhi action pooch sakte hain — aur deep chat ke liye Oie Ai Hub se Qwen2.5 download karein."
-                    else -> "I'm ready to help! Ask me about your calls, UPI spend, birthdays, teach me things to remember, or download Qwen2.5 in Oie Ai Hub for full offline chat."
-                }
-            }
-
-            val preferredModel = OfflineModelManager.resolvePreferredConversationalModel(appCtx)
-            val autoFree = isAutoFreeRamEnabled(appCtx)
-            val canUseNativeLlm = preferredModel != null &&
-                CactusRuntimeBridge.isNativeAvailable &&
-                DeviceCapabilityDetector.canRunAiInference(appCtx)
-
-            var finalReply = fallbackReply
-            var modelLabel = if (isGreeting) "Friendly Assistant" else "Grounded Engine"
-            var releasedImmediately = false
-
-            if (canUseNativeLlm && preferredModel != null) {
-                val (label, file) = preferredModel
-                val fastCfg = CactusRuntimeBridge.fastChatConfig()
-                val memoryContext = OieAiMemoryManager.buildPromptMemoryContext(appCtx, query, maxItems = 8)
-                val langRule = when (langTag) {
-                    "hi" -> "Reply naturally in Hindi."
-                    "hinglish" -> "Reply naturally in Hinglish."
-                    "ta" -> "Reply naturally in Tamil."
-                    "ar" -> "Reply naturally in Arabic."
-                    else -> "Reply warmly and naturally in clear English."
-                }
-                val memorySuffix = if (memoryContext.isNotBlank()) " MEMORY: $memoryContext." else ""
-                val compactSystemPrompt =
-                    "You are Oie Ai, a helpful personal assistant inside The Dialer app. $langRule Be concise (1-3 sentences), friendly, plain text only (no JSON).$memorySuffix"
-
-                val llmRes = withContext(Dispatchers.IO) {
-                    CactusRuntimeBridge.completeTextWithFile(
-                        context = appCtx,
-                        modelFile = file,
-                        systemPrompt = compactSystemPrompt,
-                        toolsJson = null,
-                        input = query,
-                        maxTokens = fastCfg.maxTokens,
-                        timeoutMs = fastCfg.hardTimeoutMs,
-                        releaseAfterReply = autoFree
-                    )
-                }
-                val sanitized = llmRes.getOrNull()?.let { CactusRuntimeBridge.sanitizeLlmTextOutput(it) }.orEmpty()
-                if (sanitized.isNotBlank()) {
-                    finalReply = sanitized
-                    modelLabel = label
-                    releasedImmediately = autoFree && CactusRuntimeBridge.telemetry.value.activeLoadedModelsCount == 0
-                } else {
-                    releasedImmediately = autoFree && CactusRuntimeBridge.telemetry.value.activeLoadedModelsCount == 0
-                }
-            }
-
-            // Stream words smoothly into the live chat bubble
-            val msgId = "a_${System.currentTimeMillis()}"
-            val words = finalReply.split(Regex("""(?<=\s)""")).filter { it.isNotEmpty() }
-            if (words.size > 4) {
-                _messages.update {
-                    it + OieChatMessage(
-                        id = msgId,
-                        isUser = false,
-                        text = "",
-                        actions = emptyList(),
-                        modelUsedLabel = modelLabel,
-                        ramReleasedImmediately = releasedImmediately
-                    )
-                }
-                val sb = StringBuilder()
-                val stepDelay = (360L / words.size.coerceAtLeast(1)).coerceIn(8L, 28L)
-                for ((idx, token) in words.withIndex()) {
-                    sb.append(token)
-                    if (idx % 2 == 1 || idx == words.lastIndex) {
-                        val partial = sb.toString()
-                        val isLast = idx == words.lastIndex
-                        _messages.update { list ->
-                            list.map { m -> if (m.id == msgId) m.copy(text = partial) else m }
-                        }
-                        if (!isLast) delay(stepDelay)
-                    }
-                }
-            } else {
-                _messages.update {
-                    it + OieChatMessage(
-                        id = msgId,
-                        isUser = false,
-                        text = finalReply,
-                        actions = emptyList(),
-                        modelUsedLabel = modelLabel,
-                        ramReleasedImmediately = releasedImmediately
-                    )
-                }
-            }
+            val result = AiOrchestrator.handleUserQuery(appCtx, query)
+            emitExecutionResult(result)
         } finally {
             _isGenerating.value = false
+        }
+    }
+
+    suspend fun confirmPendingAction(context: Context, messageId: String, confirmationId: String) {
+        if (_isGenerating.value) return
+        _isGenerating.value = true
+        try {
+            _messages.update { list ->
+                list.map { m ->
+                    if (m.id == messageId) m.copy(resolvedConfirmationState = "Confirmed") else m
+                }
+            }
+            val result = AiOrchestrator.confirmPendingAction(context.applicationContext, confirmationId)
+            emitExecutionResult(result)
+        } finally {
+            _isGenerating.value = false
+        }
+    }
+
+    fun cancelPendingAction(context: Context, messageId: String, confirmationId: String) {
+        val langTag = OieAiActionEngine.resolveEffectiveLanguageTag(context.applicationContext)
+        _messages.update { list ->
+            list.map { m ->
+                if (m.id == messageId) m.copy(resolvedConfirmationState = "Cancelled") else m
+            }
+        }
+        val res = AiOrchestrator.cancelPendingAction(confirmationId, langTag)
+        _messages.update {
+            it + OieChatMessage(
+                id = "a_${System.currentTimeMillis()}",
+                isUser = false,
+                text = res.text,
+                modelUsedLabel = res.modelUsedLabel
+            )
+        }
+    }
+
+    suspend fun selectDisambiguationOption(
+        context: Context,
+        messageId: String,
+        option: DisambiguationOption
+    ) {
+        if (_isGenerating.value) return
+        _isGenerating.value = true
+        try {
+            _messages.update { list ->
+                list.map { m ->
+                    if (m.id == messageId) {
+                        m.copy(
+                            disambiguationOptions = emptyList(),
+                            resolvedConfirmationState = "Selected: ${option.displayTitle}"
+                        )
+                    } else m
+                }
+            }
+            val result = AiOrchestrator.selectDisambiguationOption(context.applicationContext, option)
+            emitExecutionResult(result)
+        } finally {
+            _isGenerating.value = false
+        }
+    }
+
+    private suspend fun emitExecutionResult(result: ExecutionResult) {
+        when (result) {
+            is ExecutionResult.ActionExecuted -> {
+                _messages.update {
+                    it + OieChatMessage(
+                        id = "a_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = result.text,
+                        actions = result.actions,
+                        modelUsedLabel = result.modelUsedLabel,
+                        ramReleasedImmediately = result.ramReleasedImmediately
+                    )
+                }
+                result.pendingScreenRoute?.let { routeKey ->
+                    _navigationEvents.tryEmit(OieNavigationEvent.OpenScreen(routeKey))
+                }
+                result.pendingSmsThread?.let { (tid, addr, title) ->
+                    _navigationEvents.tryEmit(OieNavigationEvent.OpenSmsThread(tid, addr, title))
+                }
+            }
+
+            is ExecutionResult.NeedsConfirmation -> {
+                val conf = result.confirmation
+                _messages.update {
+                    it + OieChatMessage(
+                        id = "a_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = conf.summary,
+                        modelUsedLabel = result.modelUsedLabel,
+                        pendingConfirmation = conf
+                    )
+                }
+            }
+
+            is ExecutionResult.NeedsClarification -> {
+                _messages.update {
+                    it + OieChatMessage(
+                        id = "a_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = result.prompt,
+                        modelUsedLabel = result.modelUsedLabel,
+                        disambiguationOptions = result.candidates
+                    )
+                }
+            }
+
+            is ExecutionResult.Reply -> {
+                streamAssistantReply(
+                    text = result.text,
+                    actions = result.actions,
+                    modelLabel = result.modelUsedLabel,
+                    ramReleased = result.ramReleasedImmediately
+                )
+            }
+
+            is ExecutionResult.Denied -> {
+                _messages.update {
+                    it + OieChatMessage(
+                        id = "a_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = result.reason,
+                        modelUsedLabel = "Blocked / Privacy Gate"
+                    )
+                }
+            }
+
+            is ExecutionResult.Error -> {
+                _messages.update {
+                    it + OieChatMessage(
+                        id = "a_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = result.message,
+                        modelUsedLabel = "Notice"
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun streamAssistantReply(
+        text: String,
+        actions: List<OieSuggestedAction>,
+        modelLabel: String?,
+        ramReleased: Boolean
+    ) {
+        val msgId = "a_${System.currentTimeMillis()}"
+        val words = text.split(Regex("""(?<=\s)""")).filter { it.isNotEmpty() }
+        if (words.size > 4 && actions.isEmpty()) {
+            _messages.update {
+                it + OieChatMessage(
+                    id = msgId,
+                    isUser = false,
+                    text = "",
+                    actions = actions,
+                    modelUsedLabel = modelLabel,
+                    ramReleasedImmediately = ramReleased
+                )
+            }
+            val sb = StringBuilder()
+            val stepDelay = (320L / words.size.coerceAtLeast(1)).coerceIn(8L, 24L)
+            for ((idx, token) in words.withIndex()) {
+                sb.append(token)
+                if (idx % 2 == 1 || idx == words.lastIndex) {
+                    val partial = sb.toString()
+                    val isLast = idx == words.lastIndex
+                    _messages.update { list ->
+                        list.map { m -> if (m.id == msgId) m.copy(text = partial) else m }
+                    }
+                    if (!isLast) delay(stepDelay)
+                }
+            }
+        } else {
+            _messages.update {
+                it + OieChatMessage(
+                    id = msgId,
+                    isUser = false,
+                    text = text,
+                    actions = actions,
+                    modelUsedLabel = modelLabel,
+                    ramReleasedImmediately = ramReleased
+                )
+            }
         }
     }
 }
