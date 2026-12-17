@@ -111,6 +111,7 @@ import com.modiprincekr.thedialer.ai.OieChatMessage
 import com.modiprincekr.thedialer.ai.OieLanguageChoice
 import com.modiprincekr.thedialer.ai.OieNavigationEvent
 import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
+import com.modiprincekr.thedialer.ai.audio.AsrResult
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.LearnedMemoryRow
 import com.modiprincekr.thedialer.view.components.OieAiOrbAvatar
@@ -134,6 +135,7 @@ import com.ramcosta.composedestinations.generated.destinations.GhostModeScreenDe
 import com.ramcosta.composedestinations.generated.destinations.GlobalSpamProtectionScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NotesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OfflineAiSettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiAudioLabScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiHubScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiMemoryScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiScheduledTasksScreenDestination
@@ -186,6 +188,7 @@ fun OieAiChatScreen(
 
     var inputText by remember { mutableStateOf("") }
     var isVoiceCapturing by remember { mutableStateOf(false) }
+    var lowConfAsrHint by remember { mutableStateOf<AsrResult?>(null) }
     val learnedMemories by OieAiMemoryManager.memories.collectAsState()
     var showMemorySheet by remember { mutableStateOf(false) }
     var showTeachDialog by remember { mutableStateOf(false) }
@@ -257,6 +260,12 @@ fun OieAiChatScreen(
             context = context,
             onResult = { spoken ->
                 isVoiceCapturing = false
+                val resMeta = WhistleVoiceEngine.lastAsrResult.value
+                lowConfAsrHint = if (resMeta != null && (resMeta.isLowConfidence || resMeta.uncertaintyMessage != null)) {
+                    resMeta
+                } else {
+                    null
+                }
                 if (spoken.isNotBlank()) {
                     inputText = if (inputText.isBlank()) spoken else "$inputText $spoken"
                 }
@@ -811,6 +820,73 @@ fun OieAiChatScreen(
                                     ) {
                                         Icon(Icons.Rounded.Check, contentDescription = "Confirm", modifier = Modifier.size(18.dp))
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Subtle low-confidence / Khortha correction hint right below Voice Pill
+                AnimatedVisibility(
+                    visible = !isVoiceCapturing && lowConfAsrHint != null,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    lowConfAsrHint?.let { hint ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 3.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = hint.uncertaintyMessage ?: "Low speech confidence — save correction?",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    onClick = {
+                                        val targetSpoken = hint.rawText.ifBlank { inputText }
+                                        lowConfAsrHint = null
+                                        navigator.navigate(
+                                            OieAiAudioLabScreenDestination(
+                                                prefillSpoken = targetSpoken,
+                                                prefillLangCode = hint.language.code
+                                            )
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.tertiary
+                                ) {
+                                    Text(
+                                        text = "Save Correction",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onTertiary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { lowConfAsrHint = null },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss hint",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
                                 }
                             }
                         }

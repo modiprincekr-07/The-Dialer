@@ -31,13 +31,16 @@ import com.modiprincekr.thedialer.ai.OieAiEngine
 import com.modiprincekr.thedialer.ai.RamTier
 import com.modiprincekr.thedialer.ai.SmartSmsFlowEngine
 import com.modiprincekr.thedialer.ai.VoiceLanguageMode
+import com.modiprincekr.thedialer.ai.WhisperCppBridge
 import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
+import com.modiprincekr.thedialer.ai.audio.AudioPipeline
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.*
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.generated.destinations.OieAiAudioLabScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -95,6 +98,7 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
     }
     val runtimeTelemetry by CactusRuntimeBridge.telemetry.collectAsState()
     val llamaTelemetry by LlamaCppBridge.telemetry.collectAsState()
+    val whisperTelemetry by WhisperCppBridge.telemetry.collectAsState()
     var stressReport by remember { mutableStateOf<FlowStressTestReport?>(null) }
     var isRunningStressTest by remember { mutableStateOf(false) }
     var diagRefreshTick by remember { mutableIntStateOf(0) }
@@ -344,10 +348,20 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                 }
                             }
                             Text(
-                                text = "Download Whisper Tiny Multilingual (~77.7 MB, 4GB safe) or Whisper Base Multilingual (~148 MB) below for 100% offline Hindi & Hinglish. When not downloaded, voice input runs silently inside the app pill via Android's offline recognizer.",
+                                text = "Download Whisper Tiny Multilingual (~77.7 MB, 4GB safe) or Whisper Base Multilingual (~148 MB) below for 100% offline Hindi, Hinglish & experimental Khortha. Open Speech & Khortha Lab to add custom corrections and measure WER/CER.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            TextButton(
+                                onClick = { navigator.navigate(OieAiAudioLabScreenDestination()) },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Open Speech, Languages & Khortha Lab →",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -497,6 +511,7 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     InfoPillChip("llama.cpp (.gguf): ${if (llamaNativeReady) "Ready" else "Unavailable"}")
+                                    InfoPillChip("whisper.cpp (.bin): ${if (whisperTelemetry.isNativeAvailable) "Ready" else "Unavailable"}")
                                     InfoPillChip("Cactus (.cact): ${if (cactusNativeReady) "Ready" else "Fallback"}")
                                     InfoPillChip("Free RAM: %.2f GB".format(availRamGb))
                                     InfoPillChip("JVM: ${jvmUsedMb}/${jvmMaxMb} MB")
@@ -584,6 +599,7 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                         scope.launch {
                                             LlamaCppBridge.unloadModel("Manual release from Settings")
                                             CactusRuntimeBridge.unloadNow("Manual release from Settings")
+                                            AudioPipeline.releaseAll("Manual release from Settings")
                                             System.gc()
                                             diagRefreshTick++
                                             Toast.makeText(context, "Released AI model memory", Toast.LENGTH_SHORT).show()

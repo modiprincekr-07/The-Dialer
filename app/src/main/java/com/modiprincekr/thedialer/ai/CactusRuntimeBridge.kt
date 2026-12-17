@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.SystemClock
 import androidx.annotation.Keep
+import com.modiprincekr.thedialer.ai.audio.AudioPipeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,6 +110,7 @@ object CactusRuntimeBridge {
                 scope.launch {
                     unloadNow(reason = "onTrimMemory($level)")
                     runCatching { LlamaCppBridge.unloadModel(reason = "onTrimMemory($level)") }
+                    runCatching { AudioPipeline.releaseAll(reason = "onTrimMemory($level)") }
                 }
             }
         }
@@ -121,6 +123,7 @@ object CactusRuntimeBridge {
             scope.launch {
                 unloadNow(reason = "onLowMemory")
                 runCatching { LlamaCppBridge.unloadModel(reason = "onLowMemory") }
+                runCatching { AudioPipeline.releaseAll(reason = "onLowMemory") }
             }
         }
     }

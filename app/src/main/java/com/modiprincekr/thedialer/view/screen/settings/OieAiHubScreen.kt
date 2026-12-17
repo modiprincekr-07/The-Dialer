@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Psychology
@@ -95,6 +96,7 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.OfflineAiSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiActionHistoryScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiAudioLabScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiChatScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiMemoryScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiScheduledTasksScreenDestination
@@ -340,6 +342,18 @@ fun OieAiHubScreen(
                                 iconContainerColor = OiePurple,
                                 trailingIcon = Icons.Outlined.ChevronRight,
                                 onClick = { navigator.navigate(OfflineAiSettingsScreenDestination()) }
+                            )
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+                            RivoListItem(
+                                headline = "Speech, Languages & Khortha Lab",
+                                supporting = "Whisper backend status, correction dictionary, WER/CER eval & summarizer",
+                                leadingIcon = Icons.Outlined.GraphicEq,
+                                iconContainerColor = OieTeal,
+                                trailingIcon = Icons.Outlined.ChevronRight,
+                                onClick = { navigator.navigate(OieAiAudioLabScreenDestination()) }
                             )
                         }
                     }

@@ -60,3 +60,9 @@ if(DEFINED LLAMA_CPP_DIR AND EXISTS "${LLAMA_CPP_DIR}/CMakeLists.txt")
 else()
     message(STATUS "The-Dialer: LLAMA_CPP_DIR not set or missing; skipping libthedialer_llama.so (Cactus-only build)")
 endif()
+
+# -----------------------------------------------------------------------------
+# 3. Isolated whisper.cpp Runner (libthedialer_whisper.so)
+# Built via app/src/main/cpp/whisper/CMakeLists.txt in a standalone CMake step
+# so whisper.cpp v1.8.3's ggml targets/symbols stay 100% isolated from llama.cpp.
+# -----------------------------------------------------------------------------

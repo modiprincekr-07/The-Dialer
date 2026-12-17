@@ -1,8 +1,16 @@
 package com.modiprincekr.thedialer.ai.engines
 
 import android.content.Context
+import android.net.Uri
 import com.modiprincekr.thedialer.ai.VoiceLanguageMode
 import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
+import com.modiprincekr.thedialer.ai.audio.AsrBackendManager
+import com.modiprincekr.thedialer.ai.audio.AudioPipeline
+import com.modiprincekr.thedialer.ai.audio.AudioSummaryResult
+import com.modiprincekr.thedialer.ai.audio.LanguageSupportInfo
+import com.modiprincekr.thedialer.ai.audio.TargetSpeechLanguage
+import com.modiprincekr.thedialer.ai.audio.TextNormalizerAndCorrectionDict
+import com.modiprincekr.thedialer.ai.audio.VocabularyCorrectionEntity
 import com.modiprincekr.thedialer.ai.security.PromptSanitizer
 import com.modiprincekr.thedialer.controller.util.NoteEntry
 import com.modiprincekr.thedialer.controller.util.NoteManager
@@ -15,8 +23,8 @@ data class NoteSaveResult(
 )
 
 /**
- * Deterministic Audio & Notes Engine wrapping [WhistleVoiceEngine] and [NoteManager]
- * (full VAD + ASR + Hinglish/Khortha correction pipeline arrives in Phase 5).
+ * Deterministic Audio & Notes Engine delegating speech capture/ASR/normalization/summarization
+ * to the modular Phase 5 [AudioPipeline] and persisting notes via [NoteManager].
  */
 object AudioEngine {
 
@@ -28,6 +36,36 @@ object AudioEngine {
 
     fun activeLanguageMode(context: Context): VoiceLanguageMode =
         WhistleVoiceEngine.getLanguageMode(context)
+
+    fun languageSupportMatrix(context: Context): List<LanguageSupportInfo> =
+        AsrBackendManager.supportMatrix(context)
+
+    suspend fun saveSpokenCorrection(
+        context: Context,
+        spokenPhrase: String,
+        correctedPhrase: String,
+        language: TargetSpeechLanguage = AudioPipeline.getTargetLanguage(context),
+        phoneticHint: String = ""
+    ): Result<VocabularyCorrectionEntity> =
+        TextNormalizerAndCorrectionDict.saveCorrection(
+            context = context,
+            spokenPhrase = spokenPhrase,
+            correctedPhrase = correctedPhrase,
+            languageCode = language.code,
+            phoneticHint = phoneticHint,
+            category = when (language) {
+                TargetSpeechLanguage.KHORTHA -> "KHORTHA"
+                TargetSpeechLanguage.HINGLISH, TargetSpeechLanguage.AUTO_HINGLISH -> "HINGLISH"
+                else -> "CUSTOM"
+            }
+        )
+
+    suspend fun summarizeAudioUri(
+        context: Context,
+        uri: Uri,
+        language: TargetSpeechLanguage = AudioPipeline.getTargetLanguage(context)
+    ): Result<AudioSummaryResult> =
+        AudioPipeline.summarizeAudioUri(context, uri, language)
 
     fun listNotes(context: Context): List<NoteEntry> =
         NoteManager.getAllNotes(context.applicationContext)

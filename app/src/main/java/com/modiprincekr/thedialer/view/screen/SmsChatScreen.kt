@@ -89,6 +89,7 @@ import com.modiprincekr.thedialer.ai.SmartSmsAiProcessor
 import com.modiprincekr.thedialer.ai.SmartSmsFlowEngine
 import com.modiprincekr.thedialer.ai.ThreadSummaryResult
 import com.modiprincekr.thedialer.ai.WhistleVoiceEngine
+import com.modiprincekr.thedialer.ai.audio.AsrResult
 import com.modiprincekr.thedialer.view.components.SmartActionCardItem
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.SmsViewModel
@@ -140,6 +141,7 @@ import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ContactDetailsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiAudioLabScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ScheduledMessagesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsChatCustomizationScreenDestination
@@ -355,6 +357,7 @@ fun SmsChatScreen(
     var isLoadingQuickReplies by remember(effectiveThreadId) { mutableStateOf(false) }
     var quickRepliesExpanded4Gb by remember(effectiveThreadId, latestMessageId) { mutableStateOf(false) }
     var isChatWhistleActive by remember { mutableStateOf(false) }
+    var lowConfAsrHint by remember(effectiveThreadId) { mutableStateOf<AsrResult?>(null) }
 
     LaunchedEffect(showQuickReplies, aiProfile.tier, effectiveThreadId, latestMessageId, messages.isEmpty()) {
         if (!showQuickReplies || messages.isEmpty()) {
@@ -429,6 +432,12 @@ fun SmsChatScreen(
             context = context,
             onResult = { spokenText ->
                 isChatWhistleActive = false
+                val resMeta = WhistleVoiceEngine.lastAsrResult.value
+                lowConfAsrHint = if (resMeta != null && (resMeta.isLowConfidence || resMeta.uncertaintyMessage != null)) {
+                    resMeta
+                } else {
+                    null
+                }
                 if (spokenText.isNotBlank()) {
                     val updated = if (messageText.isBlank()) spokenText else "$messageText $spokenText"
                     messageText = updated
@@ -2461,6 +2470,73 @@ fun SmsChatScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Low-confidence / Khortha uncertainty correction pill (shown briefly right after uncertain voice input)
+        AnimatedVisibility(
+            visible = !isChatWhistleActive && lowConfAsrHint != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            lowConfAsrHint?.let { hint ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = hint.uncertaintyMessage ?: "Low speech confidence — save correction?",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            onClick = {
+                                val targetSpoken = hint.rawText.ifBlank { messageText }
+                                lowConfAsrHint = null
+                                navigator.navigate(
+                                    OieAiAudioLabScreenDestination(
+                                        prefillSpoken = targetSpoken,
+                                        prefillLangCode = hint.language.code
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.tertiary
+                        ) {
+                            Text(
+                                text = "Save Correction",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { lowConfAsrHint = null },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss hint",
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
                         }
                     }
                 }

@@ -7,6 +7,10 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.modiprincekr.thedialer.ai.audio.AsrEvalDao
+import com.modiprincekr.thedialer.ai.audio.AsrEvalSampleEntity
+import com.modiprincekr.thedialer.ai.audio.VocabularyCorrectionEntity
+import com.modiprincekr.thedialer.ai.audio.VocabularyDao
 import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskDao
 import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskEntity
 
@@ -26,9 +30,11 @@ import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskEntity
         OperationalTaskEntity::class,
         ActionLogEntity::class,
         MemoryEmbeddingEntity::class,
-        ScheduledTaskEntity::class
+        ScheduledTaskEntity::class,
+        VocabularyCorrectionEntity::class,
+        AsrEvalSampleEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(AiTypeConverters::class)
@@ -39,6 +45,8 @@ abstract class AiDatabase : RoomDatabase() {
     abstract fun actionLogDao(): ActionLogDao
     abstract fun operationalTaskDao(): OperationalTaskDao
     abstract fun scheduledTaskDao(): ScheduledTaskDao
+    abstract fun vocabularyDao(): VocabularyDao
+    abstract fun asrEvalDao(): AsrEvalDao
 
     companion object {
         private const val DB_NAME = "oie_ai_memory.db"
@@ -89,6 +97,64 @@ abstract class AiDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `audio_vocabulary_corrections` (
+                        `correctionId` TEXT NOT NULL,
+                        `spokenPhrase` TEXT NOT NULL,
+                        `normalizedSpoken` TEXT NOT NULL,
+                        `correctedPhrase` TEXT NOT NULL,
+                        `languageCode` TEXT NOT NULL,
+                        `phoneticHint` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `isStarter` INTEGER NOT NULL,
+                        `isEnabled` INTEGER NOT NULL,
+                        `usageCount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`correctionId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_audio_vocabulary_corrections_normalizedSpoken` ON `audio_vocabulary_corrections` (`normalizedSpoken`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_audio_vocabulary_corrections_languageCode_isEnabled` ON `audio_vocabulary_corrections` (`languageCode`, `isEnabled`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `audio_eval_samples` (
+                        `sampleId` TEXT NOT NULL,
+                        `languageCode` TEXT NOT NULL,
+                        `backendUsed` TEXT NOT NULL,
+                        `referenceText` TEXT NOT NULL,
+                        `hypothesisText` TEXT NOT NULL,
+                        `correctedText` TEXT NOT NULL,
+                        `werPercent` REAL NOT NULL,
+                        `cerPercent` REAL NOT NULL,
+                        `confidence` REAL NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `transcribeMs` INTEGER NOT NULL,
+                        `audioFilePath` TEXT,
+                        `consentSavedAudio` INTEGER NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`sampleId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_audio_eval_samples_languageCode_createdAt` ON `audio_eval_samples` (`languageCode`, `createdAt`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_audio_eval_samples_createdAt` ON `audio_eval_samples` (`createdAt`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AiDatabase? = null
 
@@ -101,7 +167,7 @@ abstract class AiDatabase : RoomDatabase() {
 
         private fun buildDatabase(appCtx: Context): AiDatabase {
             return Room.databaseBuilder(appCtx, AiDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {

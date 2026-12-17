@@ -49,10 +49,44 @@ jobs:
         rm -rf "$LLAMA_DIR"
         git clone --depth 1 --branch b13408 https://github.com/ggml-org/llama.cpp.git "$LLAMA_DIR"
 
+    - name: Cache whisper.cpp (v1.8.3)
+      id: cache-whisper-cpp
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/whisper.cpp
+        key: whisper-cpp-v1.8.3-v1
+
+    - name: Checkout whisper.cpp (v1.8.3) for Offline Whisper STT
+      if: steps.cache-whisper-cpp.outputs.cache-hit != 'true'
+      run: |
+        WHISPER_DIR="${{ runner.temp }}/whisper.cpp"
+        rm -rf "$WHISPER_DIR"
+        git clone --depth 1 --branch v1.8.3 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_DIR"
+
+    - name: Build Isolated libthedialer_whisper.so (arm64-v8a)
+      run: |
+        CMAKE_BIN="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
+        NINJA_BIN="$ANDROID_HOME/cmake/3.22.1/bin/ninja"
+        TOOLCHAIN="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake"
+        BUILD_DIR="${{ runner.temp }}/whisper-android-build"
+        rm -rf "$BUILD_DIR"
+        "$CMAKE_BIN" -G Ninja \
+          -S app/src/main/cpp/whisper \
+          -B "$BUILD_DIR" \
+          -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
+          -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
+          -DANDROID_ABI=arm64-v8a \
+          -DANDROID_PLATFORM=android-26 \
+          -DWHISPER_CPP_DIR="${{ runner.temp }}/whisper.cpp"
+        "$CMAKE_BIN" --build "$BUILD_DIR" --target thedialer_whisper --parallel
+        mkdir -p app/build/whisper-jniLibs/arm64-v8a
+        cp "$BUILD_DIR/libthedialer_whisper.so" app/build/whisper-jniLibs/arm64-v8a/libthedialer_whisper.so
+
     - name: Build Release APKs
       env:
         LLAMA_CPP_DIR: ${{ runner.temp }}/llama.cpp
-      run: ./gradlew :app:assembleRelease -PllamaCppDir="${{ runner.temp }}/llama.cpp"
+        WHISPER_CPP_DIR: ${{ runner.temp }}/whisper.cpp
+      run: ./gradlew :app:assembleRelease -PllamaCppDir="${{ runner.temp }}/llama.cpp" -PwhisperCppDir="${{ runner.temp }}/whisper.cpp"
 
     - name: Sign & Verify All Release APKs
       env:
