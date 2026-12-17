@@ -73,6 +73,7 @@ import com.modiprincekr.thedialer.ai.OieAiEngine
 import com.modiprincekr.thedialer.ai.OieAiMemoryManager
 import com.modiprincekr.thedialer.ai.core.ActionHistoryStore
 import com.modiprincekr.thedialer.ai.core.ActionStatus
+import com.modiprincekr.thedialer.ai.memory.MemoryRepository
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.LearnedMemoryRow
 import com.modiprincekr.thedialer.view.components.OieAiOrbAvatar
@@ -92,6 +93,7 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.OfflineAiSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiActionHistoryScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiChatScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiMemoryScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -116,12 +118,15 @@ fun OieAiHubScreen(
     LaunchedEffect(Unit) {
         OfflineModelManager.initialize(context)
         OieAiMemoryManager.initialize(context)
+        MemoryRepository.initializeAsync(context)
         ActionHistoryStore.initialize(context)
     }
 
     val modelStates by OfflineModelManager.states.collectAsState()
     val customModels by OfflineModelManager.customModels.collectAsState()
     val learnedMemories by OieAiMemoryManager.memories.collectAsState()
+    val roomMemories by MemoryRepository.memories.collectAsState()
+    val fts5Active by MemoryRepository.isFts5Active.collectAsState()
     val actionHistoryEntries by ActionHistoryStore.entries.collectAsState()
     var showTeachDialog by remember { mutableStateOf(false) }
     val profile = remember(settingsVer, modelStates) { DeviceCapabilityDetector.detect(context) }
@@ -258,6 +263,22 @@ fun OieAiHubScreen(
                                 onCheckedChange = {
                                     OieAiEngine.setAutoFreeRamEnabled(context, it)
                                 }
+                            )
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+                            val searchLabel = if (fts5Active) "FTS5" else "FTS4"
+                            val memSupporting = remember(roomMemories.size, searchLabel) {
+                                "${roomMemories.size} stored • $searchLabel search & privacy controls"
+                            }
+                            RivoListItem(
+                                headline = "Long-Term Memory & Controls",
+                                supporting = memSupporting,
+                                leadingIcon = Icons.Outlined.Psychology,
+                                iconContainerColor = OieRoyalBlue,
+                                trailingIcon = Icons.Outlined.ChevronRight,
+                                onClick = { navigator.navigate(OieAiMemoryScreenDestination) }
                             )
                             HorizontalDivider(
                                 Modifier.padding(horizontal = 16.dp),

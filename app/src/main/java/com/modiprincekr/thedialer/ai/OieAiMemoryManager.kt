@@ -5,18 +5,26 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
+import com.modiprincekr.thedialer.ai.memory.MemoryCertainty
+import com.modiprincekr.thedialer.ai.memory.MemoryRecordEntity
+import com.modiprincekr.thedialer.ai.memory.MemoryRepository
+import com.modiprincekr.thedialer.ai.memory.MemoryRetriever
+import com.modiprincekr.thedialer.ai.memory.MemorySourceType
+import com.modiprincekr.thedialer.ai.memory.PersonalMemory
 import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import com.modiprincekr.thedialer.ai.memory.MemoryCategory as RoomMemoryCategory
 
 enum class MemoryCategory(val label: String) {
     BIRTHDAY("Birthday"),
@@ -50,10 +58,7 @@ private data class MonthDay(val monthZeroBased: Int, val day: Int) {
  */
 object OieAiMemoryManager {
 
-    private const val MEMORY_FILE_NAME = "oie_ai_memory.json"
-    private const val MAX_MEMORIES = 200
-
-    private val lock = Any()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var initialized = false
@@ -105,11 +110,49 @@ object OieAiMemoryManager {
 
     fun initialize(context: Context) {
         if (initialized) return
-        synchronized(lock) {
+        val appCtx = context.applicationContext
+        synchronized(this) {
             if (initialized) return
-            _memories.value = loadFromDisk(context.applicationContext)
             initialized = true
+            MemoryRepository.initializeAsync(appCtx)
+            scope.launch {
+                MemoryRepository.ensureInitialized(appCtx)
+                MemoryRepository.memories.collect { roomList ->
+                    _memories.value = roomList
+                        .filter { it.category != RoomMemoryCategory.LONG_TERM_CONVERSATION }
+                        .map { it.toLegacyItem() }
+                }
+            }
         }
+    }
+
+    private fun MemoryRecordEntity.toLegacyItem(): LearnedMemoryItem {
+        val cat = when (category) {
+            RoomMemoryCategory.BIRTHDAY -> MemoryCategory.BIRTHDAY
+            RoomMemoryCategory.RELATIONSHIP -> MemoryCategory.RELATIONSHIP
+            RoomMemoryCategory.PREFERENCE -> MemoryCategory.PREFERENCE
+            RoomMemoryCategory.PERSONAL,
+            RoomMemoryCategory.PROJECT_DECISION,
+            RoomMemoryCategory.LONG_TERM_CONVERSATION,
+            RoomMemoryCategory.OPERATIONAL -> {
+                if (sourceType == MemorySourceType.USER_CORRECTED) MemoryCategory.CORRECTION
+                else MemoryCategory.FACT
+            }
+        }
+        return LearnedMemoryItem(
+            id = id,
+            category = cat,
+            subject = subject,
+            value = content,
+            timestamp = updatedAt
+        )
+    }
+
+    private fun MemoryCategory.toRoomCategory(): RoomMemoryCategory = when (this) {
+        MemoryCategory.BIRTHDAY -> RoomMemoryCategory.BIRTHDAY
+        MemoryCategory.RELATIONSHIP -> RoomMemoryCategory.RELATIONSHIP
+        MemoryCategory.PREFERENCE -> RoomMemoryCategory.PREFERENCE
+        MemoryCategory.FACT, MemoryCategory.CORRECTION -> RoomMemoryCategory.PERSONAL
     }
 
     fun normalizeRelationshipSubject(context: Context?, rawSubject: String): String {
@@ -161,16 +204,22 @@ object OieAiMemoryManager {
             value = cleanValue,
             timestamp = System.currentTimeMillis()
         )
-        synchronized(lock) {
-            val updated = _memories.value
-                .filterNot {
-                    it.category == category && it.subject.equals(normSubject, ignoreCase = true)
-                }
-                .toMutableList()
-            updated.add(0, item)
-            val capped = updated.take(MAX_MEMORIES)
-            _memories.value = capped
-            saveToDisk(appCtx, capped)
+        // Optimistic UI update + durable Room persistence
+        val updated = (_memories.value.filterNot {
+            it.category == category && it.subject.equals(normSubject, ignoreCase = true)
+        } + item).sortedByDescending { it.timestamp }
+        _memories.value = updated
+
+        scope.launch {
+            MemoryRepository.upsertMemory(
+                context = appCtx,
+                category = category.toRoomCategory(),
+                subject = normSubject,
+                content = cleanValue,
+                sourceType = if (category == MemoryCategory.CORRECTION) MemorySourceType.USER_CORRECTED else MemorySourceType.USER_EXPLICIT,
+                certainty = MemoryCertainty.CONFIRMED_FACT,
+                importanceScore = 85
+            )
         }
         return item
     }
@@ -178,10 +227,9 @@ object OieAiMemoryManager {
     fun deleteMemory(context: Context, id: String) {
         val appCtx = context.applicationContext
         initialize(appCtx)
-        synchronized(lock) {
-            val updated = _memories.value.filterNot { it.id == id }
-            _memories.value = updated
-            saveToDisk(appCtx, updated)
+        _memories.value = _memories.value.filterNot { it.id == id }
+        scope.launch {
+            MemoryRepository.deleteMemory(appCtx, id)
         }
     }
 
@@ -196,102 +244,20 @@ object OieAiMemoryManager {
     ): String? {
         val appCtx = context.applicationContext
         initialize(appCtx)
-        val msg = rawMessage.trim()
-        val lower = msg.lowercase(Locale.ROOT)
-
-        // Never treat a question as a teaching statement
-        val looksLikeQuestion = msg.endsWith("?") ||
-            lower.startsWith("when ") || lower.startsWith("how ") ||
-            lower.startsWith("what ") || lower.startsWith("who ") ||
-            lower.contains("kab hai") || lower.contains("time is left") ||
-            lower.contains("how many days") || lower.contains("कब है")
-        if (looksLikeQuestion) return null
-
-        // 1. Birthday declaration (e.g. "Maa's birthday is 15 August", "Bhai ka birthday 10 May ko hai")
-        if (lower.contains("birthday") || lower.contains("bday") || lower.contains("janamdin") || lower.contains("जन्मदिन")) {
-            val parsedDate = parseMonthDay(msg)
-            if (parsedDate != null) {
-                val subj = extractBirthdaySubject(msg)
-                val normSubj = normalizeRelationshipSubject(appCtx, subj)
-                val formattedDate = parsedDate.formatDisplay()
-                addOrUpdateMemory(appCtx, MemoryCategory.BIRTHDAY, normSubj, formattedDate)
-                return when (langTag) {
-                    "hi" -> "समझ गया! मैंने अपनी मेमोरी में सेव कर लिया है: $normSubj का जन्मदिन $formattedDate को है।"
-                    "hinglish" -> "Got it! Maine memory mein save kar liya hai: $normSubj ka birthday $formattedDate ko hai."
-                    else -> "Got it! I've saved that in my memory: $normSubj's birthday is on $formattedDate."
-                }
-            }
+        val result = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+            PersonalMemory.evaluateAndLearnFromChat(appCtx, rawMessage, langTag)
         }
+        return result
+    }
 
-        // 2. Name / Response style preferences ("Call me Prince", "Reply in short sentences")
-        val callMeMatch = Regex("""^(?:please\s+)?(?:call\s+me|my\s+name\s+is|mera\s+naam)\s+([A-Za-z0-9\u0900-\u097F ._-]{2,32})""", RegexOption.IGNORE_CASE).find(msg)
-        if (callMeMatch != null) {
-            val userName = callMeMatch.groupValues[1].replace(Regex("""\s+hai$""", RegexOption.IGNORE_CASE), "").trim()
-            if (userName.isNotBlank()) {
-                addOrUpdateMemory(appCtx, MemoryCategory.PREFERENCE, "User Name", userName)
-                return when (langTag) {
-                    "hi" -> "समझ गया! मैंने याद रख लिया है कि आपका नाम $userName है।"
-                    "hinglish" -> "Got it! Ab main aapko $userName bulaunga — memory mein save kar liya."
-                    else -> "Got it! I've saved that in my memory and will call you $userName."
-                }
-            }
-        }
-
-        if (lower.contains("reply in short") || lower.contains("short sentences") ||
-            lower.contains("be concise") || lower.contains("always reply in ") ||
-            lower.contains("speak in ")
-        ) {
-            addOrUpdateMemory(appCtx, MemoryCategory.PREFERENCE, "Reply Style", msg)
-            return when (langTag) {
-                "hi" -> "समझ गया! मैंने आपकी बातचीत की पसंद को मेमोरी में सेव कर लिया है।"
-                "hinglish" -> "Got it! Maine aapki reply preference memory mein save kar li hai."
-                else -> "Got it! I've saved your reply preference in my memory."
-            }
-        }
-
-        // 3. Corrections / relationship aliases ("Remember X means Y", "Actually X is Y", "Mother means Maa")
-        val meansMatch = Regex(
-            """^(?:remember\s+|actually\s+|note\s+that\s+)?(.+?)\s+(?:means|refers\s+to|matlab)\s+(.+)$""",
-            RegexOption.IGNORE_CASE
-        ).find(msg)
-        if (meansMatch != null) {
-            val key = meansMatch.groupValues[1].trim()
-            val value = meansMatch.groupValues[2].trim()
-            if (key.length in 2..40 && value.isNotBlank()) {
-                val isRel = RELATIONSHIP_ALIASES.containsKey(key.lowercase(Locale.ROOT)) ||
-                    lower.contains("mother") || lower.contains("father") ||
-                    lower.contains("brother") || lower.contains("sister")
-                val cat = if (isRel) MemoryCategory.RELATIONSHIP else MemoryCategory.CORRECTION
-                addOrUpdateMemory(appCtx, cat, key, value)
-                return when (langTag) {
-                    "hi" -> "समझ गया! मैंने मेमोरी में सेव कर लिया है: \"$key\" का अर्थ \"$value\" है।"
-                    "hinglish" -> "Got it! Maine memory mein save kar liya: \"$key\" matlab \"$value\"."
-                    else -> "Got it! I've saved that in my memory: \"$key\" means \"$value\"."
-                }
-            }
-        }
-
-        // 4. General "Remember ..." facts ("Remember my office is in Noida")
-        val rememberMatch = Regex(
-            """^(?:please\s+)?(?:remember\s+(?:that\s+)?|don't\s+forget\s+(?:that\s+)?|yaad\s+rakhna\s+(?:ki\s+)?)(.+)$""",
-            RegexOption.IGNORE_CASE
-        ).find(msg)
-        if (rememberMatch != null) {
-            val factBody = rememberMatch.groupValues[1].trim()
-            if (factBody.length >= 4) {
-                val parts = factBody.split(Regex("""\s+(?:is|are|hai|=)\s+""", RegexOption.IGNORE_CASE), limit = 2)
-                val subject = if (parts.size == 2) parts[0].trim().take(40) else "Personal Fact"
-                val value = if (parts.size == 2) parts[1].trim() else factBody
-                addOrUpdateMemory(appCtx, MemoryCategory.FACT, subject, value)
-                return when (langTag) {
-                    "hi" -> "समझ गया! मैंने इसे अपनी मेमोरी में सेव कर लिया है।"
-                    "hinglish" -> "Got it! Maine ye fact memory mein save kar liya hai."
-                    else -> "Got it! I've saved that in my memory."
-                }
-            }
-        }
-
-        return null
+    suspend fun tryLearnFromMessageSuspend(
+        context: Context,
+        rawMessage: String,
+        langTag: String,
+        sessionId: String? = null
+    ): String? {
+        initialize(context.applicationContext)
+        return PersonalMemory.evaluateAndLearnFromChat(context.applicationContext, rawMessage, langTag, sessionId)
     }
 
     /**
@@ -445,29 +411,21 @@ object OieAiMemoryManager {
      * for LLM prompt grounding.
      */
     fun buildPromptMemoryContext(context: Context, query: String, maxItems: Int = 8): String {
-        initialize(context.applicationContext)
-        val all = _memories.value
-        if (all.isEmpty()) return ""
-        val qLower = query.lowercase(Locale.ROOT)
-        val qWords = qLower.split(Regex("[^a-z0-9\\u0900-\\u097F]+")).filter { it.length >= 2 }
+        val appCtx = context.applicationContext
+        initialize(appCtx)
+        return kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+            MemoryRetriever.buildGroundedPromptContext(appCtx, query, maxItems)
+        }
+    }
 
-        val ranked = all.sortedByDescending { item ->
-            var score = 0
-            if (item.category == MemoryCategory.PREFERENCE || item.category == MemoryCategory.CORRECTION) {
-                score += 10
-            }
-            val subjLower = normalizeRelationshipSubject(context, item.subject).lowercase(Locale.ROOT)
-            val rawLower = item.subject.lowercase(Locale.ROOT)
-            if (qWords.any { w -> subjLower.contains(w) || rawLower.contains(w) }) {
-                score += 20
-            }
-            if (item.category == MemoryCategory.BIRTHDAY && qLower.contains("birthday")) {
-                score += 15
-            }
-            score
-        }.take(maxItems)
+    suspend fun buildPromptMemoryContextSuspend(context: Context, query: String, maxItems: Int = 8): String {
+        val appCtx = context.applicationContext
+        initialize(appCtx)
+        return MemoryRetriever.buildGroundedPromptContext(appCtx, query, maxItems)
+    }
 
-        return ranked.joinToString("; ") { "${it.subject}: ${it.value}" }
+    private fun unusedLegacyHelperPlaceholder() {
+        // Legacy JSON load/save superseded by Room AiDatabase + MemoryRepository migration
     }
 
     private fun extractBirthdaySubject(msg: String): String {
@@ -578,56 +536,5 @@ object OieAiMemoryManager {
         return TimeUnit.MILLISECONDS.toDays(diffMs).toInt().coerceAtLeast(0)
     }
 
-    private fun loadFromDisk(context: Context): List<LearnedMemoryItem> {
-        val file = File(context.filesDir, MEMORY_FILE_NAME)
-        if (!file.exists()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(file.readText(Charsets.UTF_8))
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val cat = runCatching {
-                        MemoryCategory.valueOf(obj.optString("category", MemoryCategory.FACT.name))
-                    }.getOrDefault(MemoryCategory.FACT)
-                    val subject = obj.optString("subject").trim()
-                    val value = obj.optString("value").trim()
-                    if (subject.isNotBlank() && value.isNotBlank()) {
-                        add(
-                            LearnedMemoryItem(
-                                id = obj.optString("id").ifBlank { "mem_$i" },
-                                category = cat,
-                                subject = subject,
-                                value = value,
-                                timestamp = obj.optLong("timestamp", System.currentTimeMillis())
-                            )
-                        )
-                    }
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun saveToDisk(context: Context, list: List<LearnedMemoryItem>) {
-        runCatching {
-            val arr = JSONArray()
-            list.forEach { item ->
-                arr.put(
-                    JSONObject().apply {
-                        put("id", item.id)
-                        put("category", item.category.name)
-                        put("subject", item.subject)
-                        put("value", item.value)
-                        put("timestamp", item.timestamp)
-                    }
-                )
-            }
-            val file = File(context.filesDir, MEMORY_FILE_NAME)
-            val tmp = File(context.filesDir, "$MEMORY_FILE_NAME.tmp")
-            tmp.writeText(arr.toString(), Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(arr.toString(), Charsets.UTF_8)
-                tmp.delete()
-            }
-        }
-    }
+    private fun legacyDiskRemoved(): List<LearnedMemoryItem> = emptyList()
 }

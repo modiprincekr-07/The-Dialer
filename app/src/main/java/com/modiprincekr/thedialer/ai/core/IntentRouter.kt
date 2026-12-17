@@ -148,6 +148,8 @@ object IntentRouter {
         return q.startsWith("remember ") || q.startsWith("please remember") ||
             q.startsWith("don't forget") || q.startsWith("yaad rakhna") ||
             q.startsWith("call me ") || q.startsWith("my name is ") || q.startsWith("mera naam ") ||
+            q.startsWith("we decided ") || q.startsWith("architecture decision:") ||
+            q.startsWith("my active model is ") || q.startsWith("i am using model ") ||
             q.contains(" means ") || q.contains(" refers to ") || q.contains(" matlab ") ||
             q.contains("reply in short") || q.contains("short sentences") || q.contains("always reply in ")
     }
@@ -289,6 +291,15 @@ object IntentRouter {
         }
         if (q.contains("scheduled") || q.contains("fake calls list")) {
             return "schedule.list" to emptySet()
+        }
+        val isMemoryRecall = q.contains("what did we decide") || q.contains("kya decide kiya") ||
+            q.contains("which model") || q.contains("kaunsa model") ||
+            q.contains("kya requirement") || q.contains("what requirement") ||
+            q.contains("what do you remember") || q.contains("do you remember") ||
+            q.contains("pichhli baar") || q.contains("pichli baar") ||
+            q.startsWith("recall ") || (q.contains("last time") && (q.contains("decide") || q.contains("discuss") || q.contains("told")))
+        if (isMemoryRecall) {
+            return "memory.recall" to setOf(DataDomain.MEMORY)
         }
         if (OieAiActionEngine.isExplicitContactSearchQuery(query)) {
             return "contact.search" to setOf(DataDomain.CONTACTS)

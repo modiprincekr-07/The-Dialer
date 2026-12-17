@@ -135,6 +135,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "${projectDir}/schemas".toString())
+}
+
 dependencies {
     githubImplementation project(':recorder')
     githubImplementation project(':networkswitch')
@@ -163,6 +167,11 @@ dependencies {
 
     implementation 'io.github.raamcosta.compose-destinations:core:2.1.0'
     ksp 'io.github.raamcosta.compose-destinations:ksp:2.1.0'
+
+    // Room (Phase 3 standalone local-first AI memory database)
+    implementation libs.androidx.room.runtime
+    implementation libs.androidx.room.ktx
+    ksp libs.androidx.room.compiler
 
     implementation "com.google.accompanist:accompanist-permissions:0.37.3"
 

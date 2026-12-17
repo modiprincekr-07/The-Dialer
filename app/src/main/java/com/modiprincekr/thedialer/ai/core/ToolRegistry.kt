@@ -240,6 +240,13 @@ object ToolRegistry {
             aliases = listOf("get_birthday_countdown")
         ),
         ToolSpec(
+            name = "memory.recall",
+            description = "Recall saved project decisions, user requirements, active model info, or past chat summaries.",
+            riskLevel = RiskLevel.READ,
+            argKeys = listOf("query"),
+            categories = setOf(AiIntentCategory.DATA_LOOKUP, AiIntentCategory.COMPLEX_OR_OPEN_CHAT)
+        ),
+        ToolSpec(
             name = "memory.save",
             description = "Save a birthday, relationship, fact, or preference to memory.",
             riskLevel = RiskLevel.READ,

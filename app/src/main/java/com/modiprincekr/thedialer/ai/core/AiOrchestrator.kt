@@ -1,14 +1,15 @@
 package com.modiprincekr.thedialer.ai.core
 
 import android.content.Context
-import com.modiprincekr.thedialer.ai.MemoryCategory
 import com.modiprincekr.thedialer.ai.OieAiActionEngine
-import com.modiprincekr.thedialer.ai.OieAiMemoryManager
 import com.modiprincekr.thedialer.ai.OieSuggestedAction
 import com.modiprincekr.thedialer.ai.engines.MemoryEngine
 import com.modiprincekr.thedialer.ai.inference.InferenceSession
 import com.modiprincekr.thedialer.ai.inference.ModelSelector
 import com.modiprincekr.thedialer.ai.inference.PromptBuilder
+import com.modiprincekr.thedialer.ai.memory.ConversationMemory
+import com.modiprincekr.thedialer.ai.memory.MemoryCategory
+import com.modiprincekr.thedialer.ai.memory.MemoryRepository
 import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
 
 /**
@@ -33,6 +34,12 @@ object AiOrchestrator {
         val langTag = OieAiActionEngine.resolveEffectiveLanguageTag(appCtx, query)
         MemoryEngine.initialize(appCtx)
         ActionHistoryStore.ensureLoaded(appCtx)
+        ConversationMemory.recordTurn(
+            context = appCtx,
+            isUser = true,
+            content = query,
+            language = langTag
+        )
 
         val decision = IntentRouter.route(query)
         val plan = TaskPlanner.plan(appCtx, query, decision, langTag)
@@ -44,12 +51,14 @@ object AiOrchestrator {
             when (plan) {
                 is PlanOutcome.DeterministicTools -> {
                     if (plan.requests.isNotEmpty()) {
-                        return executeStepSequence(
+                        val res = executeStepSequence(
                             appCtx = appCtx,
                             steps = plan.requests,
                             langTag = langTag,
                             modelLabel = null
                         )
+                        persistOutcomeToConversation(appCtx, res, langTag)
+                        return res
                     }
                 }
                 is PlanOutcome.LlmToolPlan -> {
@@ -57,21 +66,25 @@ object AiOrchestrator {
                     llmLabel = plan.modelLabel
                     if (!plan.directReply.isNullOrBlank()) {
                         val released = InferenceSession.finishTurn(appCtx)
-                        return ExecutionResult.Reply(
+                        val res = ExecutionResult.Reply(
                             text = plan.directReply,
                             modelUsedLabel = plan.modelLabel,
                             ramReleasedImmediately = released
                         )
+                        persistOutcomeToConversation(appCtx, res, langTag)
+                        return res
                     }
                     if (plan.requests.isNotEmpty()) {
-                        val res = executeStepSequence(
+                        val rawRes = executeStepSequence(
                             appCtx = appCtx,
                             steps = plan.requests,
                             langTag = langTag,
                             modelLabel = plan.modelLabel
                         )
                         val released = InferenceSession.finishTurn(appCtx)
-                        return attachRamReleased(res, released)
+                        val res = attachRamReleased(rawRes, released)
+                        persistOutcomeToConversation(appCtx, res, langTag)
+                        return res
                     }
                 }
                 is PlanOutcome.ConversationalFallback -> Unit
@@ -79,9 +92,9 @@ object AiOrchestrator {
 
             // Greetings & Open-Ended Conversational Response
             val isGreeting = decision.category == AiIntentCategory.GREETING
-            val userNameMemory = OieAiMemoryManager.memories.value
+            val userNameMemory = MemoryRepository.memories.value
                 .firstOrNull { it.category == MemoryCategory.PREFERENCE && it.subject.equals("User Name", ignoreCase = true) }
-                ?.value
+                ?.content
 
             val fallbackReply = if (isGreeting) {
                 OieAiActionEngine.buildGreetingFallbackReply(langTag, userNameMemory)
@@ -95,38 +108,45 @@ object AiOrchestrator {
 
             val candidate = ModelSelector.selectConversationalModel(appCtx)
             if (candidate != null && ModelSelector.canRunNativeInference(appCtx, candidate)) {
-                val memContext = MemoryEngine.buildPromptContext(appCtx, query, maxItems = 8)
+                val memContext = MemoryEngine.buildPromptContextSuspend(appCtx, query, maxItems = 8)
                 val sysPrompt = PromptBuilder.buildConversationalSystemPrompt(langTag, memContext)
+                val dbTurns = if (shortTermTurns.isNotEmpty()) shortTermTurns else ConversationMemory.getRecentContextTurns(appCtx, 6)
                 val (llmRes, released) = InferenceSession.completeFinalStep(
                     context = appCtx,
                     candidate = candidate,
                     systemPrompt = sysPrompt,
                     userInput = query,
-                    shortTermTurns = shortTermTurns,
+                    shortTermTurns = dbTurns,
                     onToken = onStreamToken
                 )
                 val replyText = llmRes.getOrNull()?.takeIf { it.isNotBlank() }
                 if (replyText != null) {
-                    return ExecutionResult.Reply(
+                    val res = ExecutionResult.Reply(
                         text = replyText,
                         modelUsedLabel = candidate.label,
                         ramReleasedImmediately = released
                     )
+                    persistOutcomeToConversation(appCtx, res, langTag)
+                    return res
                 }
                 val releasedAfterFail = if (llmUsedThisTurn) InferenceSession.finishTurn(appCtx) else released
-                return ExecutionResult.Reply(
+                val res = ExecutionResult.Reply(
                     text = fallbackReply,
                     modelUsedLabel = if (isGreeting) "Friendly Assistant" else "Grounded Engine",
                     ramReleasedImmediately = releasedAfterFail
                 )
+                persistOutcomeToConversation(appCtx, res, langTag)
+                return res
             }
 
             val releasedAtEnd = if (llmUsedThisTurn) InferenceSession.finishTurn(appCtx) else false
-            return ExecutionResult.Reply(
+            val res = ExecutionResult.Reply(
                 text = fallbackReply,
                 modelUsedLabel = if (isGreeting) "Friendly Assistant" else llmLabel ?: "Grounded Engine",
                 ramReleasedImmediately = releasedAtEnd
             )
+            persistOutcomeToConversation(appCtx, res, langTag)
+            return res
         } catch (_: Throwable) {
             if (llmUsedThisTurn) {
                 runCatching { InferenceSession.finishTurn(appCtx) }
@@ -153,7 +173,7 @@ object AiOrchestrator {
 
         if (pending.remainingSteps.isNotEmpty() && stepRes !is ExecutionResult.Denied) {
             val langTag = pending.toolRequest.langTag.ifBlank { OieAiActionEngine.resolveEffectiveLanguageTag(appCtx) }
-            return executeStepSequence(
+            val nextRes = executeStepSequence(
                 appCtx = appCtx,
                 steps = pending.remainingSteps,
                 langTag = langTag,
@@ -161,10 +181,12 @@ object AiOrchestrator {
                 initialSummaries = combinedSummaries,
                 initialActions = combinedActions
             )
+            persistOutcomeToConversation(appCtx, nextRes, langTag)
+            return nextRes
         }
 
         val finalText = combinedSummaries.joinToString("\n\n").ifBlank { stepText }
-        return when (stepRes) {
+        val res = when (stepRes) {
             is ExecutionResult.ActionExecuted -> stepRes.copy(
                 text = finalText,
                 actions = combinedActions,
@@ -174,6 +196,9 @@ object AiOrchestrator {
             is ExecutionResult.Error -> ExecutionResult.Error(finalText)
             else -> ExecutionResult.Reply(text = finalText, actions = combinedActions, modelUsedLabel = "Confirmed")
         }
+        val langTag = pending.toolRequest.langTag.ifBlank { OieAiActionEngine.resolveEffectiveLanguageTag(appCtx) }
+        persistOutcomeToConversation(appCtx, res, langTag)
+        return res
     }
 
     suspend fun cancelPendingAction(context: Context, confirmationId: String, langTag: String): ExecutionResult.Reply {
@@ -235,7 +260,7 @@ object AiOrchestrator {
             }
         }
         val langTag = resolvedFirst.langTag.ifBlank { OieAiActionEngine.resolveEffectiveLanguageTag(appCtx) }
-        return executeStepSequence(
+        val res = executeStepSequence(
             appCtx = appCtx,
             steps = listOf(resolvedFirst) + updatedRemaining,
             langTag = langTag,
@@ -243,6 +268,8 @@ object AiOrchestrator {
             initialSummaries = clarification.priorSummaries,
             initialActions = clarification.priorActions
         )
+        persistOutcomeToConversation(appCtx, res, langTag)
+        return res
     }
 
     suspend fun undoAction(context: Context, undoTokenOrId: String): String {
@@ -357,6 +384,42 @@ object AiOrchestrator {
                 actions = distinctActions,
                 modelUsedLabel = modelLabel ?: if (steps.size > 1) "Multi-Step" else "Grounded Engine"
             )
+        }
+    }
+
+    private suspend fun persistOutcomeToConversation(
+        appCtx: Context,
+        result: ExecutionResult,
+        langTag: String
+    ) {
+        when (result) {
+            is ExecutionResult.Reply -> {
+                ConversationMemory.setPendingTaskHint(null)
+                ConversationMemory.recordTurn(appCtx, false, result.text, langTag, result.modelUsedLabel)
+            }
+            is ExecutionResult.ActionExecuted -> {
+                ConversationMemory.setPendingTaskHint(null)
+                ConversationMemory.recordTurn(
+                    appCtx,
+                    false,
+                    result.text,
+                    langTag,
+                    result.modelUsedLabel,
+                    result.historyEntry?.actionId
+                )
+            }
+            is ExecutionResult.NeedsClarification -> {
+                ConversationMemory.setPendingTaskHint(result.prompt)
+            }
+            is ExecutionResult.NeedsConfirmation -> {
+                ConversationMemory.setPendingTaskHint(result.confirmation.summary)
+            }
+            is ExecutionResult.Denied -> {
+                ConversationMemory.recordTurn(appCtx, false, result.reason, langTag, "Blocked")
+            }
+            is ExecutionResult.Error -> {
+                ConversationMemory.recordTurn(appCtx, false, result.message, langTag, "Notice")
+            }
         }
     }
 

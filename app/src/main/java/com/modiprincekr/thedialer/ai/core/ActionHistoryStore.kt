@@ -9,6 +9,8 @@ import com.modiprincekr.thedialer.ai.engines.MemoryEngine
 import com.modiprincekr.thedialer.ai.engines.PrivacyEngine
 import com.modiprincekr.thedialer.ai.engines.ScheduleEngine
 import com.modiprincekr.thedialer.ai.engines.SmsEngine
+import com.modiprincekr.thedialer.ai.memory.MemoryRepository
+import com.modiprincekr.thedialer.ai.memory.toHistoryEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,9 +21,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
 import java.util.Locale
 import java.util.UUID
 
@@ -69,8 +68,14 @@ object ActionHistoryStore {
         val appCtx = context.applicationContext
         mutex.withLock {
             if (loaded) return@withLock
-            _entries.value = readFromDisk(appCtx)
+            MemoryRepository.ensureInitialized(appCtx)
+            _entries.value = MemoryRepository.getActionLogs(appCtx)
             loaded = true
+            ioScope.launch {
+                MemoryRepository.actionLogs.collect { logs ->
+                    _entries.value = logs.map { it.toHistoryEntry() }
+                }
+            }
         }
     }
 
@@ -179,27 +184,18 @@ object ActionHistoryStore {
         undoToken: String? = null
     ) {
         val appCtx = context.applicationContext
+        ensureLoaded(appCtx)
         mutex.withLock {
-            if (!loaded) {
-                _entries.value = readFromDisk(appCtx)
-                loaded = true
-            }
-            val updated = _entries.value.map { item ->
-                if (item.actionId == actionId) {
-                    item.copy(
-                        status = newStatus,
-                        verificationNote = verificationNote ?: item.verificationNote,
-                        redactedSummary = newSummary?.let(::redactSummary) ?: item.redactedSummary,
-                        undoPayload = undoPayload ?: item.undoPayload,
-                        undoToken = undoToken ?: item.undoToken,
-                        timestamp = System.currentTimeMillis()
-                    )
-                } else {
-                    item
-                }
-            }
-            _entries.value = updated
-            writeToDisk(appCtx, updated)
+            MemoryRepository.updateActionLogStatus(
+                context = appCtx,
+                actionId = actionId,
+                newStatus = newStatus,
+                verificationNote = verificationNote,
+                newSummary = newSummary?.let(::redactSummary),
+                undoPayload = undoPayload,
+                undoToken = undoToken
+            )
+            _entries.value = MemoryRepository.getActionLogs(appCtx)
         }
     }
 
@@ -244,84 +240,17 @@ object ActionHistoryStore {
     suspend fun clearHistory(context: Context) {
         val appCtx = context.applicationContext
         mutex.withLock {
+            MemoryRepository.clearActionLogs(appCtx)
             _entries.value = emptyList()
             loaded = true
-            writeToDisk(appCtx, emptyList())
         }
     }
 
     private suspend fun upsertEntry(appCtx: Context, entry: ActionHistoryEntry) {
+        ensureLoaded(appCtx)
         mutex.withLock {
-            if (!loaded) {
-                _entries.value = readFromDisk(appCtx)
-                loaded = true
-            }
-            val updated = (listOf(entry) + _entries.value.filterNot { it.actionId == entry.actionId })
-                .take(MAX_HISTORY)
-            _entries.value = updated
-            writeToDisk(appCtx, updated)
-        }
-    }
-
-    private fun readFromDisk(context: Context): List<ActionHistoryEntry> {
-        val file = File(context.filesDir, FILE_NAME)
-        if (!file.exists()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(file.readText(Charsets.UTF_8))
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val id = obj.optString("actionId").ifBlank { continue }
-                    val tool = obj.optString("toolName")
-                    val cat = runCatching { ActionCategory.valueOf(obj.optString("category")) }
-                        .getOrElse { categoryForTool(tool) }
-                    val status = runCatching { ActionStatus.valueOf(obj.optString("status")) }
-                        .getOrDefault(ActionStatus.COMPLETED)
-                    add(
-                        ActionHistoryEntry(
-                            actionId = id,
-                            idempotencyKey = obj.optString("idempotencyKey"),
-                            toolName = tool,
-                            category = cat,
-                            title = obj.optString("title").ifBlank { humanTitleForTool(tool) },
-                            redactedSummary = obj.optString("redactedSummary"),
-                            status = status,
-                            verificationNote = obj.optString("verificationNote"),
-                            timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
-                            undoPayload = obj.optString("undoPayload").takeIf { it.isNotBlank() },
-                            undoToken = obj.optString("undoToken").takeIf { it.isNotBlank() }
-                        )
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun writeToDisk(context: Context, list: List<ActionHistoryEntry>) {
-        runCatching {
-            val arr = JSONArray()
-            list.forEach { e ->
-                arr.put(JSONObject().apply {
-                    put("actionId", e.actionId)
-                    put("idempotencyKey", e.idempotencyKey)
-                    put("toolName", e.toolName)
-                    put("category", e.category.name)
-                    put("title", e.title)
-                    put("redactedSummary", e.redactedSummary)
-                    put("status", e.status.name)
-                    put("verificationNote", e.verificationNote)
-                    put("timestamp", e.timestamp)
-                    e.undoPayload?.let { put("undoPayload", it) }
-                    e.undoToken?.let { put("undoToken", it) }
-                })
-            }
-            val file = File(context.filesDir, FILE_NAME)
-            val tmp = File(context.filesDir, "$FILE_NAME.tmp")
-            tmp.writeText(arr.toString(), Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(arr.toString(), Charsets.UTF_8)
-                tmp.delete()
-            }
+            MemoryRepository.upsertActionLog(appCtx, entry)
+            _entries.value = MemoryRepository.getActionLogs(appCtx)
         }
     }
 

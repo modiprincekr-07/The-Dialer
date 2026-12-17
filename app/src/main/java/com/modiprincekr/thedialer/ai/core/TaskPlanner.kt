@@ -61,7 +61,7 @@ object TaskPlanner {
         if (candidate != null && ModelSelector.canRunNativeInference(appCtx, candidate)) {
             val subsetTools = ToolRegistry.toolsForIntent(decision.category, query)
             val toolsJson = ToolRegistry.buildCompactToolsJson(subsetTools)
-            val memoryCtx = MemoryEngine.buildPromptContext(appCtx, query, maxItems = 6)
+            val memoryCtx = MemoryEngine.buildPromptContextSuspend(appCtx, query, maxItems = 6)
             val sysPrompt = PromptBuilder.buildPlannerSystemPrompt(toolsJson, memoryCtx)
             val stepInput = if (candidate.isCactusNativeContainer) {
                 PromptBuilder.buildQwenChatMlInput(query)
@@ -286,6 +286,9 @@ object TaskPlanner {
                     ""
                 ).trim()
                 args["body"] = body
+            }
+            "memory.recall" -> {
+                args["query"] = query
             }
             "contact.search" -> {
                 val stripped = query

@@ -42,7 +42,7 @@ object ToolExecutor {
 
         return when (spec.name) {
             "memory.save" -> {
-                val learned = MemoryEngine.learnFromChat(appCtx, rawQuery, langTag)
+                val learned = MemoryEngine.learnFromChatSuspend(appCtx, rawQuery, langTag)
                 if (learned != null) {
                     val hist = ActionHistoryStore.recordSuspending(
                         context = appCtx,
@@ -50,7 +50,7 @@ object ToolExecutor {
                         title = "Saved Memory",
                         summary = learned,
                         status = ActionStatus.COMPLETED,
-                        verificationNote = "Persisted to memory store",
+                        verificationNote = "Persisted to Room AI database",
                         idempotencyKey = request.idempotencyKey
                     )
                     ExecutionResult.ActionExecuted(
@@ -70,6 +70,12 @@ object ToolExecutor {
                 val reply = MemoryEngine.answerBirthdayQuery(appCtx, targetQuery, langTag)
                     ?: "No matching saved memory or birthday was found."
                 ExecutionResult.Reply(text = reply, modelUsedLabel = "Memory & Events")
+            }
+
+            "memory.recall" -> {
+                val targetQuery = rawQuery.ifBlank { request.args["query"].orEmpty() }
+                val reply = MemoryEngine.answerRecallQuery(appCtx, targetQuery, langTag)
+                ExecutionResult.Reply(text = reply, modelUsedLabel = "Long-Term Memory")
             }
 
             "contact.search" -> {

@@ -135,6 +135,7 @@ import com.ramcosta.composedestinations.generated.destinations.GlobalSpamProtect
 import com.ramcosta.composedestinations.generated.destinations.NotesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OfflineAiSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.OieAiHubScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.OieAiMemoryScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.RecentScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SmsChatScreenDestination
@@ -198,6 +199,7 @@ fun OieAiChatScreen(
     LaunchedEffect(Unit) {
         WhistleVoiceEngine.getLanguageMode(context)
         OieAiMemoryManager.initialize(context)
+        OieAiEngine.loadPersistedHistory(context)
     }
 
     LaunchedEffect(initialPrompt) {
@@ -437,7 +439,10 @@ fun OieAiChatScreen(
                         }
                         if (messages.isNotEmpty()) {
                             IconButton(
-                                onClick = { OieAiEngine.clearConversation() },
+                                onClick = {
+                                    OieAiEngine.clearConversation(context)
+                                    Toast.makeText(context, "Chat cleared (long-term memories kept)", Toast.LENGTH_SHORT).show()
+                                },
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
@@ -913,10 +918,21 @@ fun OieAiChatScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        FilledTonalButton(onClick = { showTeachDialog = true }) {
-                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Teach Oie Ai")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    showMemorySheet = false
+                                    navigator.navigate(OieAiMemoryScreenDestination)
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text("Manage", style = MaterialTheme.typography.labelMedium)
+                            }
+                            FilledTonalButton(onClick = { showTeachDialog = true }) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Teach")
+                            }
                         }
                     }
 

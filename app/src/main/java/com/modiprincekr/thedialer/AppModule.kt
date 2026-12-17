@@ -37,6 +37,12 @@ val appModule = module {
             get()
         )
     }
+    single {
+        com.modiprincekr.thedialer.ai.memory.AiDatabase.getInstance(androidContext())
+    }
+    single {
+        com.modiprincekr.thedialer.ai.memory.MemoryRepository
+    }
     viewModel { ContactsViewModel(androidApplication(), get(), get()) }
     viewModel { CallLogViewModel(androidApplication(), get(), get()) }
     viewModel { SmsViewModel(androidApplication(), get(), get()) }

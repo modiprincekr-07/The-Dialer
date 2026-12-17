@@ -9,7 +9,11 @@ import com.modiprincekr.thedialer.ai.core.DisambiguationOption
 import com.modiprincekr.thedialer.ai.core.ExecutionResult
 import com.modiprincekr.thedialer.ai.core.PendingConfirmation
 import com.modiprincekr.thedialer.ai.inference.ModelSelector
+import com.modiprincekr.thedialer.ai.memory.ConversationMemory
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class OieChatMessage(
     val id: String,
@@ -42,6 +47,8 @@ sealed class OieNavigationEvent {
  * risk-gated confirmations, memory grounding, and turn-scoped LLM sessions to [AiOrchestrator].
  */
 object OieAiEngine {
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _messages = MutableStateFlow<List<OieChatMessage>>(emptyList())
     val messages: StateFlow<List<OieChatMessage>> = _messages.asStateFlow()
@@ -69,9 +76,31 @@ object OieAiEngine {
             .setBoolean(PreferenceManager.KEY_OIE_AI_AUTO_FREE_RAM, enabled)
     }
 
-    fun clearConversation() {
+    suspend fun loadPersistedHistory(context: Context) {
+        if (_messages.value.isNotEmpty()) return
+        val appCtx = context.applicationContext
+        val rows = ConversationMemory.loadMessagesSnapshot(appCtx, limit = 60)
+        if (rows.isNotEmpty() && _messages.value.isEmpty()) {
+            _messages.value = rows.map { row ->
+                OieChatMessage(
+                    id = "db_${row.id}",
+                    isUser = row.role == "user",
+                    text = row.content,
+                    modelUsedLabel = row.modelUsed,
+                    timestamp = row.timestamp
+                )
+            }
+        }
+    }
+
+    fun clearConversation(context: Context? = null) {
         ConfirmationManager.clearAll()
         _messages.value = emptyList()
+        context?.applicationContext?.let { appCtx ->
+            ioScope.launch {
+                ConversationMemory.clearConversationHistory(appCtx)
+            }
+        }
     }
 
     suspend fun ask(context: Context, rawQuery: String) {

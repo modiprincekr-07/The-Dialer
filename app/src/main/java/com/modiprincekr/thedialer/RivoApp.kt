@@ -49,6 +49,9 @@ class RivoApp : Application() {
         runCatching {
             com.modiprincekr.thedialer.ai.CactusRuntimeBridge.registerMemoryCallbacks(this)
         }
+        runCatching {
+            com.modiprincekr.thedialer.ai.memory.MemoryRepository.initializeAsync(this)
+        }
     }
 
     private fun initMissedCallBadgeObserver() {
