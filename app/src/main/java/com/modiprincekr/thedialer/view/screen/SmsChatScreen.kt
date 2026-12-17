@@ -344,7 +344,7 @@ fun SmsChatScreen(
                 threadId = effectiveThreadId,
                 address = candidate.address.ifBlank { address },
                 recentMessages = actionableCandidateMsgs.map { it.body to it.date },
-                senderName = contactName ?: matchedContact?.name
+                senderName = contactName
             )
         }
     }
