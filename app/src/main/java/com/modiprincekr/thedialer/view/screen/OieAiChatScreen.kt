@@ -629,7 +629,7 @@ fun OieAiChatScreen(
                             )
                         }
 
-                        if (isGenerating) {
+                        if (isGenerating && messages.lastOrNull()?.modelUsedLabel != "Streaming…") {
                             item(key = "oie_typing_indicator") {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),

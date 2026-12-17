@@ -45,6 +45,15 @@ android {
         ndk {
             abiFilters "arm64-v8a"
         }
+
+        def llamaCppDirProp = (project.findProperty("llamaCppDir") ?: System.getenv("LLAMA_CPP_DIR") ?: "").toString().trim()
+        if (!llamaCppDirProp.isEmpty()) {
+            externalNativeBuild {
+                cmake {
+                    arguments "-DLLAMA_CPP_DIR=$llamaCppDirProp".toString()
+                }
+            }
+        }
     }
 
     externalNativeBuild {

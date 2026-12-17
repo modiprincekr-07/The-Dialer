@@ -2,13 +2,15 @@ package com.modiprincekr.thedialer.ai.inference
 
 import android.content.Context
 import com.modiprincekr.thedialer.ai.CactusRuntimeBridge
+import com.modiprincekr.thedialer.ai.LlamaCppBridge
 
 /**
- * Turn-scoped LLM session manager (optimized for 8 GB RAM Motorola Edge 60 Pro while scaling 4–12 GB+):
- * - Keeps the selected LLM mapped and warm ACROSS all steps within a single user turn
- *   (e.g., Planner -> Tool Call -> Final Response), calling `cactus_reset()` between steps.
- * - Executes full native weight release (`CactusRuntimeBridge.releaseAllModels`) ONLY when the
- *   final turn completes (if Auto-Free RAM is enabled) or delegates to the RAM-tier idle timer.
+ * Dual-engine turn-scoped inference session manager:
+ * - `.gguf` models -> [LlamaCppBridge] (`libthedialer_llama.so`, Qwen ChatML or Llama-3 prompt)
+ * - `.cact` v2 models -> [CactusRuntimeBridge] (`libcactus.so`)
+ *
+ * Keeps weights mapped & warm across steps within a single turn (using KV reset between steps)
+ * and unloads real native RAM on turn completion when Auto-Free RAM is enabled.
  */
 object InferenceSession {
 
@@ -20,21 +22,47 @@ object InferenceSession {
         userInput: String,
         maxTokens: Int? = null,
         timeoutMs: Long? = null,
-        rawStructuredOutput: Boolean = (toolsJson != null)
+        rawStructuredOutput: Boolean = (toolsJson != null),
+        onToken: ((String) -> Unit)? = null
     ): Result<String> {
         val fastCfg = CactusRuntimeBridge.fastChatConfig()
-        return CactusRuntimeBridge.runWarmTurnStep(
-            context = context,
-            modelFile = candidate.file,
-            modelId = candidate.modelId,
-            systemPrompt = systemPrompt,
-            toolsJson = toolsJson,
-            input = userInput,
-            maxTokens = maxTokens ?: fastCfg.maxTokens,
-            timeoutMs = timeoutMs ?: fastCfg.hardTimeoutMs,
-            releaseAfterStep = false,
-            rawStructuredOutput = rawStructuredOutput
-        )
+        return when (candidate.backend) {
+            InferenceBackend.LLAMA_CPP_GGUF -> {
+                val formatted = PromptBuilder.buildFormattedTurnPrompt(
+                    systemPrompt = systemPrompt,
+                    userQuery = userInput,
+                    isLlama3Format = candidate.isLlama3Format
+                )
+                LlamaCppBridge.runWarmTurnStep(
+                    context = context,
+                    modelFile = candidate.file,
+                    modelId = candidate.modelId,
+                    formattedPrompt = formatted,
+                    maxTokens = maxTokens ?: fastCfg.maxTokens,
+                    temperature = if (rawStructuredOutput) 0.1f else 0.65f,
+                    timeoutMs = timeoutMs ?: 12_000L,
+                    releaseAfterStep = false,
+                    onToken = onToken
+                )
+            }
+            InferenceBackend.CACTUS_CACT -> {
+                CactusRuntimeBridge.runWarmTurnStep(
+                    context = context,
+                    modelFile = candidate.file,
+                    modelId = candidate.modelId,
+                    systemPrompt = systemPrompt,
+                    toolsJson = toolsJson,
+                    input = userInput,
+                    maxTokens = maxTokens ?: fastCfg.maxTokens,
+                    timeoutMs = timeoutMs ?: fastCfg.hardTimeoutMs,
+                    releaseAfterStep = false,
+                    rawStructuredOutput = rawStructuredOutput
+                )
+            }
+            InferenceBackend.UNSUPPORTED -> {
+                Result.failure(UnsupportedOperationException("Unsupported model format '.${candidate.formatExtension}'"))
+            }
+        }
     }
 
     suspend fun completeFinalStep(
@@ -43,28 +71,64 @@ object InferenceSession {
         systemPrompt: String,
         userInput: String,
         maxTokens: Int? = null,
-        timeoutMs: Long? = null
+        timeoutMs: Long? = null,
+        onToken: ((String) -> Unit)? = null
     ): Pair<Result<String>, Boolean> {
         val appCtx = context.applicationContext
         val autoFree = ModelSelector.isAutoFreeRamEnabled(appCtx)
         val fastCfg = CactusRuntimeBridge.fastChatConfig()
-        val result = CactusRuntimeBridge.runWarmTurnStep(
-            context = appCtx,
-            modelFile = candidate.file,
-            modelId = candidate.modelId,
-            systemPrompt = systemPrompt,
-            toolsJson = null,
-            input = userInput,
-            maxTokens = maxTokens ?: fastCfg.maxTokens,
-            timeoutMs = timeoutMs ?: fastCfg.hardTimeoutMs,
-            releaseAfterStep = autoFree,
-            rawStructuredOutput = false
-        )
-        if (!autoFree) {
-            val profile = ModelSelector.detectProfile(appCtx)
-            CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
+
+        val result = when (candidate.backend) {
+            InferenceBackend.LLAMA_CPP_GGUF -> {
+                val formatted = PromptBuilder.buildFormattedTurnPrompt(
+                    systemPrompt = systemPrompt,
+                    userQuery = userInput,
+                    isLlama3Format = candidate.isLlama3Format
+                )
+                val res = LlamaCppBridge.runWarmTurnStep(
+                    context = appCtx,
+                    modelFile = candidate.file,
+                    modelId = candidate.modelId,
+                    formattedPrompt = formatted,
+                    maxTokens = maxTokens ?: fastCfg.maxTokens,
+                    temperature = 0.65f,
+                    timeoutMs = timeoutMs ?: 12_000L,
+                    releaseAfterStep = autoFree,
+                    onToken = onToken
+                )
+                if (!autoFree) {
+                    val profile = ModelSelector.detectProfile(appCtx)
+                    LlamaCppBridge.scheduleAutoUnload(profile.idleUnloadMs)
+                }
+                res
+            }
+            InferenceBackend.CACTUS_CACT -> {
+                val res = CactusRuntimeBridge.runWarmTurnStep(
+                    context = appCtx,
+                    modelFile = candidate.file,
+                    modelId = candidate.modelId,
+                    systemPrompt = systemPrompt,
+                    toolsJson = null,
+                    input = userInput,
+                    maxTokens = maxTokens ?: fastCfg.maxTokens,
+                    timeoutMs = timeoutMs ?: fastCfg.hardTimeoutMs,
+                    releaseAfterStep = autoFree,
+                    rawStructuredOutput = false
+                )
+                if (!autoFree) {
+                    val profile = ModelSelector.detectProfile(appCtx)
+                    CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
+                }
+                res
+            }
+            InferenceBackend.UNSUPPORTED -> {
+                Result.failure(UnsupportedOperationException("Unsupported model format '.${candidate.formatExtension}'"))
+            }
         }
-        val releasedNow = autoFree && CactusRuntimeBridge.telemetry.value.activeLoadedModelsCount == 0
+
+        val releasedNow = autoFree &&
+            !LlamaCppBridge.telemetry.value.isModelLoaded &&
+            CactusRuntimeBridge.telemetry.value.activeLoadedModelsCount == 0
         return result to releasedNow
     }
 
@@ -72,10 +136,13 @@ object InferenceSession {
         val appCtx = context.applicationContext
         val autoFree = ModelSelector.isAutoFreeRamEnabled(appCtx)
         return if (autoFree) {
+            LlamaCppBridge.unloadModel("Turn completed (Auto-Free RAM)")
             CactusRuntimeBridge.releaseAllModels("Turn completed (Auto-Free RAM)")
-            CactusRuntimeBridge.telemetry.value.activeLoadedModelsCount == 0
+            !LlamaCppBridge.telemetry.value.isModelLoaded &&
+                CactusRuntimeBridge.telemetry.value.activeLoadedModelsCount == 0
         } else {
             val profile = ModelSelector.detectProfile(appCtx)
+            LlamaCppBridge.scheduleAutoUnload(profile.idleUnloadMs)
             CactusRuntimeBridge.scheduleAutoUnload(profile.idleUnloadMs)
             false
         }

@@ -52,21 +52,25 @@ object TaskPlanner {
         // 3. Complex/Open-Ended turn -> try LLM planner ONLY if native runtime + compatible model ready
         val appCtx = context.applicationContext
         val candidate = ModelSelector.selectConversationalModel(appCtx)
-        if (candidate != null && candidate.isCactusNativeContainer && ModelSelector.canRunNativeInference(appCtx)) {
+        if (candidate != null && ModelSelector.canRunNativeInference(appCtx, candidate)) {
             val subsetTools = ToolRegistry.toolsForIntent(decision.category, query)
             val toolsJson = ToolRegistry.buildCompactToolsJson(subsetTools)
             val memoryCtx = OieAiMemoryManager.buildPromptMemoryContext(appCtx, query, maxItems = 6)
             val sysPrompt = PromptBuilder.buildPlannerSystemPrompt(toolsJson, memoryCtx)
-            val chatInput = PromptBuilder.buildQwenChatMlInput(query)
+            val stepInput = if (candidate.isCactusNativeContainer) {
+                PromptBuilder.buildQwenChatMlInput(query)
+            } else {
+                query
+            }
 
             val planRes = InferenceSession.runWarmStep(
                 context = appCtx,
                 candidate = candidate,
                 systemPrompt = sysPrompt,
                 toolsJson = toolsJson,
-                userInput = chatInput,
+                userInput = stepInput,
                 maxTokens = 72,
-                timeoutMs = 5_000L,
+                timeoutMs = 7_000L,
                 rawStructuredOutput = true
             )
 

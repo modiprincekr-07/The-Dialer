@@ -25,7 +25,11 @@ import com.modiprincekr.thedialer.ai.security.HiddenContactGuard
  */
 object AiOrchestrator {
 
-    suspend fun handleUserQuery(context: Context, rawQuery: String): ExecutionResult {
+    suspend fun handleUserQuery(
+        context: Context,
+        rawQuery: String,
+        onStreamToken: ((String) -> Unit)? = null
+    ): ExecutionResult {
         val appCtx = context.applicationContext
         val query = rawQuery.trim()
         if (query.isBlank()) {
@@ -91,14 +95,15 @@ object AiOrchestrator {
             }
 
             val candidate = ModelSelector.selectConversationalModel(appCtx)
-            if (candidate != null && ModelSelector.canRunNativeInference(appCtx)) {
+            if (candidate != null && ModelSelector.canRunNativeInference(appCtx, candidate)) {
                 val memContext = OieAiMemoryManager.buildPromptMemoryContext(appCtx, query, maxItems = 8)
                 val sysPrompt = PromptBuilder.buildConversationalSystemPrompt(langTag, memContext)
                 val (llmRes, released) = InferenceSession.completeFinalStep(
                     context = appCtx,
                     candidate = candidate,
                     systemPrompt = sysPrompt,
-                    userInput = query
+                    userInput = query,
+                    onToken = onStreamToken
                 )
                 val replyText = llmRes.getOrNull()?.takeIf { it.isNotBlank() }
                 if (replyText != null) {

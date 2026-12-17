@@ -480,25 +480,35 @@ object OfflineModelManager {
         if (spec.bundled) {
             return@withContext Result.success("${spec.name} bundled descriptor ready (${spec.sizeMb} MB)")
         }
-        if (!CactusRuntimeBridge.isNativeAvailable) {
-            val file = CactusRuntimeBridge.modelFile(appCtx, modelId)
+        val file = CactusRuntimeBridge.modelFile(appCtx, modelId)
+        val isGguf = file.extension.equals("gguf", ignoreCase = true)
+        if (!isGguf && !CactusRuntimeBridge.isNativeAvailable) {
             return@withContext Result.success(
                 "Model verified on disk (${formatBytes(file.length())}) · Native runtime fallback active on this ABI"
             )
         }
         when (spec.taskType) {
             AiTaskType.ACTION_ROUTER, AiTaskType.CONVERSATIONAL_LLM -> {
-                CactusRuntimeBridge.completeText(
-                    context = appCtx,
-                    modelId = modelId,
-                    systemPrompt = "Reply with OK.",
-                    input = "Ping",
-                    maxTokens = 16
-                ).map { output ->
-                    "Self-test passed: ${output.trim().ifBlank { "Engine responsive" }}"
+                if (isGguf) {
+                    LlamaCppBridge.runSelfTest(appCtx, modelId, file)
+                } else {
+                    CactusRuntimeBridge.completeText(
+                        context = appCtx,
+                        modelId = modelId,
+                        systemPrompt = "Reply with OK.",
+                        input = "Ping",
+                        maxTokens = 16
+                    ).map { output ->
+                        "Cactus test passed: ${output.trim().ifBlank { "Engine responsive" }}"
+                    }
                 }
             }
             AiTaskType.SPEECH_TO_TEXT -> {
+                if (file.extension.equals("bin", ignoreCase = true)) {
+                    return@withContext Result.success(
+                        "GGML file verified (${formatBytes(file.length())}) · In-app Android STT active (native whisper.cpp planned in Phase 4)"
+                    )
+                }
                 val silencePcm = FloatArray(1600) // 100ms 16kHz silence frame
                 CactusRuntimeBridge.transcribePcm(
                     context = appCtx,
@@ -511,7 +521,6 @@ object OfflineModelManager {
                 }
             }
             else -> {
-                val file = CactusRuntimeBridge.modelFile(appCtx, modelId)
                 Result.success("${spec.name} verified (${formatBytes(file.length())})")
             }
         }

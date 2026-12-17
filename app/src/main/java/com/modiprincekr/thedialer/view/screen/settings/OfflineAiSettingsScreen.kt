@@ -24,6 +24,7 @@ import com.modiprincekr.thedialer.ai.AiTaskType
 import com.modiprincekr.thedialer.ai.CactusRuntimeBridge
 import com.modiprincekr.thedialer.ai.DeviceCapabilityDetector
 import com.modiprincekr.thedialer.ai.FlowStressTestReport
+import com.modiprincekr.thedialer.ai.LlamaCppBridge
 import com.modiprincekr.thedialer.ai.OfflineModelManager
 import com.modiprincekr.thedialer.ai.OfflineModelState
 import com.modiprincekr.thedialer.ai.OieAiEngine
@@ -65,7 +66,11 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
     val profile = remember(settingsVer, modelStates) {
         DeviceCapabilityDetector.detect(context)
     }
-    val nativeReady = remember { CactusRuntimeBridge.isNativeAvailable }
+    val nativeReady = remember {
+        LlamaCppBridge.isNativeAvailable || CactusRuntimeBridge.isNativeAvailable
+    }
+    val llamaNativeReady = remember { LlamaCppBridge.isNativeAvailable }
+    val cactusNativeReady = remember { CactusRuntimeBridge.isNativeAvailable }
     val batteryGuardEnabled = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_OFFLINE_AI_BATTERY_GUARD, true)
     }
@@ -89,6 +94,7 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
         OfflineModelManager.getActiveLlmId(context)
     }
     val runtimeTelemetry by CactusRuntimeBridge.telemetry.collectAsState()
+    val llamaTelemetry by LlamaCppBridge.telemetry.collectAsState()
     var stressReport by remember { mutableStateOf<FlowStressTestReport?>(null) }
     var isRunningStressTest by remember { mutableStateOf(false) }
     var diagRefreshTick by remember { mutableIntStateOf(0) }
@@ -188,7 +194,12 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                     }
                                 ) {
                                     Text(
-                                        text = if (nativeReady) "Engine Ready" else "Fallback Mode",
+                                        text = when {
+                                            llamaNativeReady && cactusNativeReady -> "Dual Engines Ready"
+                                            llamaNativeReady -> "llama.cpp Ready"
+                                            cactusNativeReady -> "Cactus Ready"
+                                            else -> "Fallback Mode"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = if (nativeReady) {
@@ -485,18 +496,31 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    InfoPillChip("llama.cpp (.gguf): ${if (llamaNativeReady) "Ready" else "Unavailable"}")
+                                    InfoPillChip("Cactus (.cact): ${if (cactusNativeReady) "Ready" else "Fallback"}")
                                     InfoPillChip("Free RAM: %.2f GB".format(availRamGb))
                                     InfoPillChip("JVM: ${jvmUsedMb}/${jvmMaxMb} MB")
                                     InfoPillChip("Tier: ${profile.tier.name}")
-                                    InfoPillChip("Loaded Models: ${runtimeTelemetry.activeLoadedModelsCount}")
-                                    InfoPillChip("Last Inference: ${runtimeTelemetry.lastInferenceMs}ms")
+                                    InfoPillChip("GGUF Loaded: ${if (llamaTelemetry.isModelLoaded) llamaTelemetry.activeModelId ?: "Yes" else "0"}")
+                                    InfoPillChip("Load: ${llamaTelemetry.loadTimeMs}ms")
+                                    InfoPillChip("TTFT: ${llamaTelemetry.ttftMs}ms")
+                                    InfoPillChip("Speed: %.1f tok/s".format(llamaTelemetry.tokensPerSec))
+                                    InfoPillChip("Cactus Loaded: ${runtimeTelemetry.activeLoadedModelsCount}")
                                 }
 
                                 Text(
-                                    text = "Last Unload: ${runtimeTelemetry.lastUnloadReason} · Loads: ${runtimeTelemetry.totalNativeLoads} · Unloads: ${runtimeTelemetry.totalNativeUnloads}",
+                                    text = "llama.cpp: ${llamaTelemetry.lastUnloadReason} (Loads ${llamaTelemetry.totalLoads}/Unloads ${llamaTelemetry.totalUnloads}) · Cactus: ${runtimeTelemetry.lastUnloadReason}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+
+                                llamaTelemetry.lastError?.let { err ->
+                                    Text(
+                                        text = "Last llama.cpp note: $err",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
 
                                 stressReport?.let { report ->
                                     Surface(
@@ -558,6 +582,7 @@ fun OfflineAiSettingsScreen(navigator: DestinationsNavigator) {
                                 OutlinedButton(
                                     onClick = {
                                         scope.launch {
+                                            LlamaCppBridge.unloadModel("Manual release from Settings")
                                             CactusRuntimeBridge.unloadNow("Manual release from Settings")
                                             System.gc()
                                             diagRefreshTick++
@@ -819,6 +844,20 @@ private fun ModelCatalogRow(
                         text = "Built-in",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            if (spec.taskType == AiTaskType.SPEECH_TO_TEXT && spec.downloadUrl.endsWith(".bin", ignoreCase = true)) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = AiColorBlue.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = "Native whisper.cpp in Phase 4",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = AiColorBlue,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }

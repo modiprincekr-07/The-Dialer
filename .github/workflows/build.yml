@@ -35,8 +35,24 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
         fi
 
+    - name: Cache llama.cpp (b13408)
+      id: cache-llama-cpp
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/llama.cpp
+        key: llama-cpp-b13408-v1
+
+    - name: Checkout llama.cpp (b13408) for GGUF Native Engine
+      if: steps.cache-llama-cpp.outputs.cache-hit != 'true'
+      run: |
+        LLAMA_DIR="${{ runner.temp }}/llama.cpp"
+        rm -rf "$LLAMA_DIR"
+        git clone --depth 1 --branch b13408 https://github.com/ggml-org/llama.cpp.git "$LLAMA_DIR"
+
     - name: Build Release APKs
-      run: ./gradlew :app:assembleRelease
+      env:
+        LLAMA_CPP_DIR: ${{ runner.temp }}/llama.cpp
+      run: ./gradlew :app:assembleRelease -PllamaCppDir="${{ runner.temp }}/llama.cpp"
 
     - name: Sign & Verify All Release APKs
       env:

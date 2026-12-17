@@ -147,43 +147,21 @@ object WhistleVoiceEngine {
 
     /**
      * Resolves an offline Cactus speech model matching the selected language mode.
-     * Note: If Hindi/Auto-Hinglish is chosen without Whisper Multilingual downloaded, returns null so
-     * headless Android `SpeechRecognizer` (`hi-IN` offline/in-app) handles Hindi accurately rather
-     * than feeding Hindi into the English-only `whistle` model.
+     * Note: `libcactus.a` strictly supports `.cact` containers (`whistle`), NOT GGML `.bin`
+     * Whisper weights (`ggml-tiny.bin` / `ggml-base.bin`). Routing `.bin` files through
+     * headless Android `SpeechRecognizer` avoids guaranteed `invalid .cact model` errors until
+     * native `whisper.cpp` integration lands in Phase 4.
      */
     fun resolveOfflineSpeechModelId(
         context: Context,
         mode: VoiceLanguageMode = getLanguageMode(context)
     ): String? {
         val appCtx = context.applicationContext
-        val profile = DeviceCapabilityDetector.detect(appCtx)
-        val hasBaseMulti = OfflineModelManager.isModelDownloaded(appCtx, WHISPER_BASE_MULTI_ID)
-        val hasTinyMulti = OfflineModelManager.isModelDownloaded(appCtx, WHISPER_TINY_MULTI_ID)
         val hasWhistle = OfflineModelManager.isModelDownloaded(appCtx, WHISTLE_MODEL_ID)
-
-        val candidates = when (mode) {
-            VoiceLanguageMode.HINDI, VoiceLanguageMode.AUTO_HINGLISH -> {
-                if (profile.tier == RamTier.BUDGET_4GB) {
-                    listOfNotNull(
-                        WHISPER_TINY_MULTI_ID.takeIf { hasTinyMulti },
-                        WHISPER_BASE_MULTI_ID.takeIf { hasBaseMulti }
-                    )
-                } else {
-                    listOfNotNull(
-                        WHISPER_BASE_MULTI_ID.takeIf { hasBaseMulti },
-                        WHISPER_TINY_MULTI_ID.takeIf { hasTinyMulti }
-                    )
-                }
-            }
-            VoiceLanguageMode.ENGLISH -> {
-                listOfNotNull(
-                    WHISTLE_MODEL_ID.takeIf { hasWhistle },
-                    WHISPER_TINY_MULTI_ID.takeIf { hasTinyMulti },
-                    WHISPER_BASE_MULTI_ID.takeIf { hasBaseMulti }
-                )
-            }
+        return when (mode) {
+            VoiceLanguageMode.ENGLISH -> WHISTLE_MODEL_ID.takeIf { hasWhistle }
+            VoiceLanguageMode.HINDI, VoiceLanguageMode.AUTO_HINGLISH -> null
         }
-        return candidates.firstOrNull()
     }
 
     fun isOfflineModelReady(context: Context): Boolean {

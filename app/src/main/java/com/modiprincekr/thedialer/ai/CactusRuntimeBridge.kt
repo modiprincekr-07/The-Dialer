@@ -108,6 +108,7 @@ object CactusRuntimeBridge {
                 autoUnloadJob = null
                 scope.launch {
                     unloadNow(reason = "onTrimMemory($level)")
+                    runCatching { LlamaCppBridge.unloadModel(reason = "onTrimMemory($level)") }
                 }
             }
         }
@@ -119,6 +120,7 @@ object CactusRuntimeBridge {
             autoUnloadJob = null
             scope.launch {
                 unloadNow(reason = "onLowMemory")
+                runCatching { LlamaCppBridge.unloadModel(reason = "onLowMemory") }
             }
         }
     }

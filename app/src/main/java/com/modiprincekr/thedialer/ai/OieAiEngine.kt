@@ -80,9 +80,51 @@ object OieAiEngine {
         _messages.update { it + userMsg }
         _isGenerating.value = true
 
+        val streamMsgId = "a_stream_${System.currentTimeMillis()}"
+        val streamBuffer = StringBuilder()
+        var streamedToUi = false
+
         try {
-            val result = AiOrchestrator.handleUserQuery(appCtx, query)
-            emitExecutionResult(result)
+            val result = AiOrchestrator.handleUserQuery(appCtx, query) { tokenChunk ->
+                synchronized(streamBuffer) {
+                    streamBuffer.append(tokenChunk)
+                    val textSoFar = streamBuffer.toString()
+                    if (!streamedToUi) {
+                        streamedToUi = true
+                        _messages.update {
+                            it + OieChatMessage(
+                                id = streamMsgId,
+                                isUser = false,
+                                text = textSoFar,
+                                modelUsedLabel = "Streaming…"
+                            )
+                        }
+                    } else {
+                        _messages.update { list ->
+                            list.map { m -> if (m.id == streamMsgId) m.copy(text = textSoFar) else m }
+                        }
+                    }
+                }
+            }
+            if (streamedToUi && result is ExecutionResult.Reply) {
+                _messages.update { list ->
+                    list.map { m ->
+                        if (m.id == streamMsgId) {
+                            m.copy(
+                                text = result.text,
+                                actions = result.actions,
+                                modelUsedLabel = result.modelUsedLabel,
+                                ramReleasedImmediately = result.ramReleasedImmediately
+                            )
+                        } else m
+                    }
+                }
+            } else {
+                if (streamedToUi) {
+                    _messages.update { list -> list.filterNot { it.id == streamMsgId } }
+                }
+                emitExecutionResult(result)
+            }
         } finally {
             _isGenerating.value = false
         }

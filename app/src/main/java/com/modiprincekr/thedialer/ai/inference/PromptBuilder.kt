@@ -3,9 +3,8 @@ package com.modiprincekr.thedialer.ai.inference
 import com.modiprincekr.thedialer.ai.security.PromptSanitizer
 
 /**
- * Formats compact prompts compatible with Qwen2.5-Instruct (`<|im_start|>`/`<|im_end|>`)
- * and injects only the minimal per-intent tool subset + sanitized memory context so prompt
- * length stays comfortably inside 512-token mobile context budgets.
+ * Formats compact prompts for Qwen2.5 ChatML (`<|im_start|>`) and Llama-3.2 Instruct
+ * (`<|start_header_id|>`) while sanitizing untrusted SMS/contact data and capping context length.
  */
 object PromptBuilder {
 
@@ -49,9 +48,17 @@ object PromptBuilder {
         }
     }
 
-    /**
-     * Wraps system + optional short history + user turn in Qwen2.5 ChatML framing when needed.
-     */
+    fun buildFormattedTurnPrompt(
+        systemPrompt: String,
+        userQuery: String,
+        isLlama3Format: Boolean,
+        shortTermTurns: List<Pair<Boolean, String>> = emptyList()
+    ): String = if (isLlama3Format) {
+        buildLlama3Prompt(systemPrompt, userQuery, shortTermTurns)
+    } else {
+        buildQwenChatMlPrompt(systemPrompt, userQuery, shortTermTurns)
+    }
+
     fun buildQwenChatMlInput(
         userQuery: String,
         shortTermTurns: List<Pair<Boolean, String>> = emptyList()
@@ -65,7 +72,39 @@ object PromptBuilder {
             }
         }
         append("<|im_start|>user\n")
-        append(PromptSanitizer.sanitizeInline(userQuery, maxChars = 320))
+        append(PromptSanitizer.sanitizeInline(userQuery, maxChars = 360))
         append("<|im_end|>\n<|im_start|>assistant\n")
+    }
+
+    private fun buildQwenChatMlPrompt(
+        systemPrompt: String,
+        userQuery: String,
+        shortTermTurns: List<Pair<Boolean, String>>
+    ): String = buildString {
+        append("<|im_start|>system\n")
+        append(PromptSanitizer.sanitizeInline(systemPrompt, maxChars = 600))
+        append("<|im_end|>\n")
+        append(buildQwenChatMlInput(userQuery, shortTermTurns))
+    }
+
+    private fun buildLlama3Prompt(
+        systemPrompt: String,
+        userQuery: String,
+        shortTermTurns: List<Pair<Boolean, String>>
+    ): String = buildString {
+        append("<|start_header_id|>system<|end_header_id|>\n\n")
+        append(PromptSanitizer.sanitizeInline(systemPrompt, maxChars = 600))
+        append("<|eot_id|>")
+        if (shortTermTurns.isNotEmpty()) {
+            shortTermTurns.takeLast(2).forEach { (isUser, text) ->
+                val role = if (isUser) "user" else "assistant"
+                append("<|start_header_id|>").append(role).append("<|end_header_id|>\n\n")
+                append(PromptSanitizer.sanitizeInline(text, maxChars = 160))
+                append("<|eot_id|>")
+            }
+        }
+        append("<|start_header_id|>user<|end_header_id|>\n\n")
+        append(PromptSanitizer.sanitizeInline(userQuery, maxChars = 360))
+        append("<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n")
     }
 }
