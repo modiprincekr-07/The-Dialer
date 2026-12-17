@@ -65,9 +65,33 @@ jobs:
 
     - name: Build Isolated libthedialer_whisper.so (arm64-v8a)
       run: |
-        CMAKE_BIN="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
-        NINJA_BIN="$ANDROID_HOME/cmake/3.22.1/bin/ninja"
-        TOOLCHAIN="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake"
+        set -euo pipefail
+        CMAKE_DIR="$ANDROID_HOME/cmake/3.22.1"
+        if [ ! -x "$CMAKE_DIR/bin/cmake" ]; then
+          for cdir in $(printf '%s\n' "$ANDROID_HOME/cmake/"* 2>/dev/null | sort -V); do
+            if [ -x "$cdir/bin/cmake" ]; then
+              CMAKE_DIR="$cdir"
+            fi
+          done
+        fi
+        CMAKE_BIN="$CMAKE_DIR/bin/cmake"
+        NINJA_BIN="$CMAKE_DIR/bin/ninja"
+
+        NDK_DIR=""
+        for candidate in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" $(printf '%s\n' "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V); do
+          if [ -n "$candidate" ] && [ -f "$candidate/build/cmake/android.toolchain.cmake" ]; then
+            NDK_DIR="$candidate"
+          fi
+        done
+        if [ -z "$NDK_DIR" ]; then
+          echo "Error: Could not find android.toolchain.cmake in ANDROID_NDK_HOME/ANDROID_NDK_ROOT/$ANDROID_HOME/ndk" >&2
+          ls -la "$ANDROID_HOME/ndk" >&2 || true
+          exit 1
+        fi
+        TOOLCHAIN="$NDK_DIR/build/cmake/android.toolchain.cmake"
+        echo "Using CMake: $CMAKE_BIN"
+        echo "Using NDK toolchain: $TOOLCHAIN"
+
         BUILD_DIR="${{ runner.temp }}/whisper-android-build"
         rm -rf "$BUILD_DIR"
         "$CMAKE_BIN" -G Ninja \
