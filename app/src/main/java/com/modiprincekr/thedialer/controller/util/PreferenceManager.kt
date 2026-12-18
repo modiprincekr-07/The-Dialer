@@ -188,13 +188,6 @@ class PreferenceManager(context: Context) {
         syncTextAnimationFlows()
     }
 
-    private val sensitivePrefKeys = setOf(
-        KEY_BIOMETRICS_PIN,
-        KEY_BIOMETRICS_PASSWORD,
-        KEY_BIOMETRICS_PATTERN,
-        KEY_CONTACTS_HIDER_BACKED_UP_DATA
-    )
-
     fun isRawPreferenceEncrypted(key: String): Boolean {
         val raw = prefs.getString(key, null) ?: return false
         return KeystoreCryptoHelper.isEncrypted(raw)
@@ -204,7 +197,7 @@ class PreferenceManager(context: Context) {
     fun setBoolean(key: String, value: Boolean)        { prefs.edit().putBoolean(key, value).apply(); if (key.startsWith("ripple_")) syncRippleFlows(); if (key.startsWith("text_anim_")) syncTextAnimationFlows(); _settingsChanged.value += 1 }
     fun getString(key: String, defaultValue: String?): String? {
         val raw = prefs.getString(key, defaultValue) ?: return defaultValue
-        if (key !in sensitivePrefKeys || raw.isEmpty()) return raw
+        if (!ENCRYPTED_SENSITIVE_KEYS.contains(key) || raw.isEmpty()) return raw
         if (KeystoreCryptoHelper.isEncrypted(raw)) {
             return KeystoreCryptoHelper.decryptOrPlaintext(raw) ?: defaultValue
         }
@@ -216,7 +209,7 @@ class PreferenceManager(context: Context) {
         return raw
     }
     fun setString(key: String, value: String?) {
-        val toStore = if (key in sensitivePrefKeys && !value.isNullOrEmpty()) {
+        val toStore = if (ENCRYPTED_SENSITIVE_KEYS.contains(key) && !value.isNullOrEmpty()) {
             val enc = KeystoreCryptoHelper.encryptString(value)
             if (enc != null && KeystoreCryptoHelper.decryptOrPlaintext(enc) == value) enc else value
         } else {
@@ -3522,6 +3515,12 @@ class PreferenceManager(context: Context) {
         const val KEY_CONTACT_QR_PAYLOAD_MODE      = "contact_qr_payload_mode"
         val DEFAULT_CONTACT_QR_EMOJIS              = listOf("✨", "💛", "🌟", "💫")
         val DEFAULT_CONTACT_QR_RECENT_EMOJIS       = listOf("✨", "💛", "🌟", "💫", "🔥", "💎", "🦋", "🌸")
+        private val ENCRYPTED_SENSITIVE_KEYS: Set<String> = setOf(
+            "biometrics_pin",
+            "biometrics_password",
+            "biometrics_pattern",
+            "contacts_hider_backed_up_data"
+        )
     }
 }
 
