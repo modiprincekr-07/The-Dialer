@@ -87,7 +87,7 @@ object PrivacyAuditInspector {
             }
         }.getOrDefault(false)
 
-        val isDefaultSms = runCatching { DefaultSmsManager.isDefaultSmsApp(appCtx) }.getOrDefault(false)
+        val isDefaultSms: Boolean = runCatching<Boolean> { DefaultSmsManager.isDefaultSms(appCtx) }.getOrDefault(false)
         val hasMic = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val hasNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
