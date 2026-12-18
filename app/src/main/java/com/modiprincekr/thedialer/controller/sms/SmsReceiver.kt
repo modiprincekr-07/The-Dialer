@@ -363,7 +363,8 @@ class SmsReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         )
 
-        // 2. Avatar bitmap (contact photo -> verified brand emblem -> fallback initial circle)
+        // 2. Avatar bitmap (contact photo -> verified brand emblem -> "The SMS" chat-bubble icon)
+        val theSmsBadgeBitmap = createTheSmsBadgeBitmap(context)
         val avatarBitmap = try {
             if (!photoUri.isNullOrBlank()) {
                 val uri = Uri.parse(photoUri)
@@ -377,9 +378,7 @@ class SmsReceiver : BroadcastReceiver() {
         } ?: if (resolvedBrand != null) {
             BrandLogoResolver.createBrandNotificationBitmap(context, resolvedBrand)
         } else {
-            val prefs = PreferenceManager(context)
-            val autoColor = prefs.getBoolean(PreferenceManager.KEY_COLORFUL_AVATARS, true)
-            createAvatarBitmap(context, displayName, autoColor)
+            theSmsBadgeBitmap
         }
 
         // 3. Pending intents for actions: Reply, Mark Read, Delete
@@ -485,6 +484,7 @@ class SmsReceiver : BroadcastReceiver() {
                 .setShowWhen(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setGroup("com.modiprincekr.thedialer.GROUP_SMS")
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
@@ -492,6 +492,7 @@ class SmsReceiver : BroadcastReceiver() {
                 .addAction(copyAction)
 
             nm.notify(notifId, otpBuilder.build())
+            postSmsGroupSummary(context, nm, channelId, pendingIntent, theSmsBadgeBitmap)
             return
         }
 
@@ -516,6 +517,7 @@ class SmsReceiver : BroadcastReceiver() {
                 .setShowWhen(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setGroup("com.modiprincekr.thedialer.GROUP_SMS")
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
@@ -523,6 +525,7 @@ class SmsReceiver : BroadcastReceiver() {
                 .addAction(markReadAction)
 
             nm.notify(notifId, txBuilder.build())
+            postSmsGroupSummary(context, nm, channelId, pendingIntent, theSmsBadgeBitmap)
             return
         }
 
@@ -558,6 +561,7 @@ class SmsReceiver : BroadcastReceiver() {
             .setShowWhen(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setGroup("com.modiprincekr.thedialer.GROUP_SMS")
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
 
@@ -566,11 +570,54 @@ class SmsReceiver : BroadcastReceiver() {
             .addAction(markReadAction)
             .addAction(deleteAction)
 
-        if (avatarBitmap != null) {
-            notificationBuilder.setLargeIcon(avatarBitmap)
-        }
+        notificationBuilder.setLargeIcon(avatarBitmap)
 
         nm.notify(notifId, notificationBuilder.build())
+        postSmsGroupSummary(context, nm, channelId, pendingIntent, theSmsBadgeBitmap)
+    }
+
+    private fun postSmsGroupSummary(
+        context: Context,
+        nm: NotificationManager,
+        channelId: String,
+        contentIntent: PendingIntent,
+        theSmsBadgeBitmap: Bitmap
+    ) {
+        val summary = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_sms_notification)
+            .setLargeIcon(theSmsBadgeBitmap)
+            .setContentTitle("Messages")
+            .setSubText("The SMS")
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setGroup("com.modiprincekr.thedialer.GROUP_SMS")
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(44001, summary) }
+    }
+
+    private fun createTheSmsBadgeBitmap(context: Context): Bitmap {
+        val size = 128
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val rect = android.graphics.RectF(4f, 4f, size - 4f, size - 4f)
+        val radius = size * 0.28f
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF1976D2.toInt()
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(rect, radius, radius, bgPaint)
+
+        val icon = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_sms_notification)
+        if (icon != null) {
+            val inset = (size * 0.24f).toInt()
+            icon.mutate().setTint(android.graphics.Color.WHITE)
+            icon.setBounds(inset, inset, size - inset, size - inset)
+            icon.draw(canvas)
+        }
+        return bitmap
     }
 
     private fun buildTransactionHeadlineSpan(

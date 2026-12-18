@@ -131,10 +131,13 @@ object OieAiActionEngine {
             appLangPref.lowercase(Locale.ROOT)
         }
 
-        val normalizedAppLang = when {
-            activeTag.startsWith("hi") -> "hi"
-            activeTag.startsWith("ta") -> "ta"
-            activeTag.startsWith("ar") -> "ar"
+        val cleanPrefix = activeTag.substringBefore('-').substringBefore('_')
+        val normalizedAppLang = when (cleanPrefix) {
+            "hi", "bn", "mr", "ur", "ta", "te", "gu", "ml", "pa",
+            "zh", "ja", "ko", "th", "vi",
+            "ar", "fa", "tr", "he",
+            "es", "pt", "fr", "de", "it", "ru", "nl", "id", "en" -> cleanPrefix
+            "iw" -> "he"
             else -> "en"
         }
 

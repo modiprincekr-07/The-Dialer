@@ -207,6 +207,7 @@ fun BottomBar(navController: NavController) {
     val eyeOsPalette     = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
     val eyeOsAccentColor = MaterialTheme.colorScheme.primary
     val scrollIndication = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SCROLL_INDICATION, true) }
+    val horizontalScrollNavbar = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_NAV_BAR_HORIZONTAL_SCROLL, false) }
     val iconOnly         = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_ICON_ONLY_NAV, false) }
     val slideToOpen      = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SLIDE_TO_OPEN, true) }
     val globalBackdrop   = LocalLiquidGlassBackdrop.current
@@ -556,6 +557,10 @@ fun BottomBar(navController: NavController) {
         }
     }
 
+    val displayedBarTabs: List<TabSpec> = remember(orderedTabs, horizontalScrollNavbar) {
+        if (horizontalScrollNavbar) orderedTabs else orderedTabs.take(6)
+    }
+
     if (effectivePillNav) {
         if (!isOnTabScreen && pillAlpha <= 0.005f && pillOffsetY >= pillExitOffsetY * 0.95f) return
 
@@ -599,19 +604,21 @@ fun BottomBar(navController: NavController) {
 
             // Pre-calculate likely scrollable state to eliminate 1-frame startup flicker
             val estimatedTabWidth = if (iconOnly) 56.dp else if (isEyeOsGlass) 66.dp else 72.dp
-            val estimatedTotalWidth = (orderedTabs.size * estimatedTabWidth.value).dp + 24.dp + ((orderedTabs.size - 1).coerceAtLeast(0) * 4).dp
-            val likelyCanScroll = estimatedTotalWidth > maxPillWidth
+            val estimatedTotalWidth = (displayedBarTabs.size * estimatedTabWidth.value).dp + 24.dp + ((displayedBarTabs.size - 1).coerceAtLeast(0) * 4).dp
+            val likelyCanScroll = horizontalScrollNavbar && estimatedTotalWidth > maxPillWidth
 
             var scrollStateMeasured by remember { mutableStateOf(false) }
-            LaunchedEffect(scrollState.maxValue) {
-                if (scrollState.maxValue > 0) {
+            LaunchedEffect(scrollState.maxValue, horizontalScrollNavbar) {
+                if (scrollState.maxValue > 0 && horizontalScrollNavbar) {
                     scrollStateMeasured = true
+                } else if (!horizontalScrollNavbar) {
+                    scrollStateMeasured = false
                 }
             }
-            val canScroll = if (scrollStateMeasured) scrollState.maxValue > 0 else (likelyCanScroll || scrollState.maxValue > 0)
+            val canScroll = horizontalScrollNavbar && (if (scrollStateMeasured) scrollState.maxValue > 0 else (likelyCanScroll || scrollState.maxValue > 0))
 
             val indicatorProgress by animateFloatAsState(
-                targetValue   = if (pillVisible && canScroll && scrollIndication) 1f else 0f,
+                targetValue   = if (pillVisible && horizontalScrollNavbar && canScroll && scrollIndication) 1f else 0f,
                 animationSpec = tween(durationMillis = 350, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
                 label         = "pillIndicatorProgress"
             )
@@ -679,13 +686,13 @@ fun BottomBar(navController: NavController) {
                 }
 
                 var lastSelectedKey by remember { mutableStateOf<String?>(null) }
-                val currentSelectedTab = orderedTabs.firstOrNull { it.selected }
+                val currentSelectedTab = displayedBarTabs.firstOrNull { it.selected }
                 LaunchedEffect(currentSelectedTab?.key) {
                     if (currentSelectedTab != null) {
                         lastSelectedKey = currentSelectedTab.key
                     }
                 }
-                val effectiveSelectedTab = currentSelectedTab ?: orderedTabs.firstOrNull { it.key == lastSelectedKey }
+                val effectiveSelectedTab = currentSelectedTab ?: displayedBarTabs.firstOrNull { it.key == lastSelectedKey }
                 val selectedTab = effectiveSelectedTab
                 val selectedRect = selectedTab?.let { tabBounds[it.key] }
                 val boundsReady = selectedRect != null
@@ -699,8 +706,8 @@ fun BottomBar(navController: NavController) {
                     label = "highlightPillProgress"
                 )
 
-                val sortedTabsWithBounds = remember(orderedTabs, tabBounds.toMap(), scrollState.value) {
-                    orderedTabs.mapNotNull { tab ->
+                val sortedTabsWithBounds = remember(displayedBarTabs, tabBounds.toMap(), scrollState.value) {
+                    displayedBarTabs.mapNotNull { tab ->
                         tabBounds[tab.key]?.let { rect ->
                             val contentRect = Rect(
                                 rect.left + scrollState.value,
@@ -869,12 +876,12 @@ fun BottomBar(navController: NavController) {
                                     )
                                 }
                             }
-                            .horizontalScroll(scrollState, enabled = !isSliding)
+                            .horizontalScroll(scrollState, enabled = horizontalScrollNavbar && !isSliding)
                             .padding(horizontal = if (isEyeOsGlass) 8.dp else 12.dp, vertical = if (isEyeOsGlass) 6.dp else 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment     = Alignment.CenterVertically
                     ) {
-                        orderedTabs.forEach { tab ->
+                        displayedBarTabs.forEach { tab ->
                             key(tab.key) {
                                 val bringIntoViewRequester = remember { BringIntoViewRequester() }
                                 LaunchedEffect(tab.selected) {
@@ -884,10 +891,10 @@ fun BottomBar(navController: NavController) {
                                         } catch (_: Throwable) {}
                                     }
                                 }
-                                val hasFivePlusTabs = orderedTabs.size >= 5
+                                val hasFivePlusTabs = displayedBarTabs.size >= 5
                                 val itemMaxWidth = if (hasFivePlusTabs) {
                                     if (tab.selected) (maxPillWidth * 0.42f).coerceIn(92.dp, 128.dp)
-                                    else (maxPillWidth / orderedTabs.size.toFloat()).coerceIn(44.dp, 84.dp)
+                                    else (maxPillWidth / displayedBarTabs.size.toFloat()).coerceIn(40.dp, 84.dp)
                                 } else {
                                     Dp.Unspecified
                                 }
@@ -931,7 +938,7 @@ fun BottomBar(navController: NavController) {
                                     onSlideDragEnd = {
                                         if (isSliding) {
                                             val targetKey = hoveredTabKey ?: closestKey
-                                            val targetTab = orderedTabs.firstOrNull { it.key == targetKey }
+                                            val targetTab = displayedBarTabs.firstOrNull { it.key == targetKey }
                                             if (targetTab != null && !targetTab.selected) {
                                                 triggerPillWidthAnimation()
                                                 targetTab.onClick()
@@ -1268,19 +1275,21 @@ fun BottomBar(navController: NavController) {
         val standardScrollState = rememberScrollState()
         val screenWidth = configuration.screenWidthDp.dp
         val minItemWidth = if (iconOnly) 64.dp else 80.dp
-        val naturalItemWidth = screenWidth / orderedTabs.size.coerceAtLeast(1)
-        val likelyCanStandardScroll = (orderedTabs.size * minItemWidth.value).dp > screenWidth
+        val naturalItemWidth = screenWidth / displayedBarTabs.size.coerceAtLeast(1)
+        val likelyCanStandardScroll = horizontalScrollNavbar && (displayedBarTabs.size * minItemWidth.value).dp > screenWidth
         var standardScrollMeasured by remember { mutableStateOf(false) }
-        LaunchedEffect(standardScrollState.maxValue) {
-            if (standardScrollState.maxValue > 0) {
+        LaunchedEffect(standardScrollState.maxValue, horizontalScrollNavbar) {
+            if (standardScrollState.maxValue > 0 && horizontalScrollNavbar) {
                 standardScrollMeasured = true
+            } else if (!horizontalScrollNavbar) {
+                standardScrollMeasured = false
             }
         }
-        val canStandardScroll = if (standardScrollMeasured) standardScrollState.maxValue > 0 else (likelyCanStandardScroll || standardScrollState.maxValue > 0)
-        val itemWidth = if (canStandardScroll) minItemWidth else naturalItemWidth.coerceAtLeast(minItemWidth)
+        val canStandardScroll = horizontalScrollNavbar && (if (standardScrollMeasured) standardScrollState.maxValue > 0 else (likelyCanStandardScroll || standardScrollState.maxValue > 0))
+        val itemWidth = if (canStandardScroll) minItemWidth else naturalItemWidth.coerceAtLeast(if (horizontalScrollNavbar) minItemWidth else 52.dp)
 
         val standardIndicatorProgress by animateFloatAsState(
-            targetValue   = if (isOnTabScreen && canStandardScroll && scrollIndication) 1f else 0f,
+            targetValue   = if (isOnTabScreen && horizontalScrollNavbar && canStandardScroll && scrollIndication) 1f else 0f,
             animationSpec = tween(durationMillis = 320, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
             label         = "standardIndicatorProgress"
         )
@@ -1315,13 +1324,13 @@ fun BottomBar(navController: NavController) {
         }
 
         var standardLastSelectedKey by remember { mutableStateOf<String?>(null) }
-        val standardCurrentSelectedTab = orderedTabs.firstOrNull { it.selected }
+        val standardCurrentSelectedTab = displayedBarTabs.firstOrNull { it.selected }
         LaunchedEffect(standardCurrentSelectedTab?.key) {
             if (standardCurrentSelectedTab != null) {
                 standardLastSelectedKey = standardCurrentSelectedTab.key
             }
         }
-        val standardEffectiveSelectedTab = standardCurrentSelectedTab ?: orderedTabs.firstOrNull { it.key == standardLastSelectedKey }
+        val standardEffectiveSelectedTab = standardCurrentSelectedTab ?: displayedBarTabs.firstOrNull { it.key == standardLastSelectedKey }
         val standardSelectedTab = standardEffectiveSelectedTab
         val standardSelectedRect = standardSelectedTab?.let { standardTabBounds[it.key] }
         val standardBoundsReady = standardSelectedRect != null
@@ -1335,8 +1344,8 @@ fun BottomBar(navController: NavController) {
             label = "standardHighlightPillProgress"
         )
 
-        val standardSortedTabs = remember(orderedTabs, standardTabBounds.toMap(), standardScrollState.value) {
-            orderedTabs.mapNotNull { tab ->
+        val standardSortedTabs = remember(displayedBarTabs, standardTabBounds.toMap(), standardScrollState.value) {
+            displayedBarTabs.mapNotNull { tab ->
                 standardTabBounds[tab.key]?.let { rect ->
                     val contentRect = Rect(
                         rect.left + standardScrollState.value,
@@ -1530,12 +1539,12 @@ fun BottomBar(navController: NavController) {
                                     )
                                 }
                             }
-                            .horizontalScroll(standardScrollState, enabled = !standardIsSliding)
+                            .horizontalScroll(standardScrollState, enabled = horizontalScrollNavbar && !standardIsSliding)
                             .padding(horizontal = if (canStandardScroll) 12.dp else 0.dp),
                         horizontalArrangement = if (canStandardScroll) Arrangement.spacedBy(4.dp) else Arrangement.Center,
                         verticalAlignment     = Alignment.CenterVertically
                     ) {
-                        orderedTabs.forEach { tab ->
+                        displayedBarTabs.forEach { tab ->
                             key(tab.key) {
                                 val bringIntoViewRequester = remember { BringIntoViewRequester() }
                                 LaunchedEffect(tab.selected) {
@@ -1571,7 +1580,7 @@ fun BottomBar(navController: NavController) {
                                     onSlideDragEnd = {
                                         if (standardIsSliding) {
                                             val targetKey = standardHoveredTabKey ?: standardClosestKey
-                                            val targetTab = orderedTabs.firstOrNull { it.key == targetKey }
+                                            val targetTab = displayedBarTabs.firstOrNull { it.key == targetKey }
                                             if (targetTab != null && !targetTab.selected) {
                                                 targetTab.onClick()
                                             }

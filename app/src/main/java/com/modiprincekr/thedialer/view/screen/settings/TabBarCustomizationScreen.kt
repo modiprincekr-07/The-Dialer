@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.LinearScale
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,6 +99,9 @@ fun TabBarCustomizationScreen(
     }
     val iconOnly = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_ICON_ONLY_NAV, false)
+    }
+    val horizontalScrollNavbar = remember(settingsVer) {
+        prefs.getBoolean(PreferenceManager.KEY_NAV_BAR_HORIZONTAL_SCROLL, false)
     }
     val scrollIndication = remember(settingsVer) {
         prefs.getBoolean(PreferenceManager.KEY_SCROLL_INDICATION, true)
@@ -171,6 +175,23 @@ fun TabBarCustomizationScreen(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                             )
                             RivoSwitchListItem(
+                                headline = "Horizontal Scroll Navbar",
+                                supporting = "Scroll horizontally past 6 tabs; OFF shows max 6 tabs with swipe-up drawer",
+                                leadingIcon = Icons.Outlined.SwapHoriz,
+                                iconContainerColor = NavStyleIndigo,
+                                checked = horizontalScrollNavbar,
+                                modifier = Modifier.settingsSearchHighlight("nav_bar_horizontal_scroll", highlightedKey) {
+                                    highlightedKey = null
+                                },
+                                onCheckedChange = {
+                                    prefs.setBoolean(PreferenceManager.KEY_NAV_BAR_HORIZONTAL_SCROLL, it)
+                                }
+                            )
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            )
+                            RivoSwitchListItem(
                                 headline = "Icon-Only Bottom Bar",
                                 supporting = "Hide text labels for a sleeker floating dock",
                                 leadingIcon = Icons.Outlined.ViewStream,
@@ -186,10 +207,15 @@ fun TabBarCustomizationScreen(
                             )
                             RivoSwitchListItem(
                                 headline = "Scroll Indication",
-                                supporting = "Show a floating line indicator below tabs when scrollable",
+                                supporting = if (horizontalScrollNavbar) {
+                                    "Show a floating line indicator below tabs when scrollable"
+                                } else {
+                                    "Inactive while Horizontal Scroll Navbar is OFF (Swipe-up drawer mode)"
+                                },
                                 leadingIcon = Icons.Outlined.LinearScale,
                                 iconContainerColor = NavStyleIndigo,
                                 checked = scrollIndication,
+                                enabled = horizontalScrollNavbar,
                                 onCheckedChange = {
                                     prefs.setBoolean(PreferenceManager.KEY_SCROLL_INDICATION, it)
                                 }

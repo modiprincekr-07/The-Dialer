@@ -1755,6 +1755,7 @@ private fun FullScreenCallingCardOverlay(
     onMessage: () -> Unit,
     onAnswer: () -> Unit,
     onDecline: () -> Unit,
+    spamWarningReason: String? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1803,6 +1804,13 @@ private fun FullScreenCallingCardOverlay(
                     ),
                     color = Color.White,
                     modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            if (!spamWarningReason.isNullOrBlank()) {
+                SpamWarningBadge(
+                    reason = spamWarningReason,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
                 )
             }
 
@@ -2427,7 +2435,14 @@ fun ExpressiveCallScreen(
         }
     }
 
-    val isSavedForSpam = resolvedContact != null || resolvedContactId != null || contactId != null
+    val isHiddenForSpam = remember(context, phoneNumber, contactName, resolvedContact) {
+        com.modiprincekr.thedialer.ai.security.HiddenContactGuard.isContactNameOrNumberHidden(
+            context = context,
+            displayName = resolvedContact?.name ?: contactName,
+            phoneNumber = phoneNumber
+        )
+    }
+    val isSavedForSpam = resolvedContact != null || resolvedContactId != null || contactId != null || isHiddenForSpam
     var spamWarningReason by remember(phoneNumber, isSavedForSpam) { mutableStateOf<String?>(null) }
     LaunchedEffect(phoneNumber, isSavedForSpam) {
         spamWarningReason = if (!isSavedForSpam && phoneNumber.isNotBlank()) {
@@ -3536,6 +3551,7 @@ fun ExpressiveCallScreen(
                             contactName = contactName.ifEmpty { phoneNumber },
                             phoneNumber = phoneNumber,
                             carrierName = carrierName,
+                            spamWarningReason = spamWarningReason,
                             isMuted = isMuted,
                             onMuteToggle = {
                                 val newMute = !isMuted

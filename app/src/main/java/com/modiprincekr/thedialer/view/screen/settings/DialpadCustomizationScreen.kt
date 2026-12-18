@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -126,6 +127,7 @@ fun DialpadCustomizationScreen(
     val isCircleButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
     val isGridButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
     val isCustomButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM
+    val isFullScreenT9 = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9
     var showButtonStyleDialog by remember { mutableStateOf(false) }
 
     val customShapePref = remember(settingsVersion) { prefs.getDialpadCustomShape() }
@@ -432,6 +434,110 @@ fun DialpadCustomizationScreen(
                                     }
                                 }
 
+                                if (isFullScreenT9) {
+                                    val sim1CallColor = Color(prefs.getInt(PreferenceManager.KEY_SIM1_COLOR, PreferenceManager.DEFAULT_SIM1_COLOR))
+                                    val fullT9KeyBg = if (hasCustomBg) {
+                                        if (isBrightBg) Color.White.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.42f)
+                                    } else if (isDark) {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    } else {
+                                        Color(0xFFF1F3F6)
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 14.dp, vertical = 18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().height(38.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                contentDescription = null,
+                                                tint = previewTextPrimary,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().height(38.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Outlined.PersonAdd, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("Add new contact", fontSize = 11.5.sp, color = previewTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            Box(modifier = Modifier.width(1.dp).height(18.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)))
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Outlined.GroupAdd, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("Add to existing", fontSize = 11.5.sp, color = previewTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Text("1#", fontSize = 32.sp, fontWeight = FontWeight.SemiBold, color = previewTextPrimary)
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        val prevKeyDia = ((frameW - 96f) / 3f).coerceIn(48f, 76f).dp
+                                        val prevGapH = 16.dp
+                                        Row(
+                                            modifier = Modifier.width(prevKeyDia * 3 + prevGapH * 2).padding(bottom = 6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(prevGapH)
+                                        ) {
+                                            Spacer(modifier = Modifier.width(prevKeyDia))
+                                            Spacer(modifier = Modifier.width(prevKeyDia))
+                                            Box(modifier = Modifier.width(prevKeyDia).height(34.dp), contentAlignment = Alignment.Center) {
+                                                Surface(shape = CircleShape, color = fullT9KeyBg, modifier = Modifier.size(32.dp)) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Outlined.Backspace, null, tint = previewTextPrimary, modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        val previewKeys = listOf(
+                                            listOf("1" to "", "2" to "ABC", "3" to "DEF"),
+                                            listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
+                                            listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
+                                            listOf("*" to "", "0" to "+", "#" to "")
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            previewKeys.forEach { r ->
+                                                Row(horizontalArrangement = Arrangement.spacedBy(prevGapH)) {
+                                                    r.forEach { (d, l) ->
+                                                        Surface(shape = CircleShape, color = fullT9KeyBg, modifier = Modifier.size(prevKeyDia)) {
+                                                            Column(
+                                                                modifier = Modifier.fillMaxSize(),
+                                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                                verticalArrangement = Arrangement.Center
+                                                            ) {
+                                                                Text(d, fontSize = 24.sp, fontWeight = FontWeight.Medium, color = previewTextPrimary)
+                                                                if (showAlphabetsBelowNumbers && l.isNotEmpty()) {
+                                                                    Text(l, fontSize = 8.5.sp, color = previewTextSecondary)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Surface(shape = CircleShape, color = sim1CallColor, modifier = Modifier.size(64.dp)) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Filled.Call, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                    }
+                                } else {
                                 // Real Dialpad Screen UI at true screen dimensions (frameW x frameH)
                                 Column(
                                     modifier = Modifier
@@ -1059,6 +1165,7 @@ fun DialpadCustomizationScreen(
                                         }
                                     }
                                 }
+                                }
                             }
                         }
                     }
@@ -1398,6 +1505,7 @@ fun DialpadCustomizationScreen(
                                 PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE -> "Circular buttons"
                                 PreferenceManager.DIALPAD_BUTTON_STYLE_GRID -> "Grid"
                                 PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM -> "Custom (${IconShapeRegistry.getDisplayLabel(customShapePref, customShapeAnimate)})"
+                                PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9 -> "Full Screen T9"
                                 else -> "Default"
                             },
                             leadingIcon = Icons.Outlined.GridView,
@@ -1640,7 +1748,8 @@ fun DialpadCustomizationScreen(
                         Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_SQUIRCLE, "Default" to Icons.Outlined.RoundedCorner, "Standard rounded buttons"),
                         Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE, "Circular buttons" to Icons.Outlined.RadioButtonUnchecked, "Circle buttons on dialpad"),
                         Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_GRID, "Grid" to Icons.Outlined.GridOn, "Divider grid dialpad layout"),
-                        Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM, "Custom" to Icons.Outlined.Category, "Customize button shapes, rotation & letter size")
+                        Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM, "Custom" to Icons.Outlined.Category, "Customize button shapes, rotation & letter size"),
+                        Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9, "Full Screen T9" to Icons.Outlined.Dialpad, "Full-screen circular T9 keypad with smart SIM controls")
                     ).forEach { (key, labelAndIcon, desc) ->
                         val (label, optionIcon) = labelAndIcon
                         val isSelected = buttonStyle == key

@@ -466,6 +466,32 @@ fun MissedCallPopupContent(
 
         // Load customizable quick replies from PreferenceManager
         val prefs = remember(context) { PreferenceManager(context) }
+
+        // Offline spam screening for unknown callers (respects Contacts Hider)
+        var spamReason by remember(phoneNumber, contactId, contactName) { mutableStateOf<String?>(null) }
+        var isCallerBlocked by remember(phoneNumber) { mutableStateOf(false) }
+        LaunchedEffect(phoneNumber, contactId, contactName) {
+            val isUnknown = contactId.isNullOrBlank() || contactName.isBlank() || contactName == phoneNumber || contactName.equals("Unknown", ignoreCase = true)
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val blocked = com.modiprincekr.thedialer.controller.util.BlockedNumbersManager.isBlocked(context, prefs, phoneNumber)
+                val reason = if (isUnknown && phoneNumber.isNotBlank()) {
+                    val isHidden = com.modiprincekr.thedialer.ai.security.HiddenContactGuard.isContactNameOrNumberHidden(
+                        context = context,
+                        displayName = contactName,
+                        phoneNumber = phoneNumber
+                    )
+                    if (isHidden) null
+                    else com.modiprincekr.thedialer.controller.util.GlobalSpamEngine.getSpamReasonForDisplay(
+                        context = context,
+                        rawNumber = phoneNumber,
+                        isSavedContact = false
+                    )
+                } else null
+                blocked to reason
+            }
+            isCallerBlocked = result.first
+            spamReason = result.second
+        }
         val customFirst = remember(prefs) {
             prefs.getBoolean(PreferenceManager.KEY_MISSED_CALL_CUSTOM_FIRST, false)
         }
@@ -748,19 +774,44 @@ fun MissedCallPopupContent(
 
                                 Spacer(modifier = Modifier.height(3.dp))
 
-                                Text(
-                                    text = contactName.ifBlank { phoneNumber },
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 21.sp
-                                    ),
-                                    color = if (hasPfp) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center
-                                )
+                                if (!spamReason.isNullOrBlank()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Warning,
+                                            contentDescription = "Spam Warning",
+                                            tint = if (hasPfp) Color(0xFFFF8A80) else MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "Spam • ${spamReason ?: "Suspected Spam"}",
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 19.sp
+                                            ),
+                                            color = if (hasPfp) Color(0xFFFF8A80) else MaterialTheme.colorScheme.error,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = contactName.ifBlank { phoneNumber },
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 21.sp
+                                        ),
+                                        color = if (hasPfp) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
 
-                                if (contactName.isNotBlank() && phoneNumber.isNotBlank() && contactName != phoneNumber) {
+                                if (phoneNumber.isNotBlank() && ((!spamReason.isNullOrBlank()) || (contactName.isNotBlank() && contactName != phoneNumber))) {
                                     Text(
                                         text = "$phoneNumber • $formattedTime",
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
@@ -829,7 +880,9 @@ fun MissedCallPopupContent(
                             if (isUnknownCaller && phoneNumber.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Row(
-                                    modifier = Modifier.wrapContentWidth(),
+                                    modifier = Modifier
+                                        .wrapContentWidth()
+                                        .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -903,6 +956,44 @@ fun MissedCallPopupContent(
                                                     fontSize = 11.sp
                                                 ),
                                                 color = buttonFg
+                                            )
+                                        }
+                                    }
+
+                                    val highlightBlock = !spamReason.isNullOrBlank() || isCallerBlocked
+                                    Surface(
+                                        onClick = {
+                                            performAppHaptic(context, "light")
+                                            if (isCallerBlocked) {
+                                                com.modiprincekr.thedialer.controller.util.BlockedNumbersManager.unblock(context, prefs, phoneNumber)
+                                                isCallerBlocked = false
+                                            } else {
+                                                com.modiprincekr.thedialer.controller.util.BlockedNumbersManager.block(context, prefs, phoneNumber)
+                                                isCallerBlocked = true
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        color = if (highlightBlock) MaterialTheme.colorScheme.errorContainer else buttonBg,
+                                        shadowElevation = 1.dp
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 5.dp, horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Block,
+                                                contentDescription = null,
+                                                tint = if (highlightBlock) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = if (isCallerBlocked) "Blocked" else "Block",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.sp
+                                                ),
+                                                color = if (highlightBlock) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.error
                                             )
                                         }
                                     }
@@ -982,18 +1073,42 @@ fun MissedCallPopupContent(
 
                                     Spacer(modifier = Modifier.height(2.dp))
 
-                                    Text(
-                                        text = contactName.ifBlank { phoneNumber },
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 20.sp
-                                        ),
-                                        color = if (hasPfp) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    if (!spamReason.isNullOrBlank()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Warning,
+                                                contentDescription = "Spam Warning",
+                                                tint = if (hasPfp) Color(0xFFFF8A80) else MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Spam • ${spamReason ?: "Suspected Spam"}",
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 18.5.sp
+                                                ),
+                                                color = if (hasPfp) Color(0xFFFF8A80) else MaterialTheme.colorScheme.error,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = contactName.ifBlank { phoneNumber },
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 20.sp
+                                            ),
+                                            color = if (hasPfp) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
 
-                                    if (contactName.isNotBlank() && phoneNumber.isNotBlank() && contactName != phoneNumber) {
+                                    if (phoneNumber.isNotBlank() && ((!spamReason.isNullOrBlank()) || (contactName.isNotBlank() && contactName != phoneNumber))) {
                                         Text(
                                             text = "$phoneNumber • $formattedTime",
                                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
@@ -1078,7 +1193,9 @@ fun MissedCallPopupContent(
                             if (isUnknownCaller && phoneNumber.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -1152,6 +1269,44 @@ fun MissedCallPopupContent(
                                                     fontSize = 11.5.sp
                                                 ),
                                                 color = buttonFg
+                                            )
+                                        }
+                                    }
+
+                                    val highlightBlock = !spamReason.isNullOrBlank() || isCallerBlocked
+                                    Surface(
+                                        onClick = {
+                                            performAppHaptic(context, "light")
+                                            if (isCallerBlocked) {
+                                                com.modiprincekr.thedialer.controller.util.BlockedNumbersManager.unblock(context, prefs, phoneNumber)
+                                                isCallerBlocked = false
+                                            } else {
+                                                com.modiprincekr.thedialer.controller.util.BlockedNumbersManager.block(context, prefs, phoneNumber)
+                                                isCallerBlocked = true
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        color = if (highlightBlock) MaterialTheme.colorScheme.errorContainer else buttonBg,
+                                        shadowElevation = 1.dp
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Block,
+                                                contentDescription = null,
+                                                tint = if (highlightBlock) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = if (isCallerBlocked) "Blocked" else "Block",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.5.sp
+                                                ),
+                                                color = if (highlightBlock) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.error
                                             )
                                         }
                                     }

@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
 
 data class ExpandableNavTabEntry(
     val key: String,
@@ -65,13 +67,16 @@ data class ExpandableNavTabEntry(
     val selected: Boolean
 )
 
+private const val REORDER_HOLD_TIMEOUT_MS = 300L
+
 /**
  * Responsive 4-column grid of tab elements inside the inline Swipeable Expandable
  * Bottom Navbar Drawer.
  * - Solid theme-colored borderless tiles (`primaryContainer`/`primary` when active,
  *   `surfaceContainerHighest` when inactive).
- * - Long-press + drag any tab tile to reorder tabs live and persist to `KEY_TAB_ORDER`.
- * - Quick vertical drags fall through cleanly to collapse the drawer.
+ * - Touching directly on any tile and dragging vertically smoothly scrolls the drawer
+ *   or collapses/expands the drawer at bounds.
+ * - Holding still (< touchSlop) for 300ms enters drag-to-reorder mode with haptic feedback.
  */
 @Composable
 fun ExpandableNavTabDrawerGrid(
@@ -86,6 +91,7 @@ fun ExpandableNavTabDrawerGrid(
     val contentAlpha = ((progress - 0.14f) / 0.86f).coerceIn(0f, 1f)
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
+    val drawerScrollState = rememberScrollState()
 
     val orderedKeys = remember { mutableStateListOf<String>() }
     var draggedKey by remember { mutableStateOf<String?>(null) }
@@ -141,7 +147,7 @@ fun ExpandableNavTabDrawerGrid(
                 alpha = contentAlpha
                 translationY = (1f - contentAlpha) * 28f
             }
-            .verticalScroll(rememberScrollState(), enabled = draggedKey == null)
+            .verticalScroll(drawerScrollState, enabled = draggedKey == null)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -173,18 +179,18 @@ fun ExpandableNavTabDrawerGrid(
                                     }
                                 }
                             }
-                            .pointerInput(item.key) {
+                            .pointerInput(item.key, drawerScrollState) {
                                 val touchSlop = viewConfiguration.touchSlop
-                                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
 
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     var isReorderDragging = false
                                     var isDrawerVerticalDragging = false
+                                    var movedBeyondSlopBeforeHold = false
 
                                     val longPressJob = coroutineScope.launch {
-                                        delay(longPressTimeout)
-                                        if (!isDrawerVerticalDragging) {
+                                        delay(REORDER_HOLD_TIMEOUT_MS)
+                                        if (!movedBeyondSlopBeforeHold && !isDrawerVerticalDragging) {
                                             isReorderDragging = true
                                             draggedKey = item.key
                                             dragOffset = Offset.Zero
@@ -212,7 +218,7 @@ fun ExpandableNavTabDrawerGrid(
                                                         change.consume()
                                                         currentOnDrawerDragEnd()
                                                     }
-                                                    else -> {
+                                                    !movedBeyondSlopBeforeHold -> {
                                                         change.consume()
                                                         currentOnSelectTab(item)
                                                     }
@@ -235,6 +241,12 @@ fun ExpandableNavTabDrawerGrid(
 
                                             val totalDeltaX = change.position.x - down.position.x
                                             val totalDeltaY = change.position.y - down.position.y
+                                            val totalDistance = hypot(totalDeltaX.toDouble(), totalDeltaY.toDouble()).toFloat()
+
+                                            if (!isReorderDragging && !isDrawerVerticalDragging && totalDistance > touchSlop) {
+                                                movedBeyondSlopBeforeHold = true
+                                                longPressJob.cancel()
+                                            }
 
                                             if (isReorderDragging) {
                                                 val delta = change.positionChange()
@@ -252,7 +264,6 @@ fun ExpandableNavTabDrawerGrid(
                                                     val toCenter = tileBounds[targetKey]?.center
                                                     if (fromIdx != -1 && toIdx != -1 && fromCenter != null && toCenter != null) {
                                                         orderedKeys.add(toIdx, orderedKeys.removeAt(fromIdx))
-                                                        // Compensate translation immediately so dragged tile stays under finger
                                                         dragOffset += (fromCenter - toCenter)
                                                         refreshAllTileBounds()
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -261,17 +272,26 @@ fun ExpandableNavTabDrawerGrid(
                                             } else if (isDrawerVerticalDragging) {
                                                 val deltaY = change.positionChange().y
                                                 change.consume()
-                                                currentOnDrawerDragDelta(deltaY)
-                                            } else if (
-                                                kotlin.math.abs(totalDeltaY) > touchSlop &&
-                                                kotlin.math.abs(totalDeltaY) > kotlin.math.abs(totalDeltaX)
-                                            ) {
+                                                val canScrollDir = (deltaY < 0f && drawerScrollState.canScrollForward) ||
+                                                    (deltaY > 0f && drawerScrollState.canScrollBackward)
+                                                if (canScrollDir) {
+                                                    drawerScrollState.dispatchRawDelta(-deltaY)
+                                                } else {
+                                                    currentOnDrawerDragDelta(deltaY)
+                                                }
+                                            } else if (abs(totalDeltaY) > touchSlop && abs(totalDeltaY) >= abs(totalDeltaX)) {
                                                 isDrawerVerticalDragging = true
+                                                movedBeyondSlopBeforeHold = true
                                                 longPressJob.cancel()
+                                                val deltaY = change.positionChange().y
                                                 change.consume()
-                                                currentOnDrawerDragDelta(change.positionChange().y)
-                                            } else if (kotlin.math.abs(totalDeltaX) > touchSlop) {
-                                                longPressJob.cancel()
+                                                val canScrollDir = (deltaY < 0f && drawerScrollState.canScrollForward) ||
+                                                    (deltaY > 0f && drawerScrollState.canScrollBackward)
+                                                if (canScrollDir) {
+                                                    drawerScrollState.dispatchRawDelta(-deltaY)
+                                                } else {
+                                                    currentOnDrawerDragDelta(deltaY)
+                                                }
                                             }
                                         }
                                     } finally {

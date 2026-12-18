@@ -1819,6 +1819,7 @@ class CallService : InCallService() {
             }
             .setPriority(if (isFullScreenIncoming) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setGroup("com.modiprincekr.thedialer.GROUP_CALLS")
             .apply {
                 if (!isFullScreenIncoming) {
                     setFullScreenIntent(fsi, true)

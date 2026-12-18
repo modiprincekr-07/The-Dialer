@@ -182,12 +182,18 @@ fun NavigationSettingsScreen(
                             Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
+                        val horizScrollOn = prefs.getBoolean(PreferenceManager.KEY_NAV_BAR_HORIZONTAL_SCROLL, false)
                         RivoSwitchListItem(
                             headline = "Scroll Indication",
-                            supporting = "Show a floating line indicator below tabs when horizontally scrollable",
+                            supporting = if (horizScrollOn) {
+                                "Show a floating line indicator below tabs when horizontally scrollable"
+                            } else {
+                                "Inactive while Horizontal Scroll Navbar is OFF (Tab Bar Customization)"
+                            },
                             leadingIcon = Icons.Outlined.LinearScale,
                             iconContainerColor = ColorIndigo,
                             checked = scrollIndication,
+                            enabled = horizScrollOn,
                             modifier = Modifier.settingsSearchHighlight("scroll_indication", highlightedKey) { highlightedKey = null },
                             onCheckedChange = {
                                 scrollIndication = it

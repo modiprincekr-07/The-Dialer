@@ -78,9 +78,11 @@ class ScheduledTaskBootReceiver : BroadcastReceiver() {
         )
 
         val notif = NotificationCompat.Builder(context, ScheduledTaskReceiver.CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_sms_notification)
+            .setSmallIcon(R.drawable.ic_notif_reminder)
             .setContentTitle("Missed Reminder${if (count == 1) "" else "s"} ($count)")
             .setContentText(summaryText)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setGroup(ScheduledTaskReceiver.GROUP_REMINDERS)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(if (hasHidden) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(pi)

@@ -30,6 +30,7 @@ class ScheduledTaskReceiver : BroadcastReceiver() {
 
     companion object {
         const val CHANNEL_ID = "oie_ai_reminders"
+        const val GROUP_REMINDERS = "com.modiprincekr.thedialer.GROUP_REMINDERS"
         const val ACTION_MARK_DONE = "com.modiprincekr.thedialer.ai.ACTION_TASK_MARK_DONE"
         const val ACTION_SNOOZE_10M = "com.modiprincekr.thedialer.ai.ACTION_TASK_SNOOZE_10M"
         private const val EXTRA_NOTIF_ID = "extra_notif_id"
@@ -186,12 +187,13 @@ class ScheduledTaskReceiver : BroadcastReceiver() {
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_sms_notification)
+            .setSmallIcon(R.drawable.ic_notif_reminder)
             .setContentTitle(displayTitle)
             .setContentText(displayBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(displayBody))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setGroup(GROUP_REMINDERS)
             .setVisibility(
                 if (task.isHiddenTarget) NotificationCompat.VISIBILITY_PRIVATE
                 else NotificationCompat.VISIBILITY_PUBLIC
@@ -199,7 +201,7 @@ class ScheduledTaskReceiver : BroadcastReceiver() {
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .addAction(R.drawable.ic_notif_mark_read, "Mark Done", donePi)
-            .addAction(R.drawable.ic_sms_notification, "Snooze 10m", snoozePi)
+            .addAction(R.drawable.ic_notif_reminder, "Snooze 10m", snoozePi)
 
         // Safe optional quick actions ONLY for non-hidden tasks (never silently dial or auto-send!)
         if (!task.isHiddenTarget) {
@@ -214,7 +216,7 @@ class ScheduledTaskReceiver : BroadcastReceiver() {
                     },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                builder.addAction(R.drawable.ic_sms_notification, "Call", dialPi)
+                builder.addAction(R.drawable.ic_notif_call_default, "Call", dialPi)
             } else if ((type == ScheduledTaskType.SCHEDULED_SMS_CONFIRMED || type == ScheduledTaskType.SMS_DRAFT_REMINDER) && phone != null) {
                 val smsBody = runCatching {
                     JSONObject(task.actionPayloadJson).optString("smsBody", "")

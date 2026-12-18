@@ -1,8 +1,5 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -16,8 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,8 +44,8 @@ fun LanguageSettingsScreen(
         prefs.getAppLanguage()
     }
 
-    val languages = remember {
-        AppLanguageManager.SUPPORTED_LANGUAGES
+    val groupedLanguages = remember {
+        AppLanguageManager.groupedLanguages()
     }
 
     com.modiprincekr.thedialer.view.components.RivoSettingsScaffold(
@@ -64,7 +59,10 @@ fun LanguageSettingsScreen(
         },
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
-        val navBarBottom = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), padding.calculateBottomPadding())
+        val navBarBottom = maxOf(
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            padding.calculateBottomPadding()
+        )
 
         Column(
             modifier = Modifier
@@ -75,50 +73,57 @@ fun LanguageSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // ── Language Options ─────────────────────────────────────────────
-            RivoAnimatedSection(delayMs = 0L) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SectionLabel(com.modiprincekr.thedialer.controller.util.tr("Choose App Language"))
-                    RivoExpressiveCard {
-                        languages.forEachIndexed { index, lang ->
-                            val isSelected = currentLangCode.equals(lang.code, ignoreCase = true)
-                            val itemHeadline = if (lang.code == PreferenceManager.LANGUAGE_SYSTEM || lang.code == PreferenceManager.LANGUAGE_ENGLISH) {
-                                lang.nativeTitle
-                            } else {
-                                "${lang.nativeTitle} (${lang.title})"
-                            }
-                            val itemSupporting = if (lang.code == PreferenceManager.LANGUAGE_SYSTEM) {
-                                com.modiprincekr.thedialer.controller.util.tr("Follow System")
-                            } else {
-                                lang.subtitle
-                            }
-
-                            RivoListItem(
-                                headline = itemHeadline,
-                                supporting = itemSupporting,
-                                leadingIcon = Icons.Default.Translate,
-                                iconContainerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                trailingIcon = if (isSelected) Icons.Default.Check else null,
-                                trailingIconTint = MaterialTheme.colorScheme.primary,
-                                trailingIconContainerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else null,
-                                onClick = {
-                                    if (!isSelected) {
-                                        prefs.setAppLanguage(lang.code)
-                                        AppLanguageManager.applyLocale(context, lang.code, recreateActivity = false)
-                                    }
+            // ── Vertical Country/Region Grouped Language Cards (No Horizontal Pills) ──
+            groupedLanguages.forEachIndexed { groupIdx, (regionGroup, langs) ->
+                RivoAnimatedSection(delayMs = (groupIdx * 40L).coerceAtMost(200L)) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SectionLabel(com.modiprincekr.thedialer.controller.util.tr(regionGroup.title))
+                        RivoExpressiveCard {
+                            langs.forEachIndexed { index, lang ->
+                                val isSelected = currentLangCode.equals(lang.code, ignoreCase = true) ||
+                                    (lang.code == "he" && currentLangCode.equals("iw", ignoreCase = true))
+                                val itemHeadline = if (
+                                    lang.code == PreferenceManager.LANGUAGE_SYSTEM ||
+                                    lang.code == PreferenceManager.LANGUAGE_ENGLISH ||
+                                    lang.nativeTitle.equals(lang.title, ignoreCase = true)
+                                ) {
+                                    lang.nativeTitle
+                                } else {
+                                    "${lang.nativeTitle} (${lang.title})"
                                 }
-                            )
+                                val itemSupporting = if (lang.code == PreferenceManager.LANGUAGE_SYSTEM) {
+                                    com.modiprincekr.thedialer.controller.util.tr("Follow System")
+                                } else {
+                                    lang.subtitle
+                                }
 
-                            if (index < languages.lastIndex) {
-                                CardDivider()
+                                RivoListItem(
+                                    headline = itemHeadline,
+                                    supporting = itemSupporting,
+                                    leadingIcon = Icons.Default.Translate,
+                                    iconContainerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    trailingIcon = if (isSelected) Icons.Default.Check else null,
+                                    trailingIconTint = MaterialTheme.colorScheme.primary,
+                                    trailingIconContainerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else null,
+                                    onClick = {
+                                        if (!isSelected) {
+                                            prefs.setAppLanguage(lang.code)
+                                            AppLanguageManager.applyLocale(context, lang.code, recreateActivity = false)
+                                        }
+                                    }
+                                )
+
+                                if (index < langs.lastIndex) {
+                                    CardDivider()
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // ── Information Note ─────────────────────────────────────────────
-            RivoAnimatedSection(delayMs = 120L) {
+            // ── Right-to-Left (RTL) Information Note ──────────────────────────
+            RivoAnimatedSection(delayMs = 200L) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -156,7 +161,9 @@ fun LanguageSettingsScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = com.modiprincekr.thedialer.controller.util.tr("Selecting Arabic activates Right-to-Left layout throughout the app, mirroring navigation and swipes while preserving standard dialpad keys."),
+                                text = com.modiprincekr.thedialer.controller.util.tr(
+                                    "Selecting Arabic, Urdu, Persian, or Hebrew activates Right-to-Left layout throughout the app, mirroring navigation and swipes while preserving standard dialpad keys."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 18.sp
@@ -168,4 +175,3 @@ fun LanguageSettingsScreen(
         }
     }
 }
-

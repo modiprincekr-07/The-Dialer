@@ -266,6 +266,7 @@ object MissedCallBadgeManager {
                             .setContentText(contentText)
                             .setNumber(entry.count)
                             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+                            .setGroup("com.modiprincekr.thedialer.GROUP_CALLS")
                             .setAutoCancel(true)
                             .setContentIntent(openPendingIntent)
                             .setDeleteIntent(dismissPendingIntent)

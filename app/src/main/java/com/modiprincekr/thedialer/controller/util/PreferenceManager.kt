@@ -1254,6 +1254,7 @@ class PreferenceManager(context: Context) {
                 key == KEY_EYEOS_TAB_BAR_SHAPE ||
                 key == KEY_PILL_NAV ||
                 key == KEY_ICON_ONLY_NAV ||
+                key == KEY_NAV_BAR_HORIZONTAL_SCROLL ||
                 key == KEY_SCROLL_INDICATION ||
                 key == KEY_SLIDE_TO_OPEN ||
                 key == KEY_DEFAULT_TAB ||
@@ -2698,11 +2699,12 @@ class PreferenceManager(context: Context) {
         const val KEY_OPEN_DIALPAD_DEFAULT  = "open_dialpad_default"
         const val KEY_DIALPAD_HEIGHT_SCALE  = "dialpad_height_scale"
         const val KEY_DIALPAD_CIRCLE_BUTTONS = "dialpad_circle_buttons"
-        const val KEY_DIALPAD_BUTTON_STYLE  = "dialpad_button_style"
-        const val DIALPAD_BUTTON_STYLE_CIRCLE   = "circle"
-        const val DIALPAD_BUTTON_STYLE_SQUIRCLE = "squircle"
-        const val DIALPAD_BUTTON_STYLE_GRID     = "grid"
-        const val DIALPAD_BUTTON_STYLE_CUSTOM   = "custom"
+        const val KEY_DIALPAD_BUTTON_STYLE          = "dialpad_button_style"
+        const val DIALPAD_BUTTON_STYLE_CIRCLE       = "circle"
+        const val DIALPAD_BUTTON_STYLE_SQUIRCLE     = "squircle"
+        const val DIALPAD_BUTTON_STYLE_GRID         = "grid"
+        const val DIALPAD_BUTTON_STYLE_CUSTOM       = "custom"
+        const val DIALPAD_BUTTON_STYLE_FULLSCREEN_T9 = "fullscreen_t9"
         const val DEFAULT_DIALPAD_SLIDER_PERCENT = 0.50f
         const val KEY_DIALPAD_ICON_SPACING_HEIGHT  = "dialpad_icon_spacing_height"
         const val KEY_DIALPAD_ICON_SPACING_WIDTH   = "dialpad_icon_spacing_width"
@@ -2979,6 +2981,7 @@ class PreferenceManager(context: Context) {
         const val NAV_BAR_STYLE_EXPRESSIVE_SPLIT = "expressive_split"
         const val NAV_BAR_STYLE_CLASSIC_PILL   = "classic_pill"
         const val KEY_NAV_BAR_LIQUID_GLASS     = "nav_bar_liquid_glass"
+        const val KEY_NAV_BAR_HORIZONTAL_SCROLL = "nav_bar_horizontal_scroll"
 
         const val KEY_ANIMATION_STYLE       = "animation_style"
         const val ANIMATION_STYLE_ZOOM      = "zoom"

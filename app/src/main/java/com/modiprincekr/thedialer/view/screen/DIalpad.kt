@@ -1559,12 +1559,140 @@ fun DialPadContent(
         backdrop = LocalDialpadBackdrop.current
     )
 
+    val activeDialpadButtonStyle = remember(settingsState) { prefs.getDialpadButtonStyle() }
+    val showAlphabetsInDialpad = remember(settingsState) { prefs.isDialpadShowAlphabets() }
+
     CompositionLocalProvider(
         LocalDensity provides dialpadDensity,
         LocalAvatarDisplayConfig provides dialpadAvatarConfig,
         com.modiprincekr.thedialer.view.components.LocalPfpScreen provides "dialpad"
     ) {
-        if (isLandscape) {
+        if (activeDialpadButtonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9) {
+            com.modiprincekr.thedialer.view.components.FullScreenT9Dialpad(
+                number = number,
+                prefs = prefs,
+                sim1Color = sim1Color,
+                sim2Color = sim2Color,
+                showAlphabets = showAlphabetsInDialpad,
+                hasCustomBg = hasCustomBg,
+                isBrightBg = isBrightBg,
+                searchResults = searchResults,
+                recentMatches = recentSearchMatches,
+                onBackClick = {
+                    if (onDismiss != null) onDismiss()
+                    else navigator?.popBackStack()
+                },
+                onOverflowClick = { showOverflowMenu = true },
+                onDigitPress = { digit -> insertAtCursor(digit) },
+                onDigitLongPress = { text -> insertAtCursor(text) },
+                onBackspace = { backspaceAtCursor() },
+                onClearNumber = { replaceNumber("") },
+                onSpeedDial = { digit -> handleSpeedDial(digit) },
+                onCallSingleSim = {
+                    if (number.isNotEmpty()) {
+                        initiateCall(number)
+                    } else {
+                        val latestCall = callLogsForSearch.firstOrNull { it.number.isNotBlank() }
+                        if (latestCall != null) replaceNumber(latestCall.number)
+                    }
+                },
+                onCallWithSimSlot = { slotIdx ->
+                    if (number.isNotEmpty()) {
+                        initiateCallWithSim(number, slotIdx)
+                    } else {
+                        val latestCall = callLogsForSearch.firstOrNull { it.number.isNotBlank() }
+                        if (latestCall != null) replaceNumber(latestCall.number)
+                    }
+                },
+                onCallLongPress = {
+                    if (number.isNotEmpty()) showAppPicker = true
+                },
+                onMatchSelected = { contactId, matchedNum ->
+                    if (directCallOnTap) {
+                        initiateCall(matchedNum)
+                    } else {
+                        navigateToContact(contactId, matchedNum)
+                    }
+                },
+                numberDisplayContent = { _ ->
+                    DialpadNumberDisplay(
+                        number = number,
+                        fontSize = 36,
+                        cursorPosition = cursorPosition,
+                        onCursorPositionChange = { cursorPosition = it },
+                        onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showOverflowMenu = true
+                        },
+                        hasCustomBg = hasCustomBg,
+                        isBrightBg = isBrightBg,
+                        hideCursorWhenEmpty = isEyeOsGlass,
+                        cleanIosWeight = isEyeOsGlass
+                    )
+                },
+                overflowMenuContent = {
+                    RivoDropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
+                        if (number.isNotEmpty()) {
+                            RivoDropdownMenuItem(
+                                text = "Copy",
+                                icon = Icons.Default.ContentCopy,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(number))
+                                    showOverflowMenu = false
+                                }
+                            )
+                        }
+                        val pasteText = runCatching {
+                            clipboard.getText()?.text
+                                ?.filter { it.isDigit() || it == '+' || it == '*' || it == '#' } ?: ""
+                        }.getOrDefault("")
+                        if (pasteText.isNotEmpty()) {
+                            RivoDropdownMenuItem(
+                                text = "Paste",
+                                icon = Icons.Default.ContentPaste,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                onClick = {
+                                    replaceNumber(pasteText)
+                                    showOverflowMenu = false
+                                }
+                            )
+                        }
+                        if (fakeCallInContextMenu) {
+                            RivoDropdownMenuItem(
+                                text = "Fake Call",
+                                icon = Icons.Outlined.PhoneCallback,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showFakeCallSheet = true
+                                }
+                            )
+                        }
+                        if (number.isNotEmpty()) {
+                            RivoDropdownMenuItem(
+                                text = "Call/Chat Via",
+                                icon = Icons.AutoMirrored.Filled.Chat,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showAppPicker = true
+                                }
+                            )
+                        }
+                        RivoDropdownMenuItem(
+                            text = "Add Contact",
+                            icon = Icons.Default.PersonAdd,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            onClick = {
+                                showOverflowMenu = false
+                                showAddContactChoiceDialog = true
+                            }
+                        )
+                    }
+                }
+            )
+        } else if (isLandscape) {
             // Landscape: side-by-side layout — left=search+search results, right=dialpad keys+number+actions
             Row(
                 modifier = Modifier
