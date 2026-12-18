@@ -1577,7 +1577,15 @@ fun DialPadContent(
                 hasCustomBg = hasCustomBg,
                 isBrightBg = isBrightBg,
                 searchResults = searchResults,
-                recentMatches = recentSearchMatches,
+                recentMatches = remember(recentSearchMatches) {
+                    recentSearchMatches.map { match ->
+                        match.entry.copy(
+                            name = match.displayName.ifBlank { match.entry.name },
+                            photoUri = match.photoUri ?: match.entry.photoUri,
+                            contactId = match.contactId ?: match.entry.contactId
+                        )
+                    }
+                },
                 onBackClick = {
                     if (onDismiss != null) onDismiss()
                     else navigator?.popBackStack()
