@@ -131,6 +131,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.ramcosta.composedestinations.generated.destinations.DialPadScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.SmsScreenDestination
 import com.modiprincekr.thedialer.controller.CallLogViewModel
 import com.modiprincekr.thedialer.controller.ContactsViewModel
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
@@ -507,7 +508,10 @@ fun DialPadScreen(
 
         val isEyeOsDialpadScreen = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
         val isMaterialExpressiveDialpadScreen = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-        if (isMaterialExpressiveDialpadScreen && !hasCustomBg) {
+        val isFullScreenT9DialpadScreen = remember(settingsState) {
+            prefs.getDialpadButtonStyle() == PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9
+        }
+        if (isMaterialExpressiveDialpadScreen && !hasCustomBg && !isFullScreenT9DialpadScreen) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -515,7 +519,11 @@ fun DialPadScreen(
             )
         }
         com.modiprincekr.thedialer.view.theme.ProvideScaledDensity(prefs = prefs) {
-            val topSheetCorner = if (isMaterialExpressiveDialpadScreen) 32.dp else 28.dp
+            val topSheetCorner = when {
+                isFullScreenT9DialpadScreen -> 0.dp
+                isMaterialExpressiveDialpadScreen -> 32.dp
+                else -> 28.dp
+            }
             val isOxygenDialpadScreen = LocalAppLook.current == AppLook.OXYGEN_OS
             val useOxygenDialpadGlass = isOxygenDialpadScreen && LocalEyeOsLiquidGlass.current
             Surface(
@@ -535,10 +543,11 @@ fun DialPadScreen(
                     hasCustomBg -> Color.Transparent
                     useOxygenDialpadGlass -> Color.Transparent
                     isEyeOsDialpadScreen -> EyeOsColors.canvasColor(isDarkTheme)
+                    isFullScreenT9DialpadScreen -> MaterialTheme.colorScheme.background
                     !isDarkTheme -> Color(0xFFFFFFFF)
                     else -> MaterialTheme.colorScheme.surface
                 },
-                tonalElevation = if (hasCustomBg || isEyeOsDialpadScreen || useOxygenDialpadGlass) 0.dp else 4.dp
+                tonalElevation = if (hasCustomBg || isEyeOsDialpadScreen || useOxygenDialpadGlass || isFullScreenT9DialpadScreen) 0.dp else 4.dp
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val dialpadScreenBackdrop = rememberLayerBackdrop()
@@ -555,6 +564,7 @@ fun DialPadScreen(
                             val fallbackCanvas = when {
                                 useOxygenDialpadGlass -> Color.Transparent
                                 isEyeOsDialpadScreen -> EyeOsColors.canvasColor(isDarkTheme)
+                                isFullScreenT9DialpadScreen -> MaterialTheme.colorScheme.background
                                 !isDarkTheme -> Color(0xFFFFFFFF)
                                 else -> MaterialTheme.colorScheme.surface
                             }
@@ -662,9 +672,14 @@ fun DialPadScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Transparent)
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
+                            .then(
+                                if (isFullScreenT9DialpadScreen) Modifier
+                                else Modifier
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding()
+                            )
                     ) {
+                        if (!isFullScreenT9DialpadScreen) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -735,6 +750,7 @@ fun DialPadScreen(
                                     }
                                 }
                             }
+                        }
                         }
                         CompositionLocalProvider(
                             LocalDialpadBackdrop provides if (needDialpadScreenBackdrop) dialpadScreenBackdrop else null
@@ -1590,7 +1606,6 @@ fun DialPadContent(
                     if (onDismiss != null) onDismiss()
                     else navigator?.popBackStack()
                 },
-                onOverflowClick = { showOverflowMenu = true },
                 onDigitPress = { digit -> insertAtCursor(digit) },
                 onDigitLongPress = { text -> insertAtCursor(text) },
                 onBackspace = { backspaceAtCursor() },
@@ -1622,81 +1637,15 @@ fun DialPadContent(
                         navigateToContact(contactId, matchedNum)
                     }
                 },
-                numberDisplayContent = { _ ->
-                    DialpadNumberDisplay(
-                        number = number,
-                        fontSize = 36,
-                        cursorPosition = cursorPosition,
-                        onCursorPositionChange = { cursorPosition = it },
-                        onLongPress = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            showOverflowMenu = true
-                        },
-                        hasCustomBg = hasCustomBg,
-                        isBrightBg = isBrightBg,
-                        hideCursorWhenEmpty = isEyeOsGlass,
-                        cleanIosWeight = isEyeOsGlass
-                    )
-                },
-                overflowMenuContent = {
-                    RivoDropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
-                        if (number.isNotEmpty()) {
-                            RivoDropdownMenuItem(
-                                text = "Copy",
-                                icon = Icons.Default.ContentCopy,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(number))
-                                    showOverflowMenu = false
-                                }
-                            )
+                onMessageClick = {
+                    if (navigator != null) {
+                        navigator.navigate(SmsScreenDestination())
+                    } else {
+                        val intent = Intent(Intent.ACTION_MAIN).apply {
+                            addCategory(Intent.CATEGORY_APP_MESSAGING)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        val pasteText = runCatching {
-                            clipboard.getText()?.text
-                                ?.filter { it.isDigit() || it == '+' || it == '*' || it == '#' } ?: ""
-                        }.getOrDefault("")
-                        if (pasteText.isNotEmpty()) {
-                            RivoDropdownMenuItem(
-                                text = "Paste",
-                                icon = Icons.Default.ContentPaste,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                onClick = {
-                                    replaceNumber(pasteText)
-                                    showOverflowMenu = false
-                                }
-                            )
-                        }
-                        if (fakeCallInContextMenu) {
-                            RivoDropdownMenuItem(
-                                text = "Fake Call",
-                                icon = Icons.Outlined.PhoneCallback,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showFakeCallSheet = true
-                                }
-                            )
-                        }
-                        if (number.isNotEmpty()) {
-                            RivoDropdownMenuItem(
-                                text = "Call/Chat Via",
-                                icon = Icons.AutoMirrored.Filled.Chat,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showAppPicker = true
-                                }
-                            )
-                        }
-                        RivoDropdownMenuItem(
-                            text = "Add Contact",
-                            icon = Icons.Default.PersonAdd,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            onClick = {
-                                showOverflowMenu = false
-                                showAddContactChoiceDialog = true
-                            }
-                        )
+                        runCatching { context.startActivity(intent) }
                     }
                 }
             )
