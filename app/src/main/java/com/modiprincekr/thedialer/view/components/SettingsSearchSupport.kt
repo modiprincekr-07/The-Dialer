@@ -150,6 +150,7 @@ import com.ramcosta.composedestinations.generated.destinations.AppSettingsScreen
 import com.ramcosta.composedestinations.generated.destinations.AppIconAndNameScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BackgroundsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.BiometricScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.CallInsightsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallLogsSettingsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallerUIScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettingsScreenDestination
@@ -514,6 +515,7 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Show call logs in the dialpad search list", "UI Elements: Show recent call logs in the search list when nothing is typed or searched", "show_call_logs_in_dialpad_search_list", Icons.Outlined.History, GsColorTeal) { it.navigate(DialpadSettingsScreenDestination(highlightKey = "show_call_logs_in_dialpad_search_list")) },
         GlobalSettingsSearchEntry("Show Phone Numbers", "Call Logs: Show phone numbers below contact names in call logs", "show_numbers_in_call_logs", Icons.Outlined.Numbers, GsColorBlue) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "show_numbers_in_call_logs")) },
         GlobalSettingsSearchEntry("Show WhatsApp Calls", "Call Logs: Display incoming, missed, and outgoing WhatsApp calls in call logs", "show_whatsapp_calls", Icons.Outlined.Call, GsColorGreen) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "show_whatsapp_calls")) },
+        GlobalSettingsSearchEntry("Call Insights", "Calling & SIM: Call usage analytics, WA/SIM stats, contact usage & goals", "call_insights", Icons.Outlined.BarChart, GsColorTeal) { it.navigate(CallInsightsScreenDestination) },
         GlobalSettingsSearchEntry("Fonts", "Typography styles, Playwrite USA Modern, Comfortaa, Patrick Hand, Gochi Hand, Advent Pro, Righteous, Silkscreen, DotGothic16, Fredoka, Sniglet, Aldrich, Bruno Ace SC, Russo One, Sarpanch, Nova Square, Turret Road, MedievalSharp, Pirata One, Eater, Audiowide, Black Ops One, Grenze Gotisch, and font scaling", "fonts", Icons.Outlined.TextFormat, GsColorPurple) { it.navigate(CustomFontScreenDestination()) },
         GlobalSettingsSearchEntry("Text Animation", "Appearance -> Fonts: Character typing, deletion particles & liquid cursor effects", "text_animation_link", Icons.Outlined.TextFields, GsColorPink) { it.navigate(TextAnimationScreenDestination()) },
         GlobalSettingsSearchEntry("Text Animation — Appearance & Speed", "Appearance -> Fonts: Blur, slide from above, grow from a point, rotate in & curves", "text_anim_speed", Icons.Outlined.TextFields, GsColorBlue) { it.navigate(TextAnimationScreenDestination(highlightKey = "text_anim_speed")) },

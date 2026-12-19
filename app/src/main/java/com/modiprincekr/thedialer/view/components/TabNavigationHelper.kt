@@ -5,6 +5,7 @@ import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.ramcosta.composedestinations.generated.destinations.AlternateNumbersScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.CallInsightsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactsHiderScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.DialPadScreenDestination
@@ -29,6 +30,7 @@ object TabNavigationHelper {
         "alternate"      -> AlternateNumbersScreenDestination.route
         "fake_call"      -> FakeCallScreenDestination.route
         "contacts_hider" -> ContactsHiderScreenDestination.route
+        "insights"       -> CallInsightsScreenDestination.route
         "dialpad"        -> DialPadScreenDestination().route
         else             -> null
     }
@@ -50,6 +52,8 @@ object TabNavigationHelper {
                 base.contains("fake_call_screen", ignoreCase = true)           -> "fake_call"
             base.contains(ContactsHiderScreenDestination.route, ignoreCase = true) ||
                 base.contains("contacts_hider_screen", ignoreCase = true)       -> "contacts_hider"
+            base.contains(CallInsightsScreenDestination.route, ignoreCase = true) ||
+                base.contains("call_insights_screen", ignoreCase = true)        -> "insights"
             base.contains(DialPadScreenDestination().route, ignoreCase = true) ||
                 base.contains("dial_pad_screen", ignoreCase = true)             -> "dialpad"
             else -> null
@@ -67,6 +71,7 @@ object TabNavigationHelper {
         "alternate"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE, true)
         "fake_call"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL, true)
         "contacts_hider" -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true)
+        "insights"       -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_INSIGHTS, false)
         "dialpad"        -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD, false)
         else             -> false
     }

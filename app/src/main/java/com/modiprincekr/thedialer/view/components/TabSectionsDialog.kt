@@ -61,6 +61,7 @@ fun TabSectionsDialog(
     var tabShowAlternate  by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE,  true)) }
     var tabShowFakeCall   by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL,   true)) }
     var tabShowContactsHider by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true)) }
+    var tabShowInsights   by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_INSIGHTS,   false)) }
     var tabShowDialpad    by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD,    false)) }
 
     val tabOptions = remember {
@@ -77,6 +78,7 @@ fun TabSectionsDialog(
             add(TabSectionItem("alternate",  "Alternate",  Icons.Outlined.ContactPhone))
             add(TabSectionItem("fake_call",  "Fake Call",  Icons.Outlined.PhoneCallback))
             add(TabSectionItem("contacts_hider", "Contacts Hider", Icons.Outlined.Lock))
+            add(TabSectionItem("insights",       "Insights",       Icons.Outlined.BarChart))
             add(TabSectionItem("dialpad",    "Dialpad",    Icons.Outlined.Dialpad))
         }
     }
@@ -106,6 +108,7 @@ fun TabSectionsDialog(
         "alternate"      -> tabShowAlternate
         "fake_call"      -> tabShowFakeCall
         "contacts_hider" -> tabShowContactsHider
+        "insights"       -> tabShowInsights
         "dialpad"        -> tabShowDialpad
         else             -> true
     }
@@ -122,6 +125,7 @@ fun TabSectionsDialog(
             "alternate"      -> { tabShowAlternate = value;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE,  value) }
             "fake_call"      -> { tabShowFakeCall = value;   prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL,   value) }
             "contacts_hider" -> { tabShowContactsHider = value; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, value) }
+            "insights"       -> { tabShowInsights = value;      prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_INSIGHTS,       value) }
             "dialpad"        -> { tabShowDialpad = value;    prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD,    value) }
         }
     }
@@ -141,6 +145,7 @@ fun TabSectionsDialog(
         tabShowAlternate     = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE,     true)
         tabShowFakeCall      = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL,      true)
         tabShowContactsHider = true;  prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true)
+        tabShowInsights      = false; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_INSIGHTS,       false)
         tabShowDialpad       = false; prefs.setBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD,       false)
     }
 

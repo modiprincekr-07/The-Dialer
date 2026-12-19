@@ -82,12 +82,15 @@ import com.modiprincekr.thedialer.view.components.TelegramJoinDialog
 import com.modiprincekr.thedialer.view.components.FullScreenIntentDialog
 import com.modiprincekr.thedialer.view.components.BottomBar
 import com.ramcosta.composedestinations.generated.destinations.AlternateNumbersScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.CallInsightsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactsHiderScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.FakeCallScreenDestination
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.outlined.PhoneCallback
 import androidx.compose.material.icons.rounded.LockPerson
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.material.icons.outlined.ContactPhone
 import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
@@ -357,6 +360,7 @@ class MainActivity : FragmentActivity() {
                             "contacts"   -> ContactScreenDestination
                             "sms"        -> SmsScreenDestination()
                             "groups"     -> GroupsScreenDestination
+                            "insights"   -> CallInsightsScreenDestination
                             "recordings" -> if (AppFeatures.isCallRecorderAvailable) RecordingsScreenDestination() else RecentScreenDestination
                             "notes"      -> NotesScreenDestination()
                             else         -> RecentScreenDestination
@@ -677,6 +681,7 @@ class MainActivity : FragmentActivity() {
                     val showAlternateRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE, true) }
                     val showFakeCallRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL, true) }
                     val showContactsHiderRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true) }
+                    val showInsightsRail      = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_INSIGHTS, false) }
                     val showRecordingsRail = remember(settingsVer) {
                         AppFeatures.isCallRecorderAvailable && prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, true)
                     }
@@ -917,6 +922,18 @@ class MainActivity : FragmentActivity() {
                                                         paddingStart = railPaddingStart,
                                                         paddingEnd = railPaddingEnd,
                                                         onClick = { navTo(ContactsHiderScreenDestination.route) },
+                                                        onLongClick = {
+                                                            doHaptic()
+                                                            showTabSectionsDialog = true
+                                                        }
+                                                    )
+                                                    "insights" -> if (showInsightsRail) RailItem(
+                                                        selected = currentDest?.hierarchy?.any { it.route == CallInsightsScreenDestination.route } == true,
+                                                        icon = { sel -> Icon(if (sel) Icons.Filled.BarChart else Icons.Outlined.BarChart, "Insights", modifier = Modifier.size(24.dp)) },
+                                                        label = "Insights",
+                                                        paddingStart = railPaddingStart,
+                                                        paddingEnd = railPaddingEnd,
+                                                        onClick = { navTo(CallInsightsScreenDestination.route) },
                                                         onLongClick = {
                                                             doHaptic()
                                                             showTabSectionsDialog = true

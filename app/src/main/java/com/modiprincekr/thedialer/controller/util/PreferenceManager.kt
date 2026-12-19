@@ -1269,7 +1269,14 @@ class PreferenceManager(context: Context) {
                 key == KEY_TAB_SHOW_ALTERNATE ||
                 key == KEY_TAB_SHOW_FAKE_CALL ||
                 key == KEY_TAB_SHOW_CONTACTS_HIDER ||
+                key == KEY_TAB_SHOW_INSIGHTS ||
                 key == KEY_TAB_SHOW_DIALPAD ||
+                key == KEY_INSIGHTS_USE_APP_THEME ||
+                key == KEY_INSIGHTS_HIDE_HIDDEN ||
+                key == KEY_INSIGHTS_SHOW_SMS ||
+                key == KEY_INSIGHTS_INCLUDE_MISSED ||
+                key == KEY_INSIGHTS_INCLUDE_UNKNOWN ||
+                key == KEY_INSIGHTS_MONTHLY_GOAL_HOURS ||
                 key == KEY_LIQUID_GLASS ||
                 key == KEY_BLUR_EFFECTS ||
                 key == KEY_ANIMATION_SPEED ||
@@ -1561,6 +1568,7 @@ class PreferenceManager(context: Context) {
                 KEY_TAB_SHOW_ALTERNATE to true,
                 KEY_TAB_SHOW_FAKE_CALL to true,
                 KEY_TAB_SHOW_CONTACTS_HIDER to true,
+                KEY_TAB_SHOW_INSIGHTS to false,
                 KEY_TAB_SHOW_DIALPAD to false
             )
             AppLook.FROSTED_EYEOS_GLASS -> linkedMapOf(
@@ -1595,6 +1603,7 @@ class PreferenceManager(context: Context) {
                 KEY_TAB_SHOW_ALTERNATE to false,
                 KEY_TAB_SHOW_FAKE_CALL to false,
                 KEY_TAB_SHOW_CONTACTS_HIDER to false,
+                KEY_TAB_SHOW_INSIGHTS to false,
                 KEY_TAB_SHOW_DIALPAD to false
             )
             AppLook.MATERIAL_EXPRESSIVE -> linkedMapOf(
@@ -1622,6 +1631,7 @@ class PreferenceManager(context: Context) {
                 KEY_TAB_SHOW_ALTERNATE to true,
                 KEY_TAB_SHOW_FAKE_CALL to true,
                 KEY_TAB_SHOW_CONTACTS_HIDER to true,
+                KEY_TAB_SHOW_INSIGHTS to false,
                 KEY_TAB_SHOW_DIALPAD to false
             )
             AppLook.OXYGEN_OS -> linkedMapOf(
@@ -1658,6 +1668,7 @@ class PreferenceManager(context: Context) {
                 KEY_TAB_SHOW_ALTERNATE to false,
                 KEY_TAB_SHOW_FAKE_CALL to false,
                 KEY_TAB_SHOW_CONTACTS_HIDER to false,
+                KEY_TAB_SHOW_INSIGHTS to false,
                 KEY_TAB_SHOW_DIALPAD to false
             )
         }
@@ -2568,9 +2579,19 @@ class PreferenceManager(context: Context) {
             val parsed = raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
             val merged = parsed.toMutableList()
             // Migration Guard: If user already has a saved custom tab list, insert "fake_call" and "contacts_hider" right after "alternate"
-            val newTabs = listOf("fake_call", "contacts_hider")
+            val newTabs = listOf("fake_call", "contacts_hider", "insights")
             for (tab in newTabs) {
                 if (tab !in merged) {
+                    if (tab == "insights") {
+                        val hiderIdx = merged.indexOf("contacts_hider")
+                        val dialIdx = merged.indexOf("dialpad")
+                        when {
+                            hiderIdx != -1 -> merged.add((hiderIdx + 1).coerceAtMost(merged.size), tab)
+                            dialIdx != -1 -> merged.add(dialIdx, tab)
+                            else -> merged.add(tab)
+                        }
+                        continue
+                    }
                     val altIdx = merged.indexOf("alternate")
                     if (altIdx != -1) {
                         val insertIdx = if (tab == "fake_call") altIdx + 1 else {
@@ -3046,14 +3067,22 @@ class PreferenceManager(context: Context) {
         const val KEY_TAB_SHOW_ALTERNATE       = "tab_show_alternate"
         const val KEY_TAB_SHOW_FAKE_CALL       = "tab_show_fake_call"
         const val KEY_TAB_SHOW_CONTACTS_HIDER  = "tab_show_contacts_hider"
+        const val KEY_TAB_SHOW_INSIGHTS        = "tab_show_insights"
         const val KEY_TAB_SHOW_DIALPAD         = "tab_show_dialpad"
-        // Comma-separated list of tab keys (favorites, calls, contacts, sms, groups, recordings, notes, alternate, fake_call, contacts_hider, dialpad)
+        // Call Insights preferences
+        const val KEY_INSIGHTS_USE_APP_THEME       = "insights_use_app_theme"
+        const val KEY_INSIGHTS_HIDE_HIDDEN         = "insights_hide_hidden"
+        const val KEY_INSIGHTS_SHOW_SMS            = "insights_show_sms"
+        const val KEY_INSIGHTS_INCLUDE_MISSED      = "insights_include_missed"
+        const val KEY_INSIGHTS_INCLUDE_UNKNOWN     = "insights_include_unknown"
+        const val KEY_INSIGHTS_MONTHLY_GOAL_HOURS  = "insights_monthly_goal_hours"
+        // Comma-separated list of tab keys (favorites, calls, contacts, sms, groups, recordings, notes, alternate, fake_call, contacts_hider, insights, dialpad)
         // describing the order tabs appear in the bottom navigation bar.
         const val KEY_TAB_ORDER                = "tab_order"
         const val KEY_MISSED_CALL_RESET_TIME   = "missed_call_reset_time"
         const val KEY_NEW_CALL_LOGS_LOGIC      = "new_call_logs_logic"
         const val KEY_NEW_CONTACTS_LOGIC       = "new_contacts_logic"
-        const val DEFAULT_TAB_ORDER            = "favorites,calls,contacts,sms,groups,recordings,notes,alternate,fake_call,contacts_hider,dialpad"
+        const val DEFAULT_TAB_ORDER            = "favorites,calls,contacts,sms,groups,recordings,notes,alternate,fake_call,contacts_hider,insights,dialpad"
         // Passwords & Security / Biometrics
         const val KEY_BIOMETRICS_TYPE          = "biometrics_type"         // "system" | "pin" | "password" | "pattern" | ""
         const val KEY_BIOMETRICS_PIN           = "biometrics_pin"

@@ -111,12 +111,15 @@ import com.ramcosta.composedestinations.generated.destinations.FavoritesScreenDe
 import com.ramcosta.composedestinations.generated.destinations.GroupsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NotesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.AlternateNumbersScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.CallInsightsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactsHiderScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.FakeCallScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.RecentScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.RecordingsScreenDestination
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
 import com.ramcosta.composedestinations.generated.destinations.SmsScreenDestination
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.rounded.PhoneCallback
@@ -165,6 +168,7 @@ private val TAB_ROUTES = setOf(
     AlternateNumbersScreenDestination.route,
     FakeCallScreenDestination.route,
     ContactsHiderScreenDestination.route,
+    CallInsightsScreenDestination.route,
     DialPadScreenDestination().route
 )
 
@@ -231,6 +235,7 @@ fun BottomBar(navController: NavController) {
     val showAlternateTab  = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_ALTERNATE,  true) }
     val showFakeCallTab   = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL,   true) }
     val showContactsHiderTab = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true) }
+    val showInsightsTab   = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_INSIGHTS,   false) }
     val showDialpadTab    = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD,    false) }
     val tabOrder          = remember(settingsState) { parseTabOrder(prefs.getString(PreferenceManager.KEY_TAB_ORDER, null)) }
     val labelStyle: TextStyle = MaterialTheme.typography.labelMedium
@@ -249,10 +254,11 @@ fun BottomBar(navController: NavController) {
     val isAlternateSelected     = currentDestination?.hierarchy?.any { it.route == AlternateNumbersScreenDestination.route } == true
     val isFakeCallSelected      = currentDestination?.hierarchy?.any { it.route == FakeCallScreenDestination.route } == true
     val isContactsHiderSelected = currentDestination?.hierarchy?.any { it.route == ContactsHiderScreenDestination.route } == true
+    val isInsightsSelected      = currentDestination?.hierarchy?.any { it.route == CallInsightsScreenDestination.route } == true
     val isDialpadSelected       = currentDestination?.hierarchy?.any { it.route == DialPadScreenDestination.route } == true
 
     // Build visible tab routes dynamically based on prefs
-    val visibleTabRoutes = remember(showFavoritesTab, showCallsTab, showContactsTab, showSmsTab, showGroupsTab, showRecordingsTab, showNotesTab, showAlternateTab, showFakeCallTab, showContactsHiderTab, showDialpadTab) {
+    val visibleTabRoutes = remember(showFavoritesTab, showCallsTab, showContactsTab, showSmsTab, showGroupsTab, showRecordingsTab, showNotesTab, showAlternateTab, showFakeCallTab, showContactsHiderTab, showInsightsTab, showDialpadTab) {
         buildSet {
             if (showFavoritesTab)     add(FavoritesScreenDestination.route)
             if (showCallsTab)         add(RecentScreenDestination.route)
@@ -264,6 +270,7 @@ fun BottomBar(navController: NavController) {
             if (showAlternateTab)     add(AlternateNumbersScreenDestination.route)
             if (showFakeCallTab)      add(FakeCallScreenDestination.route)
             if (showContactsHiderTab) add(ContactsHiderScreenDestination.route)
+            if (showInsightsTab)      add(CallInsightsScreenDestination.route)
             if (showDialpadTab)       add(DialPadScreenDestination.route)
         }
     }
@@ -386,11 +393,11 @@ fun BottomBar(navController: NavController) {
         tabOrder, appLang, isEyeOsGlass,
         isFavoritesSelected, isRecentsSelected, isContactsSelected, isSmsSelected,
         isGroupsSelected, isRecordingsSelected, isNotesSelected, isAlternateSelected,
-        isFakeCallSelected, isContactsHiderSelected
+        isFakeCallSelected, isContactsHiderSelected, isInsightsSelected
     ) {
         val baseOrder = (tabOrder.filter { it != "dialpad" } + listOf(
             "favorites", "calls", "contacts", "sms", "groups",
-            "recordings", "notes", "alternate", "fake_call", "contacts_hider"
+            "recordings", "notes", "alternate", "fake_call", "contacts_hider", "insights"
         )).distinct()
         baseOrder.mapNotNull { key ->
             when (key) {
@@ -454,6 +461,12 @@ fun BottomBar(navController: NavController) {
                     selectedIcon = Icons.Rounded.LockPerson, unselectedIcon = Icons.Outlined.Lock,
                     selected = isContactsHiderSelected
                 )
+                "insights" -> ExpandableNavTabEntry(
+                    key = key, route = CallInsightsScreenDestination.route,
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Insights", appLang),
+                    selectedIcon = Icons.Filled.BarChart, unselectedIcon = Icons.Outlined.BarChart,
+                    selected = isInsightsSelected
+                )
                 else -> null
             }
         }
@@ -474,8 +487,8 @@ fun BottomBar(navController: NavController) {
     }
 
     val orderedTabs: List<TabSpec> = remember(
-        tabOrder, showFavoritesTab, showCallsTab, showContactsTab, showSmsTab, showGroupsTab, showRecordingsTab, showNotesTab, showAlternateTab, showFakeCallTab, showContactsHiderTab, showDialpadTab,
-        isFavoritesSelected, isRecentsSelected, isContactsSelected, isSmsSelected, isGroupsSelected, isRecordingsSelected, isNotesSelected, isAlternateSelected, isFakeCallSelected, isContactsHiderSelected, isDialpadSelected,
+        tabOrder, showFavoritesTab, showCallsTab, showContactsTab, showSmsTab, showGroupsTab, showRecordingsTab, showNotesTab, showAlternateTab, showFakeCallTab, showContactsHiderTab, showInsightsTab, showDialpadTab,
+        isFavoritesSelected, isRecentsSelected, isContactsSelected, isSmsSelected, isGroupsSelected, isRecordingsSelected, isNotesSelected, isAlternateSelected, isFakeCallSelected, isContactsHiderSelected, isInsightsSelected, isDialpadSelected,
         appLang, isEyeOsGlass
     ) {
         tabOrder.mapNotNull { key ->
@@ -541,6 +554,12 @@ fun BottomBar(navController: NavController) {
                     selectedIcon = Icons.Rounded.LockPerson, unselectedIcon = Icons.Outlined.Lock,
                     selected = isContactsHiderSelected,
                     onClick = { doHaptic(); navigate(ContactsHiderScreenDestination.route) }
+                ) else null
+                "insights" -> if (showInsightsTab) TabSpec(
+                    key = key, route = CallInsightsScreenDestination.route, label = com.modiprincekr.thedialer.controller.util.AppStrings.get("Insights", appLang),
+                    selectedIcon = Icons.Filled.BarChart, unselectedIcon = Icons.Outlined.BarChart,
+                    selected = isInsightsSelected,
+                    onClick = { doHaptic(); navigate(CallInsightsScreenDestination.route) }
                 ) else null
                 "dialpad" -> if (showDialpadTab) TabSpec(
                     key = key, route = DialPadScreenDestination().route,

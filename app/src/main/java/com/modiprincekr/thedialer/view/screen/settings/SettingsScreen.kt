@@ -1090,6 +1090,16 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                             )
                             CardDivider()
                             RivoListItem(
+                                headline = "Call Insights",
+                                supporting = "Call usage analytics, WA/SIM stats & goals",
+                                leadingIcon = Icons.Outlined.BarChart,
+                                iconContainerColor = ColorTeal,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("call_insights", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(CallInsightsScreenDestination) }
+                            )
+                            CardDivider()
+                            RivoListItem(
                                 headline = "Dialpad",
                                 supporting = "Container height, spacing, button shapes, speed dial & USSD",
                                 leadingIcon = Icons.Outlined.Dialpad,
