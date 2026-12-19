@@ -19,3 +19,11 @@ local.properties
 captures/
 .navigation/
 .kotlin/
+
+# Release signing & sensitive local files
+*.jks
+*.keystore
+/Keystore
+keystore.properties
+*.termux-backup
+/*-SourceCode*.zip

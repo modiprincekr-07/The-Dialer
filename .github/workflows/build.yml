@@ -106,10 +106,32 @@ jobs:
         mkdir -p app/build/whisper-jniLibs/arm64-v8a
         cp "$BUILD_DIR/libthedialer_whisper.so" app/build/whisper-jniLibs/arm64-v8a/libthedialer_whisper.so
 
+    - name: Prepare Release Keystore
+      env:
+        KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      run: |
+        set -euo pipefail
+        for var in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+          if [ -z "${!var:-}" ]; then
+            echo "Error: Required GitHub secret '$var' is not set or empty." >&2
+            exit 1
+          fi
+        done
+        KS_FILE="$RUNNER_TEMP/release.jks"
+        printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KS_FILE"
+        chmod 600 "$KS_FILE"
+        echo "KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+
     - name: Build Release APKs
       env:
         LLAMA_CPP_DIR: ${{ runner.temp }}/llama.cpp
         WHISPER_CPP_DIR: ${{ runner.temp }}/whisper.cpp
+        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       run: ./gradlew :app:assembleRelease -PllamaCppDir="${{ runner.temp }}/llama.cpp" -PwhisperCppDir="${{ runner.temp }}/whisper.cpp"
 
     - name: Sign & Verify All Release APKs
@@ -120,25 +142,21 @@ jobs:
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       run: |
         set -euo pipefail
+        for var in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD KEYSTORE_PATH; do
+          if [ -z "${!var:-}" ]; then
+            echo "Error: Required signing variable '$var' is not set or empty." >&2
+            exit 1
+          fi
+        done
+        if [ ! -f "$KEYSTORE_PATH" ]; then
+          echo "Error: Release keystore not found at KEYSTORE_PATH." >&2
+          exit 1
+        fi
         APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort | tail -1)
         mapfile -t APKS < <(find app/build/outputs/apk -type f -name "*.apk" ! -name "*-unsigned.apk" | sort)
         if [ "${#APKS[@]}" -eq 0 ]; then
           echo "No release APKs found!" >&2
           exit 1
-        fi
-        if [ -n "$KEYSTORE_BASE64" ]; then
-          echo "Decoding persistent release keystore from secrets..."
-          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
-          KS_FILE="release.jks"
-          KS_PASS="${KEYSTORE_PASSWORD:-12345678}"
-          K_ALIAS="${KEY_ALIAS:-key0}"
-          K_PASS="${KEY_PASSWORD:-$KS_PASS}"
-        else
-          echo "Using deterministic repository keystore (app/keystore.jks)..."
-          KS_FILE="app/keystore.jks"
-          KS_PASS="12345678"
-          K_ALIAS="key0"
-          K_PASS="12345678"
         fi
         for APK_PATH in "${APKS[@]}"; do
           echo "Signing & verifying $APK_PATH..."
@@ -146,14 +164,17 @@ jobs:
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --ks "$KS_FILE" \
-            --ks-pass "pass:$KS_PASS" \
-            --ks-key-alias "$K_ALIAS" \
-            --key-pass "pass:$K_PASS" \
+            --ks "$KEYSTORE_PATH" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass env:KEY_PASSWORD \
             "$APK_PATH"
           "$APKSIGNER" verify --print-certs "$APK_PATH"
         done
-        rm -f release.jks
+
+    - name: Clean Up Release Keystore
+      if: always()
+      run: rm -f "$RUNNER_TEMP/release.jks"
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
