@@ -487,7 +487,7 @@ fun FullScreenT9Dialpad(
                         .height(chipStripHeight),
                     contentAlignment = Alignment.Center
                 ) {
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = topMatchChips.isNotEmpty(),
                         enter = fadeIn(tween(150)),
                         exit = fadeOut(tween(120))
