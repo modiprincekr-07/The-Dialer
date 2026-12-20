@@ -13,6 +13,7 @@ import android.nfc.cardemulation.CardEmulation
 import android.nfc.tech.IsoDep
 import android.nfc.tech.Ndef
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -31,6 +32,17 @@ enum class NfcHardwareState {
 }
 
 object TheDropeNfcManager {
+
+    @Volatile
+    private var lastFailureEmitMs: Long = 0L
+
+    private fun emitFailureDebounced(message: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastFailureEmitMs > 850L) {
+            lastFailureEmitMs = now
+            TheDropeHceService.emitTransferEvent(TheDropeTransferEvent.Failed(message))
+        }
+    }
 
     fun checkNfcState(context: Context): NfcHardwareState {
         val adapter = runCatching { NfcAdapter.getDefaultAdapter(context) }.getOrNull()
@@ -103,78 +115,130 @@ object TheDropeNfcManager {
 
         runCatching {
             adapter.enableReaderMode(activity, { tag ->
+                var attemptedRead = false
                 try {
                     // 1. Standard NDEF tag / phone read
                     val ndef = Ndef.get(tag)
                     if (ndef != null) {
-                        ndef.connect()
-                        val msg = ndef.ndefMessage
-                        ndef.close()
+                        attemptedRead = true
+                        TheDropeHceService.emitTransferEvent(TheDropeTransferEvent.Connecting)
+                        val msg = try {
+                            ndef.connect()
+                            ndef.ndefMessage
+                        } finally {
+                            runCatching { ndef.close() }
+                        }
                         val parsed = extractCardFromNdef(msg)
                         if (parsed != null) {
+                            TheDropeHceService.emitTransferEvent(TheDropeTransferEvent.Received(parsed))
                             activity.runOnUiThread { onCardReceived(parsed) }
                             return@enableReaderMode
                         }
                     }
 
-                    // 2. ISO-DEP APDU fallback for MeDrop / The-Drope HCE transmitters
+                    // 2. ISO-DEP APDU handshake for MeDrop / The-Drope HCE transmitters
                     val isoDep = IsoDep.get(tag)
                     if (isoDep != null) {
-                        isoDep.connect()
-                        val selectAid = byteArrayOf(
-                            0x00, 0xA4.toByte(), 0x04, 0x00, 0x07,
-                            0xD2.toByte(), 0x76, 0x00, 0x00, 0x85.toByte(), 0x01, 0x01
-                        )
-                        val respAid = isoDep.transceive(selectAid)
-                        if (respAid.size >= 2 && respAid[respAid.size - 2] == 0x90.toByte()) {
+                        attemptedRead = true
+                        if (ndef == null) {
+                            TheDropeHceService.emitTransferEvent(TheDropeTransferEvent.Connecting)
+                        }
+                        try {
+                            isoDep.timeout = 2500
+                            isoDep.connect()
+                            val selectAid = byteArrayOf(
+                                0x00, 0xA4.toByte(), 0x04, 0x00, 0x07,
+                                0xD2.toByte(), 0x76, 0x00, 0x00, 0x85.toByte(), 0x01, 0x01
+                            )
+                            val respAid = isoDep.transceive(selectAid)
+                            if (!isStatusOk(respAid)) {
+                                emitFailureDebounced("Hold phones closer and try again")
+                                return@enableReaderMode
+                            }
                             val selectFile = byteArrayOf(
                                 0x00, 0xA4.toByte(), 0x00, 0x0C, 0x02,
                                 0xE1.toByte(), 0x04
                             )
                             val respFile = isoDep.transceive(selectFile)
-                            if (respFile.size >= 2 && respFile[respFile.size - 2] == 0x90.toByte()) {
-                                val readNlen = byteArrayOf(0x00, 0xB0.toByte(), 0x00, 0x00, 0x02)
-                                val nlenResp = isoDep.transceive(readNlen)
-                                if (nlenResp.size >= 4 && nlenResp[nlenResp.size - 2] == 0x90.toByte()) {
-                                    val nlen = ((nlenResp[0].toInt() and 0xFF) shl 8) or (nlenResp[1].toInt() and 0xFF)
-                                    if (nlen in 1..65535) {
-                                        var offset = 2
-                                        var remaining = nlen
-                                        val buf = ByteArrayOutputStream()
-                                        while (remaining > 0) {
-                                            val chunk = minOf(remaining, 240)
-                                            val readChunk = byteArrayOf(
-                                                0x00, 0xB0.toByte(),
-                                                ((offset shr 8) and 0xFF).toByte(),
-                                                (offset and 0xFF).toByte(),
-                                                (chunk and 0xFF).toByte()
-                                            )
-                                            val resp = isoDep.transceive(readChunk)
-                                            if (resp.size >= 2 && resp[resp.size - 2] == 0x90.toByte()) {
-                                                buf.write(resp, 0, resp.size - 2)
-                                                offset += chunk
-                                                remaining -= chunk
-                                            } else {
-                                                break
-                                            }
-                                        }
-                                        val rawBytes = buf.toByteArray()
-                                        val parsed = runCatching {
-                                            extractCardFromNdef(NdefMessage(rawBytes))
-                                        }.getOrNull() ?: TheDropeStore.parseIncomingPayload(String(rawBytes, Charsets.UTF_8))
-                                        if (parsed != null) {
-                                            activity.runOnUiThread { onCardReceived(parsed) }
-                                        }
+                            if (!isStatusOk(respFile)) {
+                                emitFailureDebounced("Other device has no card ready")
+                                return@enableReaderMode
+                            }
+                            val readNlen = byteArrayOf(0x00, 0xB0.toByte(), 0x00, 0x00, 0x02)
+                            val nlenResp = isoDep.transceive(readNlen)
+                            if (nlenResp.size < 4 || !isStatusOk(nlenResp)) {
+                                emitFailureDebounced("Hold phones closer and try again")
+                                return@enableReaderMode
+                            }
+                            val nlen = ((nlenResp[0].toInt() and 0xFF) shl 8) or (nlenResp[1].toInt() and 0xFF)
+                            if (nlen !in 1..65535) {
+                                emitFailureDebounced("Could not read card data")
+                                return@enableReaderMode
+                            }
+
+                            var offset = 2
+                            var remaining = nlen
+                            val buf = ByteArrayOutputStream()
+                            var aborted = false
+                            while (remaining > 0) {
+                                val chunk = minOf(remaining, 240)
+                                val readChunk = byteArrayOf(
+                                    0x00, 0xB0.toByte(),
+                                    ((offset shr 8) and 0xFF).toByte(),
+                                    (offset and 0xFF).toByte(),
+                                    (chunk and 0xFF).toByte()
+                                )
+                                val resp = isoDep.transceive(readChunk)
+                                if (resp.size >= 2 && isStatusOk(resp)) {
+                                    val dataLen = resp.size - 2
+                                    if (dataLen <= 0) {
+                                        aborted = true
+                                        break
                                     }
+                                    buf.write(resp, 0, dataLen)
+                                    offset += dataLen
+                                    remaining -= dataLen
+                                    TheDropeHceService.emitTransferEvent(
+                                        TheDropeTransferEvent.Dropping(buf.size(), nlen)
+                                    )
+                                } else {
+                                    aborted = true
+                                    break
                                 }
                             }
+
+                            if (aborted || remaining > 0) {
+                                emitFailureDebounced("Hold phones closer and try again")
+                                return@enableReaderMode
+                            }
+
+                            val rawBytes = buf.toByteArray()
+                            val parsed = runCatching {
+                                extractCardFromNdef(NdefMessage(rawBytes))
+                            }.getOrNull() ?: TheDropeStore.parseIncomingPayload(String(rawBytes, Charsets.UTF_8))
+                            if (parsed != null) {
+                                TheDropeHceService.emitTransferEvent(TheDropeTransferEvent.Received(parsed))
+                                activity.runOnUiThread { onCardReceived(parsed) }
+                            } else {
+                                emitFailureDebounced("Unrecognized NFC card format")
+                            }
+                        } finally {
+                            runCatching { isoDep.close() }
                         }
-                        runCatching { isoDep.close() }
+                    } else if (attemptedRead) {
+                        emitFailureDebounced("No The-Drope card found on tag")
                     }
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                    if (attemptedRead) {
+                        emitFailureDebounced("Hold phones closer and try again")
+                    }
+                }
             }, flags, null)
         }
     }
+
+    private fun isStatusOk(response: ByteArray): Boolean =
+        response.size >= 2 && response[response.size - 2] == 0x90.toByte()
 
     fun stopBroadcastAndReader(activity: Activity) {
         val adapter = runCatching { NfcAdapter.getDefaultAdapter(activity) }.getOrNull()

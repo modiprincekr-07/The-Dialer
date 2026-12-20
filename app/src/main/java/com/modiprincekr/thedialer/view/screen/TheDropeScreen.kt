@@ -11,12 +11,21 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,8 +55,10 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.QrCode2
@@ -80,8 +91,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,6 +115,7 @@ import com.modiprincekr.thedialer.thedrope.TheDropeProfile
 import com.modiprincekr.thedialer.thedrope.TheDropeSocialHandle
 import com.modiprincekr.thedialer.thedrope.TheDropeStore
 import com.modiprincekr.thedialer.thedrope.TheDropeTemplate
+import com.modiprincekr.thedialer.thedrope.TheDropeTransferEvent
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -107,6 +123,14 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
+
+private enum class DropVisualState {
+    IDLE,
+    DROPPING,
+    SENT,
+    RECEIVED,
+    FAILED
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Destination<RootGraph>(style = SettingsTransitionStyle::class)
@@ -118,6 +142,7 @@ fun TheDropeScreen(
     val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
 
     var profile by remember { mutableStateOf(TheDropeStore.loadProfile(context)) }
     var isEditMode by remember { mutableStateOf(profile.name.isBlank() && profile.phoneNumber.isBlank()) }
@@ -126,7 +151,135 @@ fun TheDropeScreen(
     var showFullQrDialog by remember { mutableStateOf(false) }
     var receivedCard by remember { mutableStateOf<ReceivedDropCard?>(null) }
 
+    var dropVisualState by remember { mutableStateOf(DropVisualState.IDLE) }
+    var statusOverrideText by remember { mutableStateOf<String?>(null) }
+    var dropProgress by remember { mutableStateOf<Float?>(null) }
+    var sheetContentVisible by remember { mutableStateOf(false) }
+
+    val cardScale = remember { Animatable(1f) }
+    val cardOffsetY = remember { Animatable(0f) }
+    val cardShakeX = remember { Animatable(0f) }
+    val burstProgress = remember { Animatable(0f) }
+
     val isTransferActive by TheDropeHceService.isTransferActive.collectAsState()
+
+    val triggerSubtleLiftPulse: () -> Unit = {
+        scope.launch {
+            cardScale.animateTo(0.98f, tween(90, easing = FastOutSlowInEasing))
+            cardOffsetY.animateTo(-4f, tween(130, easing = FastOutSlowInEasing))
+            cardScale.animateTo(1.015f, tween(140, easing = FastOutSlowInEasing))
+            cardScale.animateTo(1f, tween(160, easing = FastOutSlowInEasing))
+            cardOffsetY.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+        }
+    }
+
+    // Collect real HCE / ReaderMode handshake events and drive native Compose animations
+    LaunchedEffect(Unit) {
+        TheDropeHceService.transferEvents.collect { event ->
+            when (event) {
+                is TheDropeTransferEvent.Connecting -> {
+                    dropVisualState = DropVisualState.DROPPING
+                    statusOverrideText = "Dropping card…"
+                    dropProgress = null
+                    launch {
+                        cardScale.animateTo(0.96f, tween(110, easing = FastOutSlowInEasing))
+                        cardScale.animateTo(1.03f, tween(220, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        cardOffsetY.animateTo(-8f, tween(220, easing = FastOutSlowInEasing))
+                    }
+                }
+                is TheDropeTransferEvent.Dropping -> {
+                    dropVisualState = DropVisualState.DROPPING
+                    val fraction = if (event.totalBytes > 0) {
+                        (event.bytesTransferred.toFloat() / event.totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else null
+                    dropProgress = fraction
+                    val pct = fraction?.let { "${(it * 100).toInt()}%" } ?: ""
+                    statusOverrideText = if (pct.isNotEmpty()) "Dropping card… $pct" else "Dropping card…"
+                }
+                is TheDropeTransferEvent.Sent -> {
+                    dropVisualState = DropVisualState.SENT
+                    statusOverrideText = "Card dropped!"
+                    dropProgress = 1f
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    launch {
+                        burstProgress.snapTo(0f)
+                        burstProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        cardScale.animateTo(1.04f, tween(140, easing = FastOutSlowInEasing))
+                        cardScale.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        cardOffsetY.animateTo(-6f, tween(140, easing = FastOutSlowInEasing))
+                        cardOffsetY.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        delay(1800L)
+                        if (dropVisualState == DropVisualState.SENT) {
+                            dropVisualState = DropVisualState.IDLE
+                            statusOverrideText = null
+                            dropProgress = null
+                        }
+                    }
+                }
+                is TheDropeTransferEvent.Received -> {
+                    dropVisualState = DropVisualState.RECEIVED
+                    statusOverrideText = "Card received!"
+                    dropProgress = null
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    launch {
+                        burstProgress.snapTo(0f)
+                        burstProgress.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        cardScale.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+                        cardOffsetY.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        delay(1600L)
+                        if (dropVisualState == DropVisualState.RECEIVED) {
+                            dropVisualState = DropVisualState.IDLE
+                            statusOverrideText = null
+                        }
+                    }
+                }
+                is TheDropeTransferEvent.Failed -> {
+                    dropVisualState = DropVisualState.FAILED
+                    statusOverrideText = event.message
+                    dropProgress = null
+                    launch {
+                        cardScale.animateTo(1f, tween(120, easing = FastOutSlowInEasing))
+                        cardOffsetY.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        cardShakeX.snapTo(0f)
+                        listOf(-6f, 6f, -5f, 5f, -3f, 3f, 0f).forEach { target ->
+                            cardShakeX.animateTo(target, tween(45, easing = LinearEasing))
+                        }
+                    }
+                    launch {
+                        delay(2600L)
+                        if (dropVisualState == DropVisualState.FAILED) {
+                            dropVisualState = DropVisualState.IDLE
+                            statusOverrideText = null
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(receivedCard) {
+        if (receivedCard != null) {
+            sheetContentVisible = false
+            delay(40L)
+            sheetContentVisible = true
+        } else {
+            sheetContentVisible = false
+        }
+    }
 
     val saveProfile: (TheDropeProfile) -> Unit = { updated ->
         profile = updated
@@ -226,6 +379,15 @@ fun TheDropeScreen(
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "nfcPulseAlpha"
     )
+    val radarProgress by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (dropVisualState == DropVisualState.DROPPING) 1150 else 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "nfcRadar"
+    )
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(
@@ -288,13 +450,29 @@ fun TheDropeScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = navBottom + 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // NFC Ready Status Banner
+            // NFC Ready / Handshake Status Banner
             item {
+                val effectiveDropping = dropVisualState == DropVisualState.DROPPING || isTransferActive
                 val (badgeBg, badgeFg, badgeText) = when {
-                    isTransferActive -> Triple(
+                    dropVisualState == DropVisualState.SENT -> Triple(
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.onPrimary,
+                        statusOverrideText ?: "Card dropped!"
+                    )
+                    dropVisualState == DropVisualState.RECEIVED -> Triple(
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.onPrimary,
+                        statusOverrideText ?: "Card received!"
+                    )
+                    dropVisualState == DropVisualState.FAILED -> Triple(
+                        MaterialTheme.colorScheme.errorContainer,
+                        MaterialTheme.colorScheme.onErrorContainer,
+                        statusOverrideText ?: "Hold phones closer and try again"
+                    )
+                    effectiveDropping -> Triple(
                         MaterialTheme.colorScheme.primaryContainer,
                         MaterialTheme.colorScheme.onPrimaryContainer,
-                        "Dropping card via NFC…"
+                        statusOverrideText ?: "Dropping card…"
                     )
                     nfcState == NfcHardwareState.ENABLED -> Triple(
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
@@ -320,31 +498,67 @@ fun TheDropeScreen(
                     },
                     shape = RoundedCornerShape(16.dp),
                     color = badgeBg,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            translationX = if (dropVisualState == DropVisualState.FAILED) {
+                                cardShakeX.value * density * 0.55f
+                            } else 0f
+                        }
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (nfcState == NfcHardwareState.ENABLED) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha)
-                                    } else badgeFg.copy(alpha = 0.55f)
+                    Column {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            dropVisualState == DropVisualState.SENT || dropVisualState == DropVisualState.RECEIVED -> badgeFg
+                                            dropVisualState == DropVisualState.FAILED -> MaterialTheme.colorScheme.error
+                                            effectiveDropping -> MaterialTheme.colorScheme.primary
+                                            nfcState == NfcHardwareState.ENABLED -> MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha)
+                                            else -> badgeFg.copy(alpha = 0.55f)
+                                        }
+                                    )
+                            )
+                            Icon(
+                                imageVector = when (dropVisualState) {
+                                    DropVisualState.SENT, DropVisualState.RECEIVED -> Icons.Outlined.Check
+                                    DropVisualState.FAILED -> Icons.Outlined.ErrorOutline
+                                    else -> Icons.Outlined.Nfc
+                                },
+                                contentDescription = null,
+                                tint = badgeFg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = badgeText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = badgeFg,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (effectiveDropping && dropProgress != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .background(badgeFg.copy(alpha = 0.16f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(dropProgress ?: 0f)
+                                        .height(3.dp)
+                                        .background(MaterialTheme.colorScheme.primary)
                                 )
-                        )
-                        Icon(Icons.Outlined.Nfc, contentDescription = null, tint = badgeFg, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = badgeText,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = badgeFg,
-                            modifier = Modifier.weight(1f)
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -380,17 +594,106 @@ fun TheDropeScreen(
             }
 
             if (!isEditMode) {
-                // LIVE VISIBLE CARD PREVIEW
+                // LIVE VISIBLE CARD PREVIEW WITH NFC RADAR, BURST & HANDSHAKE MOTION
                 item {
-                    when (profile.activeTemplate) {
-                        TheDropeTemplate.IDENTITY_BADGE -> TheDropeIdentityBadgeCard(
-                            profile = profile,
-                            onQrClick = { showFullQrDialog = true }
-                        )
-                        TheDropeTemplate.SHOWCASE_CARD -> TheDropeShowcaseCard(
-                            profile = profile,
-                            onQrClick = { showFullQrDialog = true }
-                        )
+                    val primaryColor = MaterialTheme.colorScheme.primary
+                    val radarActive = nfcState == NfcHardwareState.ENABLED
+                    val showBurst = (dropVisualState == DropVisualState.SENT || dropVisualState == DropVisualState.RECEIVED) &&
+                        burstProgress.value in 0.01f..0.99f
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        // Concentric NFC Ready / Dropping radar rings + Sent/Received burst ring
+                        if (radarActive || showBurst) {
+                            Canvas(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer { clip = false }
+                            ) {
+                                val maxR = size.minDimension * 0.62f
+                                if (radarActive) {
+                                    val ringAlphaScale = if (dropVisualState == DropVisualState.DROPPING || isTransferActive) 0.44f else 0.24f
+                                    for (i in 0 until 3) {
+                                        val phase = (radarProgress + i / 3f) % 1f
+                                        val radius = maxR * (0.28f + phase * 0.85f)
+                                        val alpha = (1f - phase) * ringAlphaScale
+                                        drawCircle(
+                                            color = primaryColor.copy(alpha = alpha),
+                                            radius = radius,
+                                            center = center,
+                                            style = Stroke(width = (if (dropVisualState == DropVisualState.DROPPING) 3.dp else 2.dp).toPx())
+                                        )
+                                    }
+                                }
+                                if (showBurst) {
+                                    val p = burstProgress.value
+                                    drawCircle(
+                                        color = primaryColor.copy(alpha = (1f - p) * 0.65f),
+                                        radius = maxR * (0.22f + p * 0.95f),
+                                        center = center,
+                                        style = Stroke(width = (6.dp.toPx() * (1f - p)).coerceAtLeast(1f))
+                                    )
+                                    drawCircle(
+                                        color = primaryColor.copy(alpha = (1f - p) * 0.35f),
+                                        radius = maxR * (0.14f + p * 0.65f),
+                                        center = center,
+                                        style = Stroke(width = (3.dp.toPx() * (1f - p)).coerceAtLeast(1f))
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = cardScale.value
+                                    scaleY = cardScale.value
+                                    translationY = cardOffsetY.value * density
+                                    translationX = cardShakeX.value * density
+                                }
+                        ) {
+                            when (profile.activeTemplate) {
+                                TheDropeTemplate.IDENTITY_BADGE -> TheDropeIdentityBadgeCard(
+                                    profile = profile,
+                                    onQrClick = {
+                                        triggerSubtleLiftPulse()
+                                        showFullQrDialog = true
+                                    }
+                                )
+                                TheDropeTemplate.SHOWCASE_CARD -> TheDropeShowcaseCard(
+                                    profile = profile,
+                                    onQrClick = {
+                                        triggerSubtleLiftPulse()
+                                        showFullQrDialog = true
+                                    }
+                                )
+                            }
+                        }
+
+                        // Checkmark confirmation badge overlaid cleanly on Drop Sent
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = dropVisualState == DropVisualState.SENT,
+                            enter = scaleIn(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                            exit = scaleOut(tween(200)) + fadeOut(tween(200))
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                shadowElevation = 6.dp,
+                                modifier = Modifier.size(72.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = "Card dropped",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(38.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -401,7 +704,10 @@ fun TheDropeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         FilledTonalButton(
-                            onClick = { showFullQrDialog = true },
+                            onClick = {
+                                triggerSubtleLiftPulse()
+                                showFullQrDialog = true
+                            },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -410,7 +716,10 @@ fun TheDropeScreen(
                             Text("Show QR")
                         }
                         FilledTonalButton(
-                            onClick = shareVcf,
+                            onClick = {
+                                triggerSubtleLiftPulse()
+                                shareVcf()
+                            },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -744,6 +1053,13 @@ fun TheDropeScreen(
             onDismissRequest = { receivedCard = null },
             sheetState = sheetState
         ) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = sheetContentVisible,
+                enter = slideInVertically(
+                    animationSpec = tween(260, easing = FastOutSlowInEasing),
+                    initialOffsetY = { it / 4 }
+                ) + fadeIn(tween(220))
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -823,6 +1139,7 @@ fun TheDropeScreen(
                         Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp))
                     }
                 }
+            }
             }
         }
     }

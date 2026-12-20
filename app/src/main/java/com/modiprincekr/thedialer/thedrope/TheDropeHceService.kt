@@ -7,9 +7,25 @@ import android.os.Bundle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+
+/**
+ * Real NFC handshake events emitted by [TheDropeHceService] and [TheDropeNfcManager].
+ */
+sealed class TheDropeTransferEvent {
+    data object Connecting : TheDropeTransferEvent()
+    data class Dropping(val bytesTransferred: Int, val totalBytes: Int) : TheDropeTransferEvent()
+    data class Sent(val totalBytes: Int) : TheDropeTransferEvent()
+    data class Received(val card: ReceivedDropCard) : TheDropeTransferEvent()
+    data class Failed(val message: String) : TheDropeTransferEvent()
+}
 
 /**
  * Standards-compliant NFC Forum Type 4 Tag Host Card Emulation (HCE) service for The-Drope.
@@ -57,6 +73,16 @@ class TheDropeHceService : HostApduService() {
 
         val isTransferActive = MutableStateFlow(false)
 
+        private val _transferEvents = MutableSharedFlow<TheDropeTransferEvent>(
+            replay = 0,
+            extraBufferCapacity = 16
+        )
+        val transferEvents: SharedFlow<TheDropeTransferEvent> = _transferEvents.asSharedFlow()
+
+        fun emitTransferEvent(event: TheDropeTransferEvent) {
+            _transferEvents.tryEmit(event)
+        }
+
         fun prepareVCard(vcardString: String) {
             val vCardBytes = vcardString.toByteArray(Charsets.UTF_8)
             val record = NdefRecord.createMime("text/vcard", vCardBytes)
@@ -75,7 +101,11 @@ class TheDropeHceService : HostApduService() {
         }
     }
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var selectedFile: ByteArray? = null
+    private var isServingNdefFile = false
+    private var maxNdefOffsetServed = 0
+    private var ndefTransferCompleted = false
     private var resetJob: Job? = null
 
     override fun onCreate() {
@@ -92,7 +122,7 @@ class TheDropeHceService : HostApduService() {
         if (commandApdu.size < 4) return SW_UNKNOWN_CMD
         return when {
             isSelectAid(commandApdu) -> {
-                selectedFile = null
+                resetSessionFlags()
                 NDEF_AID_FCI + SW_OK
             }
             isSelectFile(commandApdu) -> {
@@ -101,11 +131,23 @@ class TheDropeHceService : HostApduService() {
                 when {
                     fileId.contentEquals(CC_FILE_ID) -> {
                         selectedFile = CC_CONTENT
+                        isServingNdefFile = false
                         SW_OK
                     }
                     fileId.contentEquals(NDEF_FILE_ID) -> {
-                        selectedFile = pendingNdefFileBytes
-                        if (selectedFile != null) SW_OK else SW_FILE_NOT_FOUND
+                        val payload = pendingNdefFileBytes
+                        selectedFile = payload
+                        if (payload != null && payload.size > 2) {
+                            isServingNdefFile = true
+                            maxNdefOffsetServed = 0
+                            ndefTransferCompleted = false
+                            isTransferActive.value = true
+                            emitTransferEvent(TheDropeTransferEvent.Connecting)
+                            SW_OK
+                        } else {
+                            isServingNdefFile = false
+                            SW_FILE_NOT_FOUND
+                        }
                     }
                     else -> SW_FILE_NOT_FOUND
                 }
@@ -123,17 +165,26 @@ class TheDropeHceService : HostApduService() {
                     else -> return SW_UNKNOWN_CMD
                 }
 
-                if (selectedFile === pendingNdefFileBytes) {
+                if (offset >= data.size) return SW_FILE_NOT_FOUND
+                val end = minOf(offset + length, data.size)
+
+                if (isServingNdefFile && data === pendingNdefFileBytes) {
                     isTransferActive.value = true
-                    resetJob?.cancel()
-                    resetJob = CoroutineScope(Dispatchers.Main).launch {
-                        delay(1200L)
-                        isTransferActive.value = false
+                    maxNdefOffsetServed = maxOf(maxNdefOffsetServed, end)
+
+                    if (data.size > 2 && end >= data.size) {
+                        if (!ndefTransferCompleted) {
+                            ndefTransferCompleted = true
+                            emitTransferEvent(TheDropeTransferEvent.Sent(data.size - 2))
+                        }
+                        scheduleTransferIdleReset(1600L)
+                    } else if (data.size > 2) {
+                        val sentSoFar = (maxNdefOffsetServed - 2).coerceAtLeast(0)
+                        emitTransferEvent(TheDropeTransferEvent.Dropping(sentSoFar, data.size - 2))
+                        scheduleTransferIdleReset(1400L)
                     }
                 }
 
-                if (offset >= data.size) return SW_FILE_NOT_FOUND
-                val end = minOf(offset + length, data.size)
                 data.copyOfRange(offset, end) + SW_OK
             }
             else -> SW_UNKNOWN_CMD
@@ -141,10 +192,31 @@ class TheDropeHceService : HostApduService() {
     }
 
     override fun onDeactivated(reason: Int) {
-        selectedFile = null
+        val abortedMidRead = isServingNdefFile && !ndefTransferCompleted && maxNdefOffsetServed > 0
+        resetSessionFlags()
+        if (abortedMidRead) {
+            emitTransferEvent(TheDropeTransferEvent.Failed("Hold phones closer and try again"))
+        }
+        scheduleTransferIdleReset(if (abortedMidRead) 500L else 350L)
+    }
+
+    override fun onDestroy() {
         resetJob?.cancel()
-        resetJob = CoroutineScope(Dispatchers.Main).launch {
-            delay(400L)
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun resetSessionFlags() {
+        selectedFile = null
+        isServingNdefFile = false
+        maxNdefOffsetServed = 0
+        ndefTransferCompleted = false
+    }
+
+    private fun scheduleTransferIdleReset(delayMs: Long) {
+        resetJob?.cancel()
+        resetJob = serviceScope.launch {
+            delay(delayMs)
             isTransferActive.value = false
         }
     }

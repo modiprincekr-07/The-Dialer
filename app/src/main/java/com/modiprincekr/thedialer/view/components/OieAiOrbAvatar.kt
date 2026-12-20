@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Custom Canvas avatar for "Oie Ai":
  * - Deep royal-blue / indigo glowing sphere (#2B32FF -> #5E6BFF radial gradient + soft outer halo)
- * - Living monochrome vector expression face powered by all 52 hardcoded [OieExpression]s
+ * - Living monochrome eyes-only visor powered by 12 hardcoded [OieExpression]s
  *   (no Settings toggle, automatically transitioning with natural blinks & subtle bobbing).
  */
 @Composable
@@ -95,9 +95,9 @@ fun OieAiOrbAvatar(
             )
         }
 
-        // Living 52-expression monochrome vector face centered inside the orb
+        // Living 12-expression chunky eyes-only visor centered cleanly inside the orb
         OieAiExpressionFace(
-            size = size * 0.62f,
+            size = size * 0.64f,
             mood = resolvedMood,
             inkColor = Color.White
         )
