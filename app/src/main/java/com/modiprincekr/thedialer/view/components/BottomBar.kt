@@ -301,6 +301,7 @@ fun BottomBar(navController: NavController) {
         !NavBarVisibilityState.hideForSettingsEntry &&
         !NavBarVisibilityState.hideForSearchResult &&
         !currentRoute.contains(GroupsScreenDestination.route, ignoreCase = true) &&
+        !currentRoute.contains(CallInsightsScreenDestination.route, ignoreCase = true) &&
         !currentRoute.contains(DialPadScreenDestination.baseRoute, ignoreCase = true)
 
     LaunchedEffect(isOnHiddenTab) {
