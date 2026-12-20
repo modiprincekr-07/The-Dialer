@@ -84,6 +84,7 @@ import com.modiprincekr.thedialer.view.components.BottomBar
 import com.ramcosta.composedestinations.generated.destinations.AlternateNumbersScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.CallInsightsScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.ContactsHiderScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.KadiScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.FakeCallScreenDestination
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.outlined.PhoneCallback
@@ -91,6 +92,8 @@ import androidx.compose.material.icons.rounded.LockPerson
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.filled.BubbleChart
+import androidx.compose.material.icons.outlined.BubbleChart
 import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.material.icons.outlined.ContactPhone
 import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
@@ -361,6 +364,7 @@ class MainActivity : FragmentActivity() {
                             "sms"        -> SmsScreenDestination()
                             "groups"     -> GroupsScreenDestination
                             "insights"   -> CallInsightsScreenDestination
+                            "kadi"       -> KadiScreenDestination
                             "recordings" -> if (AppFeatures.isCallRecorderAvailable) RecordingsScreenDestination() else RecentScreenDestination
                             "notes"      -> NotesScreenDestination()
                             else         -> RecentScreenDestination
@@ -682,6 +686,7 @@ class MainActivity : FragmentActivity() {
                     val showFakeCallRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL, true) }
                     val showContactsHiderRail = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true) }
                     val showInsightsRail      = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_INSIGHTS, false) }
+                    val showKadiRail          = remember(settingsVer) { prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_KADI, false) }
                     val showRecordingsRail = remember(settingsVer) {
                         AppFeatures.isCallRecorderAvailable && prefs2.getBoolean(PreferenceManager.KEY_TAB_SHOW_RECORDINGS, true)
                     }
@@ -934,6 +939,18 @@ class MainActivity : FragmentActivity() {
                                                         paddingStart = railPaddingStart,
                                                         paddingEnd = railPaddingEnd,
                                                         onClick = { navTo(CallInsightsScreenDestination.route) },
+                                                        onLongClick = {
+                                                            doHaptic()
+                                                            showTabSectionsDialog = true
+                                                        }
+                                                    )
+                                                    "kadi" -> if (showKadiRail) RailItem(
+                                                        selected = currentDest?.hierarchy?.any { it.route == KadiScreenDestination.route } == true,
+                                                        icon = { sel -> Icon(if (sel) Icons.Filled.BubbleChart else Icons.Outlined.BubbleChart, "Kadi", modifier = Modifier.size(24.dp)) },
+                                                        label = "Kadi",
+                                                        paddingStart = railPaddingStart,
+                                                        paddingEnd = railPaddingEnd,
+                                                        onClick = { navTo(KadiScreenDestination.route) },
                                                         onLongClick = {
                                                             doHaptic()
                                                             showTabSectionsDialog = true

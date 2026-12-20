@@ -12,6 +12,7 @@ import com.ramcosta.composedestinations.generated.destinations.DialPadScreenDest
 import com.ramcosta.composedestinations.generated.destinations.FakeCallScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.FavoritesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.GroupsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.KadiScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.NotesScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.RecentScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.RecordingsScreenDestination
@@ -31,6 +32,7 @@ object TabNavigationHelper {
         "fake_call"      -> FakeCallScreenDestination.route
         "contacts_hider" -> ContactsHiderScreenDestination.route
         "insights"       -> CallInsightsScreenDestination.route
+        "kadi"           -> KadiScreenDestination.route
         "dialpad"        -> DialPadScreenDestination().route
         else             -> null
     }
@@ -54,6 +56,8 @@ object TabNavigationHelper {
                 base.contains("contacts_hider_screen", ignoreCase = true)       -> "contacts_hider"
             base.contains(CallInsightsScreenDestination.route, ignoreCase = true) ||
                 base.contains("call_insights_screen", ignoreCase = true)        -> "insights"
+            base.contains(KadiScreenDestination.route, ignoreCase = true) ||
+                base.contains("kadi_screen", ignoreCase = true)                 -> "kadi"
             base.contains(DialPadScreenDestination().route, ignoreCase = true) ||
                 base.contains("dial_pad_screen", ignoreCase = true)             -> "dialpad"
             else -> null
@@ -72,6 +76,7 @@ object TabNavigationHelper {
         "fake_call"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL, true)
         "contacts_hider" -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true)
         "insights"       -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_INSIGHTS, false)
+        "kadi"           -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_KADI, false)
         "dialpad"        -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD, false)
         else             -> false
     }

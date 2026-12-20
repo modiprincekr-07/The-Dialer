@@ -29,6 +29,7 @@ data class SelectedLlmCandidate(
     val formatExtension: String,
     val backend: InferenceBackend,
     val isLlama3Format: Boolean,
+    val isGemmaFormat: Boolean = false,
     val isCactusNativeContainer: Boolean = (backend == InferenceBackend.CACTUS_CACT)
 )
 
@@ -97,12 +98,18 @@ object ModelSelector {
 
     fun computeAdaptiveLlamaConfig(
         profile: DeviceAiProfile,
-        oomDowngradeSteps: Int = 0
+        oomDowngradeSteps: Int = 0,
+        modelSizeMb: Double = 0.0
     ): LlamaTierConfig {
+        val isHeavyModel = modelSizeMb >= 3500.0
         val baseCtx = when (profile.tier) {
             RamTier.BUDGET_4GB -> 1024
-            RamTier.MID_8GB -> if (profile.availableRamGb < 1.8 || profile.thermalLevel >= 2) 1024 else 2048
-            RamTier.FLAGSHIP_12GB -> if (profile.thermalLevel >= 2) 2048 else 4096
+            RamTier.MID_8GB -> if (isHeavyModel || profile.availableRamGb < 1.8 || profile.thermalLevel >= 2) 1024 else 2048
+            RamTier.FLAGSHIP_12GB -> when {
+                isHeavyModel -> 2048
+                profile.thermalLevel >= 2 -> 2048
+                else -> 4096
+            }
         }
         val effectiveCtx = when {
             oomDowngradeSteps >= 2 -> 512
@@ -172,13 +179,15 @@ object ModelSelector {
         }
         val combinedName = "$activeId $label ${file.name}".lowercase(Locale.ROOT)
         val isLlama3 = combinedName.contains("llama-3") || combinedName.contains("llama3") || combinedName.contains("llama_3")
+        val isGemma = combinedName.contains("gemma")
         return SelectedLlmCandidate(
             modelId = activeId,
             label = label,
             file = file,
             formatExtension = ext,
             backend = backend,
-            isLlama3Format = isLlama3
+            isLlama3Format = isLlama3,
+            isGemmaFormat = isGemma
         )
     }
 

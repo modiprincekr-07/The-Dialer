@@ -1270,6 +1270,7 @@ class PreferenceManager(context: Context) {
                 key == KEY_TAB_SHOW_FAKE_CALL ||
                 key == KEY_TAB_SHOW_CONTACTS_HIDER ||
                 key == KEY_TAB_SHOW_INSIGHTS ||
+                key == KEY_TAB_SHOW_KADI ||
                 key == KEY_TAB_SHOW_DIALPAD ||
                 key == KEY_INSIGHTS_USE_APP_THEME ||
                 key == KEY_INSIGHTS_HIDE_HIDDEN ||
@@ -1277,6 +1278,10 @@ class PreferenceManager(context: Context) {
                 key == KEY_INSIGHTS_INCLUDE_MISSED ||
                 key == KEY_INSIGHTS_INCLUDE_UNKNOWN ||
                 key == KEY_INSIGHTS_MONTHLY_GOAL_HOURS ||
+                key == KEY_KADI_HIDE_HIDDEN ||
+                key == KEY_KADI_SHOW_RECENCY_TINT ||
+                key == KEY_KADI_INERTIA ||
+                key == KEY_OIE_AI_HF_TOKEN ||
                 key == KEY_LIQUID_GLASS ||
                 key == KEY_BLUR_EFFECTS ||
                 key == KEY_ANIMATION_SPEED ||
@@ -1569,6 +1574,7 @@ class PreferenceManager(context: Context) {
                 KEY_TAB_SHOW_FAKE_CALL to true,
                 KEY_TAB_SHOW_CONTACTS_HIDER to true,
                 KEY_TAB_SHOW_INSIGHTS to false,
+                KEY_TAB_SHOW_KADI to false,
                 KEY_TAB_SHOW_DIALPAD to false
             )
             AppLook.FROSTED_EYEOS_GLASS -> linkedMapOf(
@@ -1604,6 +1610,7 @@ class PreferenceManager(context: Context) {
                 KEY_TAB_SHOW_FAKE_CALL to false,
                 KEY_TAB_SHOW_CONTACTS_HIDER to false,
                 KEY_TAB_SHOW_INSIGHTS to false,
+                KEY_TAB_SHOW_KADI to false,
                 KEY_TAB_SHOW_DIALPAD to false
             )
             AppLook.MATERIAL_EXPRESSIVE -> linkedMapOf(
@@ -1632,6 +1639,7 @@ class PreferenceManager(context: Context) {
                 KEY_TAB_SHOW_FAKE_CALL to true,
                 KEY_TAB_SHOW_CONTACTS_HIDER to true,
                 KEY_TAB_SHOW_INSIGHTS to false,
+                KEY_TAB_SHOW_KADI to false,
                 KEY_TAB_SHOW_DIALPAD to false
             )
             AppLook.OXYGEN_OS -> linkedMapOf(
@@ -1669,6 +1677,7 @@ class PreferenceManager(context: Context) {
                 KEY_TAB_SHOW_FAKE_CALL to false,
                 KEY_TAB_SHOW_CONTACTS_HIDER to false,
                 KEY_TAB_SHOW_INSIGHTS to false,
+                KEY_TAB_SHOW_KADI to false,
                 KEY_TAB_SHOW_DIALPAD to false
             )
         }
@@ -2579,7 +2588,7 @@ class PreferenceManager(context: Context) {
             val parsed = raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
             val merged = parsed.toMutableList()
             // Migration Guard: If user already has a saved custom tab list, insert "fake_call" and "contacts_hider" right after "alternate"
-            val newTabs = listOf("fake_call", "contacts_hider", "insights")
+            val newTabs = listOf("fake_call", "contacts_hider", "insights", "kadi")
             for (tab in newTabs) {
                 if (tab !in merged) {
                     if (tab == "insights") {
@@ -2587,6 +2596,16 @@ class PreferenceManager(context: Context) {
                         val dialIdx = merged.indexOf("dialpad")
                         when {
                             hiderIdx != -1 -> merged.add((hiderIdx + 1).coerceAtMost(merged.size), tab)
+                            dialIdx != -1 -> merged.add(dialIdx, tab)
+                            else -> merged.add(tab)
+                        }
+                        continue
+                    }
+                    if (tab == "kadi") {
+                        val insIdx = merged.indexOf("insights")
+                        val dialIdx = merged.indexOf("dialpad")
+                        when {
+                            insIdx != -1 -> merged.add((insIdx + 1).coerceAtMost(merged.size), tab)
                             dialIdx != -1 -> merged.add(dialIdx, tab)
                             else -> merged.add(tab)
                         }
@@ -3068,7 +3087,14 @@ class PreferenceManager(context: Context) {
         const val KEY_TAB_SHOW_FAKE_CALL       = "tab_show_fake_call"
         const val KEY_TAB_SHOW_CONTACTS_HIDER  = "tab_show_contacts_hider"
         const val KEY_TAB_SHOW_INSIGHTS        = "tab_show_insights"
+        const val KEY_TAB_SHOW_KADI            = "tab_show_kadi"
         const val KEY_TAB_SHOW_DIALPAD         = "tab_show_dialpad"
+        // Kadi 3D relationship orb preferences
+        const val KEY_KADI_HIDE_HIDDEN         = "kadi_hide_hidden"
+        const val KEY_KADI_SHOW_RECENCY_TINT   = "kadi_show_recency_tint"
+        const val KEY_KADI_INERTIA             = "kadi_inertia"
+        // Optional user-supplied Hugging Face token for gated custom model downloads
+        const val KEY_OIE_AI_HF_TOKEN          = "oie_ai_hf_token"
         // Call Insights preferences
         const val KEY_INSIGHTS_USE_APP_THEME       = "insights_use_app_theme"
         const val KEY_INSIGHTS_HIDE_HIDDEN         = "insights_hide_hidden"
@@ -3082,7 +3108,7 @@ class PreferenceManager(context: Context) {
         const val KEY_MISSED_CALL_RESET_TIME   = "missed_call_reset_time"
         const val KEY_NEW_CALL_LOGS_LOGIC      = "new_call_logs_logic"
         const val KEY_NEW_CONTACTS_LOGIC       = "new_contacts_logic"
-        const val DEFAULT_TAB_ORDER            = "favorites,calls,contacts,sms,groups,recordings,notes,alternate,fake_call,contacts_hider,insights,dialpad"
+        const val DEFAULT_TAB_ORDER            = "favorites,calls,contacts,sms,groups,recordings,notes,alternate,fake_call,contacts_hider,insights,kadi,dialpad"
         // Passwords & Security / Biometrics
         const val KEY_BIOMETRICS_TYPE          = "biometrics_type"         // "system" | "pin" | "password" | "pattern" | ""
         const val KEY_BIOMETRICS_PIN           = "biometrics_pin"

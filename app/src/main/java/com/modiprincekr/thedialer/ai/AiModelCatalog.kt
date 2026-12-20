@@ -4,6 +4,7 @@ enum class AiVendor(val label: String) {
     CACTUS("Cactus Engine"),
     QWEN("Qwen"),
     META("Meta Llama"),
+    GOOGLE("Google Gemma"),
     WHISPER("Whisper.cpp")
 }
 
@@ -40,7 +41,9 @@ data class AiModelSpec(
     val bundled: Boolean = false,
     val minRamTier: RamTier = RamTier.BUDGET_4GB,
     val cactusCapabilityBit: Int = 0,
-    val isInternalHelper: Boolean = false
+    val isInternalHelper: Boolean = false,
+    val isHeavyModel: Boolean = false,
+    val browserUrl: String? = null
 )
 
 /**
@@ -152,6 +155,21 @@ object AiModelCatalog {
             downloadUrl = "$HF_QWEN_BASE/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
             minRamTier = RamTier.FLAGSHIP_12GB,
             cactusCapabilityBit = CactusNative.TEXT
+        ),
+        AiModelSpec(
+            id = "gemma-3n-e4b-it",
+            name = "Gemma 3n E4B Instruct (Q4_K_M)",
+            vendor = AiVendor.GOOGLE,
+            modality = AiModality.CONVERSATIONAL,
+            taskType = AiTaskType.CONVERSATIONAL_LLM,
+            taskSummary = "Heavy • 8GB+ Tight / 12GB+ Ideal • Ungated GGUF (~4.33 GB)",
+            description = "Google Gemma 3n E4B quantized Q4_K_M GGUF for llama.cpp (verified public unsloth mirror). Uses mmap + compact 1024-2048 context.",
+            sizeMb = 4328.8,
+            downloadUrl = "https://huggingface.co/unsloth/gemma-3n-E4B-it-GGUF/resolve/main/gemma-3n-E4B-it-Q4_K_M.gguf",
+            minRamTier = RamTier.FLAGSHIP_12GB,
+            cactusCapabilityBit = CactusNative.TEXT,
+            isHeavyModel = true,
+            browserUrl = "https://huggingface.co/unsloth/gemma-3n-E4B-it-GGUF"
         ),
 
         // Internal Background Helpers (Never selectable as Oie Ai chat LLM or SMS summarizer)

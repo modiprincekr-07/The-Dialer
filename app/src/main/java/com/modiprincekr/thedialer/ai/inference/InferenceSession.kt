@@ -33,7 +33,8 @@ object InferenceSession {
                     systemPrompt = systemPrompt,
                     userQuery = userInput,
                     isLlama3Format = candidate.isLlama3Format,
-                    shortTermTurns = shortTermTurns
+                    shortTermTurns = shortTermTurns,
+                    isGemmaFormat = candidate.isGemmaFormat
                 )
                 LlamaCppBridge.runWarmTurnStep(
                     context = context,
@@ -87,7 +88,8 @@ object InferenceSession {
                     systemPrompt = systemPrompt,
                     userQuery = userInput,
                     isLlama3Format = candidate.isLlama3Format,
-                    shortTermTurns = shortTermTurns
+                    shortTermTurns = shortTermTurns,
+                    isGemmaFormat = candidate.isGemmaFormat
                 )
                 val res = LlamaCppBridge.runWarmTurnStep(
                     context = appCtx,

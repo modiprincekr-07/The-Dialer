@@ -1,5 +1,7 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,8 +52,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -137,6 +142,8 @@ fun OieAiHubScreen(
     val scheduledTasks by ScheduledTaskRepository.tasks.collectAsState()
     val actionHistoryEntries by ActionHistoryStore.entries.collectAsState()
     var showTeachDialog by remember { mutableStateOf(false) }
+    var heavyConfirmSpec by remember { mutableStateOf<AiModelSpec?>(null) }
+    var customUrlSpec by remember { mutableStateOf<AiModelSpec?>(null) }
     val profile = remember(settingsVer, modelStates) { DeviceCapabilityDetector.detect(context) }
 
     val orbFabEnabled = remember(settingsVer) {
@@ -394,14 +401,19 @@ fun OieAiHubScreen(
                                 ConversationalLlmRow(
                                     spec = spec,
                                     state = modelStates[spec.id] ?: OfflineModelState.NotDownloaded,
-                                    isRecommended = spec.minRamTier == profile.tier,
+                                    isRecommended = !spec.isHeavyModel && spec.minRamTier == profile.tier,
                                     isActive = activeLlmId == spec.id,
                                     onDownload = {
-                                        OfflineModelManager.downloadModel(
-                                            context = context,
-                                            modelId = spec.id,
-                                            overrideTierLimit = true
-                                        )
+                                        val isTightRam = spec.isHeavyModel && (profile.availableRamGb < 3.5 || profile.totalRamGb < 10.0)
+                                        if (isTightRam) {
+                                            heavyConfirmSpec = spec
+                                        } else {
+                                            OfflineModelManager.downloadModel(
+                                                context = context,
+                                                modelId = spec.id,
+                                                overrideTierLimit = true
+                                            )
+                                        }
                                     },
                                     onCancel = {
                                         OfflineModelManager.cancelDownload(context, spec.id)
@@ -412,7 +424,20 @@ fun OieAiHubScreen(
                                     },
                                     onDelete = {
                                         OfflineModelManager.deleteModel(context, spec.id)
-                                    }
+                                    },
+                                    onOpenBrowser = spec.browserUrl?.let { bUrl ->
+                                        {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(bUrl))
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onOpenCustomUrl = if (spec.isHeavyModel) {
+                                        { customUrlSpec = spec }
+                                    } else null
                                 )
                             }
                         }
@@ -489,6 +514,85 @@ fun OieAiHubScreen(
             onSave = { cat, subj, value ->
                 OieAiMemoryManager.addOrUpdateMemory(context, cat, subj, value)
                 Toast.makeText(context, "Saved to Oie Ai memory", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    heavyConfirmSpec?.let { spec ->
+        AlertDialog(
+            onDismissRequest = { heavyConfirmSpec = null },
+            title = { Text("Heavy Model Warning") },
+            text = {
+                Text(
+                    "${spec.name} is ~${"%.2f".format(spec.sizeMb / 1024.0)} GB. Your device shows %.1f GB total / %.1f GB free RAM.\n\nIt uses mmap + compact 1024-token context and auto-unloads when idle, but may be tight or slow on 8 GB phones. Continue download?".format(
+                        profile.totalRamGb,
+                        profile.availableRamGb
+                    )
+                )
+            },
+            confirmButton = {
+                FilledTonalButton(onClick = {
+                    val id = spec.id
+                    heavyConfirmSpec = null
+                    OfflineModelManager.downloadModel(
+                        context = context,
+                        modelId = id,
+                        overrideTierLimit = true
+                    )
+                }) { Text("Download") }
+            },
+            dismissButton = {
+                TextButton(onClick = { heavyConfirmSpec = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    customUrlSpec?.let { spec ->
+        var urlInput by remember { mutableStateOf(spec.downloadUrl) }
+        var tokenInput by remember { mutableStateOf(prefs.getString(PreferenceManager.KEY_OIE_AI_HF_TOKEN, "").orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { customUrlSpec = null },
+            title = { Text("Custom URL / HF Token") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Optional: override the direct HTTPS .gguf download URL or add a Hugging Face token for gated mirrors.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Direct HTTPS URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        label = { Text("HF Token (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                FilledTonalButton(onClick = {
+                    val trimmedUrl = urlInput.trim()
+                    val trimmedToken = tokenInput.trim()
+                    prefs.setString(PreferenceManager.KEY_OIE_AI_HF_TOKEN, trimmedToken)
+                    customUrlSpec = null
+                    OfflineModelManager.downloadModel(
+                        context = context,
+                        modelId = spec.id,
+                        overrideTierLimit = true,
+                        customUrlOverride = trimmedUrl.ifBlank { null },
+                        hfTokenOverride = trimmedToken.ifBlank { null }
+                    )
+                }) { Text("Start Download") }
+            },
+            dismissButton = {
+                TextButton(onClick = { customUrlSpec = null }) { Text("Cancel") }
             }
         )
     }
@@ -629,7 +733,9 @@ private fun ConversationalLlmRow(
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onSelect: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onOpenBrowser: (() -> Unit)? = null,
+    onOpenCustomUrl: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -653,7 +759,20 @@ private fun ConversationalLlmRow(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (isRecommended) {
+                    if (spec.isHeavyModel) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "Heavy • 8GB+ Tight",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (isRecommended) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = OieTeal.copy(alpha = 0.16f)
@@ -754,6 +873,29 @@ private fun ConversationalLlmRow(
                 )
             }
             else -> Unit
+        }
+        if (onOpenBrowser != null || onOpenCustomUrl != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                if (onOpenBrowser != null) {
+                    TextButton(
+                        onClick = onOpenBrowser,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text("Download in Browser", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                if (onOpenCustomUrl != null) {
+                    TextButton(
+                        onClick = onOpenCustomUrl,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text("HF Token / Custom URL", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
     }
 }

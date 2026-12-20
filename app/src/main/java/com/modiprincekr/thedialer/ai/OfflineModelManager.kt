@@ -27,7 +27,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -210,6 +212,12 @@ object OfflineModelManager {
 
         _customModels.value.firstOrNull { File(it.filePath).let { f -> f.exists() && f.length() > 0L } }?.let { custom ->
             return custom.name to File(custom.filePath)
+        }
+
+        // Prefer Gemma E4B when downloaded, while preserving fallback selection of the other 4 models
+        AiModelCatalog.find("gemma-3n-e4b-it")?.let { gemma ->
+            val f = CactusRuntimeBridge.modelFile(appCtx, gemma.id)
+            if (f.exists() && f.length() > 0L) return gemma.name to f
         }
 
         val profile = DeviceCapabilityDetector.detect(appCtx)
@@ -415,10 +423,14 @@ object OfflineModelManager {
             .mapNotNull { AiModelCatalog.find(it) }
             .filter { it.downloadUrl != null }
 
+    private class NonRetryableHttpException(message: String) : IOException(message)
+
     fun downloadModel(
         context: Context,
         modelId: String,
-        overrideTierLimit: Boolean = false
+        overrideTierLimit: Boolean = false,
+        customUrlOverride: String? = null,
+        hfTokenOverride: String? = null
     ): Job? {
         if (!initialized) initialize(context)
         val appCtx = context.applicationContext
@@ -429,7 +441,7 @@ object OfflineModelManager {
         updateState(modelId, OfflineModelState.Downloading(0, existingBytes, 0L))
 
         val job = scope.launch {
-            runDownloadInternal(appCtx, modelId, overrideTierLimit)
+            runDownloadInternal(appCtx, modelId, overrideTierLimit, customUrlOverride, hfTokenOverride)
         }
         activeJobs[modelId] = job
         job.invokeOnCompletion { activeJobs.remove(modelId, job) }
@@ -599,7 +611,9 @@ object OfflineModelManager {
     private suspend fun runDownloadInternal(
         context: Context,
         modelId: String,
-        overrideTierLimit: Boolean
+        overrideTierLimit: Boolean,
+        customUrlOverride: String? = null,
+        hfTokenOverride: String? = null
     ) {
         val spec = AiModelCatalog.find(modelId)
         if (spec == null) {
@@ -613,8 +627,8 @@ object OfflineModelManager {
             )
             return
         }
-        val url = spec.downloadUrl
-        if (url.isNullOrBlank()) {
+        val url = customUrlOverride?.trim()?.takeIf { it.isNotBlank() } ?: spec.downloadUrl
+        if (url.isBlank()) {
             updateState(modelId, OfflineModelState.Error("No download URL configured yet"))
             return
         }
@@ -625,11 +639,11 @@ object OfflineModelManager {
 
         val modelsRoot = CactusRuntimeBridge.modelsDir(context)
         val expectedBytes = (spec.sizeMb * 1024.0 * 1024.0).toLong().coerceAtLeast(1024L * 1024L)
-        if (!hasEnoughFreeStorage(modelsRoot, expectedBytes, marginFactor = 1.2)) {
+        if (!hasEnoughFreeStorage(modelsRoot, expectedBytes, marginFactor = 1.15)) {
             val availMb = runCatching { StatFs(modelsRoot.absolutePath).availableBytes / (1024L * 1024L) }.getOrDefault(0L)
             updateState(
                 modelId,
-                OfflineModelState.Error("Insufficient storage: need ~${(spec.sizeMb * 1.2).toInt()} MB, ${availMb} MB free")
+                OfflineModelState.Error("Insufficient storage: need ~${(spec.sizeMb * 1.15).toInt()} MB, ${availMb} MB free")
             )
             return
         }
@@ -655,6 +669,9 @@ object OfflineModelManager {
             return
         }
 
+        val effectiveToken = hfTokenOverride?.trim()?.takeIf { it.isNotBlank() }
+            ?: prefs.getString(PreferenceManager.KEY_OIE_AI_HF_TOKEN, null)?.trim()?.takeIf { it.isNotBlank() }
+
         val targetFile = CactusRuntimeBridge.modelFile(context, spec.id)
         val tempFile = partFile(context, spec.id)
         tempFile.parentFile?.mkdirs()
@@ -667,10 +684,12 @@ object OfflineModelManager {
             while (true) {
                 coroutineContext.ensureActive()
                 try {
-                    streamDownloadWithResume(modelId, url, tempFile)
+                    streamDownloadWithResume(modelId, url, tempFile, effectiveToken)
                     break
                 } catch (ce: CancellationException) {
                     throw ce
+                } catch (nre: NonRetryableHttpException) {
+                    throw nre
                 } catch (ioe: IOException) {
                     attempt++
                     if (attempt >= MAX_RETRIES) {
@@ -722,25 +741,36 @@ object OfflineModelManager {
             updateState(modelId, OfflineModelState.NotDownloaded)
             throw ce
         } catch (t: Throwable) {
-            updateState(
-                modelId,
-                OfflineModelState.Error(t.message?.takeIf { it.isNotBlank() } ?: "Download failed")
-            )
+            val friendlyMsg = when (t) {
+                is UnknownHostException -> "No internet connection or DNS lookup failed"
+                is SocketTimeoutException -> "Connection timed out — tap Retry to resume"
+                else -> t.message?.takeIf { it.isNotBlank() } ?: "Download failed"
+            }
+            updateState(modelId, OfflineModelState.Error(friendlyMsg))
         }
     }
 
     private suspend fun streamDownloadWithResume(
         modelId: String,
         urlString: String,
-        tempFile: File
+        tempFile: File,
+        hfToken: String? = null
     ) {
         var existingBytes = if (tempFile.exists()) tempFile.length() else 0L
-        val (conn, effectiveRangeAccepted) = openConnectionFollowingRedirects(urlString, existingBytes)
+        val (conn, effectiveRangeAccepted) = openConnectionFollowingRedirects(urlString, existingBytes, hfToken = hfToken)
 
         try {
             val code = conn.responseCode
             if (code == 416) {
                 return
+            }
+            if (code == 401 || code == 403) {
+                runCatching { tempFile.delete() }
+                throw NonRetryableHttpException("Access denied (HTTP $code). This model may require a Hugging Face token.")
+            }
+            if (code == 404 || code == 410) {
+                runCatching { tempFile.delete() }
+                throw NonRetryableHttpException("Model file not found on server (HTTP $code).")
             }
             if (code >= 400) {
                 val errSnippet = runCatching {
@@ -753,6 +783,11 @@ object OfflineModelManager {
             }
             if (code !in 200..299) {
                 throw IOException("HTTP $code")
+            }
+            val contentType = conn.getHeaderField("Content-Type")?.lowercase(Locale.ROOT).orEmpty()
+            if (contentType.contains("text/html")) {
+                runCatching { tempFile.delete() }
+                throw NonRetryableHttpException("Server returned an HTML page instead of a model binary (check URL or HF token).")
             }
             if (code == 200 || !effectiveRangeAccepted) {
                 existingBytes = 0L
@@ -819,7 +854,8 @@ object OfflineModelManager {
     private fun openConnectionFollowingRedirects(
         initialUrl: String,
         existingBytes: Long,
-        maxRedirects: Int = 8
+        maxRedirects: Int = 8,
+        hfToken: String? = null
     ): Pair<HttpURLConnection, Boolean> {
         var currentUrl = URL(initialUrl)
         var hops = 0
@@ -834,6 +870,10 @@ object OfflineModelManager {
                 readTimeout = READ_TIMEOUT_MS
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Accept", "*/*")
+                setRequestProperty("Accept-Encoding", "identity")
+                if (!hfToken.isNullOrBlank() && currentUrl.host.endsWith("huggingface.co", ignoreCase = true)) {
+                    setRequestProperty("Authorization", "Bearer $hfToken")
+                }
                 if (existingBytes > 0L) {
                     setRequestProperty("Range", "bytes=$existingBytes-")
                 }

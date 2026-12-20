@@ -1100,6 +1100,16 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                             )
                             CardDivider()
                             RivoListItem(
+                                headline = "Kadi",
+                                supporting = "3D relationship orbit, links & AI memory",
+                                leadingIcon = Icons.Outlined.BubbleChart,
+                                iconContainerColor = ColorPurple,
+                                trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("kadi", highlightedSettingKey) { highlightedSettingKey = null },
+                                onClick = { navigator.navigate(KadiScreenDestination) }
+                            )
+                            CardDivider()
+                            RivoListItem(
                                 headline = "Dialpad",
                                 supporting = "Container height, spacing, button shapes, speed dial & USSD",
                                 leadingIcon = Icons.Outlined.Dialpad,

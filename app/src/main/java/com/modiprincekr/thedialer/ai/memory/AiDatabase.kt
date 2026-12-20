@@ -13,6 +13,9 @@ import com.modiprincekr.thedialer.ai.audio.VocabularyCorrectionEntity
 import com.modiprincekr.thedialer.ai.audio.VocabularyDao
 import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskDao
 import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskEntity
+import com.modiprincekr.thedialer.kadi.KadiDao
+import com.modiprincekr.thedialer.kadi.KadiEdgeEntity
+import com.modiprincekr.thedialer.kadi.KadiNodeEntity
 
 /**
  * Standalone Room Database for Oie Ai's 4-Layer Local-First Memory & Action Audit Log.
@@ -32,9 +35,11 @@ import com.modiprincekr.thedialer.ai.scheduling.ScheduledTaskEntity
         MemoryEmbeddingEntity::class,
         ScheduledTaskEntity::class,
         VocabularyCorrectionEntity::class,
-        AsrEvalSampleEntity::class
+        AsrEvalSampleEntity::class,
+        KadiNodeEntity::class,
+        KadiEdgeEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(AiTypeConverters::class)
@@ -47,6 +52,7 @@ abstract class AiDatabase : RoomDatabase() {
     abstract fun scheduledTaskDao(): ScheduledTaskDao
     abstract fun vocabularyDao(): VocabularyDao
     abstract fun asrEvalDao(): AsrEvalDao
+    abstract fun kadiDao(): KadiDao
 
     companion object {
         private const val DB_NAME = "oie_ai_memory.db"
@@ -155,6 +161,63 @@ abstract class AiDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `kadi_nodes` (
+                        `nodeId` TEXT NOT NULL,
+                        `isCenter` INTEGER NOT NULL,
+                        `displayLabel` TEXT NOT NULL,
+                        `relationLabel` TEXT NOT NULL,
+                        `contextTag` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `accentColorHex` TEXT,
+                        `contactId` TEXT,
+                        `lookupKey` TEXT,
+                        `phoneNumber` TEXT,
+                        `photoUri` TEXT,
+                        `dirX` REAL NOT NULL,
+                        `dirY` REAL NOT NULL,
+                        `dirZ` REAL NOT NULL,
+                        `radialDistance` REAL NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`nodeId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_kadi_nodes_contactId` ON `kadi_nodes` (`contactId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_kadi_nodes_phoneNumber` ON `kadi_nodes` (`phoneNumber`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `kadi_edges` (
+                        `edgeId` TEXT NOT NULL,
+                        `fromNodeId` TEXT NOT NULL,
+                        `toNodeId` TEXT NOT NULL,
+                        `edgeRelation` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`edgeId`),
+                        FOREIGN KEY(`fromNodeId`) REFERENCES `kadi_nodes`(`nodeId`) ON DELETE CASCADE,
+                        FOREIGN KEY(`toNodeId`) REFERENCES `kadi_nodes`(`nodeId`) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_kadi_edges_fromNodeId` ON `kadi_edges` (`fromNodeId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_kadi_edges_toNodeId` ON `kadi_edges` (`toNodeId`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_kadi_edges_fromNodeId_toNodeId` ON `kadi_edges` (`fromNodeId`, `toNodeId`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AiDatabase? = null
 
@@ -167,7 +230,7 @@ abstract class AiDatabase : RoomDatabase() {
 
         private fun buildDatabase(appCtx: Context): AiDatabase {
             return Room.databaseBuilder(appCtx, AiDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {

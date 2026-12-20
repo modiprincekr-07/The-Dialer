@@ -86,9 +86,9 @@ object LlamaCppBridge {
     val nativeLoadError: String?
         get() = runCatching { LlamaCppNative.loadErrorMessage }.getOrNull()
 
-    fun tierConfigFor(context: Context): LlamaTierConfig {
+    fun tierConfigFor(context: Context, modelSizeMb: Double = 0.0): LlamaTierConfig {
         val profile = DeviceCapabilityDetector.detect(context.applicationContext)
-        return ModelSelector.computeAdaptiveLlamaConfig(profile, oomDowngradeSteps)
+        return ModelSelector.computeAdaptiveLlamaConfig(profile, oomDowngradeSteps, modelSizeMb)
     }
 
     fun isValidGgufFile(file: File): Boolean {
@@ -197,7 +197,8 @@ object LlamaCppBridge {
             return@withContext Result.failure(IllegalStateException(msg))
         }
 
-        val tierCfg = tierConfigFor(appCtx)
+        val modelSizeMb = modelFile.length() / (1024.0 * 1024.0)
+        val tierCfg = tierConfigFor(appCtx, modelSizeMb)
         ModelSelector.ensureSingleHeavyBackend(appCtx, InferenceBackend.LLAMA_CPP_GGUF)
         val effectiveId = modelId ?: modelFile.nameWithoutExtension
         val deferred = scope.async {

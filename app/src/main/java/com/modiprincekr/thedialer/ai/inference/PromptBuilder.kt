@@ -53,11 +53,12 @@ object PromptBuilder {
         systemPrompt: String,
         userQuery: String,
         isLlama3Format: Boolean,
-        shortTermTurns: List<Pair<Boolean, String>> = emptyList()
-    ): String = if (isLlama3Format) {
-        buildLlama3Prompt(systemPrompt, userQuery, shortTermTurns)
-    } else {
-        buildQwenChatMlPrompt(systemPrompt, userQuery, shortTermTurns)
+        shortTermTurns: List<Pair<Boolean, String>> = emptyList(),
+        isGemmaFormat: Boolean = false
+    ): String = when {
+        isGemmaFormat -> buildGemmaPrompt(systemPrompt, userQuery, shortTermTurns)
+        isLlama3Format -> buildLlama3Prompt(systemPrompt, userQuery, shortTermTurns)
+        else -> buildQwenChatMlPrompt(systemPrompt, userQuery, shortTermTurns)
     }
 
     fun buildQwenChatMlInput(
@@ -107,5 +108,27 @@ object PromptBuilder {
         append("<|start_header_id|>user<|end_header_id|>\n\n")
         append(PromptSanitizer.sanitizeInline(userQuery, maxChars = 360))
         append("<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n")
+    }
+
+    private fun buildGemmaPrompt(
+        systemPrompt: String,
+        userQuery: String,
+        shortTermTurns: List<Pair<Boolean, String>>
+    ): String = buildString {
+        if (shortTermTurns.isNotEmpty()) {
+            shortTermTurns.takeLast(4).forEach { (isUser, text) ->
+                val role = if (isUser) "user" else "model"
+                append("<start_of_turn>").append(role).append('\n')
+                append(PromptSanitizer.sanitizeInline(text, maxChars = 160))
+                append("<end_of_turn>\n")
+            }
+        }
+        append("<start_of_turn>user\n")
+        if (systemPrompt.isNotBlank()) {
+            append(PromptSanitizer.sanitizeInline(systemPrompt, maxChars = 520))
+            append("\n\n")
+        }
+        append(PromptSanitizer.sanitizeInline(userQuery, maxChars = 360))
+        append("<end_of_turn>\n<start_of_turn>model\n")
     }
 }

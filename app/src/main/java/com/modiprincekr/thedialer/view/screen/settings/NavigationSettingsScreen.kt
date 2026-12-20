@@ -79,6 +79,7 @@ fun NavigationSettingsScreen(
             add(TabOption("fake_call",      "Fake Call",      Icons.Outlined.PhoneCallback))
             add(TabOption("contacts_hider", "Contacts Hider", Icons.Outlined.Lock))
             add(TabOption("insights",       "Insights",       Icons.Outlined.BarChart))
+            add(TabOption("kadi",           "Kadi",           Icons.Outlined.BubbleChart))
             add(TabOption("dialpad",        "Dialpad",        Icons.Outlined.Dialpad))
         }
     }
@@ -96,6 +97,7 @@ fun NavigationSettingsScreen(
             "fake_call"      -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_FAKE_CALL, true)
             "contacts_hider" -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_CONTACTS_HIDER, true)
             "insights"       -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_INSIGHTS, false)
+            "kadi"           -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_KADI, false)
             "dialpad"        -> prefs.getBoolean(PreferenceManager.KEY_TAB_SHOW_DIALPAD, false)
             else             -> true
         }
