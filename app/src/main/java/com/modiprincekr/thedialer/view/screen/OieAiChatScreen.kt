@@ -494,7 +494,13 @@ fun OieAiChatScreen(
                         OieAiOrbAvatar(
                             size = 92.dp,
                             isThinking = isGenerating,
-                            isListening = whistleListening
+                            isListening = whistleListening,
+                            mood = when {
+                                whistleListening -> com.modiprincekr.thedialer.view.components.OieMood.LISTENING
+                                isGenerating -> com.modiprincekr.thedialer.view.components.OieMood.THINKING
+                                aiProfile.availableRamGb in 0.01..1.1 -> com.modiprincekr.thedialer.view.components.OieMood.LOW_RAM
+                                else -> com.modiprincekr.thedialer.view.components.OieMood.IDLE
+                            }
                         )
                         Spacer(Modifier.height(14.dp))
                         Text(

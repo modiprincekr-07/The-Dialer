@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Nfc
 import com.modiprincekr.thedialer.controller.util.rememberAdaptiveVoiceSearchAction
 import androidx.compose.material3.*
 import androidx.compose.material3.ripple
@@ -109,6 +110,7 @@ import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.ramcosta.composedestinations.generated.destinations.SearchScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.SettingsScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.TheDropeScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.compose.koinInject
 import com.modiprincekr.thedialer.view.theme.wpTurnstileHeader
@@ -716,19 +718,6 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                 .alpha(alpha),
             onTitleLongClick = onSectionTitleLongClick,
             actions = {
-                if (isRecentsTab) {
-                    GhostModeTopActionButton(
-                        isActive = isGhostOn,
-                        isBusy = isGhostBusy,
-                        isGlass = isGlass,
-                        isEyeOsGlass = isEyeOsGlass,
-                        isDark = isDark,
-                        isEyeOsDark = isEyeOsDark,
-                        size = 40.dp,
-                        onClick = onGhostQuickToggle,
-                        onLongClick = onGhostOpenScreen
-                    )
-                }
                 val onSearchClick: () -> Unit = {
                     if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                         performAppHaptic(
@@ -760,6 +749,36 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                         imageVector = Icons.Default.Search,
                         contentDescription = tr("Search"),
                         modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (isRecentsTab) {
+                    GhostModeTopActionButton(
+                        isActive = isGhostOn,
+                        isBusy = isGhostBusy,
+                        isGlass = isGlass,
+                        isEyeOsGlass = isEyeOsGlass,
+                        isDark = isDark,
+                        isEyeOsDark = isEyeOsDark,
+                        size = 40.dp,
+                        onClick = onGhostQuickToggle,
+                        onLongClick = onGhostOpenScreen
+                    )
+                    TheDropeTopActionButton(
+                        isGlass = isGlass,
+                        isEyeOsGlass = isEyeOsGlass,
+                        isDark = isDark,
+                        isEyeOsDark = isEyeOsDark,
+                        size = 40.dp,
+                        onClick = {
+                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                performAppHaptic(
+                                    context,
+                                    prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                    prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                )
+                            }
+                            navigator.navigate(TheDropeScreenDestination)
+                        }
                     )
                 }
                 if (isContactsTab) {
@@ -977,8 +996,16 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        // Search bar
+                        SearchBarPill(
+                            navigator = navigator,
+                            isExpanded = isSearchRunning,
+                            placeholderText = if (isEyeOsGlass || isOxygenOsLook) tr("Search") else tr("Search in The Dialer"),
+                            prioritizeRecents = isRecentsTab,
+                            modifier = Modifier.weight(1f)
+                        )
                         if (isRecentsTab) {
                             GhostModeTopActionButton(
                                 isActive = isGhostOn,
@@ -991,15 +1018,24 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                                 onClick = onGhostQuickToggle,
                                 onLongClick = onGhostOpenScreen
                             )
+                            TheDropeTopActionButton(
+                                isGlass = LocalEyeOsLiquidGlass.current,
+                                isEyeOsGlass = isEyeOsGlass,
+                                isDark = isDark,
+                                isEyeOsDark = eyeOsIsDark(),
+                                size = 44.dp,
+                                onClick = {
+                                    if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                        performAppHaptic(
+                                            context,
+                                            prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                            prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                        )
+                                    }
+                                    navigator.navigate(TheDropeScreenDestination)
+                                }
+                            )
                         }
-                        // Search bar
-                        SearchBarPill(
-                            navigator = navigator,
-                            isExpanded = isSearchRunning,
-                            placeholderText = if (isEyeOsGlass || isOxygenOsLook) tr("Search") else tr("Search in The Dialer"),
-                            prioritizeRecents = isRecentsTab,
-                            modifier = Modifier.weight(1f)
-                        )
 
                         // Spacer placeholder preserving identical SearchBarPill width and alignment
                         Spacer(modifier = Modifier.size(52.dp))
@@ -1014,6 +1050,62 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                         SettingsIconButton(navigator = navigator, isExpanded = isSettingsRunning)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TheDropeTopActionButton(
+    isGlass: Boolean,
+    isEyeOsGlass: Boolean,
+    isDark: Boolean,
+    isEyeOsDark: Boolean,
+    size: Dp,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val nfcEnabled = remember(context) {
+        com.modiprincekr.thedialer.thedrope.TheDropeNfcManager.checkNfcState(context) ==
+            com.modiprincekr.thedialer.thedrope.NfcHardwareState.ENABLED
+    }
+    val transferActive by com.modiprincekr.thedialer.thedrope.TheDropeHceService.isTransferActive.collectAsState()
+    val containerBg = when {
+        transferActive -> MaterialTheme.colorScheme.primaryContainer
+        isGlass -> Color.Transparent
+        isEyeOsGlass -> if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val iconTint = if (transferActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerBg,
+        modifier = Modifier
+            .size(size)
+            .then(
+                if (isGlass && !transferActive) {
+                    Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
+                } else Modifier
+            )
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Outlined.Nfc,
+                contentDescription = "The-Drope NFC Card",
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+            if (nfcEnabled || transferActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 7.dp, end = 7.dp)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
             }
         }
     }
