@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -46,6 +49,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -57,6 +61,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +71,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -114,8 +122,8 @@ internal fun rememberKadiPalette(): KadiPalette {
             pinColor = Color(0xFFDDE3EC),
             lineColor = Color(0xFF6B7584),
             secondaryLineColor = Color(0xFF3E4652),
-            pillBg = Color(0xFF14181E),
-            pillBorder = Color(0xFF3A424E),
+            pillBg = Color(0xFF000000),
+            pillBorder = Color(0xFF363E4A),
             cardBg = Color(0xFF13161B),
             divider = Color(0xFF232830),
             textPrimary = Color(0xFFF2F4F7),
@@ -646,7 +654,7 @@ internal fun KadiDeleteConfirmDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun KadiAskSheet(
     palette: KadiPalette,
@@ -657,12 +665,30 @@ internal fun KadiAskSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scrollState = rememberScrollState()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var query by remember { mutableStateOf("") }
     val suggestions = listOf(
         "Maine apne cousin se last kab baat ki thi?",
         "Papa ke side sabse zyada baat kis-se hui?",
         "Bhai ke through kaun connected hai?"
     )
+
+    fun submitQuery(text: String = query) {
+        val trimmed = text.trim()
+        if (trimmed.isNotEmpty() && !isLoading) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            onAsk(trimmed)
+        }
+    }
+
+    LaunchedEffect(lastAnswer) {
+        if (lastAnswer != null) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -673,6 +699,8 @@ internal fun KadiAskSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -691,15 +719,22 @@ internal fun KadiAskSheet(
                     if (isLoading) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(
-                            Icons.Outlined.Search,
-                            contentDescription = "Ask",
-                            modifier = Modifier.clickable {
-                                if (query.isNotBlank()) onAsk(query.trim())
-                            }
-                        )
+                        IconButton(
+                            onClick = { submitQuery() },
+                            enabled = query.isNotBlank()
+                        ) {
+                            Icon(
+                                Icons.Outlined.Search,
+                                contentDescription = "Search Kadi"
+                            )
+                        }
                     }
                 },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = { submitQuery() },
+                    onDone = { submitQuery() }
+                ),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -708,7 +743,7 @@ internal fun KadiAskSheet(
                     Surface(
                         onClick = {
                             query = hint
-                            onAsk(hint)
+                            submitQuery(hint)
                         },
                         shape = RoundedCornerShape(12.dp),
                         color = palette.cardBg,
@@ -744,11 +779,12 @@ internal fun KadiAskSheet(
                         color = palette.textPrimary
                     )
                     if (lastAnswer.matchedNodes.isNotEmpty()) {
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            lastAnswer.matchedNodes.take(3).forEach { info ->
+                            lastAnswer.matchedNodes.take(5).forEach { info ->
                                 Surface(
                                     onClick = {
                                         onDismiss()
@@ -785,6 +821,7 @@ internal fun KadiSettingsSheet(
     onToggleHideHidden: (Boolean) -> Unit,
     onToggleRecencyTint: (Boolean) -> Unit,
     onToggleInertia: (Boolean) -> Unit,
+    onRelayout: () -> Unit,
     onExportJson: () -> Unit,
     onResetGraph: () -> Unit,
     onDismiss: () -> Unit
@@ -819,6 +856,16 @@ internal fun KadiSettingsSheet(
                 KadiSwitchRow("Show call recency tint", showRecencyTint, palette, onToggleRecencyTint)
                 HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
                 KadiSwitchRow("Orb animation / inertia", inertiaEnabled, palette, onToggleInertia)
+            }
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    onRelayout()
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Re-layout Orb Branches", color = palette.textPrimary)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

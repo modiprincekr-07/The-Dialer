@@ -1,7 +1,7 @@
 package com.modiprincekr.thedialer.kadi
 
 import android.content.Context
-import com.modiprincekr.thedialer.ai.LlamaCppBridge
+import androidx.room.withTransaction
 import com.modiprincekr.thedialer.ai.inference.InferenceSession
 import com.modiprincekr.thedialer.ai.inference.ModelSelector
 import com.modiprincekr.thedialer.ai.memory.AiDatabase
@@ -17,7 +17,6 @@ import com.modiprincekr.thedialer.controller.util.normalizeNumberDigits
 import com.modiprincekr.thedialer.controller.util.numbersLikelyMatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,7 +30,10 @@ data class KadiCallSummary(
     val lastCallSourceLabel: String,
     val monthDurationSec: Long,
     val monthCallCount: Int,
-    val hasReliableDuration: Boolean
+    val hasReliableDuration: Boolean,
+    val isWhatsAppOnly: Boolean = false,
+    val hasSimHistory: Boolean = false,
+    val hasWaHistory: Boolean = false
 )
 
 data class KadiNodeInfo(
@@ -40,7 +42,11 @@ data class KadiNodeInfo(
     val pathNodes: List<KadiNodeEntity>,
     val parentNodeId: String?,
     val directChildrenCount: Int,
-    val callSummary: KadiCallSummary?
+    val callSummary: KadiCallSummary?,
+    val rootBranchId: String? = null,
+    val isHiddenBridge: Boolean = false,
+    val isUnlinked: Boolean = false,
+    val parentEdgeRelation: String = ""
 ) {
     val pathBreadcrumb: String
         get() = pathNodes.joinToString(" → ") { it.displayLabel }
@@ -65,8 +71,11 @@ object KadiGraphRepository {
 
     const val CENTER_NODE_ID = "me"
 
+    private fun db(context: Context): AiDatabase =
+        AiDatabase.getInstance(context.applicationContext)
+
     private fun dao(context: Context): KadiDao =
-        AiDatabase.getInstance(context.applicationContext).kadiDao()
+        db(context).kadiDao()
 
     fun observeRawGraph(context: Context): Pair<Flow<List<KadiNodeEntity>>, Flow<List<KadiEdgeEntity>>> {
         val kadiDao = dao(context)
@@ -131,16 +140,24 @@ object KadiGraphRepository {
         val visibleEdges = allEdges.filter { it.fromNodeId in visibleIds && it.toNodeId in visibleIds }
         val nodeById = visibleNodes.associateBy { it.nodeId }
 
-        // Build undirected adjacency for BFS path computation
+        // Build undirected adjacency for BFS path computation (preferring directed parent-first order)
         val adj = HashMap<String, MutableList<String>>()
         val outChildren = HashMap<String, MutableList<String>>()
+        val edgeRelationLookup = HashMap<Pair<String, String>, String>()
         for (edge in visibleEdges) {
             adj.getOrPut(edge.fromNodeId) { mutableListOf() }.add(edge.toNodeId)
-            adj.getOrPut(edge.toNodeId) { mutableListOf() }.add(edge.fromNodeId)
             outChildren.getOrPut(edge.fromNodeId) { mutableListOf() }.add(edge.toNodeId)
+            if (edge.edgeRelation.isNotBlank()) {
+                edgeRelationLookup[edge.fromNodeId to edge.toNodeId] = edge.edgeRelation
+                edgeRelationLookup[edge.toNodeId to edge.fromNodeId] = edge.edgeRelation
+            }
+        }
+        for (edge in visibleEdges) {
+            val rev = adj.getOrPut(edge.toNodeId) { mutableListOf() }
+            if (edge.fromNodeId !in rev) rev.add(edge.fromNodeId)
         }
 
-        // BFS from center
+        // BFS from center over visible graph
         val parentMap = HashMap<String, String?>()
         val depthMap = HashMap<String, Int>()
         val queue = ArrayDeque<String>()
@@ -155,6 +172,26 @@ object KadiGraphRepository {
                     depthMap[next] = curDepth + 1
                     parentMap[next] = cur
                     queue.add(next)
+                }
+            }
+        }
+
+        // Check full-graph reachability in memory ONLY to detect nodes disconnected via a hidden bridge
+        // (never exposes hidden names or details).
+        val fullReachable = HashSet<String>()
+        if (visibleNodes.size < nodesWithCenter.size) {
+            val fullAdj = HashMap<String, MutableList<String>>()
+            for (edge in allEdges) {
+                fullAdj.getOrPut(edge.fromNodeId) { mutableListOf() }.add(edge.toNodeId)
+                fullAdj.getOrPut(edge.toNodeId) { mutableListOf() }.add(edge.fromNodeId)
+            }
+            val fq = ArrayDeque<String>()
+            fq.add(center.nodeId)
+            fullReachable.add(center.nodeId)
+            while (fq.isNotEmpty()) {
+                val cur = fq.removeFirst()
+                for (next in fullAdj[cur].orEmpty()) {
+                    if (fullReachable.add(next)) fq.add(next)
                 }
             }
         }
@@ -183,16 +220,31 @@ object KadiGraphRepository {
         for (node in visibleNodes) {
             val depth = depthMap[node.nodeId] ?: -1
             val path = ArrayList<KadiNodeEntity>()
+            var rootBranchId: String? = null
             if (depth >= 0) {
                 var walk: String? = node.nodeId
                 while (walk != null) {
                     nodeById[walk]?.let { path.add(it) }
-                    walk = parentMap[walk]
+                    val parent = parentMap[walk]
+                    if (parent == center.nodeId) {
+                        rootBranchId = walk
+                    }
+                    walk = parent
                 }
                 path.reverse()
             } else {
                 path.add(node)
             }
+
+            val parentId = parentMap[node.nodeId]
+            val isHiddenBridge = !node.isCenter && depth < 0 && node.nodeId in fullReachable
+            val isUnlinked = !node.isCenter && depth < 0 && !isHiddenBridge
+            val parentEdgeRel = if (parentId != null) {
+                edgeRelationLookup[parentId to node.nodeId].orEmpty()
+            } else {
+                ""
+            }
+
             val callSummary = if (node.isCenter) {
                 null
             } else {
@@ -202,9 +254,13 @@ object KadiGraphRepository {
                 node = node,
                 hopDepth = depth,
                 pathNodes = path,
-                parentNodeId = parentMap[node.nodeId],
+                parentNodeId = parentId,
                 directChildrenCount = outChildren[node.nodeId]?.size ?: 0,
-                callSummary = callSummary
+                callSummary = callSummary,
+                rootBranchId = rootBranchId,
+                isHiddenBridge = isHiddenBridge,
+                isUnlinked = isUnlinked,
+                parentEdgeRelation = parentEdgeRel
             )
         }
 
@@ -235,13 +291,17 @@ object KadiGraphRepository {
         val recentMatch = recentInsights.firstOrNull(::matches) ?: monthMatch
         if (recentMatch == null && monthMatch == null) return null
 
+        val hasSim = recentMatch != null && (recentMatch.sim1Count > 0 || recentMatch.sim2Count > 0)
+        val hasWa = recentMatch != null && (recentMatch.waVoiceCount > 0 || recentMatch.waVideoCount > 0)
+        val isWaOnly = hasWa && !hasSim
+
         val lastSource = when {
             recentMatch == null -> ""
-            recentMatch.waVideoCount > 0 && recentMatch.waVideoCount >= recentMatch.waVoiceCount && recentMatch.sim1Count == 0 && recentMatch.sim2Count == 0 -> "WA Video"
-            recentMatch.waVoiceCount > 0 && recentMatch.sim1Count == 0 && recentMatch.sim2Count == 0 -> "WA Voice"
+            recentMatch.waVideoCount > 0 && recentMatch.waVideoCount >= recentMatch.waVoiceCount && !hasSim -> "WA Video"
+            recentMatch.waVoiceCount > 0 && !hasSim -> "WA Voice"
             recentMatch.sim2Count > recentMatch.sim1Count -> "SIM 2"
             recentMatch.sim1Count > 0 -> "SIM 1"
-            recentMatch.waVoiceCount > 0 || recentMatch.waVideoCount > 0 -> "WA"
+            hasWa -> "WA"
             else -> ""
         }
         return KadiCallSummary(
@@ -249,7 +309,10 @@ object KadiGraphRepository {
             lastCallSourceLabel = lastSource,
             monthDurationSec = monthMatch?.totalDurationSec ?: 0L,
             monthCallCount = monthMatch?.totalCallCount ?: 0,
-            hasReliableDuration = monthMatch?.hasReliableDuration ?: true
+            hasReliableDuration = monthMatch?.hasReliableDuration ?: true,
+            isWhatsAppOnly = isWaOnly,
+            hasSimHistory = hasSim,
+            hasWaHistory = hasWa
         )
     }
 
@@ -266,52 +329,115 @@ object KadiGraphRepository {
         phoneNumber: String?,
         photoUri: String?
     ): KadiNodeEntity = withContext(Dispatchers.IO) {
-        val kadiDao = dao(context)
+        val database = db(context)
+        val kadiDao = database.kadiDao()
         ensureCenterNode(context)
-        val allNodes = kadiDao.getAllNodes()
-        val allEdges = kadiDao.getAllEdges()
-        val parent = allNodes.firstOrNull { it.nodeId == parentNodeId }
-            ?: allNodes.first { it.isCenter || it.nodeId == CENTER_NODE_ID }
 
-        val (dir, radial) = if (parent.isCenter || parent.nodeId == CENTER_NODE_ID) {
-            val l1Ids = allEdges.filter { it.fromNodeId == parent.nodeId }.map { it.toNodeId }.toSet()
-            val existingDirs = allNodes.filter { it.nodeId in l1Ids }.map { KadiVec3(it.dirX, it.dirY, it.dirZ) }
-            KadiPlacement.nextLevel1Direction(existingDirs) to 1.72f
-        } else {
-            val siblingCount = allEdges.count { it.fromNodeId == parent.nodeId }
-            KadiPlacement.nextChildBranch(
-                parentDir = KadiVec3(parent.dirX, parent.dirY, parent.dirZ),
-                parentRadial = parent.radialDistance.coerceAtLeast(1.5f),
-                siblingIndex = siblingCount
+        database.withTransaction {
+            val allNodes = kadiDao.getAllNodes()
+            val allEdges = kadiDao.getAllEdges()
+            val nodeById = allNodes.associateBy { it.nodeId }
+            val center = allNodes.firstOrNull { it.isCenter || it.nodeId == CENTER_NODE_ID }
+                ?: allNodes.first()
+            val parent = nodeById[parentNodeId] ?: center
+
+            val l1Ids = allEdges.filter { it.fromNodeId == center.nodeId }.map { it.toNodeId }.toSet()
+            val l1Nodes = allNodes.filter { it.nodeId in l1Ids }
+
+            val (dir, radial) = if (parent.isCenter || parent.nodeId == center.nodeId) {
+                val existingDirs = l1Nodes.map { KadiVec3(it.dirX, it.dirY, it.dirZ) }
+                KadiPlacement.nextLevel1Direction(existingDirs) to KadiPlacement.L1_RADIAL
+            } else {
+                // Find parent's depth and root L1 branch anchor so child nests inside its branch cone
+                val parentLookup = allEdges.associate { it.toNodeId to it.fromNodeId }
+                var walkId: String? = parent.nodeId
+                var depth = 1
+                var rootL1Id = parent.nodeId
+                val visited = HashSet<String>()
+                while (walkId != null && visited.add(walkId)) {
+                    val pId = parentLookup[walkId] ?: break
+                    if (pId == center.nodeId) {
+                        rootL1Id = walkId
+                        break
+                    }
+                    depth++
+                    walkId = pId
+                }
+                val rootNode = nodeById[rootL1Id] ?: parent
+                val rootDir = KadiVec3(rootNode.dirX, rootNode.dirY, rootNode.dirZ)
+                val otherL1Dirs = l1Nodes
+                    .filter { it.nodeId != rootL1Id }
+                    .map { KadiVec3(it.dirX, it.dirY, it.dirZ) }
+                val siblingCount = allEdges.count { it.fromNodeId == parent.nodeId }
+
+                KadiPlacement.nextChildBranch(
+                    parentDir = KadiVec3(parent.dirX, parent.dirY, parent.dirZ),
+                    parentRadial = parent.radialDistance.coerceAtLeast(KadiPlacement.L1_RADIAL),
+                    siblingIndex = siblingCount,
+                    depth = depth + 1,
+                    rootBranchDir = rootDir,
+                    otherL1Dirs = otherL1Dirs
+                )
+            }
+
+            val node = KadiNodeEntity(
+                nodeId = UUID.randomUUID().toString(),
+                isCenter = false,
+                displayLabel = displayLabel.trim().ifBlank { relationLabel.trim().ifBlank { "Person" } },
+                relationLabel = relationLabel.trim(),
+                contextTag = contextTag.trim(),
+                note = note.trim(),
+                accentColorHex = accentColorHex,
+                contactId = contactId?.takeIf { it.isNotBlank() },
+                lookupKey = lookupKey?.takeIf { it.isNotBlank() },
+                phoneNumber = phoneNumber?.takeIf { it.isNotBlank() },
+                photoUri = photoUri?.takeIf { it.isNotBlank() },
+                dirX = dir.x,
+                dirY = dir.y,
+                dirZ = dir.z,
+                radialDistance = radial
             )
+            val edge = KadiEdgeEntity(
+                edgeId = UUID.randomUUID().toString(),
+                fromNodeId = parent.nodeId,
+                toNodeId = node.nodeId,
+                edgeRelation = relationLabel.trim()
+            )
+            kadiDao.upsertNode(node)
+            kadiDao.upsertEdge(edge)
+            node
         }
+    }
 
-        val node = KadiNodeEntity(
-            nodeId = UUID.randomUUID().toString(),
-            isCenter = false,
-            displayLabel = displayLabel.trim().ifBlank { relationLabel.trim().ifBlank { "Person" } },
-            relationLabel = relationLabel.trim(),
-            contextTag = contextTag.trim(),
-            note = note.trim(),
-            accentColorHex = accentColorHex,
-            contactId = contactId?.takeIf { it.isNotBlank() },
-            lookupKey = lookupKey?.takeIf { it.isNotBlank() },
-            phoneNumber = phoneNumber?.takeIf { it.isNotBlank() },
-            photoUri = photoUri?.takeIf { it.isNotBlank() },
-            dirX = dir.x,
-            dirY = dir.y,
-            dirZ = dir.z,
-            radialDistance = radial
-        )
-        val edge = KadiEdgeEntity(
-            edgeId = UUID.randomUUID().toString(),
-            fromNodeId = parent.nodeId,
-            toNodeId = node.nodeId,
-            edgeRelation = relationLabel.trim()
-        )
-        kadiDao.upsertNode(node)
-        kadiDao.upsertEdge(edge)
-        node
+    /**
+     * Safely recomputes Layer 1 branch-wedge 3D coordinates for all connected nodes without
+     * altering any Room IDs, labels, contacts, accents, or relationship edges.
+     */
+    suspend fun relayoutGraph(context: Context): Int = withContext(Dispatchers.IO) {
+        val database = db(context)
+        val kadiDao = database.kadiDao()
+        database.withTransaction {
+            val allNodes = kadiDao.getAllNodes()
+            val allEdges = kadiDao.getAllEdges()
+            val center = allNodes.firstOrNull { it.isCenter || it.nodeId == CENTER_NODE_ID }
+                ?: return@withTransaction 0
+            val placements = KadiPlacement.computeBranchWedgeLayout(center.nodeId, allNodes, allEdges)
+            if (placements.isEmpty()) return@withTransaction 0
+            val updated = allNodes.mapNotNull { node ->
+                val target = placements[node.nodeId] ?: return@mapNotNull null
+                val (dir, radial) = target
+                node.copy(
+                    dirX = dir.x,
+                    dirY = dir.y,
+                    dirZ = dir.z,
+                    radialDistance = radial
+                )
+            }
+            if (updated.isNotEmpty()) {
+                kadiDao.upsertNodes(updated)
+            }
+            updated.size
+        }
     }
 
     suspend fun updatePerson(
@@ -367,48 +493,50 @@ object KadiGraphRepository {
         reparentChildrenToParent: Boolean
     ) = withContext(Dispatchers.IO) {
         if (nodeId == CENTER_NODE_ID) return@withContext
-        val kadiDao = dao(context)
-        val allNodes = kadiDao.getAllNodes()
-        val allEdges = kadiDao.getAllEdges()
-        val target = allNodes.firstOrNull { it.nodeId == nodeId } ?: return@withContext
-        if (target.isCenter) return@withContext
+        val database = db(context)
+        val kadiDao = database.kadiDao()
+        database.withTransaction {
+            val allNodes = kadiDao.getAllNodes()
+            val allEdges = kadiDao.getAllEdges()
+            val target = allNodes.firstOrNull { it.nodeId == nodeId } ?: return@withTransaction
+            if (target.isCenter) return@withTransaction
 
-        if (reparentChildrenToParent) {
-            val parentId = allEdges.firstOrNull { it.toNodeId == nodeId }?.fromNodeId ?: CENTER_NODE_ID
-            val directChildren = allEdges.filter { it.fromNodeId == nodeId }.map { it.toNodeId }
-            for (childId in directChildren) {
-                if (childId != parentId) {
-                    val alreadyLinked = allEdges.any {
-                        (it.fromNodeId == parentId && it.toNodeId == childId) ||
-                            (it.fromNodeId == childId && it.toNodeId == parentId)
-                    }
-                    if (!alreadyLinked) {
-                        kadiDao.upsertEdge(
-                            KadiEdgeEntity(
-                                edgeId = UUID.randomUUID().toString(),
-                                fromNodeId = parentId,
-                                toNodeId = childId
+            if (reparentChildrenToParent) {
+                val parentId = allEdges.firstOrNull { it.toNodeId == nodeId }?.fromNodeId ?: CENTER_NODE_ID
+                val directChildren = allEdges.filter { it.fromNodeId == nodeId }.map { it.toNodeId }
+                for (childId in directChildren) {
+                    if (childId != parentId) {
+                        val alreadyLinked = allEdges.any {
+                            (it.fromNodeId == parentId && it.toNodeId == childId) ||
+                                (it.fromNodeId == childId && it.toNodeId == parentId)
+                        }
+                        if (!alreadyLinked) {
+                            kadiDao.upsertEdge(
+                                KadiEdgeEntity(
+                                    edgeId = UUID.randomUUID().toString(),
+                                    fromNodeId = parentId,
+                                    toNodeId = childId
+                                )
                             )
-                        )
+                        }
                     }
                 }
-            }
-            kadiDao.deleteNodeById(nodeId)
-        } else {
-            // Delete entire outgoing subtree rooted at nodeId
-            val toDelete = LinkedHashSet<String>()
-            val queue = ArrayDeque<String>()
-            queue.add(nodeId)
-            toDelete.add(nodeId)
-            while (queue.isNotEmpty()) {
-                val cur = queue.removeFirst()
-                allEdges.filter { it.fromNodeId == cur }.forEach { edge ->
-                    if (edge.toNodeId != CENTER_NODE_ID && toDelete.add(edge.toNodeId)) {
-                        queue.add(edge.toNodeId)
+                kadiDao.deleteNodeById(nodeId)
+            } else {
+                val toDelete = LinkedHashSet<String>()
+                val queue = ArrayDeque<String>()
+                queue.add(nodeId)
+                toDelete.add(nodeId)
+                while (queue.isNotEmpty()) {
+                    val cur = queue.removeFirst()
+                    allEdges.filter { it.fromNodeId == cur }.forEach { edge ->
+                        if (edge.toNodeId != CENTER_NODE_ID && toDelete.add(edge.toNodeId)) {
+                            queue.add(edge.toNodeId)
+                        }
                     }
                 }
+                toDelete.forEach { kadiDao.deleteNodeById(it) }
             }
-            toDelete.forEach { kadiDao.deleteNodeById(it) }
         }
     }
 
@@ -486,23 +614,72 @@ object KadiGraphRepository {
             )
         }
 
-        val isMostTalked = qLower.contains("sabse zyada") || qLower.contains("most talk") ||
-            qLower.contains("top") || qLower.contains("longest") || qLower.contains("zyada baat")
-        val isConnected = qLower.contains("connected") || qLower.contains("through") ||
-            qLower.contains("kaun") || qLower.contains("who is") || qLower.contains("side") || qLower.contains("branch")
-        val isLastCall = qLower.contains("last") || qLower.contains("kab") || qLower.contains("recent")
+        val isMostTalked = qLower.contains("sabse zyada") || qLower.contains("sabse jyada") ||
+            qLower.contains("most talk") || qLower.contains("top") ||
+            qLower.contains("longest") || qLower.contains("zyada baat") || qLower.contains("jyada baat")
+        val isBranchExpand = qLower.contains("through") || qLower.contains("side") ||
+            qLower.contains("branch") || qLower.contains("kaun connected") || qLower.contains("kon connected") ||
+            qLower.contains("under ")
+        val isConnected = isBranchExpand ||
+            qLower.contains("connected") || qLower.contains("connection") ||
+            qLower.contains("kaise jude") || qLower.contains("jude") || qLower.contains("jud ") ||
+            qLower.contains("rishta") || qLower.contains("relation") || qLower.contains("relationship") ||
+            qLower.contains("kaun") || qLower.contains("who is") || qLower.contains("who ") ||
+            qLower.contains("kis se") || qLower.contains("kisse") || qLower.contains("link")
+        val isLastCall = qLower.contains("last") || qLower.contains("kab") ||
+            qLower.contains("recent") || qLower.contains("aakhri")
 
-        // Find directly matched nodes by name, relation, or context tag
-        val tokens = qLower.split(Regex("[^a-z0-9']+")).filter { it.length >= 2 }
-        val directMatches = nonCenter.filter { info ->
-            val hay = "${info.node.displayLabel} ${info.node.relationLabel} ${info.node.contextTag} ${info.node.note}".lowercase(Locale.ROOT)
-            tokens.any { t ->
-                t !in STOP_WORDS && hay.contains(t)
+        val tokens = qLower.split(Regex("[^a-z0-9']+"))
+            .filter { it.length >= 2 && it !in STOP_WORDS }
+
+        val wordSplitRegex = Regex("[^a-z0-9']+")
+        val scoredMatches = nonCenter.mapNotNull { info ->
+            val labelLower = info.node.displayLabel.trim().lowercase(Locale.ROOT)
+            val relLower = info.node.relationLabel.trim().lowercase(Locale.ROOT)
+            val tagLower = info.node.contextTag.trim().lowercase(Locale.ROOT)
+            val noteLower = info.node.note.trim().lowercase(Locale.ROOT)
+            val pathLower = info.pathBreadcrumb.lowercase(Locale.ROOT)
+            val labelWords = labelLower.split(wordSplitRegex).filter { it.isNotBlank() }.toSet()
+            val relWords = relLower.split(wordSplitRegex).filter { it.isNotBlank() }.toSet()
+
+            var score = 0
+            if (labelLower.length >= 2 && qLower.contains(labelLower)) {
+                score += 12
             }
+            for (t in tokens) {
+                val isModifier = t in MODIFIER_WORDS
+                val wExact = if (isModifier) 2 else 6
+                val wSub = if (isModifier) 1 else 3
+                when {
+                    t in labelWords -> score += wExact
+                    labelLower.contains(t) -> score += wSub
+                    t.length >= 3 && labelWords.any { it.startsWith(t) || t.startsWith(it) } -> score += wSub
+                }
+                when {
+                    t in relWords -> score += if (isModifier) 2 else 4
+                    relLower.contains(t) -> score += if (isModifier) 1 else 2
+                }
+                if (tagLower.contains(t)) score += 2
+                if (noteLower.contains(t)) score += 1
+                // Give small boost only for non-modifier ancestor tokens in path
+                if (!isModifier && pathLower.contains(t) && !labelLower.contains(t)) score += 1
+            }
+            if (score > 0) info to score else null
+        }.sortedWith(
+            compareByDescending<Pair<KadiNodeInfo, Int>> { it.second }
+                .thenBy { it.first.hopDepth.let { d -> if (d < 0) 99 else d } }
+                .thenByDescending { it.first.callSummary?.lastCallTimestamp ?: 0L }
+        )
+
+        val maxScore = scoredMatches.firstOrNull()?.second ?: 0
+        val directMatches = if (maxScore >= 5) {
+            scoredMatches.filter { it.second >= (maxScore * 0.55f).toInt().coerceAtLeast(3) }.map { it.first }
+        } else {
+            scoredMatches.map { it.first }
         }
 
-        // Branch expansion if query mentions "through", "connected", or "side"
-        val relevant = if (isConnected && directMatches.isNotEmpty()) {
+        // Branch expansion if query explicitly asks who is connected through/side/under a node
+        val relevant = if (isBranchExpand && directMatches.isNotEmpty()) {
             val roots = directMatches.map { it.node.nodeId }.toSet()
             nonCenter.filter { info ->
                 info.node.nodeId in roots || info.pathNodes.any { it.nodeId in roots }
@@ -519,7 +696,7 @@ object KadiGraphRepository {
                     .thenByDescending { it.callSummary?.monthCallCount ?: 0 }
             ).take(4)
         } else if (directMatches.isNotEmpty()) {
-            directMatches.sortedByDescending { it.callSummary?.lastCallTimestamp ?: 0L }.take(5)
+            directMatches.take(5)
         } else if (isLastCall) {
             nonCenter.filter { (it.callSummary?.lastCallTimestamp ?: 0L) > 0L }
                 .sortedByDescending { it.callSummary?.lastCallTimestamp ?: 0L }
@@ -531,6 +708,7 @@ object KadiGraphRepository {
         val deterministicAnswer = buildDeterministicAnswer(
             isMostTalked = isMostTalked,
             isConnected = isConnected,
+            isBranchExpand = isBranchExpand,
             isLastCall = isLastCall,
             relevant = relevant
         )
@@ -544,11 +722,14 @@ object KadiGraphRepository {
         if (canUseLlm && candidate != null) {
             val snippet = relevant.take(5).joinToString(" | ") { info ->
                 val cs = info.callSummary
+                val rel = listOf(info.node.relationLabel, info.node.contextTag)
+                    .filter { it.isNotBlank() }.joinToString(", ")
+                val relSuffix = if (rel.isNotBlank()) " ($rel)" else ""
                 val callStr = if (cs != null && cs.lastCallTimestamp > 0L) {
                     "last=${formatShortDateTime(cs.lastCallTimestamp)} ${cs.lastCallSourceLabel}, month=${formatDur(cs.monthDurationSec)} (${cs.monthCallCount} calls)"
                 } else "no linked call stats"
-                "${info.node.displayLabel} [${info.pathBreadcrumb}]: $callStr"
-            }.take(420)
+                "${info.node.displayLabel}$relSuffix [${info.pathBreadcrumb}]: $callStr"
+            }.take(450)
 
             val systemPrompt = "You are Kadi assistant inside The Dialer. Answer the user's question in 1-2 short natural sentences matching the user's language (Hinglish or English). Use ONLY the provided FACTS. NEVER invent names, dates, or numbers."
             val userPrompt = "FACTS: $snippet\nQUESTION: $query"
@@ -586,6 +767,7 @@ object KadiGraphRepository {
     private fun buildDeterministicAnswer(
         isMostTalked: Boolean,
         isConnected: Boolean,
+        isBranchExpand: Boolean,
         isLastCall: Boolean,
         relevant: List<KadiNodeInfo>
     ): String {
@@ -602,9 +784,32 @@ object KadiGraphRepository {
                     "Most talked this month: ${top.node.displayLabel} (${top.pathBreadcrumb}) — ${formatDur(cs.monthDurationSec)} across ${cs.monthCallCount} calls."
                 }
             }
-            isConnected -> {
-                val summary = relevant.joinToString("\n") { "• ${it.pathBreadcrumb}" }
+            isBranchExpand -> {
+                val summary = relevant.joinToString("\n") { info ->
+                    val rel = info.node.relationLabel.takeIf { it.isNotBlank() && !it.equals(info.node.displayLabel, ignoreCase = true) }
+                    val relTxt = if (rel != null) " [$rel]" else ""
+                    "• ${info.pathBreadcrumb}$relTxt"
+                }
                 "Found ${relevant.size} connected ${if (relevant.size == 1) "person" else "people"}:\n$summary"
+            }
+            isConnected -> {
+                relevant.joinToString("\n") { info ->
+                    val pathText = when {
+                        info.hopDepth >= 1 -> info.pathBreadcrumb
+                        info.isHiddenBridge -> "Me → … → ${info.node.displayLabel}"
+                        else -> "${info.node.displayLabel} (unlinked)"
+                    }
+                    val meta = listOf(info.node.relationLabel, info.node.contextTag)
+                        .filter { it.isNotBlank() && !it.equals(info.node.displayLabel, ignoreCase = true) }
+                        .joinToString(" • ")
+                    val metaStr = if (meta.isNotBlank()) "\n  Relation: $meta" else ""
+                    val cs = info.callSummary
+                    val callStr = if (cs != null && cs.lastCallTimestamp > 0L) {
+                        val src = if (cs.lastCallSourceLabel.isNotBlank()) " via ${cs.lastCallSourceLabel}" else ""
+                        "\n  Last call: ${formatShortDateTime(cs.lastCallTimestamp)}$src"
+                    } else ""
+                    "• ${info.node.displayLabel}: $pathText$metaStr$callStr"
+                }
             }
             isLastCall -> {
                 relevant.joinToString("\n") { info ->
@@ -620,10 +825,14 @@ object KadiGraphRepository {
             else -> {
                 relevant.joinToString("\n") { info ->
                     val cs = info.callSummary
+                    val meta = listOf(info.node.relationLabel, info.node.contextTag)
+                        .filter { it.isNotBlank() && !it.equals(info.node.displayLabel, ignoreCase = true) }
+                        .joinToString(" • ")
+                    val metaStr = if (meta.isNotBlank()) " [$meta]" else ""
                     val tail = if (cs != null && cs.lastCallTimestamp > 0L) {
                         " • Last: ${formatShortDateTime(cs.lastCallTimestamp)}"
                     } else ""
-                    "• ${info.node.displayLabel} (${info.pathBreadcrumb})$tail"
+                    "• ${info.node.displayLabel}$metaStr (${info.pathBreadcrumb})$tail"
                 }
             }
         }
@@ -647,9 +856,18 @@ object KadiGraphRepository {
     }
 
     private val STOP_WORDS = setOf(
-        "se", "ke", "ki", "ka", "ko", "me", "in", "on", "to", "is", "my", "the", "and",
-        "apne", "maine", "mera", "meri", "mere", "kab", "baat", "kiya", "thi", "tha",
-        "hue", "hui", "who", "what", "when", "last", "call", "most", "side", "with",
-        "from", "through", "connected", "kaun", "sabse", "zyada"
+        "se", "ke", "ki", "ka", "ko", "me", "in", "on", "to", "is", "are", "my", "the", "and",
+        "or", "for", "of", "apne", "apna", "apni", "maine", "mera", "meri", "mere", "kab", "baat",
+        "kiya", "thi", "tha", "hue", "hui", "who", "what", "when", "how", "last", "call", "most",
+        "side", "with", "from", "through", "connected", "connection", "kaisa", "kaisi", "kaise",
+        "hai", "hain", "ho", "jude", "jud", "rishta", "relation", "relationship", "kisse", "kon",
+        "kaun", "sabse", "zyada", "jyada", "tell", "about", "show", "find", "please", "branch",
+        "under", "link", "linked"
+    )
+
+    private val MODIFIER_WORDS = setOf(
+        "bhaiya", "bhai", "didi", "behen", "buaa", "bua", "chacha", "chachi", "mama", "mami",
+        "mausa", "mausi", "dada", "dadi", "nana", "nani", "papa", "maa", "mom", "dad",
+        "cousin", "friend", "uncle", "aunty", "aunt", "sir", "ji"
     )
 }
