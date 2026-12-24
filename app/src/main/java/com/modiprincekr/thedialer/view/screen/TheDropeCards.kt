@@ -51,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -475,41 +477,53 @@ internal fun TheDropeShowcaseCard(
         ?: profile.socials.firstOrNull { it.handle.isNotBlank() }?.handle
         ?: "The-Drope Member"
 
+    val isMaterialExpressiveDrope = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val showcaseCardSurface = if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.surfaceContainer else Color(0xFF121418)
+    val showcasePanelSurface = if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFF1B1E25)
+    val showcaseInk = if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.onSurface else Color.White
+    val showcaseMutedInk = if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.68f)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF1E2233), Color(0xFF2B233D), Color(0xFF17262B))
-                )
+            .then(
+                if (isMaterialExpressiveDrope) Modifier
+                else Modifier
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF1E2233), Color(0xFF2B233D), Color(0xFF17262B))
+                        )
+                    )
+                    .padding(14.dp)
             )
-            .padding(14.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "THE-DROPE",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.6.sp,
-                    color = Color.White.copy(alpha = 0.78f)
-                )
-                Text(
-                    text = yearLabel,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = Color.White.copy(alpha = 0.65f)
-                )
+            if (!isMaterialExpressiveDrope) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "THE-DROPE",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                    Text(
+                        text = yearLabel,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color.White.copy(alpha = 0.65f)
+                    )
+                }
             }
 
-            // Flippable Dark Collectible Card
+            // Flippable Collectible Card
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -518,8 +532,13 @@ internal fun TheDropeShowcaseCard(
                         cameraDistance = 12f * density
                     }
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF121418))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                    .background(showcaseCardSurface)
+                    .border(
+                        1.dp,
+                        if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        else Color.White.copy(alpha = 0.12f),
+                        RoundedCornerShape(24.dp)
+                    )
                     .clickable { flipped = !flipped }
             ) {
                 if (rotation <= 90f) {
@@ -530,15 +549,44 @@ internal fun TheDropeShowcaseCard(
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        if (isMaterialExpressiveDrope) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "The-Drope",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = showcaseMutedInk
+                                )
+                                Text(
+                                    text = yearLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = showcaseMutedInk
+                                )
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(1.05f)
+                                .aspectRatio(if (isMaterialExpressiveDrope) 1.15f else 1.05f)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFF282D38), Color(0xFF191C24))
-                                    )
+                                    if (isMaterialExpressiveDrope) {
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            )
+                                        )
+                                    } else {
+                                        Brush.verticalGradient(
+                                            listOf(Color(0xFF282D38), Color(0xFF191C24))
+                                        )
+                                    }
                                 )
                         ) {
                             if (avatarBmp != null) {
@@ -552,7 +600,7 @@ internal fun TheDropeShowcaseCard(
                                 Icon(
                                     imageVector = Icons.Outlined.Person,
                                     contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.55f),
+                                    tint = showcaseMutedInk,
                                     modifier = Modifier
                                         .align(Alignment.Center)
                                         .size(64.dp)
@@ -562,18 +610,18 @@ internal fun TheDropeShowcaseCard(
                             if (profile.nicknameOrStatus.isNotBlank()) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.68f),
-                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.2f)),
+                                    color = if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.68f),
+                                    border = if (isMaterialExpressiveDrope) null else BorderStroke(0.8.dp, Color.White.copy(alpha = 0.2f)),
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
                                         .padding(top = 10.dp)
                                 ) {
                                     Text(
-                                        text = profile.nicknameOrStatus.uppercase(),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.8.sp,
-                                        color = Color.White,
+                                        text = if (isMaterialExpressiveDrope) profile.nicknameOrStatus.trim() else profile.nicknameOrStatus.uppercase(),
+                                        fontSize = if (isMaterialExpressiveDrope) 11.sp else 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = if (isMaterialExpressiveDrope) 0.2.sp else 0.8.sp,
+                                        color = if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.onSecondaryContainer else Color.White,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                     )
                                 }
@@ -583,15 +631,20 @@ internal fun TheDropeShowcaseCard(
                             Surface(
                                 onClick = { flipped = true },
                                 shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.65f),
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f)),
+                                color = if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.65f),
+                                border = if (isMaterialExpressiveDrope) null else BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f)),
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(10.dp)
                                     .size(34.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.QrCode2, contentDescription = "Flip to QR", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        Icons.Outlined.QrCode2,
+                                        contentDescription = "Flip to QR",
+                                        tint = showcaseInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
 
@@ -601,7 +654,7 @@ internal fun TheDropeShowcaseCard(
                                     profile.socials.first { it.handle.isNotBlank() }.handle
                                 else -> ""
                             }
-                            if (pillOverlay.isNotBlank()) {
+                            if (pillOverlay.isNotBlank() && !isMaterialExpressiveDrope) {
                                 Surface(
                                     shape = CircleShape,
                                     color = Color.Black.copy(alpha = 0.72f),
@@ -631,14 +684,14 @@ internal fun TheDropeShowcaseCard(
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.12f)),
+                                    .background(if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.secondaryContainer else Color.White.copy(alpha = 0.12f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "T",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.onSecondaryContainer else Color.White
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
@@ -646,17 +699,40 @@ internal fun TheDropeShowcaseCard(
                                     text = displayName,
                                     fontSize = 19.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = showcaseInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = primarySub,
                                     fontSize = 12.sp,
-                                    color = Color.White.copy(alpha = 0.68f),
+                                    color = showcaseMutedInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+
+                        if (isMaterialExpressiveDrope) {
+                            val pillOverlay = when {
+                                profile.sharePhone && profile.phoneNumber.isNotBlank() -> profile.phoneNumber
+                                profile.shareSocials && profile.socials.any { it.handle.isNotBlank() } ->
+                                    profile.socials.first { it.handle.isNotBlank() }.handle
+                                else -> ""
+                            }
+                            if (pillOverlay.isNotBlank()) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = pillOverlay,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -670,7 +746,7 @@ internal fun TheDropeShowcaseCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0xFF1B1E25))
+                                    .background(showcasePanelSurface)
                                     .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -680,10 +756,10 @@ internal fun TheDropeShowcaseCard(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         if (showBday) {
-                                            ShowcaseMetaItem(Icons.Outlined.Cake, "Birthday", profile.birthday, Modifier.weight(1f))
+                                            ShowcaseMetaItem(Icons.Outlined.Cake, "Birthday", profile.birthday, Modifier.weight(1f), showcaseInk, showcaseMutedInk)
                                         }
                                         if (showAddr) {
-                                            ShowcaseMetaItem(Icons.Outlined.LocationOn, "Address", profile.address, Modifier.weight(1f))
+                                            ShowcaseMetaItem(Icons.Outlined.LocationOn, "Address", profile.address, Modifier.weight(1f), showcaseInk, showcaseMutedInk, allowWrap = isMaterialExpressiveDrope)
                                         }
                                     }
                                 }
@@ -693,7 +769,7 @@ internal fun TheDropeShowcaseCard(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         visibleSocials.take(2).forEach { s ->
-                                            ShowcaseMetaItem(Icons.Outlined.Language, s.platform, s.handle, Modifier.weight(1f))
+                                            ShowcaseMetaItem(Icons.Outlined.Language, s.platform, s.handle, Modifier.weight(1f), showcaseInk, showcaseMutedInk)
                                         }
                                     }
                                 }
@@ -701,7 +777,7 @@ internal fun TheDropeShowcaseCard(
                                     Text(
                                         text = profile.notes.trim(),
                                         fontSize = 11.sp,
-                                        color = Color.White.copy(alpha = 0.72f),
+                                        color = showcaseMutedInk,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -714,12 +790,12 @@ internal fun TheDropeShowcaseCard(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.Flip, contentDescription = null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(13.dp))
+                            Icon(Icons.Outlined.Flip, contentDescription = null, tint = showcaseMutedInk.copy(alpha = 0.7f), modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(5.dp))
                             Text(
                                 text = "Tap card to flip for QR & full details",
                                 fontSize = 10.sp,
-                                color = Color.White.copy(alpha = 0.48f)
+                                color = showcaseMutedInk.copy(alpha = 0.75f)
                             )
                         }
                     }
@@ -737,7 +813,7 @@ internal fun TheDropeShowcaseCard(
                             text = displayName,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = showcaseInk
                         )
                         if (qrBmp != null) {
                             Image(
@@ -752,26 +828,26 @@ internal fun TheDropeShowcaseCard(
                             )
                         }
                         if (profile.sharePhone && profile.phoneNumber.isNotBlank()) {
-                            Text(profile.phoneNumber, fontSize = 13.sp, color = Color.White.copy(alpha = 0.85f))
+                            Text(profile.phoneNumber, fontSize = 13.sp, color = showcaseInk.copy(alpha = 0.88f))
                         }
                         if (profile.shareEmail && profile.email.isNotBlank()) {
-                            Text(profile.email, fontSize = 12.sp, color = Color.White.copy(alpha = 0.72f))
+                            Text(profile.email, fontSize = 12.sp, color = showcaseMutedInk)
                         }
                         if (profile.shareAddress && profile.address.isNotBlank()) {
-                            Text(profile.address, fontSize = 11.sp, color = Color.White.copy(alpha = 0.65f), textAlign = TextAlign.Center)
+                            Text(profile.address, fontSize = 11.sp, color = showcaseMutedInk, textAlign = TextAlign.Center)
                         }
                         if (profile.shareSocials) {
                             profile.socials.filter { it.handle.isNotBlank() }.forEach { s ->
-                                Text("${s.platform}: ${s.handle}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.72f))
+                                Text("${s.platform}: ${s.handle}", fontSize = 11.sp, color = showcaseMutedInk)
                             }
                         }
                         if (profile.shareNotes && profile.notes.isNotBlank()) {
-                            Text(profile.notes, fontSize = 11.sp, color = Color.White.copy(alpha = 0.68f), textAlign = TextAlign.Center)
+                            Text(profile.notes, fontSize = 11.sp, color = showcaseMutedInk, textAlign = TextAlign.Center)
                         }
                         Text(
                             text = "Tap to flip back",
                             fontSize = 10.sp,
-                            color = Color.White.copy(alpha = 0.45f)
+                            color = showcaseMutedInk.copy(alpha = 0.7f)
                         )
                     }
                 }
@@ -785,13 +861,23 @@ private fun ShowcaseMetaItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    valueColor: Color = Color.White,
+    mutedColor: Color = Color.White.copy(alpha = 0.52f),
+    allowWrap: Boolean = false
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(12.dp))
-            Text(label.uppercase(), fontSize = 9.sp, letterSpacing = 0.6.sp, color = Color.White.copy(alpha = 0.52f), maxLines = 1)
+            Icon(icon, contentDescription = null, tint = mutedColor, modifier = Modifier.size(12.dp))
+            Text(label, fontSize = 10.sp, color = mutedColor, maxLines = 1)
         }
-        Text(value, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = valueColor,
+            maxLines = if (allowWrap) 2 else 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

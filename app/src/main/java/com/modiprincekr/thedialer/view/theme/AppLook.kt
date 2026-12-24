@@ -31,7 +31,7 @@ import androidx.core.graphics.ColorUtils
 enum class AppLook(val id: String, val title: String, val subtitle: String) {
     THE_DIALER("the_dialer", "The-Dialer", "Original expressive Material You interface"),
     FROSTED_EYEOS_GLASS("frosted_eyeos_glass", "EyeOS UI", "Clean iOS-inspired Right Dialer layout"),
-    MATERIAL_EXPRESSIVE("material_expressive", "Material Expressive", "DialX-inspired expressive M3 cards, collapsible headers & spring motion"),
+    MATERIAL_EXPRESSIVE("material_expressive", "Material Expressive", "Material 3 Expressive tonal surfaces, grouped lists & spring motion"),
     OXYGEN_OS("oxygen_os", "OxygenOS", "AMOLED black, frosted glass controls & emerald-cobalt accents");
 
     companion object {

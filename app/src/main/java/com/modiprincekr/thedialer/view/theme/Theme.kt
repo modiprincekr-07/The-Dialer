@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Typeface
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -544,6 +545,12 @@ fun Rivo4Theme(
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         appLook == AppLook.OXYGEN_OS && customPrimaryInt == 0 ->
             if (darkTheme) oxygenDarkScheme else oxygenLightScheme
+        appLook == AppLook.MATERIAL_EXPRESSIVE && customPrimaryInt == 0 ->
+            if (darkTheme) {
+                com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveWarmDarkScheme
+            } else {
+                com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveWarmLightScheme
+            }
         else -> {
             val fallbackPrimary = if (appLook == AppLook.OXYGEN_OS) OxygenOsColors.EmeraldGreen else defaultPrimary
             val primary = if (customPrimaryInt != 0) Color(customPrimaryInt.toLong() and 0xFFFFFFFFL)
@@ -697,11 +704,21 @@ fun Rivo4Theme(
         LocalNavBarGlass provides navBarGlass,
         com.modiprincekr.thedialer.controller.util.LocalAppLanguage provides appLanguage
     ) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography  = typography
-        ) {
-            ProvideScaledDensity(prefs = prefs, content = content)
+        if (appLook == AppLook.MATERIAL_EXPRESSIVE) {
+            MaterialExpressiveTheme(
+                colorScheme = colorScheme,
+                shapes = com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveShapes,
+                typography = typography
+            ) {
+                ProvideScaledDensity(prefs = prefs, content = content)
+            }
+        } else {
+            MaterialTheme(
+                colorScheme = colorScheme,
+                typography  = typography
+            ) {
+                ProvideScaledDensity(prefs = prefs, content = content)
+            }
         }
     }
 }

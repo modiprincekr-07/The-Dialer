@@ -707,7 +707,107 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
         }
     }
 
-    if (sectionTitle != null && (isMaterialExpressiveLook || isOneHandedMode)) {
+    if (isMaterialExpressiveLook && sectionTitle != null) {
+        val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
+        val isEyeOsDark = eyeOsIsDark()
+        val isGlass = LocalEyeOsLiquidGlass.current
+        com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveTopBar(
+            title = sectionTitle,
+            modifier = Modifier
+                .zIndex(if (isSettingsRunning) 1000f else 1f)
+                .alpha(alpha),
+            onTitleLongClick = onSectionTitleLongClick,
+            collapseFraction = LocalExpressiveCollapseFraction.current,
+            actions = {
+                val onSearchClick: () -> Unit = {
+                    if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                        performAppHaptic(
+                            context,
+                            prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                            prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                        )
+                    }
+                    SettingsClickTracker.isSearchOpening = true
+                    navigator.navigate(SearchScreenDestination(prioritizeRecents = isRecentsTab))
+                }
+                ExpressiveTonalIconButton(
+                    onClick = onSearchClick,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = tr("Search"),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (isRecentsTab) {
+                    GhostModeTopActionButton(
+                        isActive = isGhostOn,
+                        isBusy = isGhostBusy,
+                        isGlass = isGlass,
+                        isEyeOsGlass = isEyeOsGlass,
+                        isDark = isDark,
+                        isEyeOsDark = isEyeOsDark,
+                        size = 40.dp,
+                        onClick = onGhostQuickToggle,
+                        onLongClick = onGhostOpenScreen
+                    )
+                    TheDropeTopActionButton(
+                        isGlass = isGlass,
+                        isEyeOsGlass = isEyeOsGlass,
+                        isDark = isDark,
+                        isEyeOsDark = isEyeOsDark,
+                        size = 40.dp,
+                        onClick = {
+                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                                performAppHaptic(
+                                    context,
+                                    prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                    prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                                )
+                            }
+                            navigator.navigate(TheDropeScreenDestination)
+                        }
+                    )
+                }
+                if (isContactsTab) {
+                    val onAddContactClick: () -> Unit = {
+                        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+                            performAppHaptic(
+                                context,
+                                prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
+                                prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
+                            )
+                        }
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
+                            context.startActivity(intent)
+                        }
+                    }
+                    ExpressiveTonalIconButton(
+                        onClick = onAddContactClick,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Contact",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                SettingsIconButton(
+                    navigator = navigator,
+                    isExpanded = isSettingsRunning,
+                    containerSizeOverride = 40.dp
+                )
+            }
+        )
+        return
+    }
+
+    if (sectionTitle != null && isOneHandedMode) {
         val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
         val isEyeOsDark = eyeOsIsDark()
         val isGlass = LocalEyeOsLiquidGlass.current
@@ -1243,19 +1343,26 @@ fun SettingsIconButton(
     val isBackgroundTarget = remember(settingsVer) { prefs.getSaturatedTarget() == PreferenceManager.SATURATED_TARGET_BACKGROUND }
     val isDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
 
-    val (settingsBgColor, settingsFgColor) = resolveSettingsActionButtonColors(
-        solidIcons = solidIcons,
-        solidIconsDynamic = solidIconsDynamic,
-        solidStyle = solidStyle,
-        isDark = isDark,
-        isSaturatedActive = isSaturatedActive,
-        isBackgroundTarget = isBackgroundTarget,
-        fallbackUsePrimary = isSaturatedActive || !isDynamic
-    )
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val (settingsBgColor, settingsFgColor) = if (isMaterialExpressiveLook) {
+        MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
+    } else {
+        resolveSettingsActionButtonColors(
+            solidIcons = solidIcons,
+            solidIconsDynamic = solidIconsDynamic,
+            solidStyle = solidStyle,
+            isDark = isDark,
+            isSaturatedActive = isSaturatedActive,
+            isBackgroundTarget = isBackgroundTarget,
+            fallbackUsePrimary = isSaturatedActive || !isDynamic
+        )
+    }
 
     val isExpressive = com.modiprincekr.thedialer.view.theme.isMaterialExpressive()
     val appRoundness = LocalCardCornerRadius.current.value.coerceAtLeast(0f)
-    val defaultSettingsShape = if (isExpressive) {
+    val defaultSettingsShape = if (isMaterialExpressiveLook) {
+        CircleShape
+    } else if (isExpressive) {
         com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes.Cookie9Sided.toShape()
     } else {
         RoundedCornerShape((appRoundness * (16f / 28f)).dp)
@@ -1265,11 +1372,12 @@ fun SettingsIconButton(
     val iconBgShapeScale = remember(settingsVer) { prefs.getIconBgShapeScale() }
     val safeContainerSize = containerSizeOverride ?: (50.dp * iconBgShapeScale).coerceIn(40.dp, 56.dp)
     val safeIconSize = if (containerSizeOverride != null) 20.dp else (22.dp * iconSizeScale).coerceIn(16.dp, 28.dp)
-    val settingsShapeKey = remember(iconShape) {
-        IconShapeRegistry.resolveShapeKey(iconShape, "top_bar_settings")
+    val settingsShapeKey = remember(iconShape, isMaterialExpressiveLook) {
+        if (isMaterialExpressiveLook) IconShapeRegistry.KEY_CIRCLE
+        else IconShapeRegistry.resolveShapeKey(iconShape, "top_bar_settings")
     }
-    val settingsShape = IconShapeRegistry.resolveShape(settingsShapeKey, defaultSettingsShape, 0.dp)
-    val shouldAnimateSettings = iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
+    val settingsShape = if (isMaterialExpressiveLook) CircleShape else IconShapeRegistry.resolveShape(settingsShapeKey, defaultSettingsShape, 0.dp)
+    val shouldAnimateSettings = !isMaterialExpressiveLook && iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
     val rotationAngleProvider = LocalPfpRotationAngle.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
@@ -1598,7 +1706,9 @@ fun RivoSettingsScaffold(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val layoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
     val parentCollapseFraction = LocalExpressiveCollapseFraction.current
-    val useCollapsibleHero = !settingsAtBottom && LocalAppBarMode.current == AppBarMode.ONE_HANDED
+    val useCollapsibleHero = !settingsAtBottom &&
+        LocalAppBarMode.current == AppBarMode.ONE_HANDED &&
+        LocalAppLook.current != AppLook.MATERIAL_EXPRESSIVE
     val density = LocalDensity.current
     val scaffoldScope = rememberCoroutineScope()
     val heroRangePx = remember(density) { with(density) { 160.dp.toPx() }.coerceAtLeast(1f) }
@@ -1862,6 +1972,28 @@ fun SettingsPillTopAppBar(
     val solidIconsDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_SOLID_ICONS_DYNAMIC, false) }
     val solidStyle = remember(settingsVer, isDark) { prefs.getSolidIconsStyle(isDark) }
     val context = LocalContext.current
+
+    if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) {
+        val hasAnyHeroActions = actions != null || endActions != null || (searchController?.hasSearchBar == true)
+        com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveTopBar(
+            title = "",
+            modifier = modifier,
+            appBarMode = AppBarMode.COMPACT,
+            onBackClick = onBackClick,
+            titleContent = title,
+            actions = if (hasAnyHeroActions) {
+                {
+                    actions?.invoke(this)
+                    endActions?.invoke(this)
+                    SettingsCollapsedSearchActionButton(
+                        visible = showCollapsedSearchBtn,
+                        onClick = { searchController?.requestExpandAndFocus() }
+                    )
+                }
+            } else null
+        )
+        return
+    }
 
     val useHeroHeader = !LocalSettingsPillAtBottom.current &&
         LocalAppBarMode.current == AppBarMode.ONE_HANDED
@@ -2190,6 +2322,26 @@ fun SettingsPillTopAppBar(
     val showCollapsedSearchBtn = searchController != null &&
         searchController.hasSearchBar &&
         searchCollapseProgress >= 0.48f
+    if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) {
+        val hasAnyHeroActions = actions != null || endActions != null || (searchController?.hasSearchBar == true)
+        com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveTopBar(
+            title = title,
+            modifier = modifier,
+            appBarMode = AppBarMode.COMPACT,
+            onBackClick = onBackClick,
+            actions = if (hasAnyHeroActions) {
+                {
+                    actions?.invoke(this)
+                    endActions?.invoke(this)
+                    SettingsCollapsedSearchActionButton(
+                        visible = showCollapsedSearchBtn,
+                        onClick = { searchController?.requestExpandAndFocus() }
+                    )
+                }
+            } else null
+        )
+        return
+    }
     val useHeroHeader = !LocalSettingsPillAtBottom.current &&
         LocalAppBarMode.current == AppBarMode.ONE_HANDED
     if (useHeroHeader) {

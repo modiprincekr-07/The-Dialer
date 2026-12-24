@@ -79,6 +79,7 @@ import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
 import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
+import com.modiprincekr.thedialer.view.theme.expressive.expressiveGroupedItemShape
 import android.telecom.TelecomManager
 import com.modiprincekr.thedialer.controller.util.getPhoneAccountForSimSlot
 import com.modiprincekr.thedialer.view.components.SimSlotBadge
@@ -1022,6 +1023,7 @@ fun SmsScreen(
                             state = chipRowState,
                             modifier = Modifier
                                 .weight(1f)
+                                .clipToBounds()
                                 .padding(vertical = 2.dp),
                             contentPadding = PaddingValues(start = 16.dp, end = if (showInlineSmsActions) 8.dp else 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1055,25 +1057,34 @@ fun SmsScreen(
                                             chipRowState.animateScrollToItem(index)
                                         }
                                     },
-                                    label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                                     shape = RoundedCornerShape(50.dp),
                                     border = null,
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = if (usePrimary) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = if (usePrimary) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.onPrimaryContainer,
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                                        selectedContainerColor = when {
+                                            isMaterialExpressiveLook -> MaterialTheme.colorScheme.secondaryContainer
+                                            usePrimary -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.primaryContainer
+                                        },
+                                        selectedLabelColor = when {
+                                            isMaterialExpressiveLook -> MaterialTheme.colorScheme.onSecondaryContainer
+                                            usePrimary -> MaterialTheme.colorScheme.onPrimary
+                                            else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        },
+                                        containerColor = if (isMaterialExpressiveLook) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
                                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 )
                             }
                         }
                         if (showInlineSmsActions) {
+                            Surface(
+                                color = if (isMaterialExpressiveLook) MaterialTheme.colorScheme.surface else Color.Transparent
+                            ) {
                             Row(
-                                modifier = Modifier.padding(end = 12.dp),
+                                modifier = Modifier.padding(start = if (isMaterialExpressiveLook) 6.dp else 0.dp, end = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 com.modiprincekr.thedialer.view.components.ExpressiveTonalIconButton(
                                     onClick = {
@@ -1116,6 +1127,7 @@ fun SmsScreen(
                                     }
                                     SmsHeaderOverflowMenu(includeMarkAllRead = false)
                                 }
+                            }
                             }
                         }
                         }
@@ -1292,7 +1304,12 @@ fun SmsScreen(
             LazyColumn(
                 state = currentListState,
                 modifier = Modifier.fillMaxSize().scrollMotionBlur(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp + navBarBottom),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = if (isMaterialExpressiveLook) 168.dp + navBarBottom else 120.dp + navBarBottom
+                ),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 // Default SMS App Warning Banner
@@ -1505,16 +1522,16 @@ fun SmsScreen(
                             val isFirst = index == 0
                             val isLast = index == starredMessages.size - 1
                             val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
-                            val topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
-                            val topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
-                            val bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
-                            val bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
-                            val itemShape = RoundedCornerShape(
-                                topStart = topStart,
-                                topEnd = topEnd,
-                                bottomStart = bottomStart,
-                                bottomEnd = bottomEnd
-                            )
+                            val itemShape = if (isMaterialExpressiveLook) {
+                                expressiveGroupedItemShape(index, starredMessages.size, 18.dp, 4.dp)
+                            } else {
+                                RoundedCornerShape(
+                                    topStart = if (isFirst) cornerRadius else 0.dp,
+                                    topEnd = if (isFirst) cornerRadius else 0.dp,
+                                    bottomStart = if (isLast) cornerRadius else 0.dp,
+                                    bottomEnd = if (isLast) cornerRadius else 0.dp
+                                )
+                            }
                             var showStarredMenu by remember { mutableStateOf(false) }
                             var starredCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
                             var starredAvatarCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
@@ -1687,7 +1704,7 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
-                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(2.dp))
                         }
                     }
                 } else if (currentFilter == "scheduled") {
@@ -1739,12 +1756,16 @@ fun SmsScreen(
                             val isFirst = index == 0
                             val isLast = index == allScheduled.size - 1
                             val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
-                            val itemShape = RoundedCornerShape(
-                                topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp,
-                                topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp,
-                                bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp,
-                                bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
-                            )
+                            val itemShape = if (isMaterialExpressiveLook) {
+                                expressiveGroupedItemShape(index, allScheduled.size, 18.dp, 4.dp)
+                            } else {
+                                RoundedCornerShape(
+                                    topStart = if (isFirst) cornerRadius else 0.dp,
+                                    topEnd = if (isFirst) cornerRadius else 0.dp,
+                                    bottomStart = if (isLast) cornerRadius else 0.dp,
+                                    bottomEnd = if (isLast) cornerRadius else 0.dp
+                                )
+                            }
                             val resolvedContact = remember(entry.address, allContacts) {
                                 allContacts.firstOrNull { c ->
                                     c.phoneNumbers.any { p ->
@@ -1913,7 +1934,7 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
-                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(2.dp))
                         }
                     }
                 } else {
@@ -2065,16 +2086,16 @@ fun SmsScreen(
                             val isFirst = index == 0
                             val isLast = index == pinnedConvs.size - 1
                             val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
-                            val topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
-                            val topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
-                            val bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
-                            val bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
-                            val itemShape = RoundedCornerShape(
-                                topStart = topStart,
-                                topEnd = topEnd,
-                                bottomStart = bottomStart,
-                                bottomEnd = bottomEnd
-                            )
+                            val itemShape = if (isMaterialExpressiveLook) {
+                                expressiveGroupedItemShape(index, pinnedConvs.size, 18.dp, 4.dp)
+                            } else {
+                                RoundedCornerShape(
+                                    topStart = if (isFirst) cornerRadius else 0.dp,
+                                    topEnd = if (isFirst) cornerRadius else 0.dp,
+                                    bottomStart = if (isLast) cornerRadius else 0.dp,
+                                    bottomEnd = if (isLast) cornerRadius else 0.dp
+                                )
+                            }
                             val isSelected = selectedThreadIds.contains(conv.threadId)
                             val isPinned = true
                             val isMuted = prefs.isSmsMuted(conv.address)
@@ -2341,7 +2362,7 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
-                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(2.dp))
                         }
                     }
 
@@ -2369,12 +2390,16 @@ fun SmsScreen(
                             val isFirst = index == 0
                             val isLast = index == unreadSectionConvs.size - 1
                             val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
-                            val itemShape = RoundedCornerShape(
-                                topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp,
-                                topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp,
-                                bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp,
-                                bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
-                            )
+                            val itemShape = if (isMaterialExpressiveLook) {
+                                expressiveGroupedItemShape(index, unreadSectionConvs.size, 18.dp, 4.dp)
+                            } else {
+                                RoundedCornerShape(
+                                    topStart = if (isFirst) cornerRadius else 0.dp,
+                                    topEnd = if (isFirst) cornerRadius else 0.dp,
+                                    bottomStart = if (isLast) cornerRadius else 0.dp,
+                                    bottomEnd = if (isLast) cornerRadius else 0.dp
+                                )
+                            }
                             val isSelected = selectedThreadIds.contains(conv.threadId)
                             val isMuted = prefs.isSmsMuted(conv.address)
                             var showConversationMenu by remember { mutableStateOf(false) }
@@ -2520,7 +2545,7 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
-                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(2.dp))
                         }
                     }
 
@@ -2550,16 +2575,16 @@ fun SmsScreen(
                             val isFirst = index == 0
                             val isLast = index == convsInGroup.size - 1
                             val cornerRadius = if (isMaterialExpressiveLook) 18.dp else if (isEyeOsGlass) 16.dp else 28.dp
-                            val topStart = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
-                            val topEnd = if (isMaterialExpressiveLook || isFirst) cornerRadius else 0.dp
-                            val bottomStart = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
-                            val bottomEnd = if (isMaterialExpressiveLook || isLast) cornerRadius else 0.dp
-                            val itemShape = RoundedCornerShape(
-                                topStart = topStart,
-                                topEnd = topEnd,
-                                bottomStart = bottomStart,
-                                bottomEnd = bottomEnd
-                            )
+                            val itemShape = if (isMaterialExpressiveLook) {
+                                expressiveGroupedItemShape(index, convsInGroup.size, 18.dp, 4.dp)
+                            } else {
+                                RoundedCornerShape(
+                                    topStart = if (isFirst) cornerRadius else 0.dp,
+                                    topEnd = if (isFirst) cornerRadius else 0.dp,
+                                    bottomStart = if (isLast) cornerRadius else 0.dp,
+                                    bottomEnd = if (isLast) cornerRadius else 0.dp
+                                )
+                            }
                             val isSelected = selectedThreadIds.contains(conv.threadId)
                             val isPinned = pinnedThreads.contains(conv.threadId)
                             val isMuted = prefs.isSmsMuted(conv.address)
@@ -2826,7 +2851,7 @@ fun SmsScreen(
                                 }
                             }
                             if (isLast) Spacer(modifier = Modifier.height(12.dp))
-                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(4.dp))
+                            else if (isMaterialExpressiveLook) Spacer(modifier = Modifier.height(2.dp))
                         }
                     }
                 }

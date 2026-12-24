@@ -973,7 +973,9 @@ fun RivoIconBox(
     val shouldAnimate = iconAnimate && IconShapeRegistry.isExpressive(effectiveShapeKey)
     val rotationAngleProvider = LocalPfpRotationAngle.current
 
-    val finalBgColor = if ((isExpressive || isMaterialExpressiveLook) && !solidIcons) {
+    val finalBgColor = if (isMaterialExpressiveLook && !solidIcons) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else if ((isExpressive || isMaterialExpressiveLook) && !solidIcons) {
         val baseColor = iconContainerColor ?: MaterialTheme.colorScheme.primary
         val adjusted = adjustIconColorForTheme(baseColor, isDark)
         adjusted.copy(alpha = if (isDark) 0.22f else 0.16f)
@@ -981,7 +983,9 @@ fun RivoIconBox(
         bgColor
     }
 
-    val finalFgColor = if ((isExpressive || isMaterialExpressiveLook) && !solidIcons) {
+    val finalFgColor = if (isMaterialExpressiveLook && !solidIcons) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else if ((isExpressive || isMaterialExpressiveLook) && !solidIcons) {
         val baseColor = iconContainerColor ?: MaterialTheme.colorScheme.primary
         adjustIconColorForTheme(baseColor, isDark)
     } else {
@@ -997,8 +1001,8 @@ fun RivoIconBox(
             .size(effectiveBoxSize)
             .scale(iconScale)
             .alpha(iconAlpha)
-            .then(if (shouldAnimate) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier),
-        shape = shape ?: resolvedShape,
+            .then(if (shouldAnimate && !isMaterialExpressiveLook) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier),
+        shape = shape ?: if (isMaterialExpressiveLook) CircleShape else resolvedShape,
         color = finalBgColor,
         shadowElevation = 0.dp
     ) {
@@ -1006,7 +1010,7 @@ fun RivoIconBox(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (shouldAnimate) Modifier.graphicsLayer {
+                    if (shouldAnimate && !isMaterialExpressiveLook) Modifier.graphicsLayer {
                         rotationZ = -rotationAngleProvider()
                         scaleX = 1.18f
                         scaleY = 1.18f
@@ -1073,10 +1077,11 @@ fun RivoListItem(
     val prefs = koinInject<PreferenceManager>()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isMaterialExpressiveListItem = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isExpressive = isMaterialExpressive()
     val scale by animateFloatAsState(
-        targetValue = if (isMenuOpen) 0.97f else if (isPressed) (if (isExpressive) 0.96f else 0.95f) else 1f,
-        animationSpec = spring(stiffness = if (isExpressive) Spring.StiffnessMediumLow else Spring.StiffnessLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        targetValue = if (isMenuOpen) 0.97f else if (isPressed) (if (isMaterialExpressiveListItem) 0.985f else if (isExpressive) 0.96f else 0.95f) else 1f,
+        animationSpec = spring(stiffness = if (isExpressive || isMaterialExpressiveListItem) Spring.StiffnessMediumLow else Spring.StiffnessLow, dampingRatio = if (isMaterialExpressiveListItem) 0.84f else Spring.DampingRatioMediumBouncy),
         label = "ListItemScale"
     )
 
@@ -1267,15 +1272,18 @@ fun RivoListItem(
                                 text = displaySupporting,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip,
+                                maxLines = if (isMaterialExpressiveListItem) 2 else 1,
+                                softWrap = isMaterialExpressiveListItem,
+                                overflow = if (isMaterialExpressiveListItem) TextOverflow.Ellipsis else TextOverflow.Clip,
                                 modifier = Modifier
                                     .weight(1f, fill = false)
-                                    .basicMarquee(
-                                        iterations = Int.MAX_VALUE,
-                                        repeatDelayMillis = 1200,
-                                        velocity = 36.dp
+                                    .then(
+                                        if (isMaterialExpressiveListItem) Modifier
+                                        else Modifier.basicMarquee(
+                                            iterations = Int.MAX_VALUE,
+                                            repeatDelayMillis = 1200,
+                                            velocity = 36.dp
+                                        )
                                     )
                             )
                             supportingEndContent?.let {
@@ -1288,14 +1296,18 @@ fun RivoListItem(
                             text = displaySupporting,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            modifier = Modifier.basicMarquee(
-                                iterations = Int.MAX_VALUE,
-                                repeatDelayMillis = 1200,
-                                velocity = 36.dp
-                            )
+                            maxLines = if (isMaterialExpressiveListItem) 2 else 1,
+                            softWrap = isMaterialExpressiveListItem,
+                            overflow = if (isMaterialExpressiveListItem) TextOverflow.Ellipsis else TextOverflow.Clip,
+                            modifier = if (isMaterialExpressiveListItem) {
+                                Modifier
+                            } else {
+                                Modifier.basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    repeatDelayMillis = 1200,
+                                    velocity = 36.dp
+                                )
+                            }
                         )
                     }
                 }

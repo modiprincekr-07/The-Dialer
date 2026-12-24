@@ -74,8 +74,28 @@ internal data class InsightsPalette(
 )
 
 @Composable
-internal fun rememberInsightsPalette(useAppTheme: Boolean): InsightsPalette {
-    val isAppDark = ColorUtils.calculateLuminance(MaterialTheme.colorScheme.background.toArgb()) < 0.5
+internal fun rememberInsightsPalette(
+    useAppTheme: Boolean,
+    useMaterialScheme: Boolean = false
+): InsightsPalette {
+    val isAppDark = ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+    if (useMaterialScheme) {
+        return InsightsPalette(
+            background = MaterialTheme.colorScheme.surface,
+            card = MaterialTheme.colorScheme.surfaceContainerLow,
+            track = MaterialTheme.colorScheme.surfaceContainerHighest,
+            bar = MaterialTheme.colorScheme.primary,
+            barMuted = MaterialTheme.colorScheme.primary.copy(alpha = 0.36f),
+            textPrimary = MaterialTheme.colorScheme.onSurface,
+            textSecondary = MaterialTheme.colorScheme.onSurfaceVariant,
+            divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            pillUnselectedBg = MaterialTheme.colorScheme.surfaceContainerHigh,
+            pillUnselectedBorder = MaterialTheme.colorScheme.outlineVariant,
+            todayPillBg = MaterialTheme.colorScheme.secondaryContainer,
+            onBar = MaterialTheme.colorScheme.onPrimary,
+            isDark = isAppDark
+        )
+    }
     return if (useAppTheme && isAppDark) {
         InsightsPalette(
             background = Color(0xFF000000),

@@ -80,7 +80,10 @@ fun ContactUsageScreen(
     val useAppTheme = remember(settingsVersion) {
         prefs.getBoolean(PreferenceManager.KEY_INSIGHTS_USE_APP_THEME, false)
     }
-    val palette = rememberInsightsPalette(useAppTheme)
+    val palette = rememberInsightsPalette(
+        useAppTheme = useAppTheme,
+        useMaterialScheme = com.modiprincekr.thedialer.view.theme.LocalAppLook.current == com.modiprincekr.thedialer.view.theme.AppLook.MATERIAL_EXPRESSIVE
+    )
 
     val parsedInitialRange = remember(initialRange) {
         runCatching { ContactUsageDateRange.valueOf(initialRange) }.getOrDefault(ContactUsageDateRange.THIS_MONTH)

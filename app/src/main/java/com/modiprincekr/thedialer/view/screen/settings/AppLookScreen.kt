@@ -31,7 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
+import com.modiprincekr.thedialer.view.theme.expressive.expressiveGroupedItemShape
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.History
@@ -375,7 +377,7 @@ private fun AppLookLivePreviewCard(
                     isMaterialExpressive -> {
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(expressiveGroupedItemShape(0, 2, 18.dp, 4.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                     }
@@ -387,7 +389,7 @@ private fun AppLookLivePreviewCard(
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isMaterialExpressive) 2.dp else 4.dp)) {
                     Row(
                         modifier = rowMod,
                         verticalAlignment = Alignment.CenterVertically,
@@ -408,7 +410,7 @@ private fun AppLookLivePreviewCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Mobile • Preserves PFP shape & motion",
+                                text = if (isMaterialExpressive) "Today • 1m 24s • PFP shape preserved" else "Mobile • Preserves PFP shape & motion",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isEyeOsLook) EyeOsColors.MutedGray else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -443,19 +445,19 @@ private fun AppLookLivePreviewCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(expressiveGroupedItemShape(1, 2, 18.dp, 4.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             ExpressiveAvatar(
                                 name = "Samira Patel",
-                                size = 34.dp,
+                                size = 36.dp,
                                 pfpScreen = "contacts"
                             )
                             Text(
-                                text = "Samira Patel • Stacked tonal card",
+                                text = "Samira Patel • Grouped tonal row",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -572,7 +574,7 @@ private fun AppLookLivePreviewCard(
                             listOf(
                                 Triple(0, "Recents", Icons.Default.History),
                                 Triple(1, "Contacts", Icons.Default.Person),
-                                Triple(2, "Messages", Icons.Default.Call)
+                                Triple(2, "Messages", Icons.AutoMirrored.Filled.Chat)
                             ).forEach { (idx, label, icon) ->
                                 val selected = previewSelectedTab == idx
                                 Row(

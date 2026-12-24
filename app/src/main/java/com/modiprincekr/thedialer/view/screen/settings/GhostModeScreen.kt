@@ -87,12 +87,17 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveGroupedSection
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -355,6 +360,7 @@ private fun GhostHomeBody(
         }
     }
 
+    val isMaterialExpressiveGhost = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val appliedPresetId = if (isOn) snapshot?.presetId ?: activePresetId else activePresetId
     val preset = presets.firstOrNull { it.id == appliedPresetId }
     val hasBackend = backend != null
@@ -557,27 +563,31 @@ private fun GhostHomeBody(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
-            Spacer(Modifier.height(14.dp))
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                GhostInfoChip(
-                    icon = Icons.Outlined.Layers,
-                    text = preset?.let { GhostFormat.presetTitle(context, it) } ?: "Universal"
-                )
-                val chipMode = snapshot?.slots?.let(::simModeOfSlots) ?: simMode
-                GhostInfoChip(
-                    icon = ghostSimIcon(chipMode),
-                    text = ghostSimLabel(chipMode, simCards)
-                )
-                if (isOn && sinceMs > 0) {
-                    GhostInfoChip(
-                        icon = Icons.Outlined.Timer,
-                        text = GhostFormat.elapsedClock(now - sinceMs)
-                    )
+            if (!isMaterialExpressiveGhost || (isOn && sinceMs > 0)) {
+                Spacer(Modifier.height(14.dp))
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (!isMaterialExpressiveGhost) {
+                        GhostInfoChip(
+                            icon = Icons.Outlined.Layers,
+                            text = preset?.let { GhostFormat.presetTitle(context, it) } ?: "Universal"
+                        )
+                        val chipMode = snapshot?.slots?.let(::simModeOfSlots) ?: simMode
+                        GhostInfoChip(
+                            icon = ghostSimIcon(chipMode),
+                            text = ghostSimLabel(chipMode, simCards)
+                        )
+                    }
+                    if (isOn && sinceMs > 0) {
+                        GhostInfoChip(
+                            icon = Icons.Outlined.Timer,
+                            text = GhostFormat.elapsedClock(now - sinceMs)
+                        )
+                    }
                 }
             }
         }
@@ -636,18 +646,7 @@ private fun GhostHomeBody(
             color = rivoHeadingColor(),
             modifier = Modifier.padding(start = 12.dp, top = 4.dp)
         )
-        RivoExpressiveCard {
-            RivoSwitchListItem(
-                headline = "Status notification",
-                supporting = "Ongoing notification with elapsed timer and Turn off button",
-                leadingIcon = Icons.Outlined.Notifications,
-                iconContainerColor = Color(0xFF7B5CFF),
-                checked = notificationEnabled,
-                onCheckedChange = vm::setNotificationEnabled
-            )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-            // Auto turn-off timer
+        val ghostTimerSection: @Composable () -> Unit = {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp).animateContentSize()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RivoIconBox(Icons.Outlined.Timer, Color(0xFF009688), size = 44.dp, iconSize = 24.dp)
@@ -684,127 +683,296 @@ private fun GhostHomeBody(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    AssistChip(
-                        onClick = vm::cancelTimer,
-                        label = { Text(stringResource(R.string.ghost_value_off)) },
-                        colors = if (!timerArmed) AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            labelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ) else AssistChipDefaults.assistChipColors()
-                    )
-                    AssistChip(onClick = { vm.armTimerMinutes(15) }, label = { Text(stringResource(R.string.ghost_timer_15m)) })
-                    AssistChip(onClick = { vm.armTimerMinutes(30) }, label = { Text(stringResource(R.string.ghost_timer_30m)) })
-                    AssistChip(onClick = { vm.armTimerMinutes(60) }, label = { Text(stringResource(R.string.ghost_timer_1h)) })
-                    AssistChip(onClick = { vm.armTimerMinutes(120) }, label = { Text(stringResource(R.string.ghost_timer_2h)) })
-                    AssistChip(onClick = vm::armTimerUntilMorning, label = { Text(stringResource(R.string.ghost_timer_morning)) })
+                    if (isMaterialExpressiveGhost) {
+                        val timerChipColors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val remainingMinutes = if (timerArmed) ((timerFireAt - now) / 60_000L).toInt() else -1
+                        val timerOptions = listOf(
+                            Triple(!timerArmed, stringResource(R.string.ghost_value_off), vm::cancelTimer),
+                            Triple(timerArmed && remainingMinutes in 1..15, stringResource(R.string.ghost_timer_15m)) { vm.armTimerMinutes(15) },
+                            Triple(timerArmed && remainingMinutes in 16..30, stringResource(R.string.ghost_timer_30m)) { vm.armTimerMinutes(30) },
+                            Triple(timerArmed && remainingMinutes in 31..60, stringResource(R.string.ghost_timer_1h)) { vm.armTimerMinutes(60) },
+                            Triple(timerArmed && remainingMinutes in 61..120, stringResource(R.string.ghost_timer_2h)) { vm.armTimerMinutes(120) },
+                            Triple(false, stringResource(R.string.ghost_timer_morning), vm::armTimerUntilMorning)
+                        )
+                        timerOptions.forEach { (isChipSelected, chipLabel, chipAction) ->
+                            FilterChip(
+                                selected = isChipSelected,
+                                onClick = chipAction,
+                                label = { Text(chipLabel, style = MaterialTheme.typography.labelLarge) },
+                                shape = RoundedCornerShape(50),
+                                border = null,
+                                colors = timerChipColors
+                            )
+                        }
+                    } else {
+                        AssistChip(
+                            onClick = vm::cancelTimer,
+                            label = { Text(stringResource(R.string.ghost_value_off)) },
+                            colors = if (!timerArmed) AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ) else AssistChipDefaults.assistChipColors()
+                        )
+                        AssistChip(onClick = { vm.armTimerMinutes(15) }, label = { Text(stringResource(R.string.ghost_timer_15m)) })
+                        AssistChip(onClick = { vm.armTimerMinutes(30) }, label = { Text(stringResource(R.string.ghost_timer_30m)) })
+                        AssistChip(onClick = { vm.armTimerMinutes(60) }, label = { Text(stringResource(R.string.ghost_timer_1h)) })
+                        AssistChip(onClick = { vm.armTimerMinutes(120) }, label = { Text(stringResource(R.string.ghost_timer_2h)) })
+                        AssistChip(onClick = vm::armTimerUntilMorning, label = { Text(stringResource(R.string.ghost_timer_morning)) })
+                    }
                 }
             }
+        }
 
-            if (systemStatus.hasWorkProfile || workProfileTrigger) {
+        if (isMaterialExpressiveGhost) {
+            val ghostRows = buildList<@Composable () -> Unit> {
+                add {
+                    RivoSwitchListItem(
+                        headline = "Status notification",
+                        supporting = "Ongoing notification with elapsed timer and Turn off button",
+                        leadingIcon = Icons.Outlined.Notifications,
+                        iconContainerColor = Color(0xFF7B5CFF),
+                        checked = notificationEnabled,
+                        onCheckedChange = vm::setNotificationEnabled
+                    )
+                }
+                add(ghostTimerSection)
+                if (systemStatus.hasWorkProfile || workProfileTrigger) {
+                    add {
+                        RivoSwitchListItem(
+                            headline = "Follow the work profile",
+                            supporting = "Enable Ghost Mode when work profile pauses and disable on resume",
+                            leadingIcon = Icons.Outlined.Work,
+                            iconContainerColor = Color(0xFF3F51B5),
+                            checked = workProfileTrigger,
+                            onCheckedChange = vm::setWorkProfileTriggerEnabled
+                        )
+                    }
+                    if (workProfileTrigger) {
+                        add {
+                            RivoListItem(
+                                headline = "Work profile watch notification",
+                                supporting = "Open system channel settings to minimize background notification",
+                                leadingIcon = Icons.Outlined.NotificationsOff,
+                                iconContainerColor = Color(0xFF607D8B),
+                                trailingIcon = Icons.Default.ChevronRight,
+                                onClick = {
+                                    context.startGhostActivitySafely(
+                                        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            .putExtra(Settings.EXTRA_CHANNEL_ID, WorkProfileService.CHANNEL_ID)
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+                add {
+                    RivoSwitchListItem(
+                        headline = "Automation apps",
+                        supporting = "Allow Tasker, MacroDroid or adb broadcasts to toggle Ghost Mode",
+                        leadingIcon = Icons.Outlined.Bolt,
+                        iconContainerColor = Color(0xFFFF9800),
+                        checked = automationEnabled,
+                        onCheckedChange = vm::setAutomationEnabled
+                    )
+                }
+                if (automationEnabled) {
+                    add {
+                        RivoListItem(
+                            headline = "Automation setup snippet",
+                            supporting = "Broadcast package, actions & timer extras",
+                            leadingIcon = Icons.Outlined.Code,
+                            iconContainerColor = Color(0xFF009688),
+                            trailingIcon = Icons.Default.ChevronRight,
+                            onClick = { showAutomationHelp = true }
+                        )
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    add {
+                        RivoListItem(
+                            headline = "Add Quick Settings tile",
+                            supporting = "Toggle Ghost Mode directly from Quick Settings",
+                            leadingIcon = Icons.AutoMirrored.Outlined.ViewQuilt,
+                            iconContainerColor = Color(0xFF2196F3),
+                            trailingIcon = Icons.Default.ChevronRight,
+                            onClick = {
+                                val statusBar = context.getSystemService(StatusBarManager::class.java)
+                                statusBar?.requestAddTileService(
+                                    ComponentName(context, GhostTileService::class.java),
+                                    context.getString(R.string.ghost_tile_label),
+                                    Icon.createWithResource(context, R.drawable.ic_ghost),
+                                    context.mainExecutor
+                                ) { result -> vm.onTileRequestResult(result) }
+                            }
+                        )
+                    }
+                }
+                add {
+                    RivoListItem(
+                        headline = stringResource(R.string.ghost_log_title),
+                        supporting = if (logEntries.isEmpty()) stringResource(R.string.ghost_log_empty) else "${logEntries.size} executed entries",
+                        leadingIcon = Icons.Outlined.Terminal,
+                        iconContainerColor = Color(0xFF607D8B),
+                        trailingIcon = Icons.Default.ChevronRight,
+                        onClick = onOpenLog
+                    )
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !systemStatus.canScheduleExact) {
+                    add {
+                        RivoListItem(
+                            headline = "Alarms & reminders permission",
+                            supporting = "Allow exact alarms for accurate schedule & timer execution",
+                            leadingIcon = Icons.Outlined.Alarm,
+                            iconContainerColor = Color(0xFFE53935),
+                            trailingIcon = Icons.Default.ChevronRight,
+                            onClick = {
+                                context.startGhostActivitySafely(
+                                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+                                )
+                            }
+                        )
+                    }
+                }
+                if (!systemStatus.isBatteryExempt) {
+                    add {
+                        RivoListItem(
+                            headline = "Background battery optimization",
+                            supporting = "Set to Unrestricted so schedules and timers run on time",
+                            leadingIcon = Icons.Outlined.BatterySaver,
+                            iconContainerColor = Color(0xFF4CAF50),
+                            trailingIcon = Icons.Default.ChevronRight,
+                            onClick = { context.requestIgnoreBatteryOptimizationsSafely() }
+                        )
+                    }
+                }
+            }
+            MaterialExpressiveGroupedSection(rows = ghostRows)
+        } else {
+            RivoExpressiveCard {
+                RivoSwitchListItem(
+                    headline = "Status notification",
+                    supporting = "Ongoing notification with elapsed timer and Turn off button",
+                    leadingIcon = Icons.Outlined.Notifications,
+                    iconContainerColor = Color(0xFF7B5CFF),
+                    checked = notificationEnabled,
+                    onCheckedChange = vm::setNotificationEnabled
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                ghostTimerSection()
+
+                if (systemStatus.hasWorkProfile || workProfileTrigger) {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    RivoSwitchListItem(
+                        headline = "Follow the work profile",
+                        supporting = "Enable Ghost Mode when work profile pauses and disable on resume",
+                        leadingIcon = Icons.Outlined.Work,
+                        iconContainerColor = Color(0xFF3F51B5),
+                        checked = workProfileTrigger,
+                        onCheckedChange = vm::setWorkProfileTriggerEnabled
+                    )
+                    if (workProfileTrigger) {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        RivoListItem(
+                            headline = "Work profile watch notification",
+                            supporting = "Open system channel settings to minimize background notification",
+                            leadingIcon = Icons.Outlined.NotificationsOff,
+                            iconContainerColor = Color(0xFF607D8B),
+                            trailingIcon = Icons.Default.ChevronRight,
+                            onClick = {
+                                context.startGhostActivitySafely(
+                                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        .putExtra(Settings.EXTRA_CHANNEL_ID, WorkProfileService.CHANNEL_ID)
+                                )
+                            }
+                        )
+                    }
+                }
+
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 RivoSwitchListItem(
-                    headline = "Follow the work profile",
-                    supporting = "Enable Ghost Mode when work profile pauses and disable on resume",
-                    leadingIcon = Icons.Outlined.Work,
-                    iconContainerColor = Color(0xFF3F51B5),
-                    checked = workProfileTrigger,
-                    onCheckedChange = vm::setWorkProfileTriggerEnabled
+                    headline = "Automation apps",
+                    supporting = "Allow Tasker, MacroDroid or adb broadcasts to toggle Ghost Mode",
+                    leadingIcon = Icons.Outlined.Bolt,
+                    iconContainerColor = Color(0xFFFF9800),
+                    checked = automationEnabled,
+                    onCheckedChange = vm::setAutomationEnabled
                 )
-                if (workProfileTrigger) {
+                if (automationEnabled) {
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     RivoListItem(
-                        headline = "Work profile watch notification",
-                        supporting = "Open system channel settings to minimize background notification",
-                        leadingIcon = Icons.Outlined.NotificationsOff,
-                        iconContainerColor = Color(0xFF607D8B),
+                        headline = "Automation setup snippet",
+                        supporting = "Broadcast package, actions & timer extras",
+                        leadingIcon = Icons.Outlined.Code,
+                        iconContainerColor = Color(0xFF009688),
+                        trailingIcon = Icons.Default.ChevronRight,
+                        onClick = { showAutomationHelp = true }
+                    )
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    RivoListItem(
+                        headline = "Add Quick Settings tile",
+                        supporting = "Toggle Ghost Mode directly from Quick Settings",
+                        leadingIcon = Icons.AutoMirrored.Outlined.ViewQuilt,
+                        iconContainerColor = Color(0xFF2196F3),
+                        trailingIcon = Icons.Default.ChevronRight,
+                        onClick = {
+                            val statusBar = context.getSystemService(StatusBarManager::class.java)
+                            statusBar?.requestAddTileService(
+                                ComponentName(context, GhostTileService::class.java),
+                                context.getString(R.string.ghost_tile_label),
+                                Icon.createWithResource(context, R.drawable.ic_ghost),
+                                context.mainExecutor
+                            ) { result -> vm.onTileRequestResult(result) }
+                        }
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                RivoListItem(
+                    headline = stringResource(R.string.ghost_log_title),
+                    supporting = if (logEntries.isEmpty()) stringResource(R.string.ghost_log_empty) else "${logEntries.size} executed entries",
+                    leadingIcon = Icons.Outlined.Terminal,
+                    iconContainerColor = Color(0xFF607D8B),
+                    trailingIcon = Icons.Default.ChevronRight,
+                    onClick = onOpenLog
+                )
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !systemStatus.canScheduleExact) {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    RivoListItem(
+                        headline = "Alarms & reminders permission",
+                        supporting = "Allow exact alarms for accurate schedule & timer execution",
+                        leadingIcon = Icons.Outlined.Alarm,
+                        iconContainerColor = Color(0xFFE53935),
                         trailingIcon = Icons.Default.ChevronRight,
                         onClick = {
                             context.startGhostActivitySafely(
-                                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                    .putExtra(Settings.EXTRA_CHANNEL_ID, WorkProfileService.CHANNEL_ID)
+                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
                             )
                         }
                     )
                 }
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            RivoSwitchListItem(
-                headline = "Automation apps",
-                supporting = "Allow Tasker, MacroDroid or adb broadcasts to toggle Ghost Mode",
-                leadingIcon = Icons.Outlined.Bolt,
-                iconContainerColor = Color(0xFFFF9800),
-                checked = automationEnabled,
-                onCheckedChange = vm::setAutomationEnabled
-            )
-            if (automationEnabled) {
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                RivoListItem(
-                    headline = "Automation setup snippet",
-                    supporting = "Broadcast package, actions & timer extras",
-                    leadingIcon = Icons.Outlined.Code,
-                    iconContainerColor = Color(0xFF009688),
-                    trailingIcon = Icons.Default.ChevronRight,
-                    onClick = { showAutomationHelp = true }
-                )
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                RivoListItem(
-                    headline = "Add Quick Settings tile",
-                    supporting = "Toggle Ghost Mode directly from Quick Settings",
-                    leadingIcon = Icons.AutoMirrored.Outlined.ViewQuilt,
-                    iconContainerColor = Color(0xFF2196F3),
-                    trailingIcon = Icons.Default.ChevronRight,
-                    onClick = {
-                        val statusBar = context.getSystemService(StatusBarManager::class.java)
-                        statusBar?.requestAddTileService(
-                            ComponentName(context, GhostTileService::class.java),
-                            context.getString(R.string.ghost_tile_label),
-                            Icon.createWithResource(context, R.drawable.ic_ghost),
-                            context.mainExecutor
-                        ) { result -> vm.onTileRequestResult(result) }
-                    }
-                )
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            RivoListItem(
-                headline = stringResource(R.string.ghost_log_title),
-                supporting = if (logEntries.isEmpty()) stringResource(R.string.ghost_log_empty) else "${logEntries.size} executed entries",
-                leadingIcon = Icons.Outlined.Terminal,
-                iconContainerColor = Color(0xFF607D8B),
-                trailingIcon = Icons.Default.ChevronRight,
-                onClick = onOpenLog
-            )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !systemStatus.canScheduleExact) {
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                RivoListItem(
-                    headline = "Alarms & reminders permission",
-                    supporting = "Allow exact alarms for accurate schedule & timer execution",
-                    leadingIcon = Icons.Outlined.Alarm,
-                    iconContainerColor = Color(0xFFE53935),
-                    trailingIcon = Icons.Default.ChevronRight,
-                    onClick = {
-                        context.startGhostActivitySafely(
-                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
-                        )
-                    }
-                )
-            }
-            if (!systemStatus.isBatteryExempt) {
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                RivoListItem(
-                    headline = "Background battery optimization",
-                    supporting = "Set to Unrestricted so schedules and timers run on time",
-                    leadingIcon = Icons.Outlined.BatterySaver,
-                    iconContainerColor = Color(0xFF4CAF50),
-                    trailingIcon = Icons.Default.ChevronRight,
-                    onClick = { context.requestIgnoreBatteryOptimizationsSafely() }
-                )
+                if (!systemStatus.isBatteryExempt) {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    RivoListItem(
+                        headline = "Background battery optimization",
+                        supporting = "Set to Unrestricted so schedules and timers run on time",
+                        leadingIcon = Icons.Outlined.BatterySaver,
+                        iconContainerColor = Color(0xFF4CAF50),
+                        trailingIcon = Icons.Default.ChevronRight,
+                        onClick = { context.requestIgnoreBatteryOptimizationsSafely() }
+                    )
+                }
             }
         }
     }

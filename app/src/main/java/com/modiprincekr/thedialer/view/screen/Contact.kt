@@ -515,6 +515,7 @@ fun ContactContent(
 
             val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
             val isOxygenOsContacts = LocalAppLook.current == AppLook.OXYGEN_OS
+            val isMaterialExpressiveContacts = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
             val isEyeOsDark = eyeOsIsDark()
             val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
 
@@ -725,11 +726,143 @@ fun ContactContent(
                 }
             }
 
+            val compactExpressiveFilterBar: @Composable () -> Unit = {
+                androidx.compose.foundation.lazy.LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .alpha(chipAlpha)
+                        .scale(chipScale),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "expressive_account_count") {
+                        val isAccountFiltered = selectedAccountKey != null
+                        Surface(
+                            onClick = { showAccountSheet = true },
+                            shape = RoundedCornerShape(50),
+                            color = if (isAccountFiltered) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                val fg = if (isAccountFiltered) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+                                if (isLoadingContacts) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = fg
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Default.Person,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = fg
+                                    )
+                                }
+                                Text(
+                                    text = contactsCountText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fg,
+                                    maxLines = 1
+                                )
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = fg.copy(alpha = 0.75f)
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "expressive_sort_btn") {
+                        ContactSortButton(
+                            sortBy = contactsSortBy,
+                            ascending = contactsSortAscending,
+                            onSortChanged = { newSortBy, newAscending ->
+                                contactsSortBy = newSortBy
+                                contactsSortAscending = newAscending
+                                prefs.setString(PreferenceManager.KEY_CONTACTS_SORT_BY, newSortBy)
+                                prefs.setBoolean(PreferenceManager.KEY_CONTACTS_SORT_ASCENDING, newAscending)
+                            }
+                        )
+                    }
+
+                    if (visibleContactGroups.isNotEmpty()) {
+                        item(key = "expressive_group_all") {
+                            FilterChip(
+                                selected = selectedGroupId == null,
+                                onClick = { contactsVM.clearFilters() },
+                                label = { Text("All") },
+                                shape = RoundedCornerShape(50),
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            )
+                        }
+
+                        items(visibleContactGroups, key = { "exp_grp_${it.id}" }) { grp ->
+                            val isSelected = selectedGroupId == grp.id
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    if (isSelected) contactsVM.clearFilters()
+                                    else contactsVM.setGroupFilter(grp.id)
+                                },
+                                label = { Text(grp.name) },
+                                shape = RoundedCornerShape(50),
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            )
+                        }
+
+                        item(key = "expressive_group_ungrouped") {
+                            val isSelected = selectedGroupId == ContactsViewModel.GROUP_ID_UNGROUPED
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    if (isSelected) contactsVM.clearFilters()
+                                    else contactsVM.setGroupFilter(ContactsViewModel.GROUP_ID_UNGROUPED)
+                                },
+                                label = { Text("Ungrouped") },
+                                shape = RoundedCornerShape(50),
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
             // In portrait, keep groups and display button fixed above the list.
             // In landscape, they are rendered inside topContent so they scroll with the list.
             if (!isLandscape) {
-                groupsContent()
-                displayButtonContent()
+                if (isMaterialExpressiveContacts) {
+                    compactExpressiveFilterBar()
+                } else {
+                    groupsContent()
+                    displayButtonContent()
+                }
             }
 
             if (showAccountSheet) {
@@ -813,8 +946,12 @@ fun ContactContent(
                                     navigator = navigator,
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                                 )
-                                groupsContent()
-                                displayButtonContent()
+                                if (isMaterialExpressiveContacts) {
+                                    compactExpressiveFilterBar()
+                                } else {
+                                    groupsContent()
+                                    displayButtonContent()
+                                }
                             }
                         }
                     } else null

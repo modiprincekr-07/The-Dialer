@@ -45,9 +45,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MultiChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -93,13 +99,17 @@ fun CallInsightsScreen(
     val prefs = koinInject<PreferenceManager>()
     val settingsVersion by prefs.settingsChanged.collectAsState()
 
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val useAppTheme = remember(settingsVersion) {
         prefs.getBoolean(PreferenceManager.KEY_INSIGHTS_USE_APP_THEME, false)
     }
     val filters = remember(settingsVersion) {
         CallInsightsRepository.readFilterConfig(prefs)
     }
-    val palette = rememberInsightsPalette(useAppTheme)
+    val palette = rememberInsightsPalette(
+        useAppTheme = useAppTheme,
+        useMaterialScheme = isMaterialExpressiveLook
+    )
 
     var selectedPeriod by remember { mutableStateOf(InsightsPeriod.MONTH) }
     var selectedMonth by remember { mutableStateOf<InsightsMonthOption?>(null) }
@@ -160,7 +170,7 @@ fun CallInsightsScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = navBottomPad + 104.dp
+                bottom = navBottomPad + if (isMaterialExpressiveLook) 144.dp else 104.dp
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -175,16 +185,35 @@ fun CallInsightsScreen(
                 ) {
                     Text(
                         text = "Call Insights",
-                        fontSize = 24.sp,
+                        style = if (isMaterialExpressiveLook) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+                        fontSize = if (isMaterialExpressiveLook) 26.sp else 24.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary
                     )
-                    IconButton(onClick = { showFilterSheet = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Tune,
-                            contentDescription = "Insights filters",
-                            tint = palette.textPrimary
-                        )
+                    if (isMaterialExpressiveLook) {
+                        Surface(
+                            onClick = { showFilterSheet = true },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Tune,
+                                    contentDescription = "Insights filters",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        IconButton(onClick = { showFilterSheet = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = "Insights filters",
+                                tint = palette.textPrimary
+                            )
+                        }
                     }
                 }
             }
@@ -497,61 +526,111 @@ fun CallInsightsScreen(
                         )
                     }
 
-                    // Segmented Pill Controls: Week | Month | Day
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        InsightsPeriod.entries.forEach { period ->
-                            val selected = selectedPeriod == period
-                            Surface(
-                                onClick = { selectedPeriod = period },
-                                shape = CircleShape,
-                                color = if (selected) palette.bar else palette.pillUnselectedBg,
-                                border = if (selected) null else BorderStroke(1.dp, palette.pillUnselectedBorder),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 9.dp),
-                                    contentAlignment = Alignment.Center
+                    if (isMaterialExpressiveLook) {
+                        val orderedPeriods = listOf(InsightsPeriod.DAY, InsightsPeriod.WEEK, InsightsPeriod.MONTH)
+                        val segColors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            activeBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            orderedPeriods.forEachIndexed { idx, period ->
+                                val selected = selectedPeriod == period
+                                SegmentedButton(
+                                    selected = selected,
+                                    onClick = { selectedPeriod = period },
+                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = orderedPeriods.size),
+                                    colors = segColors,
+                                    icon = {}
                                 ) {
                                     Text(
                                         text = period.label,
-                                        fontSize = 13.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (selected) palette.onBar else palette.textSecondary
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
                                     )
                                 }
                             }
                         }
-                    }
 
-                    // 3 Source Capsule Selectors: WA Calls | SIM 1 | SIM 2
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        InsightsSourceCapsule.entries.forEach { capsule ->
-                            val selected = capsule in activeSources
-                            Surface(
-                                onClick = { activeSources = toggleInsightsSource(activeSources, capsule) },
-                                shape = CircleShape,
-                                color = if (selected) palette.todayPillBg else palette.pillUnselectedBg,
-                                border = if (selected) null else BorderStroke(1.dp, palette.pillUnselectedBorder),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
+                        val sources = InsightsSourceCapsule.entries
+                        MultiChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            sources.forEachIndexed { idx, capsule ->
+                                val selected = capsule in activeSources
+                                SegmentedButton(
+                                    checked = selected,
+                                    onCheckedChange = { activeSources = toggleInsightsSource(activeSources, capsule) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = sources.size),
+                                    colors = segColors
                                 ) {
                                     Text(
                                         text = capsule.label,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) palette.textPrimary else palette.textSecondary,
+                                        style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+                        }
+                    } else {
+                        // Segmented Pill Controls: Week | Month | Day
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            InsightsPeriod.entries.forEach { period ->
+                                val selected = selectedPeriod == period
+                                Surface(
+                                    onClick = { selectedPeriod = period },
+                                    shape = CircleShape,
+                                    color = if (selected) palette.bar else palette.pillUnselectedBg,
+                                    border = if (selected) null else BorderStroke(1.dp, palette.pillUnselectedBorder),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 9.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = period.label,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (selected) palette.onBar else palette.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3 Source Capsule Selectors: WA Calls | SIM 1 | SIM 2
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            InsightsSourceCapsule.entries.forEach { capsule ->
+                                val selected = capsule in activeSources
+                                Surface(
+                                    onClick = { activeSources = toggleInsightsSource(activeSources, capsule) },
+                                    shape = CircleShape,
+                                    color = if (selected) palette.todayPillBg else palette.pillUnselectedBg,
+                                    border = if (selected) null else BorderStroke(1.dp, palette.pillUnselectedBorder),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = capsule.label,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) palette.textPrimary else palette.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }

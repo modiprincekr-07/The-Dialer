@@ -67,6 +67,7 @@ import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.SwipeableItemContainer
+import com.modiprincekr.thedialer.view.theme.expressive.expressiveGroupedItemShape
 import com.modiprincekr.thedialer.controller.util.SwipeActionHelper
 import com.modiprincekr.thedialer.controller.util.deduplicatePhoneNumbers
 import com.modiprincekr.thedialer.view.theme.AppLook
@@ -261,6 +262,8 @@ fun AZListContent(
     }
 
     val isScrollingDown = rememberIsScrollingDown(listState)
+    val isMaterialExpressiveAzList = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val navBarBottomAz = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(modifier = modifier.fillMaxSize()) {
         CompositionLocalProvider(
             LocalScrollDirectionIsDown provides isScrollingDown,
@@ -269,7 +272,9 @@ fun AZListContent(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 100.dp)
+            contentPadding = PaddingValues(
+                bottom = if (isMaterialExpressiveAzList) 144.dp + navBarBottomAz else 100.dp
+            )
         ) {
             if (topContent != null) {
                 item(key = "search_bar_pill", contentType = "searchBar") {
@@ -350,7 +355,13 @@ fun AZListContent(
                         val innerRadius = if (isEyeOsGlass || isOxygenOsContacts) 0.dp else INNER_RADIUS
 
                         val shape = when {
-                            isMaterialExpressiveLook || isOnly -> RoundedCornerShape(cardRadius)
+                            isMaterialExpressiveLook -> expressiveGroupedItemShape(
+                                index = index,
+                                count = contactsForChar.size,
+                                outerRadius = 18.dp,
+                                innerRadius = 4.dp
+                            )
+                            isOnly -> RoundedCornerShape(cardRadius)
                             isFirst -> RoundedCornerShape(
                                 topStart = cardRadius, topEnd = cardRadius,
                                 bottomStart = innerRadius, bottomEnd = innerRadius
@@ -362,7 +373,12 @@ fun AZListContent(
                             else    -> RoundedCornerShape(innerRadius)
                         }
 
-                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        Box(
+                            modifier = Modifier.padding(
+                                start = 16.dp,
+                                end = if (isMaterialExpressiveLook && isAlphabetical && alphabetScrollbarEnabled) 28.dp else 16.dp
+                            )
+                        ) {
                             RivoScrollAnimatedItem(delayMs = 0L) {
                                 val eyeOsPalette = rememberEyeOsGlassPalette()
                                 Surface(
@@ -409,11 +425,11 @@ fun AZListContent(
                             }
                         }
 
-                        // Gap between letter groups (and 4.dp stacked card gap in Material Expressive)
+                        // Gap between letter groups (and 2.dp grouped card gap in Material Expressive)
                         if (isLast) {
                             Spacer(modifier = Modifier.height(12.dp))
                         } else if (isMaterialExpressiveLook) {
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                         }
                     }
                     }
@@ -438,7 +454,13 @@ fun AZListContent(
                     val innerRadius = if (isEyeOsGlass) 0.dp else INNER_RADIUS
 
                     val shape = when {
-                        isMaterialExpressiveLook || isOnly -> RoundedCornerShape(cardRadius)
+                        isMaterialExpressiveLook -> expressiveGroupedItemShape(
+                            index = index,
+                            count = contacts.size,
+                            outerRadius = 18.dp,
+                            innerRadius = 4.dp
+                        )
+                        isOnly -> RoundedCornerShape(cardRadius)
                         isFirst -> RoundedCornerShape(
                             topStart = cardRadius, topEnd = cardRadius,
                             bottomStart = innerRadius, bottomEnd = innerRadius
@@ -493,7 +515,7 @@ fun AZListContent(
                     if (isLast) {
                         Spacer(modifier = Modifier.height(12.dp))
                     } else if (isMaterialExpressiveLook) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                     }
                 }
             }
@@ -1151,19 +1173,29 @@ fun AlphabetSideBar(
         shape = RoundedCornerShape(12.dp)
     ) {
         val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+        val isMaterialExpressiveSideBar = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
         val isEyeOsDark = eyeOsIsDark()
         val eyeOsAccent = EyeOsColors.accentBlue(isEyeOsDark)
         val activeChar = selectedCharProvider?.invoke() ?: selectedChar
         Column(
-            modifier = Modifier.padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.Center,
+            modifier = if (isMaterialExpressiveSideBar) {
+                Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f))
+                    .padding(horizontal = 2.dp, vertical = 6.dp)
+            } else {
+                Modifier.padding(vertical = 8.dp)
+            },
+            verticalArrangement = if (isMaterialExpressiveSideBar) Arrangement.spacedBy(1.dp) else Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val itemHeight = if (isMaterialExpressiveSideBar && alphabet.size > 26) 15.dp else 18.dp
+            val charFontSize = if (isMaterialExpressiveSideBar) 9.5.sp else 10.sp
             alphabet.forEach { char ->
                 val isSelected = char == activeChar
                 Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(width = 18.dp, height = itemHeight)
                         .clip(CircleShape)
                         .background(
                             if (isSelected) (if (isEyeOsGlass) eyeOsAccent else MaterialTheme.colorScheme.primary)
@@ -1174,10 +1206,12 @@ fun AlphabetSideBar(
                     Text(
                         text = char.toString(),
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else if (isEyeOsGlass) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = charFontSize,
+                        lineHeight = charFontSize,
+                        fontWeight = if (isSelected) FontWeight.Bold else if (isEyeOsGlass || isMaterialExpressiveSideBar) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (isSelected) (if (isEyeOsGlass) Color.White else MaterialTheme.colorScheme.onPrimary)
                         else if (isEyeOsGlass) eyeOsAccent
+                        else if (isMaterialExpressiveSideBar) MaterialTheme.colorScheme.onSurfaceVariant
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                     )
                 }

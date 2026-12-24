@@ -52,6 +52,7 @@ import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
+import com.modiprincekr.thedialer.view.theme.expressive.expressiveGroupedItemShape
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
@@ -269,9 +270,12 @@ fun CallLogTileSimple(
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
 
+    val isMaterialExpressiveTile = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val trailingContainerColor = if (isMissed || isBlocked) {
         if (isSaturatedActive) MaterialTheme.colorScheme.error
         else MaterialTheme.colorScheme.errorContainer
+    } else if (isMaterialExpressiveTile) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         if (isSaturatedActive) MaterialTheme.colorScheme.primary
         else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
@@ -280,6 +284,8 @@ fun CallLogTileSimple(
     val trailingTint = if (isMissed || isBlocked) {
         if (isSaturatedActive) MaterialTheme.colorScheme.onError
         else MaterialTheme.colorScheme.onErrorContainer
+    } else if (isMaterialExpressiveTile) {
+        MaterialTheme.colorScheme.onSurfaceVariant
     } else {
         if (isSaturatedActive) MaterialTheme.colorScheme.onPrimary
         else MaterialTheme.colorScheme.onPrimaryContainer
@@ -407,7 +413,8 @@ fun CallLogTile(
     totalCallsCount: Int? = null,
     config: CallLogDisplayConfig? = null,
     navigator: DestinationsNavigator? = null,
-    matchedContact: Contact? = null
+    matchedContact: Contact? = null,
+    rowShape: androidx.compose.ui.graphics.Shape? = null
 ) {
     val context   = LocalContext.current
     val contactsVM: ContactsViewModel = koinActivityViewModel()
@@ -512,9 +519,12 @@ fun CallLogTile(
     val isMissed = log.type == CallLog.Calls.MISSED_TYPE || log.type == 5
     val isBlocked = log.type == CallLog.Calls.BLOCKED_TYPE
 
+    val isMaterialExpressiveTile = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val trailingContainerColor = if (isMissed || isBlocked) {
         if (isSaturatedActive) MaterialTheme.colorScheme.error
         else MaterialTheme.colorScheme.errorContainer
+    } else if (isMaterialExpressiveTile) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         if (isSaturatedActive) MaterialTheme.colorScheme.primary
         else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
@@ -523,6 +533,8 @@ fun CallLogTile(
     val trailingTint = if (isMissed || isBlocked) {
         if (isSaturatedActive) MaterialTheme.colorScheme.onError
         else MaterialTheme.colorScheme.onErrorContainer
+    } else if (isMaterialExpressiveTile) {
+        MaterialTheme.colorScheme.onSurfaceVariant
     } else {
         if (isSaturatedActive) MaterialTheme.colorScheme.onPrimary
         else MaterialTheme.colorScheme.onPrimaryContainer
@@ -648,10 +660,18 @@ fun CallLogTile(
             )
         }) else null
         val whatsAppBadge: (@Composable () -> Unit)? = if (log.isWhatsApp) ({
+            val waBg = if (isMaterialExpressiveTile) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer
+            val waFg = if (isMaterialExpressiveTile) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer
+            val waLabel = when {
+                log.sourcePackage == "com.whatsapp.w4b" && log.isVideo && isMaterialExpressiveTile -> "WA Video"
+                log.sourcePackage == "com.whatsapp.w4b" -> "Business"
+                log.isVideo && isMaterialExpressiveTile -> "WA Video"
+                else -> "WhatsApp"
+            }
             Surface(
                 shape = RoundedCornerShape(6.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = Modifier.padding(end = 4.dp)
+                color = waBg,
+                modifier = Modifier.padding(end = 6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -661,17 +681,17 @@ fun CallLogTile(
                         imageVector = if (log.isVideo) Icons.Default.Videocam else Icons.Default.Call,
                         contentDescription = "WhatsApp",
                         modifier = Modifier.size(11.dp),
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                        tint = waFg
                     )
                     Spacer(Modifier.width(3.dp))
                     Text(
-                        text = if (log.sourcePackage == "com.whatsapp.w4b") "Business" else "WhatsApp",
+                        text = waLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             lineHeight = 11.sp
                         ),
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                        color = waFg
                     )
                 }
             }
@@ -889,7 +909,7 @@ fun CallLogTile(
             onSwipeLeft = { handleSwipeAction(leftSwipeKey) },
             onSwipeRight = { handleSwipeAction(rightSwipeKey) },
             enabled = !selectionMode,
-            shape = RoundedCornerShape(if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) 18.dp else 16.dp)
+            shape = rowShape ?: RoundedCornerShape(if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) 18.dp else 16.dp)
         ) {
             val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
             val isOxygenOsTile = LocalAppLook.current == AppLook.OXYGEN_OS
@@ -918,8 +938,8 @@ fun CallLogTile(
                             else -> null
                         }
                         when {
-                            realNumber != null -> if (log.isVideo) "Video Call • $realNumber" else realNumber
-                            log.isVideo -> "Video Call"
+                            realNumber != null -> if (log.isVideo && !isMaterialExpressiveTile) "Video Call • $realNumber" else realNumber
+                            log.isVideo -> if (isMaterialExpressiveTile) null else "Video Call"
                             else -> "Voice Call"
                         }
                     }
@@ -1180,8 +1200,8 @@ fun CallLogTile(
                             else -> null
                         }
                         when {
-                            realNumber != null -> if (log.isVideo) "Video Call • $realNumber" else realNumber
-                            log.isVideo -> "Video Call"
+                            realNumber != null -> if (log.isVideo && !isMaterialExpressiveTile) "Video Call • $realNumber" else realNumber
+                            log.isVideo -> if (isMaterialExpressiveTile) null else "Video Call"
                             else -> "Voice Call"
                         }
                     }

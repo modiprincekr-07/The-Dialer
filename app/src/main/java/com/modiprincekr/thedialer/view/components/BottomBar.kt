@@ -125,6 +125,7 @@ import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.outlined.BubbleChart
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.outlined.PhoneCallback
 import androidx.compose.material.icons.rounded.LockPerson
@@ -418,7 +419,7 @@ fun BottomBar(navController: NavController) {
                 )
                 "calls" -> ExpandableNavTabEntry(
                     key = key, route = RecentScreenDestination.route,
-                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Recents" else "Calls", appLang),
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass || isMaterialExpressiveLook) "Recents" else "Calls", appLang),
                     selectedIcon = Icons.Filled.History, unselectedIcon = Icons.Outlined.History,
                     selected = isRecentsSelected
                 )
@@ -430,7 +431,7 @@ fun BottomBar(navController: NavController) {
                 )
                 "sms" -> ExpandableNavTabEntry(
                     key = key, route = SmsScreenDestination().route,
-                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Messages" else "SMS", appLang),
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass || isMaterialExpressiveLook) "Messages" else "SMS", appLang),
                     selectedIcon = Icons.Filled.Chat, unselectedIcon = Icons.Outlined.Chat,
                     selected = isSmsSelected
                 )
@@ -504,7 +505,7 @@ fun BottomBar(navController: NavController) {
     val orderedTabs: List<TabSpec> = remember(
         tabOrder, showFavoritesTab, showCallsTab, showContactsTab, showSmsTab, showGroupsTab, showRecordingsTab, showNotesTab, showAlternateTab, showFakeCallTab, showContactsHiderTab, showInsightsTab, showKadiTab, showDialpadTab,
         isFavoritesSelected, isRecentsSelected, isContactsSelected, isSmsSelected, isGroupsSelected, isRecordingsSelected, isNotesSelected, isAlternateSelected, isFakeCallSelected, isContactsHiderSelected, isInsightsSelected, isKadiSelected, isDialpadSelected,
-        appLang, isEyeOsGlass
+        appLang, isEyeOsGlass, isMaterialExpressiveLook
     ) {
         tabOrder.mapNotNull { key ->
             when (key) {
@@ -516,7 +517,7 @@ fun BottomBar(navController: NavController) {
                 ) else null
                 "calls" -> if (showCallsTab) TabSpec(
                     key = key, route = RecentScreenDestination.route,
-                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Recents" else "Calls", appLang),
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass || isMaterialExpressiveLook) "Recents" else "Calls", appLang),
                     selectedIcon = Icons.Filled.History, unselectedIcon = Icons.Outlined.History,
                     selected = isRecentsSelected,
                     onClick = { doHaptic(); navigate(RecentScreenDestination.route) }
@@ -529,7 +530,7 @@ fun BottomBar(navController: NavController) {
                 ) else null
                 "sms" -> if (showSmsTab) TabSpec(
                     key = key, route = SmsScreenDestination.route,
-                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass) "Messages" else "SMS", appLang),
+                    label = com.modiprincekr.thedialer.controller.util.AppStrings.get(if (isEyeOsGlass || isMaterialExpressiveLook) "Messages" else "SMS", appLang),
                     selectedIcon = Icons.Filled.Chat, unselectedIcon = Icons.Outlined.Chat,
                     selected = isSmsSelected,
                     onClick = { doHaptic(); navigate(SmsScreenDestination().route) }
@@ -597,9 +598,24 @@ fun BottomBar(navController: NavController) {
         }
     }
 
-    val displayedBarTabs: List<TabSpec> = remember(orderedTabs, horizontalScrollNavbar) {
-        if (horizontalScrollNavbar) orderedTabs else orderedTabs.take(6)
+    val displayedBarTabs: List<TabSpec> = remember(orderedTabs, horizontalScrollNavbar, isMaterialExpressiveLook) {
+        if (horizontalScrollNavbar) {
+            orderedTabs
+        } else if (isMaterialExpressiveLook) {
+            val primaryLimit = 4
+            if (orderedTabs.size <= primaryLimit) {
+                orderedTabs
+            } else {
+                val base = orderedTabs.take(primaryLimit - 1).toMutableList()
+                val activeOverflow = orderedTabs.drop(primaryLimit - 1).firstOrNull { it.selected }
+                base.add(activeOverflow ?: orderedTabs[primaryLimit - 1])
+                base
+            }
+        } else {
+            orderedTabs.take(6)
+        }
     }
+    val hasExpressiveMoreButton = isMaterialExpressiveLook && !horizontalScrollNavbar && orderedTabs.size > 4
 
     if (effectivePillNav) {
         if (!isOnTabScreen && pillAlpha <= 0.005f && pillOffsetY >= pillExitOffsetY * 0.95f) return
@@ -887,6 +903,7 @@ fun BottomBar(navController: NavController) {
                 val activeNavBg = when {
                     isOxygenOsDock -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     isEyeOsGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    isMaterialExpressiveLook -> MaterialTheme.colorScheme.secondaryContainer
                     usePrimary -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.primaryContainer
                 }
@@ -931,8 +948,11 @@ fun BottomBar(navController: NavController) {
                                         } catch (_: Throwable) {}
                                     }
                                 }
-                                val hasFivePlusTabs = displayedBarTabs.size >= 5
-                                val itemMaxWidth = if (hasFivePlusTabs) {
+                                val hasFivePlusTabs = displayedBarTabs.size >= 5 || hasExpressiveMoreButton
+                                val itemMaxWidth = if (isMaterialExpressiveLook && !horizontalScrollNavbar) {
+                                    val slotCount = (displayedBarTabs.size + if (hasExpressiveMoreButton) 1 else 0).coerceAtLeast(1)
+                                    (maxPillWidth / slotCount.toFloat()).coerceIn(64.dp, 108.dp)
+                                } else if (hasFivePlusTabs) {
                                     if (tab.selected) (maxPillWidth * 0.42f).coerceIn(92.dp, 128.dp)
                                     else (maxPillWidth / displayedBarTabs.size.toFloat()).coerceIn(40.dp, 84.dp)
                                 } else {
@@ -1004,6 +1024,35 @@ fun BottomBar(navController: NavController) {
                                         expandTabDrawer()
                                     }
                                 )
+                            }
+                        }
+                        if (hasExpressiveMoreButton) {
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        doHaptic()
+                                        expandTabDrawer()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreHoriz,
+                                    contentDescription = "More destinations",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                if (!iconOnly) {
+                                    Text(
+                                        text = "More",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -1190,6 +1239,15 @@ fun BottomBar(navController: NavController) {
                             tonalElevation  = 0.dp,
                             modifier        = dockModifier
                         ) { dockUnifiedContent() }
+                    } else if (isMaterialExpressiveLook) {
+                        Surface(
+                            shape           = dockShape,
+                            color           = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border          = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            shadowElevation = if (drawerFraction > 0.01f) 10.dp else 4.dp,
+                            tonalElevation  = 2.dp,
+                            modifier        = dockModifier
+                        ) { dockUnifiedContent() }
                     } else {
                         Surface(
                             shape           = dockShape,
@@ -1223,6 +1281,7 @@ fun BottomBar(navController: NavController) {
                     ) {
                         dockPill(mainPillModifier.weight(1f, fill = false))
                         if (fabVisibilityScale > 0.01f) {
+                            val dialpadBtnShape = if (isMaterialExpressiveLook) RoundedCornerShape(18.dp) else CircleShape
                             Surface(
                                 onClick = {
                                     doHaptic()
@@ -1230,7 +1289,7 @@ fun BottomBar(navController: NavController) {
                                         launchSingleTop = true
                                     }
                                 },
-                                shape = CircleShape,
+                                shape = dialpadBtnShape,
                                 color = if (dialpadGlassActive) dialpadBaseColor.copy(alpha = 0.80f) else dialpadBaseColor,
                                 contentColor = dialpadContentColor,
                                 border = if (dialpadGlassActive) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.35f)) else null,
@@ -1243,7 +1302,7 @@ fun BottomBar(navController: NavController) {
                                         if (useLgBottomNav || useBlurBottomNav) {
                                             Modifier.applyElementLiquidBlur(
                                                 state = bottomNavBlurState,
-                                                shape = CircleShape,
+                                                shape = dialpadBtnShape,
                                                 shadow = null
                                             )
                                         } else Modifier
@@ -2093,6 +2152,7 @@ private fun PillNavItem(
     val isSaturatedActive = remember(settingsVer, isDark) { prefs.isSaturatedForTheme(isDark) }
     val isDynamic = remember(settingsVer) { prefs.getBoolean(PreferenceManager.KEY_DYNAMIC_COLORS, true) }
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val eyeOsPalette = rememberEyeOsGlassPalette(elevated = true, useLiquidGlass = isEyeOsLiquidGlass)
@@ -2100,12 +2160,14 @@ private fun PillNavItem(
     val activeNavBg = when {
         isOxygenOsLook -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
         isEyeOsGlass -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        isMaterialExpressiveLook -> MaterialTheme.colorScheme.secondaryContainer
         usePrimary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeNavFg = when {
         isOxygenOsLook -> MaterialTheme.colorScheme.primary
         isEyeOsGlass -> MaterialTheme.colorScheme.primary
+        isMaterialExpressiveLook -> MaterialTheme.colorScheme.onSecondaryContainer
         isSaturatedActive && isDark -> Color.Black
         usePrimary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -2154,7 +2216,7 @@ private fun PillNavItem(
     )
 
     val isExpressive = com.modiprincekr.thedialer.view.theme.isMaterialExpressive()
-    val navShape = if (isExpressive && (selected || isHovered)) {
+    val navShape = if (!isMaterialExpressiveLook && isExpressive && (selected || isHovered)) {
         RoundedCornerShape(18.dp)
     } else {
         RoundedCornerShape(50.dp)

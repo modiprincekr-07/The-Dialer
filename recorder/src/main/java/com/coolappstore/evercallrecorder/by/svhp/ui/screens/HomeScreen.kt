@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import android.media.MediaPlayer
 import com.coolappstore.evercallrecorder.by.svhp.ui.common.SwipeActionItem
 import com.coolappstore.evercallrecorder.by.svhp.ui.common.SwipeableItemContainer
 import com.coolappstore.evercallrecorder.by.svhp.ui.common.DualRecordingAvatar
@@ -175,7 +176,70 @@ fun HomeScreen(
     val useGlassButtons = isLiquidGlassOn
     val isEffectiveExpressive = isMaterialExpressive || appLookId == "material_expressive"
     val effectiveOneHanded = isOneHanded && appBarModeId == "one_handed"
-    val useHeroHeader = isEffectiveExpressive || effectiveOneHanded
+    val useHeroHeader = !isEffectiveExpressive && effectiveOneHanded
+    var playingUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var isInlinePlaying by remember { mutableStateOf(false) }
+    val inlineMediaPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                inlineMediaPlayer.value?.stop()
+                inlineMediaPlayer.value?.release()
+            } catch (_: Throwable) {}
+            inlineMediaPlayer.value = null
+        }
+    }
+    val toggleInlinePlayback: (com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit = { targetItem ->
+        val currentPlayer = inlineMediaPlayer.value
+        if (playingUri == targetItem.uri && currentPlayer != null) {
+            try {
+                if (currentPlayer.isPlaying) {
+                    currentPlayer.pause()
+                    isInlinePlaying = false
+                } else {
+                    currentPlayer.start()
+                    isInlinePlaying = true
+                }
+            } catch (_: Throwable) {
+                isInlinePlaying = false
+            }
+        } else {
+            try {
+                currentPlayer?.stop()
+                currentPlayer?.release()
+            } catch (_: Throwable) {}
+            inlineMediaPlayer.value = null
+            playingUri = null
+            isInlinePlaying = false
+            try {
+                val player = MediaPlayer()
+                player.setDataSource(context, targetItem.uri)
+                player.setOnCompletionListener {
+                    isInlinePlaying = false
+                    playingUri = null
+                    try { it.release() } catch (_: Throwable) {}
+                    if (inlineMediaPlayer.value === it) inlineMediaPlayer.value = null
+                }
+                player.setOnErrorListener { mp, _, _ ->
+                    isInlinePlaying = false
+                    playingUri = null
+                    try { mp.release() } catch (_: Throwable) {}
+                    if (inlineMediaPlayer.value === mp) inlineMediaPlayer.value = null
+                    true
+                }
+                player.setOnPreparedListener { mp ->
+                    mp.start()
+                    playingUri = targetItem.uri
+                    isInlinePlaying = true
+                }
+                inlineMediaPlayer.value = player
+                player.prepareAsync()
+            } catch (_: Throwable) {
+                playingUri = null
+                isInlinePlaying = false
+            }
+        }
+    }
     val isDarkSurface = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val buttonContentFg = if (isDarkSurface) Color.White else Color(0xFF111113)
     val oxygenGlassBg = if (isDarkSurface) Color(0xFF242426).copy(alpha = 0.88f) else Color(0xFFFFFFFF).copy(alpha = 0.92f)
@@ -204,15 +268,18 @@ fun HomeScreen(
 
     val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val localDensity = LocalDensity.current
-    val collapseRangePx = remember(localDensity) { with(localDensity) { 160.dp.toPx() }.coerceAtLeast(1f) }
-    var collapseOffsetPx by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(effectiveOneHanded) {
-        if (!effectiveOneHanded) collapseOffsetPx = 0f
+    val collapseRangePx = remember(localDensity, isEffectiveExpressive) {
+        with(localDensity) { (if (isEffectiveExpressive) 44.dp else 160.dp).toPx() }.coerceAtLeast(1f)
     }
-    val heroNestedScroll = remember(effectiveOneHanded, collapseRangePx) {
+    var collapseOffsetPx by remember { mutableFloatStateOf(0f) }
+    val heroScrollActive = effectiveOneHanded && (useHeroHeader || isEffectiveExpressive)
+    LaunchedEffect(heroScrollActive) {
+        if (!heroScrollActive) collapseOffsetPx = 0f
+    }
+    val heroNestedScroll = remember(heroScrollActive, collapseRangePx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (!effectiveOneHanded) return Offset.Zero
+                if (!heroScrollActive) return Offset.Zero
                 val delta = available.y
                 if (delta < 0f && collapseOffsetPx < collapseRangePx) {
                     val prev = collapseOffsetPx
@@ -222,8 +289,8 @@ fun HomeScreen(
                 return Offset.Zero
             }
 
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (!effectiveOneHanded) return Offset.Zero
+            override fun onPostScroll(consumed: Offset, available: NestedScrollSource, source: NestedScrollSource): Offset {
+                if (!heroScrollActive) return Offset.Zero
                 val delta = available.y
                 if (delta > 0f && collapseOffsetPx > 0f) {
                     val prev = collapseOffsetPx
@@ -234,7 +301,7 @@ fun HomeScreen(
             }
         }
     }
-    val rawCollapseFraction = if (!effectiveOneHanded) 1f else (collapseOffsetPx / collapseRangePx).coerceIn(0f, 1f)
+    val rawCollapseFraction = if (!heroScrollActive) 1f else (collapseOffsetPx / collapseRangePx).coerceIn(0f, 1f)
 
     CompositionLocalProvider(
         com.coolappstore.evercallrecorder.by.svhp.ui.common.LocalRecorderPfpRotationAngle provides pfpRotationAngle,
@@ -244,7 +311,144 @@ fun HomeScreen(
     Scaffold(
         modifier = modifier.fillMaxSize().nestedScroll(heroNestedScroll),
         topBar = {
-            if (useHeroHeader) {
+            if (isEffectiveExpressive) {
+                val effectiveCollapse = if (!effectiveOneHanded || isSelectionMode) 1f else rawCollapseFraction
+                val expandedLargeAlpha = (1f - effectiveCollapse * 1.45f).coerceIn(0f, 1f)
+                val collapsedTitleAlpha = ((effectiveCollapse - 0.35f) / 0.55f).coerceIn(0f, 1f)
+                val expandedRowHeight = lerp(44.dp, 0.dp, effectiveCollapse)
+                val titleHaptic = LocalHapticFeedback.current
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .windowInsetsPadding(WindowInsets.statusBars),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 0.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(64.dp)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onBackClick != null && !isSelectionMode) {
+                                Surface(
+                                    onClick = onBackClick,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.AutoMirrored.Outlined.ArrowBack,
+                                            contentDescription = "Back",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            Text(
+                                text = "Call Recorder",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 4.dp)
+                                    .graphicsLayer { alpha = collapsedTitleAlpha }
+                                    .then(
+                                        if (onBackClick == null) {
+                                            Modifier.combinedClickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = {},
+                                                onLongClick = {
+                                                    titleHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onSettingsClick()
+                                                }
+                                            )
+                                        } else Modifier
+                                    )
+                            )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = !isSelectionMode,
+                                enter = fadeIn(),
+                                exit = fadeOut()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (!isLandscape && onBackClick == null) {
+                                        if (everDialerSettingsButton != null) {
+                                            everDialerSettingsButton()
+                                        } else {
+                                            Surface(
+                                                onClick = onEverDialerSettingsClick,
+                                                modifier = Modifier.size(40.dp),
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                contentColor = MaterialTheme.colorScheme.onSurface
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        Icons.Default.Tune,
+                                                        contentDescription = "The Dialer Settings",
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = onSettingsClick,
+                                        modifier = Modifier.size(40.dp),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Outlined.Settings,
+                                                contentDescription = "Settings",
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (expandedRowHeight > 0.5.dp) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(expandedRowHeight)
+                                    .clipToBounds()
+                                    .padding(horizontal = 20.dp),
+                                contentAlignment = Alignment.BottomStart
+                            ) {
+                                Text(
+                                    text = "Call Recorder",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .padding(bottom = 8.dp)
+                                        .graphicsLayer { alpha = expandedLargeAlpha }
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (useHeroHeader) {
                 val effectiveCollapse = if (!effectiveOneHanded) 1f else rawCollapseFraction
                 val expandedHeight = if (!effectiveOneHanded) 56.dp else 168.dp
                 val collapsedHeight = 56.dp
@@ -491,12 +695,13 @@ fun HomeScreen(
             recordings.groupBy { groupLabel(it.date) }
         }
 
+        val navBarBottomRec = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding).clipToBounds()) {
             com.coolappstore.evercallrecorder.by.svhp.ui.common.ScrollHapticsEffect(listState = homeListState)
             LazyColumn(
                 state = homeListState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 100.dp)
+                contentPadding = PaddingValues(bottom = if (isEffectiveExpressive) 144.dp + navBarBottomRec else 100.dp)
             ) {
                 if (!recordingEnabledState) {
                     item {
@@ -516,6 +721,7 @@ fun HomeScreen(
                     FilterPillRow(
                         filterTab = filterTab,
                         sortConfig = sortConfig,
+                        isExpressiveMode = isEffectiveExpressive,
                         onFilterChange = { vm.filterTab.value = it },
                         onSortChange   = { vm.sortConfig.value = it },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -541,13 +747,61 @@ fun HomeScreen(
                                     searchQuery = query,
                                     isSelectionMode = isSelectionMode,
                                     selectedUris = selectedUris,
-                                    isMaterialExpressive = isMaterialExpressive,
+                                    isMaterialExpressive = isEffectiveExpressive,
+                                    playingUri = playingUri,
+                                    isInlinePlaying = isInlinePlaying,
+                                    onInlinePlayToggle = if (isEffectiveExpressive) toggleInlinePlayback else null,
                                     onFavouriteToggle = { vm.toggleFavourite(it) },
                                     onRecordingClick  = { recording -> onRecordingClick(recording, query) },
                                     onToggleSelect    = { vm.toggleSelection(it.uri) },
                                     onOpenContactInfo = onOpenContactInfo,
                                     modifier = Modifier.animateItem(fadeInSpec = tween(380, easing = FastOutSlowInEasing), placementSpec = spring(stiffness = Spring.StiffnessLow), fadeOutSpec = tween(240))
                                 )
+                            }
+                        }
+                        if (isEffectiveExpressive && recordings.size <= 3 && query.isBlank()) {
+                            item(key = "expressive_summary_footer") {
+                                Spacer(Modifier.height(14.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Mic,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${recordings.size} saved recording${if (recordings.size == 1) "" else "s"}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = if (recordingEnabledState) "Auto-capture active on supported calls" else "Auto-capture is currently off",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -758,12 +1012,13 @@ private fun FilterPillRow(
     sortConfig: SortConfig,
     onFilterChange: (FilterTab) -> Unit,
     onSortChange: (SortConfig) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isExpressiveMode: Boolean = false
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterPill(label = "All",        selected = filterTab == FilterTab.ALL,        icon = Icons.Outlined.List,          onClick = { onFilterChange(FilterTab.ALL) })
-        FilterPill(label = "Favourites", selected = filterTab == FilterTab.FAVOURITES, icon = Icons.Outlined.FavoriteBorder, onClick = { onFilterChange(FilterTab.FAVOURITES) })
+        FilterPill(label = "All",        selected = filterTab == FilterTab.ALL,        icon = Icons.Outlined.List,          isExpressiveMode = isExpressiveMode, onClick = { onFilterChange(FilterTab.ALL) })
+        FilterPill(label = "Favourites", selected = filterTab == FilterTab.FAVOURITES, icon = Icons.Outlined.FavoriteBorder, isExpressiveMode = isExpressiveMode, onClick = { onFilterChange(FilterTab.FAVOURITES) })
         Spacer(Modifier.weight(1f))
         Box {
             val sortLabel = when (sortConfig.field) {
@@ -775,6 +1030,7 @@ private fun FilterPillRow(
                 selected = false,
                 icon = Icons.Outlined.Sort,
                 trailingIcon = if (sortConfig.order == SortOrder.DESC) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                isExpressiveMode = isExpressiveMode,
                 onClick = { showSortMenu = true }
             )
             DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }, shape = RoundedCornerShape(16.dp)) {
@@ -793,10 +1049,14 @@ private fun FilterPillRow(
 }
 
 @Composable
-private fun FilterPill(label: String, selected: Boolean, icon: ImageVector, trailingIcon: ImageVector? = null, onClick: () -> Unit) {
-    val containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+private fun FilterPill(label: String, selected: Boolean, icon: ImageVector, trailingIcon: ImageVector? = null, isExpressiveMode: Boolean = false, onClick: () -> Unit) {
+    val containerColor = when {
+        selected && isExpressiveMode -> MaterialTheme.colorScheme.secondaryContainer
+        selected -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
     val isDarkContainer = androidx.core.graphics.ColorUtils.calculateLuminance(containerColor.toArgb()) < 0.5
-    val rawSelectedContent = MaterialTheme.colorScheme.onPrimaryContainer
+    val rawSelectedContent = if (isExpressiveMode) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
     val selectedLooksWashedOut = !isDarkContainer &&
         androidx.core.graphics.ColorUtils.calculateLuminance(rawSelectedContent.toArgb()) > 0.65
     val contentColor = when {
@@ -841,16 +1101,26 @@ private fun RecordingGroupCard(
     onRecordingClick:  (com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit,
     onToggleSelect:    (com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit,
     isMaterialExpressive: Boolean = false,
+    playingUri: android.net.Uri? = null,
+    isInlinePlaying: Boolean = false,
+    onInlinePlayToggle: ((com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit)? = null,
     onOpenContactInfo: ((com.coolappstore.evercallrecorder.by.svhp.ui.viewmodels.RecordingItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (isMaterialExpressive) {
         Column(
             modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            items.forEach { item ->
-                val itemShape = RoundedCornerShape(18.dp)
+            items.forEachIndexed { index, item ->
+                val topRadius = if (index == 0) 18.dp else 4.dp
+                val bottomRadius = if (index == items.lastIndex) 18.dp else 4.dp
+                val itemShape = RoundedCornerShape(
+                    topStart = topRadius,
+                    topEnd = topRadius,
+                    bottomStart = bottomRadius,
+                    bottomEnd = bottomRadius
+                )
                 Surface(
                     shape = itemShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -863,6 +1133,8 @@ private fun RecordingGroupCard(
                         isSelectionMode = isSelectionMode,
                         isSelected = item.uri in selectedUris,
                         shape = itemShape,
+                        isPlayingInline = playingUri == item.uri && isInlinePlaying,
+                        onInlinePlayToggle = onInlinePlayToggle?.let { toggle -> { toggle(item) } },
                         onFavouriteToggle = { onFavouriteToggle(item) },
                         onClick = {
                             if (isSelectionMode) onToggleSelect(item)
@@ -979,6 +1251,8 @@ private fun RecordingRow(
     isSelectionMode: Boolean,
     isSelected: Boolean,
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(0.dp),
+    isPlayingInline: Boolean = false,
+    onInlinePlayToggle: (() -> Unit)? = null,
     onFavouriteToggle: () -> Unit,
     onClick: () -> Unit,
     onEnterSelectionMode: () -> Unit,
@@ -1257,6 +1531,10 @@ private fun RecordingRow(
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(imageVector = directionIcon, contentDescription = null, tint = accentColor, modifier = Modifier.size(11.dp))
                         Text(text = directionLabel, style = MaterialTheme.typography.labelSmall, color = accentColor)
+                        if (item.durationMs > 0L) {
+                            Text("\u00b7", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(formatDurationMs(item.durationMs), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                        }
                         if (timeStr.isNotBlank()) {
                             Text("\u00b7", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(timeStr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1293,13 +1571,35 @@ private fun RecordingRow(
                     label = "trailing"
                 ) { inSelMode ->
                     if (!inSelMode) {
-                        IconButton(onClick = onFavouriteToggle, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = if (item.isFavourite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = null,
-                                tint = if (item.isFavourite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (onInlinePlayToggle != null) {
+                                Surface(
+                                    onClick = onInlinePlayToggle,
+                                    shape = CircleShape,
+                                    color = if (isPlayingInline) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (isPlayingInline) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (isPlayingInline) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = if (isPlayingInline) "Pause recording" else "Play recording",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(onClick = onFavouriteToggle, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    imageVector = if (item.isFavourite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                    contentDescription = null,
+                                    tint = if (item.isFavourite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     } else {
                         Spacer(Modifier.size(36.dp))

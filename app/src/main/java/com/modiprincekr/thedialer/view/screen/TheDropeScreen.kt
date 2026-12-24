@@ -65,6 +65,7 @@ import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -73,10 +74,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.modiprincekr.thedialer.view.theme.AppLook
+import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -390,55 +396,102 @@ fun TheDropeScreen(
     )
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val isMaterialExpressiveDrope = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(if (isMaterialExpressiveDrope) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         // Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 4.dp),
+                .height(if (isMaterialExpressiveDrope) 64.dp else 56.dp)
+                .padding(horizontal = if (isMaterialExpressiveDrope) 12.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { navigator.navigateUp() }) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                if (isMaterialExpressiveDrope) {
+                    Surface(
+                        onClick = { navigator.navigateUp() },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "The-Drope",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                } else {
+                    IconButton(onClick = { navigator.navigateUp() }) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    }
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        text = "The-Drope",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
                 }
-                Spacer(Modifier.width(2.dp))
-                Text(
-                    text = "The-Drope",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
             }
 
-            // Preview / Edit segmented pill
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.padding(end = 12.dp)
-            ) {
-                Row(modifier = Modifier.padding(2.dp)) {
-                    listOf(false to "Card", true to "Edit").forEach { (editFlag, label) ->
-                        val selected = isEditMode == editFlag
-                        Surface(
+            if (isMaterialExpressiveDrope) {
+                val modeOptions = listOf(false to "Card", true to "Edit")
+                val modeColors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    activeBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
+                SingleChoiceSegmentedButtonRow {
+                    modeOptions.forEachIndexed { idx, (editFlag, label) ->
+                        SegmentedButton(
+                            selected = isEditMode == editFlag,
                             onClick = { isEditMode = editFlag },
-                            shape = CircleShape,
-                            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = modeOptions.size),
+                            colors = modeColors,
+                            icon = {}
                         ) {
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                            )
+                            Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                    }
+                }
+            } else {
+                // Preview / Edit segmented pill
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.padding(end = 12.dp)
+                ) {
+                    Row(modifier = Modifier.padding(2.dp)) {
+                        listOf(false to "Card", true to "Edit").forEach { (editFlag, label) ->
+                            val selected = isEditMode == editFlag
+                            Surface(
+                                onClick = { isEditMode = editFlag },
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -565,28 +618,59 @@ fun TheDropeScreen(
 
             // 2-Pill Template Selector (Identity Badge | Showcase Card)
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TheDropeTemplate.entries.forEach { tmpl ->
-                        val selected = profile.activeTemplate == tmpl
-                        Surface(
-                            onClick = { saveProfile(profile.copy(activeTemplate = tmpl)) },
-                            shape = CircleShape,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
+                if (isMaterialExpressiveDrope) {
+                    val tmplEntries = TheDropeTemplate.entries
+                    val tmplColors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        tmplEntries.forEachIndexed { idx, tmpl ->
+                            val selected = profile.activeTemplate == tmpl
+                            SegmentedButton(
+                                selected = selected,
+                                onClick = { saveProfile(profile.copy(activeTemplate = tmpl)) },
+                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = tmplEntries.size),
+                                colors = tmplColors,
+                                icon = {}
                             ) {
                                 Text(
                                     text = tmpl.label,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TheDropeTemplate.entries.forEach { tmpl ->
+                            val selected = profile.activeTemplate == tmpl
+                            Surface(
+                                onClick = { saveProfile(profile.copy(activeTemplate = tmpl)) },
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = tmpl.label,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -708,7 +792,11 @@ fun TheDropeScreen(
                                 triggerSubtleLiftPulse()
                                 showFullQrDialog = true
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(if (isMaterialExpressiveDrope) 50 else 14),
+                            colors = if (isMaterialExpressiveDrope) ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ) else ButtonDefaults.filledTonalButtonColors(),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -720,7 +808,11 @@ fun TheDropeScreen(
                                 triggerSubtleLiftPulse()
                                 shareVcf()
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(if (isMaterialExpressiveDrope) 50 else 14),
+                            colors = if (isMaterialExpressiveDrope) ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ) else ButtonDefaults.filledTonalButtonColors(),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
