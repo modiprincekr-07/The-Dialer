@@ -4,7 +4,6 @@ import android.app.Activity
 import android.graphics.Typeface
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -705,7 +704,7 @@ fun Rivo4Theme(
         com.modiprincekr.thedialer.controller.util.LocalAppLanguage provides appLanguage
     ) {
         if (appLook == AppLook.MATERIAL_EXPRESSIVE) {
-            MaterialExpressiveTheme(
+            MaterialTheme(
                 colorScheme = colorScheme,
                 shapes = com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveShapes,
                 typography = typography
