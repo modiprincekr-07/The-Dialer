@@ -289,7 +289,7 @@ fun HomeScreen(
                 return Offset.Zero
             }
 
-            override fun onPostScroll(consumed: Offset, available: NestedScrollSource, source: NestedScrollSource): Offset {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (!heroScrollActive) return Offset.Zero
                 val delta = available.y
                 if (delta > 0f && collapseOffsetPx > 0f) {
