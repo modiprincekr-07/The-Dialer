@@ -938,13 +938,13 @@ fun BottomBar(navController: NavController) {
                             .padding(
                                 horizontal = when {
                                     isEyeOsGlass -> 8.dp
-                                    isMaterialExpressiveLook && !horizontalScrollNavbar && displayedBarTabs.size >= 5 -> 8.dp
+                                    isMaterialExpressiveLook && !horizontalScrollNavbar && displayedBarTabs.size >= 5 -> 10.dp
                                     else -> 12.dp
                                 },
-                                vertical = if (isEyeOsGlass) 6.dp else 8.dp
+                                vertical = if (isEyeOsGlass) 6.dp else 10.dp
                             ),
                         horizontalArrangement = Arrangement.spacedBy(
-                            if (isMaterialExpressiveLook && !horizontalScrollNavbar && displayedBarTabs.size >= 5) 2.dp else 4.dp
+                            if (isMaterialExpressiveLook && !horizontalScrollNavbar && displayedBarTabs.size >= 5) 3.dp else 4.dp
                         ),
                         verticalAlignment     = Alignment.CenterVertically
                     ) {
@@ -961,10 +961,10 @@ fun BottomBar(navController: NavController) {
                                 val hasFivePlusTabs = displayedBarTabs.size >= 5
                                 val itemMaxWidth = if (isMaterialExpressiveLook && !horizontalScrollNavbar && hasFivePlusTabs) {
                                     if (tab.selected) {
-                                        val unselectedBudget = 36.dp * (displayedBarTabs.size - 1) + 26.dp
-                                        (maxPillWidth - unselectedBudget).coerceIn(66.dp, 120.dp)
+                                        val unselectedBudget = 40.dp * (displayedBarTabs.size - 1) + 26.dp
+                                        (maxPillWidth - unselectedBudget).coerceIn(76.dp, 126.dp)
                                     } else {
-                                        (maxPillWidth / displayedBarTabs.size.toFloat()).coerceIn(36.dp, 64.dp)
+                                        (maxPillWidth / displayedBarTabs.size.toFloat()).coerceIn(38.dp, 64.dp)
                                     }
                                 } else if (hasFivePlusTabs) {
                                     if (tab.selected) (maxPillWidth * 0.42f).coerceIn(92.dp, 128.dp)
@@ -1261,17 +1261,23 @@ fun BottomBar(navController: NavController) {
                     val fabVisibilityScale = (1f - drawerFraction * 2.5f).coerceIn(0f, 1f)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy((10f * fabVisibilityScale).dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        dockPill(mainPillModifier.weight(1f, fill = false))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            dockPill(mainPillModifier)
+                        }
                         if (fabVisibilityScale > 0.01f) {
+                            Spacer(modifier = Modifier.width((10f * fabVisibilityScale).dp))
                             val dialpadBtnShape = if (isMaterialExpressiveLook) RoundedCornerShape(18.dp) else CircleShape
                             Surface(
                                 onClick = {
                                     doHaptic()
-                                    navController.navigate(DialPadScreenDestination().route) {
-                                        launchSingleTop = true
+                                    NavBarVisibilityState.openDialpadOnRecents = true
+                                    if (!isRecentsSelected) {
+                                        navigate(RecentScreenDestination.route)
                                     }
                                 },
                                 shape = dialpadBtnShape,
@@ -2351,20 +2357,20 @@ private fun PillNavItem(
             .padding(
                 horizontal = when {
                     isMaterialExpressiveLook && compactDensity -> when {
-                        iconOnly -> 8.dp
-                        selected -> 10.dp
-                        else -> 6.dp
+                        iconOnly -> 10.dp
+                        selected -> 12.dp
+                        else -> 8.dp
                     }
                     iconOnly -> if (compactDensity) 12.dp else 16.dp
                     isEyeOsGlass -> if (compactDensity) 8.dp else 11.dp
                     compactDensity -> 10.dp
                     else -> 14.dp
                 },
-                vertical = if (isEyeOsGlass && !iconOnly) 5.dp else 10.dp
+                vertical = if (isEyeOsGlass && !iconOnly) 5.dp else 12.dp
             ),
         contentAlignment = Alignment.Center
     ) {
-        val pillIconSize = if (isMaterialExpressiveLook && compactDensity) 22.dp else 24.dp
+        val pillIconSize = 24.dp
         if (iconOnly) {
             Crossfade(
                 targetState   = selected,

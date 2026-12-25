@@ -18,8 +18,7 @@ enum class TheDropeTemplate(val key: String, val label: String) {
     SHOWCASE_CARD("showcase_card", "Showcase Card");
 
     companion object {
-        fun fromKey(key: String?): TheDropeTemplate =
-            entries.firstOrNull { it.key == key } ?: IDENTITY_BADGE
+        fun fromKey(key: String?): TheDropeTemplate = SHOWCASE_CARD
     }
 }
 
@@ -41,7 +40,7 @@ data class TheDropeProfile(
     val footerMotto: String = "",
     val cardCode: String = "",
     val avatarPath: String? = null,
-    val activeTemplate: TheDropeTemplate = TheDropeTemplate.IDENTITY_BADGE,
+    val activeTemplate: TheDropeTemplate = TheDropeTemplate.SHOWCASE_CARD,
     val sharePhone: Boolean = true,
     val shareEmail: Boolean = true,
     val shareSocials: Boolean = true,

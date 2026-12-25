@@ -124,9 +124,9 @@ object MultiCallRecordStore {
             existing.indexOfFirst { it.id == currentSessionId }
         } else {
             existing.indexOfLast {
-                (numbersMatch(it.number1, number1) && numbersMatch(it.number2, number2)) ||
-                    (numbersMatch(it.number1, number2) && numbersMatch(it.number2, number1)) &&
-                    (it.endTime == 0L || (System.currentTimeMillis() - it.startTime < 1_800_000L))
+                ((numbersMatch(it.number1, number1) && numbersMatch(it.number2, number2)) ||
+                    (numbersMatch(it.number1, number2) && numbersMatch(it.number2, number1))) &&
+                    it.endTime == 0L && (System.currentTimeMillis() - it.startTime < 1_800_000L)
             }
         }
 
@@ -184,16 +184,22 @@ object MultiCallRecordStore {
         endTime: Long = System.currentTimeMillis()
     ) {
         val targetId = sessionId ?: activeSessionId
-        if (targetId != null) {
-            val records = getAllRecords(context).toMutableList()
-            val idx = records.indexOfFirst { it.id == targetId }
-            if (idx >= 0 && records[idx].endTime == 0L) {
-                records[idx] = records[idx].copy(endTime = endTime)
-                saveRecords(context, records)
-                Log.i(TAG, "Ended multi-call session $targetId at $endTime")
+        val records = getAllRecords(context).toMutableList()
+        var changed = false
+        for (idx in records.indices) {
+            val rec = records[idx]
+            if (rec.endTime == 0L && (targetId == null || rec.id == targetId || System.currentTimeMillis() - rec.startTime > 0L)) {
+                records[idx] = rec.copy(endTime = endTime)
+                changed = true
             }
         }
-        activeSessionId = null
+        if (changed) {
+            saveRecords(context, records)
+            Log.i(TAG, "Ended multi-call session ${targetId ?: "stale"} at $endTime")
+        }
+        if (sessionId == null || sessionId == activeSessionId) {
+            activeSessionId = null
+        }
     }
 
     /**

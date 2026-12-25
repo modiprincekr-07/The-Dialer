@@ -40,6 +40,12 @@ object NavBarVisibilityState {
     var hideForDialpad by mutableStateOf(false)
 
     /**
+     * One-shot trigger set by BottomBar's Dialpad FAB so Recents opens its bottom-anchored
+     * Dialpad keypad sheet directly over the real Recents background without navigating away.
+     */
+    var openDialpadOnRecents by mutableStateOf(false)
+
+    /**
      * True while a tab screen is showing a single highlighted result it was opened into from
      * unified Search (e.g. Notes opened from a "Notes" search hit) rather than as the normal
      * bottom-nav tab. The bottom pill/nav bar and that screen's own search bar pill both stay

@@ -430,7 +430,9 @@ class CallService : InCallService() {
     companion object {
         private const val CHANNEL_ID = "call_channel"
         private const val CHANNEL_INCOMING_ID = "call_incoming_channel_v3"
+        private const val CHANNEL_CALL_WAITING_ID = "call_waiting_channel_v1"
         private const val NOTIFICATION_ID = 101
+        private const val NOTIFICATION_CALL_WAITING_ID = 102
 
         private val WHATSAPP_PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b")
 
@@ -438,18 +440,38 @@ class CallService : InCallService() {
         // self-managed Telecom connections. Because CallService declares
         // INCLUDE_SELF_MANAGED_CALLS, Telecom hands these to us too — but
         // The Dialer must never touch them (no CallActivity, no notification,
-        // no cellular call side-effects). Snapchat is one such app: without
-        // this exclusion its self-managed call was being treated like a real
-        // cellular call by this service.
+        // no cellular call side-effects).
         private val SELF_MANAGED_THIRD_PARTY_PACKAGES = WHATSAPP_PACKAGES + setOf(
             "com.snapchat.android"
         )
 
-        /** True if [call] is a self-managed call placed/received by a third-party app (WhatsApp, Snapchat, etc.) that The Dialer must not touch. */
-        private fun isWhatsAppCall(call: Call): Boolean {
-            val pkg = call.details?.accountHandle?.componentName?.packageName ?: return false
-            return pkg in SELF_MANAGED_THIRD_PARTY_PACKAGES
+        /**
+         * True if [call] is a third-party self-managed / VoIP call (WhatsApp voice/video,
+         * Snapchat, Telegram, Meet, etc.) that The Dialer must never intercept or surface
+         * in its cellular CallActivity / ongoing notification. Our own simulated Fake Call
+         * (`FakeCallConnectionService`) is explicitly exempted.
+         */
+        private fun isIgnoredThirdPartyCall(call: Call, context: Context? = instance): Boolean {
+            val handle = call.details?.accountHandle
+            val pkg = handle?.componentName?.packageName
+            val cls = handle?.componentName?.className
+            if (cls == FakeCallConnectionService::class.java.name) return false
+            if (context != null && pkg == context.packageName) return false
+
+            val isSelfManaged = call.details?.hasProperty(Call.Details.PROPERTY_SELF_MANAGED) == true
+            if (isSelfManaged) return true
+
+            if (pkg != null && (pkg in SELF_MANAGED_THIRD_PARTY_PACKAGES || pkg.contains("whatsapp", ignoreCase = true))) {
+                return true
+            }
+            val accountId = handle?.id
+            if (accountId != null && accountId.contains("whatsapp", ignoreCase = true)) {
+                return true
+            }
+            return false
         }
+
+        private fun isWhatsAppCall(call: Call): Boolean = isIgnoredThirdPartyCall(call)
 
         private val _currentCallSession = MutableStateFlow<CallSession?>(null)
         val currentCallSession = _currentCallSession.asStateFlow()
@@ -680,10 +702,11 @@ class CallService : InCallService() {
                 answerCallHoldingCurrent()
                 return
             }
+            val validCalls = instance?.calls?.filterNot { isIgnoredThirdPartyCall(it, instance) }.orEmpty()
             val call = _currentCallSession.value?.call
                 ?: _heldCallSession.value?.call
-                ?: instance?.calls?.find { it.state == Call.STATE_RINGING }
-                ?: instance?.calls?.firstOrNull()
+                ?: validCalls.find { it.state == Call.STATE_RINGING }
+                ?: validCalls.firstOrNull()
             try {
                 call?.answer(VideoProfile.STATE_AUDIO_ONLY)
             } catch (_: Exception) {}
@@ -704,12 +727,14 @@ class CallService : InCallService() {
                     incoming.disconnect()
                 } catch (_: Exception) {}
                 _incomingCallSession.value = null
+                instance?.cancelCallWaitingNotification()
                 _currentCallSession.value?.call?.let { instance?.updateNotification(it) }
                 return
             }
+            val validCalls = instance?.calls?.filterNot { isIgnoredThirdPartyCall(it, instance) }.orEmpty()
             val call = _currentCallSession.value?.call
                 ?: _heldCallSession.value?.call
-                ?: instance?.calls?.firstOrNull()
+                ?: validCalls.firstOrNull()
             try {
                 call?.disconnect()
             } catch (_: Exception) {}
@@ -717,9 +742,10 @@ class CallService : InCallService() {
 
         fun switchToWhatsAppVideo(context: Context, phoneNumber: String = "") {
             cancelAutoRedial()
+            val validCalls = instance?.calls?.filterNot { isIgnoredThirdPartyCall(it, instance) }.orEmpty()
             val call = _currentCallSession.value?.call
                 ?: _heldCallSession.value?.call
-                ?: instance?.calls?.firstOrNull()
+                ?: validCalls.firstOrNull()
             val targetNumber = phoneNumber.takeIf { it.isNotBlank() }
                 ?: call?.details?.handle?.schemeSpecificPart
                 ?: ""
@@ -756,6 +782,7 @@ class CallService : InCallService() {
             } catch (_: Exception) {}
 
             try {
+                service.cancelCallWaitingNotification()
                 service.updateNotification(incoming)
                 if (shouldLaunchOngoingCallUi(service)) {
                     service.launchCallActivity(answeredFromNotification = true)
@@ -780,6 +807,7 @@ class CallService : InCallService() {
             } catch (_: Exception) {}
 
             try {
+                service.cancelCallWaitingNotification()
                 service.updateNotification(incoming)
                 if (shouldLaunchOngoingCallUi(service)) {
                     service.launchCallActivity(answeredFromNotification = true)
@@ -808,7 +836,9 @@ class CallService : InCallService() {
 
         fun syncCallSessions() {
             val service = instance ?: return
-            val allCalls = try { service.calls } catch (_: Throwable) { emptyList() }
+            val allCalls = try {
+                service.calls.filterNot { isIgnoredThirdPartyCall(it, service) }
+            } catch (_: Throwable) { emptyList() }
             if (allCalls.isEmpty()) return
 
             val confCall = allCalls.find {
@@ -844,7 +874,7 @@ class CallService : InCallService() {
             val heldCall = allCalls.find { it.state == Call.STATE_HOLDING && it.parent == null }
             val ringingCall = allCalls.find { it.state == Call.STATE_RINGING }
 
-            if (activeCall != null && heldCall != null) {
+            if (activeCall != null && activeCall.state == Call.STATE_ACTIVE && heldCall != null && heldCall.state == Call.STATE_HOLDING && activeCall != heldCall) {
                 val num1 = activeCall.details?.handle?.schemeSpecificPart
                 val num2 = heldCall.details?.handle?.schemeSpecificPart
                 if (!num1.isNullOrBlank() && !num2.isNullOrBlank()) {
@@ -874,21 +904,26 @@ class CallService : InCallService() {
             } else if (_heldCallSession.value?.call?.state == Call.STATE_DISCONNECTED || _heldCallSession.value?.call?.parent != null) {
                 _heldCallSession.value = null
             }
-            if (ringingCall != null && _incomingCallSession.value?.call != ringingCall) {
+            if (ringingCall != null && _incomingCallSession.value?.call != ringingCall && activeCall != null && ringingCall != activeCall) {
                 _incomingCallSession.value = CallSession(ringingCall, ringingCall.state)
                 try {
                     ringingCall.unregisterCallback(service.incomingCallCallback)
                     ringingCall.registerCallback(service.incomingCallCallback)
                 } catch (_: Throwable) {}
+                service.showCallWaitingNotification(ringingCall)
+            } else if (ringingCall == null && _incomingCallSession.value != null) {
+                _incomingCallSession.value = null
+                service.cancelCallWaitingNotification()
             }
         }
 
         fun mergeCalls() {
+            val validCalls = instance?.calls?.filterNot { isIgnoredThirdPartyCall(it, instance) }.orEmpty()
             val primary = _currentCallSession.value?.call
-                ?: instance?.calls?.find { it.state == Call.STATE_ACTIVE }
+                ?: validCalls.find { it.state == Call.STATE_ACTIVE }
                 ?: return
             val secondary = _heldCallSession.value?.call
-                ?: instance?.calls?.find { it.state == Call.STATE_HOLDING }
+                ?: validCalls.find { it.state == Call.STATE_HOLDING }
                 ?: return
 
             if (primary == secondary) return
@@ -1227,15 +1262,17 @@ class CallService : InCallService() {
 
         override fun onStateChanged(call: Call, state: Int) {
             super.onStateChanged(call, state)
+            if (isWhatsAppCall(call)) return
             RaiseToAnswerManager.onCallStateChanged(this@CallService, call)
             RainModeManager.onCallStateChanged(this@CallService, call)
             if (state == Call.STATE_RINGING) {
                 callRingStartTimes.getOrPut(call) { System.currentTimeMillis() }
                 _incomingCallSession.value = CallSession(call, state)
-                updateNotification(call)
+                showCallWaitingNotification(call)
                 com.modiprincekr.thedialer.haptics.RingHapticManager.startIncomingCallHaptics(this@CallService)
             } else if (state == Call.STATE_ACTIVE) {
                 cancelAutoRedial()
+                cancelCallWaitingNotification()
                 com.modiprincekr.thedialer.haptics.RingHapticManager.stopIncomingCallHaptics()
                 callAnsweredSet.add(call)
                 callConnectTimes.getOrPut(call) { System.currentTimeMillis() }
@@ -1245,6 +1282,7 @@ class CallService : InCallService() {
             } else if (state == Call.STATE_DISCONNECTED) {
                 emitCallEnded()
                 scheduleFollowUpCallLogRefreshes()
+                cancelCallWaitingNotification()
                 com.modiprincekr.thedialer.haptics.RingHapticManager.stopIncomingCallHaptics()
                 recordMissedCallDurationIfNeeded(call)
                 _incomingCallSession.value = null
@@ -1255,6 +1293,7 @@ class CallService : InCallService() {
 
     override fun onCallRemoved(call: Call) {
         super.onCallRemoved(call)
+        if (isWhatsAppCall(call)) return
         emitCallEnded()
         com.modiprincekr.thedialer.haptics.RingHapticManager.stopIncomingCallHaptics()
         RaiseToAnswerManager.stop(this)
@@ -1268,6 +1307,7 @@ class CallService : InCallService() {
 
         if (_incomingCallSession.value?.call == call) {
             _incomingCallSession.value = null
+            cancelCallWaitingNotification()
             _currentCallSession.value?.call?.let { updateNotification(it) }
             return
         }
@@ -1277,7 +1317,9 @@ class CallService : InCallService() {
                 _heldCallSession.value = null
             }
             if (_currentCallSession.value?.call == call) {
-                val remaining = try { calls.filter { it != call && it.state != Call.STATE_DISCONNECTED } } catch (_: Throwable) { emptyList() }
+                val remaining = try {
+                    calls.filter { it != call && it.state != Call.STATE_DISCONNECTED && !isWhatsAppCall(it) }
+                } catch (_: Throwable) { emptyList() }
                 val conf = remaining.find { it.details?.hasProperty(Call.Details.PROPERTY_CONFERENCE) == true || it.children.isNotEmpty() }
                 val nextActive = conf ?: remaining.find { it.state == Call.STATE_ACTIVE } ?: remaining.firstOrNull()
                 if (nextActive != null) {
@@ -1312,8 +1354,12 @@ class CallService : InCallService() {
             _heldCallSession.value = null
         }
 
+        if (_heldCallSession.value == null) {
+            com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.endMultiCall(this)
+        }
         if (_currentCallSession.value == null) {
             com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.endMultiCall(this)
+            cancelCallWaitingNotification()
             if (!isAutoRedialActive.value) {
                 instance = null
                 removeForeground()
@@ -1371,6 +1417,8 @@ class CallService : InCallService() {
         com.modiprincekr.thedialer.controller.util.BlockedNumbersManager.isBlocked(this, prefs, number)
 
     private fun launchCallActivity(answeredFromNotification: Boolean = false) {
+        val current = _currentCallSession.value?.call
+        if (current != null && isWhatsAppCall(current)) return
         val intent = Intent(this, CallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             if (answeredFromNotification) putExtra("ANSWERED_FROM_NOTIFICATION", true)
@@ -1579,10 +1627,19 @@ class CallService : InCallService() {
                 updateNotification(call)
                 launchCallActivity()
             } else {
-                // Incoming second call (Call Waiting)
+                // Incoming second call (Call Waiting): keep ongoing call notification on NOTIFICATION_ID
+                // and post a dedicated heads-up call-waiting notification on NOTIFICATION_CALL_WAITING_ID
+                // plus an audible call-waiting beep if CallActivity is already active.
                 call.registerCallback(incomingCallCallback)
                 _incomingCallSession.value = CallSession(call, call.state)
-                updateNotification(call)
+                showCallWaitingNotification(call)
+                try {
+                    val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 70)
+                    tg.startTone(android.media.ToneGenerator.TONE_SUP_CALL_WAITING, 400)
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        try { tg.release() } catch (_: Throwable) {}
+                    }, 500)
+                } catch (_: Throwable) {}
                 if (prefs.getBoolean(PreferenceManager.KEY_SHOW_FULL_SCREEN_INCOMING_ON_ANY_APPS, false)) {
                     launchCallActivity()
                 }
@@ -1697,6 +1754,7 @@ class CallService : InCallService() {
     }
 
     private fun updateNotification(call: Call) {
+        if (isWhatsAppCall(call)) return
         if (call.state == Call.STATE_SELECT_PHONE_ACCOUNT) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1853,7 +1911,7 @@ class CallService : InCallService() {
             )
         }
 
-        // Add extra action buttons for ongoing calls
+        // Add extra action buttons for ongoing calls (Notes | Speaker | Mute | Hold | Bluetooth)
         if (!isRinging) {
             builder.addAction(
                 NotificationCompat.Action.Builder(
@@ -1864,16 +1922,16 @@ class CallService : InCallService() {
             )
             builder.addAction(
                 NotificationCompat.Action.Builder(
-                    if (isMuted) R.drawable.ic_notif_mic_on else R.drawable.ic_notif_mic_off,
-                    if (isMuted) "Unmute" else "Mute",
-                    mutePi
+                    R.drawable.ic_notif_speaker,
+                    if (isSpeaker) "Earpiece" else "Speaker",
+                    speakerPi
                 ).build()
             )
             builder.addAction(
                 NotificationCompat.Action.Builder(
-                    R.drawable.ic_notif_speaker,
-                    if (isSpeaker) "Earpiece" else "Speaker",
-                    speakerPi
+                    if (isMuted) R.drawable.ic_notif_mic_on else R.drawable.ic_notif_mic_off,
+                    if (isMuted) "Unmute" else "Mute",
+                    mutePi
                 ).build()
             )
             builder.addAction(
@@ -1914,8 +1972,78 @@ class CallService : InCallService() {
         FloatingCallService.start(this, contactName, number, photoUri)
     }
 
+    private fun showCallWaitingNotification(waitingCall: Call) {
+        if (isWhatsAppCall(waitingCall)) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_CALL_WAITING_ID, "Call Waiting Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    enableVibration(true)
+                    setBypassDnd(true)
+                }
+            )
+        }
+        val number = waitingCall.details?.handle?.schemeSpecificPart ?: ""
+        val contact = if (number.isNotEmpty()) try { contactsRepository.getContactByNumber(number) } catch (_: Exception) { null } else null
+        val hideNames = prefs.getBoolean(PreferenceManager.KEY_CONTACTS_HIDER_HIDE_NAMES, false)
+        val hiddenIdsRaw = prefs.getString(PreferenceManager.KEY_CONTACTS_HIDER_IDS, "") ?: ""
+        val hiddenIds = if (hiddenIdsRaw.isBlank()) emptySet() else hiddenIdsRaw.split(",").filter { it.isNotBlank() }.toSet()
+        val isHiddenContact = contact != null && contact.id in hiddenIds
+        val callerName = when {
+            isHiddenContact && hideNames -> number.ifEmpty { "Unknown Number" }
+            contact != null -> contact.name
+            else -> number.ifEmpty { "Unknown Number" }
+        }
+        val contactPhotoBitmap = loadContactPhotoBitmap(if (isHiddenContact && hideNames) null else contact?.photoUri)
+        val personBuilder = Person.Builder().setName(callerName).setImportant(true)
+        if (contactPhotoBitmap != null) {
+            personBuilder.setIcon(IconCompat.createWithAdaptiveBitmap(contactPhotoBitmap))
+        }
+        val person = personBuilder.build()
+
+        val fsi = PendingIntent.getActivity(
+            this, 10,
+            Intent(this, CallActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val answerPi = PendingIntent.getService(
+            this, 11,
+            Intent(this, CallService::class.java).apply { action = "ANSWER_CALL" },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val declinePi = PendingIntent.getService(
+            this, 12,
+            Intent(this, CallService::class.java).apply { action = "DECLINE_CALL" },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(this, CHANNEL_CALL_WAITING_ID)
+            .setSmallIcon(currentCallSmallIcon())
+            .setContentTitle("Incoming Call Waiting")
+            .setContentText(callerName)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setOngoing(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(false)
+            .setContentIntent(fsi)
+            .setFullScreenIntent(fsi, true)
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, declinePi, answerPi))
+            .build()
+
+        nm.notify(NOTIFICATION_CALL_WAITING_ID, notification)
+    }
+
+    private fun cancelCallWaitingNotification() {
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_CALL_WAITING_ID)
+    }
+
     private fun cancelNotification() {
-        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(NOTIFICATION_ID)
+        nm.cancel(NOTIFICATION_CALL_WAITING_ID)
     }
 
     private fun createSimBadgeBitmap(context: Context, slot: Int): Bitmap {

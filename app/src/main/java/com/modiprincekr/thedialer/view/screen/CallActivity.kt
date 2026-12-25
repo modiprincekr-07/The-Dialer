@@ -2299,26 +2299,9 @@ fun ExpressiveCallScreen(
         )
     }
     // Legacy standalone Bluetooth button is removed in favor of the newer expandable audio button (ID_SPEAKER).
-    // Auto Redial is removed from the active call grid in favor of Record; Record & WhatsApp Video are persistently visible.
+    // Auto Redial is removed from the active call grid; Record and WhatsApp Video honor user visibility settings.
     val displayedButtonIds = remember(activeButtonIds) {
-        var base = activeButtonIds.filter { it != CallButtonPrefs.ID_BLUETOOTH && it != CallButtonPrefs.ID_AUTO_REDIAL }
-        if (CallButtonPrefs.ID_RECORD !in base) {
-            val spkIdx = base.indexOf(CallButtonPrefs.ID_SPEAKER)
-            if (spkIdx != -1) {
-                base = base.toMutableList().apply { add(spkIdx + 1, CallButtonPrefs.ID_RECORD) }
-            } else {
-                base = base + CallButtonPrefs.ID_RECORD
-            }
-        }
-        if (CallButtonPrefs.ID_WHATSAPP_VIDEO !in base) {
-            val recIdx = base.indexOf(CallButtonPrefs.ID_RECORD)
-            if (recIdx != -1) {
-                base = base.toMutableList().apply { add(recIdx + 1, CallButtonPrefs.ID_WHATSAPP_VIDEO) }
-            } else {
-                base = base + CallButtonPrefs.ID_WHATSAPP_VIDEO
-            }
-        }
-        base
+        activeButtonIds.filter { it != CallButtonPrefs.ID_BLUETOOTH && it != CallButtonPrefs.ID_AUTO_REDIAL }
     }
     // Freeform layout — when enabled in Settings → Appearance → Caller UI, buttons are rendered
     // at the exact custom positions configured there instead of the fixed 3-per-row grid. The

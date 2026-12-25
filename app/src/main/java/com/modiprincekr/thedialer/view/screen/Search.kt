@@ -55,7 +55,9 @@ import com.modiprincekr.thedialer.controller.util.SearchHistoryManager
 import com.modiprincekr.thedialer.controller.util.buildContactLookupIndex
 import com.modiprincekr.thedialer.controller.util.normalizeNumberDigits
 import com.modiprincekr.thedialer.controller.util.numbersLikelyMatch
+import com.modiprincekr.thedialer.controller.util.placeCallHonoringContactSim
 import com.modiprincekr.thedialer.controller.util.rankRecentsAndDialpadSearch
+import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.modal.data.CallLogEntry
 import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.view.components.*
@@ -246,6 +248,19 @@ fun ContactSearchContent(
     }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    var showSimPicker by remember { mutableStateOf(false) }
+    var pendingCallNumber by remember { mutableStateOf<String?>(null) }
+
+    fun placeDirectSearchCall(phoneNumber: String, contactKey: String? = null, preferredSimSlot: Int? = null) {
+        val clean = phoneNumber.trim()
+        if (clean.isBlank()) return
+        saveSearchQuery()
+        keyboardController?.hide()
+        placeCallHonoringContactSim(context, prefs, contactKey ?: clean, clean, preferredSimSlot) {
+            pendingCallNumber = clean
+            showSimPicker = true
+        }
+    }
 
     // Only auto-focus + show the keyboard the very first time this screen is genuinely entered,
     // not every time it re-enters composition — which also happens when returning here after a
@@ -680,9 +695,12 @@ fun ContactSearchContent(
                                         },
                                         trailingContent = {
                                             IconButton(onClick = {
-                                                saveSearchQuery()
-                                                keyboardController?.hide()
-                                                navigator.navigate(DialPadScreenDestination(initialNumber = item.entry.number))
+                                                val recentSlot = if (item.entry.simSlot in 0..1) item.entry.simSlot else null
+                                                placeDirectSearchCall(
+                                                    phoneNumber = item.entry.number,
+                                                    contactKey = item.contactId ?: item.entry.number,
+                                                    preferredSimSlot = recentSlot
+                                                )
                                             }) {
                                                 Icon(Icons.Default.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
                                             }
@@ -787,8 +805,12 @@ fun ContactSearchContent(
                                                     },
                                                     trailingContent = {
                                                         IconButton(onClick = {
-                                                            keyboardController?.hide()
-                                                            navigator.navigate(DialPadScreenDestination(initialNumber = entry.number))
+                                                            val recentSlot = if (entry.simSlot in 0..1) entry.simSlot else null
+                                                            placeDirectSearchCall(
+                                                                phoneNumber = entry.number,
+                                                                contactKey = entry.number,
+                                                                preferredSimSlot = recentSlot
+                                                            )
                                                         }) {
                                                             Icon(Icons.Default.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
                                                         }
@@ -1146,6 +1168,17 @@ fun ContactSearchContent(
                 }
             }
         }
+        }
+
+        if (showSimPicker && !pendingCallNumber.isNullOrBlank()) {
+            SimPickerDialog(
+                onDismissRequest = { showSimPicker = false },
+                number = pendingCallNumber!!,
+                onSimSelected = { handle ->
+                    makeCall(context, pendingCallNumber!!, handle)
+                    showSimPicker = false
+                }
+            )
         }
     }
 }

@@ -321,28 +321,31 @@ class CallLogRepository(
                     if (!isSameCalendarDay(entryA.date, entryB.date)) continue
                     if (!isConnectedCall(entryB)) continue
 
-                    // Check 1: MultiCallRecordStore
-                    val matchedRecord = multiRecords.firstOrNull { rec ->
-                        val numMatch = (com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.numbersMatch(rec.number1, entryA.number) &&
-                                com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.numbersMatch(rec.number2, entryB.number)) ||
-                                (com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.numbersMatch(rec.number1, entryB.number) &&
-                                com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.numbersMatch(rec.number2, entryA.number))
-                        if (!numMatch) return@firstOrNull false
-                        val recEnd = if (rec.endTime > 0L) rec.endTime else rec.startTime + 1_800_000L
-                        (entryA.date in (rec.startTime - 600_000L)..(recEnd + 600_000L)) ||
-                            (entryB.date in (rec.startTime - 600_000L)..(recEnd + 600_000L))
-                    }
-
-                    // Check 2: Direct call timing overlap (active call intervals overlap)
+                    // Direct call timing overlap (both calls genuinely overlapped in time)
                     val startA = entryA.date
                     val endA = entryA.date + entryA.duration * 1000L
                     val startB = entryB.date
                     val endB = entryB.date + entryB.duration * 1000L
                     val overlapStart = maxOf(startA, startB)
                     val overlapEnd = minOf(endA, endB)
-                    val isTimeOverlapping = (overlapEnd - overlapStart) >= 3000L
+                    val overlapMs = overlapEnd - overlapStart
+                    val isTimeOverlapping = overlapMs >= 3000L
 
-                    if (matchedRecord != null || isTimeOverlapping) {
+                    // Confirm multi-call via MultiCallRecordStore only when intervals genuinely overlap
+                    // so sequential non-overlapping single calls are never falsely grouped as 2-person calls.
+                    val matchedRecord = if (overlapMs >= 1000L) {
+                        multiRecords.firstOrNull { rec ->
+                            val numMatch = (com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.numbersMatch(rec.number1, entryA.number) &&
+                                    com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.numbersMatch(rec.number2, entryB.number)) ||
+                                    (com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.numbersMatch(rec.number1, entryB.number) &&
+                                    com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.numbersMatch(rec.number2, entryA.number))
+                            if (!numMatch) return@firstOrNull false
+                            val recEnd = if (rec.endTime > 0L) rec.endTime else maxOf(endA, endB)
+                            (overlapStart <= recEnd + 15_000L) && (overlapEnd >= rec.startTime - 15_000L)
+                        }
+                    } else null
+
+                    if (isTimeOverlapping || matchedRecord != null) {
                         consumed.add(j)
                         val isMerged = matchedRecord?.isMerged ?: false
 

@@ -48,7 +48,7 @@ object CallButtonPrefs {
     const val ID_HANGUP         = "hangup"
 
     /** Buttons that can never be hidden by the user. */
-    val ALWAYS_ENABLED = setOf(ID_HANGUP, ID_RECORD, ID_WHATSAPP_VIDEO)
+    val ALWAYS_ENABLED = setOf(ID_HANGUP)
 
     val SPECS: List<CallButtonSpec> = listOf(
         CallButtonSpec(ID_HOLD,           "Hold",           Icons.Default.Pause,                      Color(0xFFFFA000)),

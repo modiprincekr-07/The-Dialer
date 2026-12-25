@@ -616,66 +616,6 @@ fun TheDropeScreen(
                 }
             }
 
-            // 2-Pill Template Selector (Identity Badge | Showcase Card)
-            item {
-                if (isMaterialExpressiveDrope) {
-                    val tmplEntries = TheDropeTemplate.entries
-                    val tmplColors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        tmplEntries.forEachIndexed { idx, tmpl ->
-                            val selected = profile.activeTemplate == tmpl
-                            SegmentedButton(
-                                selected = selected,
-                                onClick = { saveProfile(profile.copy(activeTemplate = tmpl)) },
-                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = tmplEntries.size),
-                                colors = tmplColors,
-                                icon = {}
-                            ) {
-                                Text(
-                                    text = tmpl.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        TheDropeTemplate.entries.forEach { tmpl ->
-                            val selected = profile.activeTemplate == tmpl
-                            Surface(
-                                onClick = { saveProfile(profile.copy(activeTemplate = tmpl)) },
-                                shape = CircleShape,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = tmpl.label,
-                                        fontSize = 13.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
             if (!isEditMode) {
                 // LIVE VISIBLE CARD PREVIEW WITH NFC RADAR, BURST & HANDSHAKE MOTION
@@ -738,22 +678,13 @@ fun TheDropeScreen(
                                     translationX = cardShakeX.value * density
                                 }
                         ) {
-                            when (profile.activeTemplate) {
-                                TheDropeTemplate.IDENTITY_BADGE -> TheDropeIdentityBadgeCard(
-                                    profile = profile,
-                                    onQrClick = {
-                                        triggerSubtleLiftPulse()
-                                        showFullQrDialog = true
-                                    }
-                                )
-                                TheDropeTemplate.SHOWCASE_CARD -> TheDropeShowcaseCard(
-                                    profile = profile,
-                                    onQrClick = {
-                                        triggerSubtleLiftPulse()
-                                        showFullQrDialog = true
-                                    }
-                                )
-                            }
+                            TheDropeShowcaseCard(
+                                profile = profile,
+                                onQrClick = {
+                                    triggerSubtleLiftPulse()
+                                    showFullQrDialog = true
+                                }
+                            )
                         }
 
                         // Checkmark confirmation badge overlaid cleanly on Drop Sent

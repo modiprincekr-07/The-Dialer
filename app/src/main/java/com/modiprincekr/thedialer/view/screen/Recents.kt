@@ -216,19 +216,29 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
         }
     }
 
+    val openDialpadRequested = NavBarVisibilityState.openDialpadOnRecents
+    LaunchedEffect(openDialpadRequested) {
+        if (openDialpadRequested) {
+            NavBarVisibilityState.openDialpadOnRecents = false
+            dialpadClosing = false
+            showDialpad = true
+        }
+    }
+
     LaunchedEffect(showDialpad) {
-        NavBarVisibilityState.hideForDialpad = showDialpad
         if (showDialpad) {
+            NavBarVisibilityState.hideForDialpad = true
             dialpadClosing = false
             if (dialpadProgress.value < 0.99f) {
                 dialpadProgress.snapTo(0f)
                 dialpadProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(680), easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))
+                    animationSpec = tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(420), easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))
                 )
             }
         } else {
             dialpadProgress.snapTo(0f)
+            NavBarVisibilityState.hideForDialpad = false
         }
     }
 
@@ -241,12 +251,12 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
     val closeDialpad: ((() -> Unit)?) -> Unit = { onClosed ->
         if (showDialpad && !dialpadClosing) {
             dialpadClosing = true
-            NavBarVisibilityState.hideForDialpad = false
             scope.launch {
                 dialpadProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(520), easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+                    animationSpec = tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(360), easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
                 )
+                NavBarVisibilityState.hideForDialpad = false
                 showDialpad = false
                 dialpadClosing = false
                 onClosed?.invoke()
@@ -285,28 +295,6 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
     }
 
     val isDialpadOpen = showDialpad && !dialpadClosing
-    val isLight = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) >= 0.5
-    val currentView = LocalView.current
-    DisposableEffect(isDialpadOpen, isLight) {
-        val window = (currentView.context as? Activity)?.window
-        if (isDialpadOpen && isLight && window != null) {
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            controller.isAppearanceLightStatusBars = true
-            controller.isAppearanceLightNavigationBars = true
-            window.statusBarColor = android.graphics.Color.WHITE
-            window.navigationBarColor = android.graphics.Color.WHITE
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
-            }
-        }
-        onDispose {
-            if (isLight && window != null) {
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = android.graphics.Color.TRANSPARENT
-            }
-        }
-    }
     val dialpadExpandScale by animateFloatAsState(
         targetValue = if (isDialpadOpen) 2.6f else 1f,
         animationSpec = tween(
@@ -481,7 +469,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             }
             val isMaterialExpressiveRecents = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
             if (hasSplitDialpadInNav && !isLandscape) {
-                if (showOieAiFab) {
+                if (showOieAiFab && !showDialpad && !dialpadClosing) {
                     if (isMaterialExpressiveRecents) {
                         SmallFloatingActionButton(
                             onClick = {
@@ -501,7 +489,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                             ),
                             modifier = Modifier
                                 .navigationBarsPadding()
-                                .padding(bottom = if (pillNav) 86.dp else 76.dp)
+                                .padding(bottom = if (pillNav) 88.dp else 76.dp, end = 4.dp)
                                 .size(48.dp)
                         ) {
                             OieAiOrbAvatar(size = 34.dp)
@@ -710,6 +698,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     }
                 },
                 listState = listState,
+                isDialpadOpen = isDialpadOpen,
                 selectionMode = selectionMode,
                 selectedLogs = selectedLogs,
                 onSelectionModeChange = { selectionMode = it },
@@ -813,149 +802,46 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
         }
 
         if (p > 0.001f || showDialpad) {
-            // Scrim
-            if (dialpadBgType != "wallpaper") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(20f)
-                        .background(Color.Black.copy(alpha = (if (isMaterialExpressiveLook) 0.55f else 0.45f) * p))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { closeDialpad(null) }
-                )
-            } else if (dialpadBgDim > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(20f)
-                        .background(Color.Black.copy(alpha = dialpadBgDim * p))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { closeDialpad(null) }
-                )
-            }
-
-            // Expanding Dialpad Container originating at the FAB
+            // Subtle tap-to-dismiss scrim over the real Recents background
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .zIndex(21f)
+                    .zIndex(20f)
+                    .background(Color.Black.copy(alpha = (if (dialpadBgType == "wallpaper" && dialpadBgDim > 0f) dialpadBgDim else 0.28f) * p))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { closeDialpad(null) }
+            )
+
+            // Bottom-anchored Dialpad Keypad Sheet sliding cleanly over the real Recents screen
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(21f),
+                contentAlignment = Alignment.BottomCenter
             ) {
                 val density = LocalDensity.current
-                val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
-                val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
-                val pivotX = ((fabCenter?.x ?: (screenWidthPx * 0.88f)) / screenWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                val pivotY = ((fabCenter?.y ?: (screenHeightPx * 0.92f)) / screenHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                val isEyeOsDarkDialpad = eyeOsIsDark()
-                val dialpadSheetBg = when {
-                    hasDialpadCustomBg -> Color.Transparent
-                    isEyeOsGlass -> EyeOsColors.canvasColor(isEyeOsDarkDialpad)
-                    isLight -> Color(0xFFFFFFFF)
-                    else -> MaterialTheme.colorScheme.surface
-                }
-                val sheetTopRadius = if (isMaterialExpressiveLook) 0.dp else 28.dp
-                Surface(
+                val slideOffsetPx = with(density) { 460.dp.toPx() }
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .wrapContentHeight()
+                        .navigationBarsPadding()
                         .graphicsLayer {
-                            if (!isMaterialExpressiveLook) {
-                                val scale = lerp(0.10f, 1f, p)
-                                scaleX = scale
-                                scaleY = scale
-                                transformOrigin = TransformOrigin(pivotX, pivotY)
-                            }
-                            this.alpha = ((p - 0.03f) / 0.97f).coerceIn(0f, 1f)
-                        },
-                    shape = RoundedCornerShape(
-                        topStart = if (p < 0.96f && !isMaterialExpressiveLook) sheetTopRadius else 0.dp,
-                        topEnd = if (p < 0.96f && !isMaterialExpressiveLook) sheetTopRadius else 0.dp,
-                        bottomStart = 0.dp,
-                        bottomEnd = 0.dp
-                    ),
-                    color = dialpadSheetBg,
-                    tonalElevation = if (hasDialpadCustomBg || isLight || isEyeOsGlass) 0.dp else 4.dp
+                            translationY = (1f - p) * slideOffsetPx
+                            alpha = (p * 1.35f).coerceIn(0f, 1f)
+                        }
                 ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    val dialpadSheetBackdrop = rememberLayerBackdrop()
-                    val needDialpadBackdrop = rememberBackdropRequired(
-                        lgKey = PreferenceManager.KEY_LG_DIALPAD_CALL_BUTTON,
-                        blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (needDialpadBackdrop) Modifier.layerBackdrop(dialpadSheetBackdrop) else Modifier)
-                    ) {
-                        if (!hasDialpadCustomBg) {
-                            val fallbackSheetCanvas = when {
-                                isEyeOsGlass -> EyeOsColors.canvasColor(isEyeOsDarkDialpad)
-                                isLight -> Color(0xFFFFFFFF)
-                                else -> MaterialTheme.colorScheme.surface
-                            }
-                            Box(modifier = Modifier.fillMaxSize().background(fallbackSheetCanvas))
-                        }
-                        if (hasDialpadCustomBg) {
-                            if (dialpadBgType == "wallpaper") {
-                                if (dialpadBgDim > 0f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = dialpadBgDim))
-                                    )
-                                }
-                            } else if (dialpadBgFile != null) {
-                                com.modiprincekr.thedialer.view.components.DialpadBackgroundLayer(
-                                    bgType = dialpadBgType,
-                                    bgFile = dialpadBgFile,
-                                    bgZoom = dialpadBgZoom,
-                                    bgPanX = dialpadBgPanX,
-                                    bgPanY = dialpadBgPanY,
-                                    bgDim = dialpadBgDim,
-                                    bgBlur = dialpadBgBlur,
-                                    bgVideoSpeed = dialpadBgVideoSpeed,
-                                    modifier = Modifier.matchParentSize()
-                                )
-                            }
-                        }
-                    }
                     CompositionLocalProvider(
-                        LocalDialpadBackdrop provides if (needDialpadBackdrop) dialpadSheetBackdrop else null
+                        LocalDialpadBackdrop provides recentsBackdrop
                     ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Transparent)
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp, bottom = 4.dp)
-                                .pointerInput(Unit) {
-                                     detectVerticalDragGestures { _, dragAmount ->
-                                         if (dragAmount > 15f) {
-                                             closeDialpad(null)
-                                         }
-                                     }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(3.dp),
-                                color = if (hasDialpadCustomBg) Color.White.copy(alpha = 0.5f) else if (isLight) Color(0xFF74777F).copy(alpha = 0.4f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                                modifier = Modifier.size(width = 36.dp, height = 4.dp)
-                            ) {}
-                        }
                         com.modiprincekr.thedialer.view.theme.ProvideScaledDensity(prefs = prefs) {
                             DialPadContent(
                                 navigator = navigator,
                                 onDismiss = { closeDialpad(null) },
                                 closing = dialpadClosing,
-                                keypadDismissProgress = if (isMaterialExpressiveLook) (1f - p).coerceIn(0f, 1f) else 0f,
+                                keypadOverlayOnly = true,
                                 onNavigateToContact = { contactId, phoneNumber ->
                                     navigator.navigate(
                                         ContactDetailsScreenDestination(
@@ -967,8 +853,6 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                             )
                         }
                     }
-                    }
-                }
                 }
             }
         }
@@ -1210,6 +1094,7 @@ fun CallLogFullContent(
     needsDefaultDialer: Boolean = false,
     onRequestPermission: () -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    isDialpadOpen: Boolean = false,
     selectionMode: Boolean = false,
     selectedLogs: Set<String> = emptySet(),
     onSelectionModeChange: (Boolean) -> Unit = {},
@@ -1812,20 +1697,28 @@ fun CallLogFullContent(
                 // In portrait, render stat cards and pills above the list (sticky)
                 // In landscape, they go inside the LazyColumn so they scroll with content
                 if (!isLandscape) {
-                    if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty()) {
-                        CallOverviewRow()
-                    }
+                    AnimatedVisibility(
+                        visible = !isDialpadOpen,
+                        enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                        exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty()) {
+                                CallOverviewRow()
+                            }
 
-                    if (!hideRecentsFavourites && orderedFavorites.isNotEmpty()) {
-                        FavouritesSection(
-                            favorites = orderedFavorites,
-                            isExpanded = isExpanded,
-                            autoScroll = recentsFavAutoScroll,
-                            onToggleExpand = onToggleFavoritesExpand,
-                            onContactClick = onFavoriteContactClick,
-                            onContactLongClick = onFavoriteContactLongClick,
-                            showHeaderPill = true
-                        )
+                            if (!hideRecentsFavourites && orderedFavorites.isNotEmpty()) {
+                                FavouritesSection(
+                                    favorites = orderedFavorites,
+                                    isExpanded = isExpanded,
+                                    autoScroll = recentsFavAutoScroll,
+                                    onToggleExpand = onToggleFavoritesExpand,
+                                    onContactClick = onFavoriteContactClick,
+                                    onContactLongClick = onFavoriteContactLongClick,
+                                    showHeaderPill = true
+                                )
+                            }
+                        }
                     }
 
                     if (isEyeOsGlass || LocalAppLook.current == AppLook.OXYGEN_OS) {
@@ -2030,12 +1923,12 @@ fun CallLogFullContent(
                                         .padding(horizontal = 16.dp, vertical = 8.dp)
                                 )
                             }
-                            if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty()) {
+                            if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty() && !isDialpadOpen) {
                                 item(key = "stat_cards", contentType = "statCards") {
                                     CallOverviewRow()
                                 }
                             }
-                            if (!hideRecentsFavourites && orderedFavorites.isNotEmpty()) {
+                            if (!hideRecentsFavourites && orderedFavorites.isNotEmpty() && !isDialpadOpen) {
                                 item(key = "favourites_section", contentType = "favouritesSection") {
                                     FavouritesSection(
                                         favorites = orderedFavorites,
@@ -2375,54 +2268,111 @@ private fun ExpressiveCarouselOverviewRow(
     listState: androidx.compose.foundation.lazy.LazyListState
 ) {
     val isMaterialExpressiveCarousel = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-    if (isMaterialExpressiveCarousel) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp)
+    val cardHeight = if (isMaterialExpressiveCarousel) 106.dp else 110.dp
+    val spacing = if (isMaterialExpressiveCarousel) 8.dp else 10.dp
+    val pillShape = RoundedCornerShape(if (isMaterialExpressiveCarousel) 20.dp else 24.dp)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+    ) {
+        val cardWidth = if (isMaterialExpressiveCarousel && specs.size in 1..4) {
+            ((maxWidth - 32.dp - spacing * (specs.size - 1)) / specs.size).coerceIn(88.dp, 112.dp)
+        } else {
+            112.dp
+        }
+        LazyRow(
+            state = listState,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing)
         ) {
-            val spacing = 8.dp
-            val cardHeight = 104.dp
-            val cardWidth = if (specs.size in 1..4) {
-                ((maxWidth - 32.dp - spacing * (specs.size - 1)) / specs.size).coerceIn(88.dp, 112.dp)
-            } else {
-                104.dp
-            }
-            val pillShape = RoundedCornerShape(18.dp)
-            LazyRow(
-                state = listState,
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(spacing)
-            ) {
-                itemsIndexed(
-                    items = specs,
-                    key = { idx, _ -> cardKeys.getOrElse(idx) { idx.toString() } }
-                ) { index, spec ->
-                    var visible by remember { mutableStateOf(false) }
-                    LaunchedEffect(Unit) { delay((index * 40).toLong()); visible = true }
-                    val entranceAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(260), label = "expressiveStatAlpha")
+            itemsIndexed(
+                items = specs,
+                key = { idx, _ -> cardKeys.getOrElse(idx) { idx.toString() } }
+            ) { index, spec ->
+                val carouselMetrics by remember(listState, index) {
+                    derivedStateOf {
+                        val layoutInfo = listState.layoutInfo
+                        val vpStart = layoutInfo.viewportStartOffset.toFloat()
+                        val vpEnd = layoutInfo.viewportEndOffset.toFloat()
+                        val vpWidth = (vpEnd - vpStart).coerceAtLeast(1f)
+                        val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                        if (itemInfo == null) {
+                            Triple(1f, 0f, false)
+                        } else {
+                            val itemStart = itemInfo.offset.toFloat()
+                            val itemSize = itemInfo.size.toFloat().coerceAtLeast(1f)
+                            val itemEnd = itemStart + itemSize
+                            val itemCenter = itemStart + itemSize * 0.5f
+                            val vpCenter = vpStart + vpWidth * 0.5f
+
+                            val visiblePx = (minOf(itemEnd, vpEnd) - maxOf(itemStart, vpStart)).coerceAtLeast(0f)
+                            val visFraction = (visiblePx / itemSize).coerceIn(0f, 1f)
+                            val edgeInset = minOf(itemSize * 0.35f, vpWidth * 0.14f)
+                            val leftProximity = ((itemCenter - vpStart) / (itemSize * 0.5f + edgeInset)).coerceIn(0f, 1f)
+                            val rightProximity = ((vpEnd - itemCenter) / (itemSize * 0.5f + edgeInset)).coerceIn(0f, 1f)
+                            val rawMorph = minOf(visFraction, minOf(leftProximity, rightProximity)).coerceIn(0f, 1f)
+                            val eased = FastOutSlowInEasing.transform(rawMorph)
+                            val parallaxNorm = ((itemCenter - vpCenter) / (vpWidth * 0.5f)).coerceIn(-1f, 1f)
+                            val isOnRightEdge = itemCenter > vpCenter
+                            Triple(eased, parallaxNorm, isOnRightEdge)
+                        }
+                    }
+                }
+
+                val easedFactor = carouselMetrics.first
+                val parallaxNorm = carouselMetrics.second
+                val isOnRightEdge = carouselMetrics.third
+
+                val pillWidth = androidx.compose.ui.unit.lerp(46.dp, cardWidth, easedFactor)
+                val pillHeight = androidx.compose.ui.unit.lerp(cardHeight - 14.dp, cardHeight, easedFactor)
+                val cardScale = 0.94f + 0.06f * easedFactor
+                // Fade out value/label before pillWidth narrows enough to collide with the icon badge
+                val textAlpha = ((easedFactor - 0.65f) / 0.30f).coerceIn(0f, 1f)
+
+                var visible by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { delay((index * 45).toLong()); visible = true }
+                val entranceAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(300), label = "carouselStatAlpha")
+
+                // Fixed outer slot avoids LazyRow layout-feedback jitter while the inner pill smoothly compresses toward edges
+                Box(
+                    modifier = Modifier
+                        .size(width = cardWidth, height = cardHeight)
+                        .graphicsLayer { alpha = entranceAlpha },
+                    contentAlignment = if (isOnRightEdge) Alignment.CenterStart else Alignment.CenterEnd
+                ) {
                     Surface(
                         shape = pillShape,
                         color = spec.containerColor,
                         modifier = Modifier
-                            .size(width = cardWidth, height = cardHeight)
-                            .graphicsLayer { alpha = entranceAlpha }
+                            .size(width = pillWidth, height = pillHeight)
+                            .graphicsLayer {
+                                scaleX = cardScale
+                                scaleY = cardScale
+                                clip = true
+                                shape = pillShape
+                            }
                             .clip(pillShape)
                             .combinedClickable(
                                 onClick = spec.onClick,
                                 onLongClick = spec.onLongClick
                             )
                     ) {
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.SpaceBetween,
-                            horizontalAlignment = Alignment.Start
+                                .padding(horizontal = 10.dp, vertical = 10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
+                                    .align(if (easedFactor < 0.60f) Alignment.Center else Alignment.TopStart)
+                                    .graphicsLayer {
+                                        translationX = parallaxNorm * -6f
+                                        scaleX = 0.88f + 0.12f * easedFactor
+                                        scaleY = 0.88f + 0.12f * easedFactor
+                                    }
                                     .size(32.dp)
                                     .clip(CircleShape)
                                     .background(spec.badgeBgColor),
@@ -2435,10 +2385,16 @@ private fun ExpressiveCarouselOverviewRow(
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
+
                             Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(1.dp),
-                                horizontalAlignment = Alignment.Start
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        alpha = textAlpha
+                                        translationX = parallaxNorm * -10f
+                                    },
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 Text(
                                     text = spec.value,
@@ -2456,145 +2412,6 @@ private fun ExpressiveCarouselOverviewRow(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-                    }
-                }
-            }
-        }
-        return
-    }
-    val cardHeight = 110.dp
-    val cardWidth = 112.dp
-    LazyRow(
-        state = listState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        itemsIndexed(
-            items = specs,
-            key = { idx, _ -> cardKeys.getOrElse(idx) { idx.toString() } }
-        ) { index, spec ->
-            val carouselMetrics by remember(listState, index) {
-                derivedStateOf {
-                    val layoutInfo = listState.layoutInfo
-                    val vpStart = layoutInfo.viewportStartOffset.toFloat()
-                    val vpEnd = layoutInfo.viewportEndOffset.toFloat()
-                    val vpWidth = (vpEnd - vpStart).coerceAtLeast(1f)
-                    val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-                    if (itemInfo == null) {
-                        Triple(1f, 0f, false)
-                    } else {
-                        val itemStart = itemInfo.offset.toFloat()
-                        val itemSize = itemInfo.size.toFloat().coerceAtLeast(1f)
-                        val itemEnd = itemStart + itemSize
-                        val itemCenter = itemStart + itemSize * 0.5f
-                        val vpCenter = vpStart + vpWidth * 0.5f
-
-                        val visiblePx = (minOf(itemEnd, vpEnd) - maxOf(itemStart, vpStart)).coerceAtLeast(0f)
-                        val visFraction = (visiblePx / itemSize).coerceIn(0f, 1f)
-                        val edgeInset = minOf(itemSize * 0.35f, vpWidth * 0.14f)
-                        val leftProximity = ((itemCenter - vpStart) / (itemSize * 0.5f + edgeInset)).coerceIn(0f, 1f)
-                        val rightProximity = ((vpEnd - itemCenter) / (itemSize * 0.5f + edgeInset)).coerceIn(0f, 1f)
-                        val rawMorph = minOf(visFraction, minOf(leftProximity, rightProximity)).coerceIn(0f, 1f)
-                        val eased = FastOutSlowInEasing.transform(rawMorph)
-                        val parallaxNorm = ((itemCenter - vpCenter) / (vpWidth * 0.5f)).coerceIn(-1f, 1f)
-                        val isOnRightEdge = itemCenter > vpCenter
-                        Triple(eased, parallaxNorm, isOnRightEdge)
-                    }
-                }
-            }
-
-            val easedFactor = carouselMetrics.first
-            val parallaxNorm = carouselMetrics.second
-            val isOnRightEdge = carouselMetrics.third
-
-            val pillWidth = androidx.compose.ui.unit.lerp(46.dp, cardWidth, easedFactor)
-            val pillHeight = androidx.compose.ui.unit.lerp(cardHeight - 14.dp, cardHeight, easedFactor)
-            val cardScale = 0.94f + 0.06f * easedFactor
-            val textAlpha = ((easedFactor - 0.35f) / 0.55f).coerceIn(0f, 1f)
-            val pillShape = RoundedCornerShape(24.dp)
-
-            var visible by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { delay((index * 45).toLong()); visible = true }
-            val entranceAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(300), label = "carouselStatAlpha")
-
-            // Fixed outer slot avoids LazyRow layout-feedback jitter while the inner pill smoothly compresses toward edges
-            Box(
-                modifier = Modifier
-                    .size(width = cardWidth, height = cardHeight)
-                    .graphicsLayer { alpha = entranceAlpha },
-                contentAlignment = if (isOnRightEdge) Alignment.CenterStart else Alignment.CenterEnd
-            ) {
-                Surface(
-                    shape = pillShape,
-                    color = spec.containerColor,
-                    modifier = Modifier
-                        .size(width = pillWidth, height = pillHeight)
-                        .graphicsLayer {
-                            scaleX = cardScale
-                            scaleY = cardScale
-                            clip = true
-                            shape = pillShape
-                        }
-                        .clip(pillShape)
-                        .combinedClickable(
-                            onClick = spec.onClick,
-                            onLongClick = spec.onLongClick
-                        )
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 10.dp, vertical = 12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(if (easedFactor < 0.65f) Alignment.Center else Alignment.TopStart)
-                                .graphicsLayer {
-                                    translationX = parallaxNorm * -6f
-                                    scaleX = 0.88f + 0.12f * easedFactor
-                                    scaleY = 0.88f + 0.12f * easedFactor
-                                }
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(spec.badgeBgColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = spec.icon,
-                                contentDescription = null,
-                                tint = spec.badgeContentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .graphicsLayer {
-                                    alpha = textAlpha
-                                    translationX = parallaxNorm * -10f
-                                },
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = spec.value,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = spec.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }
