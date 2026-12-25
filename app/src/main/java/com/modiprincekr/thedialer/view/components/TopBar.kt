@@ -707,107 +707,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
         }
     }
 
-    if (isMaterialExpressiveLook && sectionTitle != null) {
-        val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
-        val isEyeOsDark = eyeOsIsDark()
-        val isGlass = LocalEyeOsLiquidGlass.current
-        com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveTopBar(
-            title = sectionTitle,
-            modifier = Modifier
-                .zIndex(if (isSettingsRunning) 1000f else 1f)
-                .alpha(alpha),
-            onTitleLongClick = onSectionTitleLongClick,
-            collapseFraction = LocalExpressiveCollapseFraction.current,
-            actions = {
-                val onSearchClick: () -> Unit = {
-                    if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                        performAppHaptic(
-                            context,
-                            prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
-                            prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
-                        )
-                    }
-                    SettingsClickTracker.isSearchOpening = true
-                    navigator.navigate(SearchScreenDestination(prioritizeRecents = isRecentsTab))
-                }
-                ExpressiveTonalIconButton(
-                    onClick = onSearchClick,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = tr("Search"),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                if (isRecentsTab) {
-                    GhostModeTopActionButton(
-                        isActive = isGhostOn,
-                        isBusy = isGhostBusy,
-                        isGlass = isGlass,
-                        isEyeOsGlass = isEyeOsGlass,
-                        isDark = isDark,
-                        isEyeOsDark = isEyeOsDark,
-                        size = 40.dp,
-                        onClick = onGhostQuickToggle,
-                        onLongClick = onGhostOpenScreen
-                    )
-                    TheDropeTopActionButton(
-                        isGlass = isGlass,
-                        isEyeOsGlass = isEyeOsGlass,
-                        isDark = isDark,
-                        isEyeOsDark = isEyeOsDark,
-                        size = 40.dp,
-                        onClick = {
-                            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                                performAppHaptic(
-                                    context,
-                                    prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
-                                    prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
-                                )
-                            }
-                            navigator.navigate(TheDropeScreenDestination)
-                        }
-                    )
-                }
-                if (isContactsTab) {
-                    val onAddContactClick: () -> Unit = {
-                        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                            performAppHaptic(
-                                context,
-                                prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light",
-                                prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f)
-                            )
-                        }
-                        runCatching {
-                            val intent = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
-                            context.startActivity(intent)
-                        }
-                    }
-                    ExpressiveTonalIconButton(
-                        onClick = onAddContactClick,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Add Contact",
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                SettingsIconButton(
-                    navigator = navigator,
-                    isExpanded = isSettingsRunning,
-                    containerSizeOverride = 40.dp
-                )
-            }
-        )
-        return
-    }
-
-    if (sectionTitle != null && isOneHandedMode) {
+    if (sectionTitle != null && (isMaterialExpressiveLook || isOneHandedMode)) {
         val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
         val isEyeOsDark = eyeOsIsDark()
         val isGlass = LocalEyeOsLiquidGlass.current
@@ -898,9 +798,11 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                     ExpressiveTonalIconButton(
                         onClick = onAddContactClick,
                         containerColor = if (isOxygenOsLook) MaterialTheme.colorScheme.primary
+                        else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.secondaryContainer
                         else if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark).copy(alpha = 0.16f)
                         else MaterialTheme.colorScheme.primaryContainer,
                         contentColor = if (isOxygenOsLook) MaterialTheme.colorScheme.onPrimary
+                        else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.onSecondaryContainer
                         else if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark)
                         else MaterialTheme.colorScheme.onPrimaryContainer
                     ) {

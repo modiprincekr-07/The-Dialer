@@ -95,6 +95,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -125,7 +127,6 @@ import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.outlined.BubbleChart
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.outlined.Chat
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PhoneCallback
 import androidx.compose.material.icons.outlined.PhoneCallback
 import androidx.compose.material.icons.rounded.LockPerson
@@ -598,24 +599,9 @@ fun BottomBar(navController: NavController) {
         }
     }
 
-    val displayedBarTabs: List<TabSpec> = remember(orderedTabs, horizontalScrollNavbar, isMaterialExpressiveLook) {
-        if (horizontalScrollNavbar) {
-            orderedTabs
-        } else if (isMaterialExpressiveLook) {
-            val primaryLimit = 4
-            if (orderedTabs.size <= primaryLimit) {
-                orderedTabs
-            } else {
-                val base = orderedTabs.take(primaryLimit - 1).toMutableList()
-                val activeOverflow = orderedTabs.drop(primaryLimit - 1).firstOrNull { it.selected }
-                base.add(activeOverflow ?: orderedTabs[primaryLimit - 1])
-                base
-            }
-        } else {
-            orderedTabs.take(6)
-        }
+    val displayedBarTabs: List<TabSpec> = remember(orderedTabs, horizontalScrollNavbar) {
+        if (horizontalScrollNavbar) orderedTabs else orderedTabs.take(6)
     }
-    val hasExpressiveMoreButton = isMaterialExpressiveLook && !horizontalScrollNavbar && orderedTabs.size > 4
 
     if (effectivePillNav) {
         if (!isOnTabScreen && pillAlpha <= 0.005f && pillOffsetY >= pillExitOffsetY * 0.95f) return
@@ -713,6 +699,8 @@ fun BottomBar(navController: NavController) {
                     .padding(bottom = currentBottomPadding),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                val layoutDirection = LocalLayoutDirection.current
+                val isRtlBar = layoutDirection == LayoutDirection.Rtl
                 var rowCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
                 val childCoordinates = remember { mutableMapOf<String, LayoutCoordinates>() }
                 val tabBounds = remember { mutableStateMapOf<String, Rect>() }
@@ -724,8 +712,10 @@ fun BottomBar(navController: NavController) {
                 fun updateTabBounds(rowCoords: LayoutCoordinates?) {
                     val rc = rowCoords ?: return
                     if (!rc.isAttached) return
+                    val validKeys = displayedBarTabs.map { it.key }.toSet()
+                    tabBounds.keys.retainAll(validKeys)
                     childCoordinates.forEach { (key, coords) ->
-                        if (coords.isAttached) {
+                        if (key in validKeys && coords.isAttached) {
                             val pos = rc.localPositionOf(coords, Offset.Zero)
                             tabBounds[key] = Rect(
                                 pos.x,
@@ -737,7 +727,7 @@ fun BottomBar(navController: NavController) {
                     }
                 }
 
-                LaunchedEffect(scrollState.value, rowCoordinates) {
+                LaunchedEffect(scrollState.value, rowCoordinates, layoutDirection, displayedBarTabs) {
                     updateTabBounds(rowCoordinates)
                 }
 
@@ -762,13 +752,14 @@ fun BottomBar(navController: NavController) {
                     label = "highlightPillProgress"
                 )
 
-                val sortedTabsWithBounds = remember(displayedBarTabs, tabBounds.toMap(), scrollState.value) {
+                val sortedTabsWithBounds = remember(displayedBarTabs, tabBounds.toMap(), scrollState.value, isRtlBar) {
+                    val scrollOffsetX = if (isRtlBar) -scrollState.value else scrollState.value
                     displayedBarTabs.mapNotNull { tab ->
                         tabBounds[tab.key]?.let { rect ->
                             val contentRect = Rect(
-                                rect.left + scrollState.value,
+                                rect.left + scrollOffsetX,
                                 rect.top,
-                                rect.right + scrollState.value,
+                                rect.right + scrollOffsetX,
                                 rect.bottom
                             )
                             Pair(tab, contentRect)
@@ -777,7 +768,7 @@ fun BottomBar(navController: NavController) {
                 }
 
                 val viewportFingerX = dragStartViewportX + slideDragOffset
-                val currentContentCenterX = viewportFingerX + scrollState.value
+                val currentContentCenterX = viewportFingerX + (if (isRtlBar) -scrollState.value else scrollState.value)
                 val targetWidth = selectedRect?.width ?: 0f
                 val targetTop = selectedRect?.top ?: 0f
                 val targetHeight = selectedRect?.height ?: 0f
@@ -853,15 +844,25 @@ fun BottomBar(navController: NavController) {
                                     val overDist = (fingerX - (rowWidth - edgeThresholdPx)).coerceAtLeast(0f)
                                     val factor = (overDist / edgeThresholdPx).coerceIn(0f, 1f)
                                     val speed = baseScrollSpeed + factor * (maxScrollSpeed - baseScrollSpeed)
-                                    val canScroll = (scrollState.maxValue - scrollState.value).toFloat()
-                                    if (canScroll > 0f) speed.coerceAtMost(canScroll) else 0f
+                                    if (isRtlBar) {
+                                        val canScroll = scrollState.value.toFloat()
+                                        if (canScroll > 0f) -speed.coerceAtMost(canScroll) else 0f
+                                    } else {
+                                        val canScroll = (scrollState.maxValue - scrollState.value).toFloat()
+                                        if (canScroll > 0f) speed.coerceAtMost(canScroll) else 0f
+                                    }
                                 }
                                 (fingerX < edgeThresholdPx || pillLeft < edgeMarginPx) -> {
                                     val overDist = (edgeThresholdPx - fingerX).coerceAtLeast(0f)
                                     val factor = (overDist / edgeThresholdPx).coerceIn(0f, 1f)
                                     val speed = baseScrollSpeed + factor * (maxScrollSpeed - baseScrollSpeed)
-                                    val canScroll = scrollState.value.toFloat()
-                                    if (canScroll > 0f) -speed.coerceAtMost(canScroll) else 0f
+                                    if (isRtlBar) {
+                                        val canScroll = (scrollState.maxValue - scrollState.value).toFloat()
+                                        if (canScroll > 0f) speed.coerceAtMost(canScroll) else 0f
+                                    } else {
+                                        val canScroll = scrollState.value.toFloat()
+                                        if (canScroll > 0f) -speed.coerceAtMost(canScroll) else 0f
+                                    }
                                 }
                                 else -> 0f
                             }
@@ -934,8 +935,17 @@ fun BottomBar(navController: NavController) {
                                 }
                             }
                             .horizontalScroll(scrollState, enabled = horizontalScrollNavbar && !isSliding)
-                            .padding(horizontal = if (isEyeOsGlass) 8.dp else 12.dp, vertical = if (isEyeOsGlass) 6.dp else 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            .padding(
+                                horizontal = when {
+                                    isEyeOsGlass -> 8.dp
+                                    isMaterialExpressiveLook && !horizontalScrollNavbar && displayedBarTabs.size >= 5 -> 8.dp
+                                    else -> 12.dp
+                                },
+                                vertical = if (isEyeOsGlass) 6.dp else 8.dp
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            if (isMaterialExpressiveLook && !horizontalScrollNavbar && displayedBarTabs.size >= 5) 2.dp else 4.dp
+                        ),
                         verticalAlignment     = Alignment.CenterVertically
                     ) {
                         displayedBarTabs.forEach { tab ->
@@ -948,10 +958,14 @@ fun BottomBar(navController: NavController) {
                                         } catch (_: Throwable) {}
                                     }
                                 }
-                                val hasFivePlusTabs = displayedBarTabs.size >= 5 || hasExpressiveMoreButton
-                                val itemMaxWidth = if (isMaterialExpressiveLook && !horizontalScrollNavbar) {
-                                    val slotCount = (displayedBarTabs.size + if (hasExpressiveMoreButton) 1 else 0).coerceAtLeast(1)
-                                    (maxPillWidth / slotCount.toFloat()).coerceIn(64.dp, 108.dp)
+                                val hasFivePlusTabs = displayedBarTabs.size >= 5
+                                val itemMaxWidth = if (isMaterialExpressiveLook && !horizontalScrollNavbar && hasFivePlusTabs) {
+                                    if (tab.selected) {
+                                        val unselectedBudget = (displayedBarTabs.size - 1) * 36.dp + 26.dp
+                                        (maxPillWidth - unselectedBudget).coerceIn(66.dp, 120.dp)
+                                    } else {
+                                        (maxPillWidth / displayedBarTabs.size.toFloat()).coerceIn(36.dp, 64.dp)
+                                    }
                                 } else if (hasFivePlusTabs) {
                                     if (tab.selected) (maxPillWidth * 0.42f).coerceIn(92.dp, 128.dp)
                                     else (maxPillWidth / displayedBarTabs.size.toFloat()).coerceIn(40.dp, 84.dp)
@@ -1024,35 +1038,6 @@ fun BottomBar(navController: NavController) {
                                         expandTabDrawer()
                                     }
                                 )
-                            }
-                        }
-                        if (hasExpressiveMoreButton) {
-                            Column(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .clickable {
-                                        doHaptic()
-                                        expandTabDrawer()
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreHoriz,
-                                    contentDescription = "More destinations",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                if (!iconOnly) {
-                                    Text(
-                                        text = "More",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                         }
                     }
@@ -1394,6 +1379,8 @@ fun BottomBar(navController: NavController) {
         )
 
         val standardDensity = LocalDensity.current
+        val standardLayoutDirection = LocalLayoutDirection.current
+        val isRtlStandard = standardLayoutDirection == LayoutDirection.Rtl
         var standardRowCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
         val standardChildCoordinates = remember { mutableMapOf<String, LayoutCoordinates>() }
         val standardTabBounds = remember { mutableStateMapOf<String, Rect>() }
@@ -1405,8 +1392,10 @@ fun BottomBar(navController: NavController) {
         fun updateStandardTabBounds(rowCoords: LayoutCoordinates?) {
             val rc = rowCoords ?: return
             if (!rc.isAttached) return
+            val validKeys = displayedBarTabs.map { it.key }.toSet()
+            standardTabBounds.keys.retainAll(validKeys)
             standardChildCoordinates.forEach { (key, coords) ->
-                if (coords.isAttached) {
+                if (key in validKeys && coords.isAttached) {
                     val pos = rc.localPositionOf(coords, Offset.Zero)
                     standardTabBounds[key] = Rect(
                         pos.x,
@@ -1418,7 +1407,7 @@ fun BottomBar(navController: NavController) {
             }
         }
 
-        LaunchedEffect(standardScrollState.value, standardRowCoordinates) {
+        LaunchedEffect(standardScrollState.value, standardRowCoordinates, standardLayoutDirection, displayedBarTabs) {
             updateStandardTabBounds(standardRowCoordinates)
         }
 
@@ -1443,13 +1432,14 @@ fun BottomBar(navController: NavController) {
             label = "standardHighlightPillProgress"
         )
 
-        val standardSortedTabs = remember(displayedBarTabs, standardTabBounds.toMap(), standardScrollState.value) {
+        val standardSortedTabs = remember(displayedBarTabs, standardTabBounds.toMap(), standardScrollState.value, isRtlStandard) {
+            val scrollOffsetX = if (isRtlStandard) -standardScrollState.value else standardScrollState.value
             displayedBarTabs.mapNotNull { tab ->
                 standardTabBounds[tab.key]?.let { rect ->
                     val contentRect = Rect(
-                        rect.left + standardScrollState.value,
+                        rect.left + scrollOffsetX,
                         rect.top,
-                        rect.right + standardScrollState.value,
+                        rect.right + scrollOffsetX,
                         rect.bottom
                     )
                     Pair(tab, contentRect)
@@ -1458,7 +1448,7 @@ fun BottomBar(navController: NavController) {
         }
 
         val standardViewportFingerX = standardDragStartViewportX + standardSlideDragOffset
-        val standardContentCenterX = standardViewportFingerX + standardScrollState.value
+        val standardContentCenterX = standardViewportFingerX + (if (isRtlStandard) -standardScrollState.value else standardScrollState.value)
         val standardTargetWidth = standardSelectedRect?.width ?: 0f
         val standardTargetTop = standardSelectedRect?.top ?: 0f
         val standardTargetHeight = standardSelectedRect?.height ?: 0f
@@ -1533,15 +1523,25 @@ fun BottomBar(navController: NavController) {
                             val overDist = (fingerX - (rowWidth - edgeThresholdPx)).coerceAtLeast(0f)
                             val factor = (overDist / edgeThresholdPx).coerceIn(0f, 1f)
                             val speed = baseScrollSpeed + factor * (maxScrollSpeed - baseScrollSpeed)
-                            val canScroll = (standardScrollState.maxValue - standardScrollState.value).toFloat()
-                            if (canScroll > 0f) speed.coerceAtMost(canScroll) else 0f
+                            if (isRtlStandard) {
+                                val canScroll = standardScrollState.value.toFloat()
+                                if (canScroll > 0f) -speed.coerceAtMost(canScroll) else 0f
+                            } else {
+                                val canScroll = (standardScrollState.maxValue - standardScrollState.value).toFloat()
+                                if (canScroll > 0f) speed.coerceAtMost(canScroll) else 0f
+                            }
                         }
                         (fingerX < edgeThresholdPx || pillLeft < edgeMarginPx) -> {
                             val overDist = (edgeThresholdPx - fingerX).coerceAtLeast(0f)
                             val factor = (overDist / edgeThresholdPx).coerceIn(0f, 1f)
                             val speed = baseScrollSpeed + factor * (maxScrollSpeed - baseScrollSpeed)
-                            val canScroll = standardScrollState.value.toFloat()
-                            if (canScroll > 0f) -speed.coerceAtMost(canScroll) else 0f
+                            if (isRtlStandard) {
+                                val canScroll = (standardScrollState.maxValue - standardScrollState.value).toFloat()
+                                if (canScroll > 0f) speed.coerceAtMost(canScroll) else 0f
+                            } else {
+                                val canScroll = standardScrollState.value.toFloat()
+                                if (canScroll > 0f) -speed.coerceAtMost(canScroll) else 0f
+                            }
                         }
                         else -> 0f
                     }
@@ -2350,6 +2350,11 @@ private fun PillNavItem(
             .then(gestureModifier)
             .padding(
                 horizontal = when {
+                    isMaterialExpressiveLook && compactDensity -> when {
+                        iconOnly -> 8.dp
+                        selected -> 10.dp
+                        else -> 6.dp
+                    }
                     iconOnly -> if (compactDensity) 12.dp else 16.dp
                     isEyeOsGlass -> if (compactDensity) 8.dp else 11.dp
                     compactDensity -> 10.dp
@@ -2359,6 +2364,7 @@ private fun PillNavItem(
             ),
         contentAlignment = Alignment.Center
     ) {
+        val pillIconSize = if (isMaterialExpressiveLook && compactDensity) 22.dp else 24.dp
         if (iconOnly) {
             Crossfade(
                 targetState   = selected,
@@ -2368,7 +2374,7 @@ private fun PillNavItem(
                 Icon(
                     imageVector        = if (sel) selectedIcon else unselectedIcon,
                     contentDescription = label,
-                    modifier           = Modifier.size(24.dp),
+                    modifier           = Modifier.size(pillIconSize),
                     tint               = iconTint
                 )
             }
@@ -2415,7 +2421,7 @@ private fun PillNavItem(
                     )
                 ),
                 verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isMaterialExpressiveLook && compactDensity) 5.dp else 7.dp)
             ) {
                 Crossfade(
                     targetState   = selected,
@@ -2425,7 +2431,7 @@ private fun PillNavItem(
                     Icon(
                         imageVector        = if (sel) selectedIcon else unselectedIcon,
                         contentDescription = label,
-                        modifier           = Modifier.size(24.dp),
+                        modifier           = Modifier.size(pillIconSize),
                         tint               = iconTint
                     )
                 }
@@ -2524,6 +2530,7 @@ private fun ScrollIndicatorPill(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             contentAlignment = Alignment.CenterStart
         ) {
+            val isRtlIndicator = LocalLayoutDirection.current == LayoutDirection.Rtl
             // Track in pill style
             Box(
                 modifier = Modifier
@@ -2531,10 +2538,11 @@ private fun ScrollIndicatorPill(
                     .height(trackHeight)
                     .clip(indicatorPillShape)
                     .background(trackColor)
-                    .pointerInput(scrollState.maxValue) {
+                    .pointerInput(scrollState.maxValue, isRtlIndicator) {
                         detectTapGestures { tapOffset ->
                             if (scrollState.maxValue > 0) {
-                                val targetFraction = (tapOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                val rawFraction = (tapOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                val targetFraction = if (isRtlIndicator) 1f - rawFraction else rawFraction
                                 coroutineScope.launch {
                                     scrollState.animateScrollTo((targetFraction * scrollState.maxValue).toInt())
                                 }

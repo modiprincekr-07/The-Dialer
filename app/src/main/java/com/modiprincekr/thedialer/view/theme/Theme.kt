@@ -471,10 +471,12 @@ fun Rivo4Theme(
     val saturationScale = prefs.getSaturationLevel(darkTheme)
 
     val context = LocalContext.current
+    val configLayoutRtl = androidx.compose.ui.platform.LocalConfiguration.current.layoutDirection == android.util.LayoutDirection.RTL
 
     val appLanguage = prefs.getAppLanguage()
-    val isRtl = remember(appLanguage, settingsState) {
-        AppLanguageManager.isRtl(context, appLanguage)
+    val isRtl = remember(appLanguage, settingsState, configLayoutRtl) {
+        AppLanguageManager.isRtl(context, appLanguage) ||
+            (appLanguage == PreferenceManager.LANGUAGE_SYSTEM && configLayoutRtl)
     }
     val layoutDirection = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 

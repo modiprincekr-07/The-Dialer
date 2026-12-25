@@ -440,16 +440,30 @@ fun DialPadScreen(
             openAlpha.snapTo(1f)
         }
     }
-    LaunchedEffect(dialpadClosing) {
+    val prefs = koinInject<PreferenceManager>()
+    val settingsState by prefs.settingsChanged.collectAsState()
+    val isEyeOsDialpadScreen = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isMaterialExpressiveDialpadScreen = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val isFullScreenT9DialpadScreen = remember(settingsState) {
+        prefs.getDialpadButtonStyle() == PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9
+    }
+    val isExpressiveSheetDismissOnly = isMaterialExpressiveDialpadScreen && !isFullScreenT9DialpadScreen
+
+    LaunchedEffect(dialpadClosing, isExpressiveSheetDismissOnly) {
         if (dialpadClosing && closeProgress.value < 1f && !closeProgress.isRunning) {
-            closeProgress.animateTo(1f, tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(280), easing = FastOutLinearInEasing))
+            val dur = if (isExpressiveSheetDismissOnly) 200 else 280
+            closeProgress.animateTo(1f, tween(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(dur), easing = FastOutLinearInEasing))
         }
     }
-    val slowSlideSpec = tween<Float>(durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(650), easing = FastOutSlowInEasing)
+    val slowSlideSpec = tween<Float>(
+        durationMillis = com.modiprincekr.thedialer.view.theme.animDuration(if (isExpressiveSheetDismissOnly) 200 else 650),
+        easing = if (isExpressiveSheetDismissOnly) FastOutLinearInEasing else FastOutSlowInEasing
+    )
     val dialpadConfiguration = LocalConfiguration.current
     val slideDistance = dialpadConfiguration.screenHeightDp.dp + 150.dp
 
     fun finishDismiss() {
+        NavBarVisibilityState.hideForDialpad = false
         if (navController.currentDestination?.route?.contains("dial_pad_screen") == true) {
             navigator.navigateUp()
         }
@@ -458,7 +472,9 @@ fun DialPadScreen(
     fun closeWithSlowAnimation() {
         if (dialpadClosing) return
         dialpadClosing = true
-        NavBarVisibilityState.hideForDialpad = false
+        if (!isExpressiveSheetDismissOnly) {
+            NavBarVisibilityState.hideForDialpad = false
+        }
         sheetScope.launch {
             closeProgress.animateTo(1f, slowSlideSpec)
         }.invokeOnCompletion {
@@ -469,8 +485,6 @@ fun DialPadScreen(
     // Hosted directly inside NavHost so navigating to Contact Info keeps the dialpad open
     // underneath and native window wallpaper rendering works seamlessly.
     Box(modifier = Modifier.fillMaxSize()) {
-        val prefs = koinInject<PreferenceManager>()
-        val settingsState by prefs.settingsChanged.collectAsState()
         val bgType = remember(settingsState) { prefs.getString(PreferenceManager.KEY_DIALPAD_BG_TYPE, "none") ?: "none" }
         val bgPath = remember(settingsState) { prefs.getString(PreferenceManager.KEY_DIALPAD_BG_PATH, "") ?: "" }
         val bgFile = remember(bgPath) { if (bgPath.isNotEmpty()) java.io.File(bgPath) else null }
@@ -506,21 +520,10 @@ fun DialPadScreen(
 
         val wallpaperDisplayAlpha = (openAlpha.value * (1f - closeProgress.value)).coerceIn(0f, 1f)
 
-        val isEyeOsDialpadScreen = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-        val isMaterialExpressiveDialpadScreen = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-        val isFullScreenT9DialpadScreen = remember(settingsState) {
-            prefs.getDialpadButtonStyle() == PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9
-        }
-        if (isMaterialExpressiveDialpadScreen && !hasCustomBg && !isFullScreenT9DialpadScreen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.52f * wallpaperDisplayAlpha))
-            )
-        }
         com.modiprincekr.thedialer.view.theme.ProvideScaledDensity(prefs = prefs) {
             val topSheetCorner = when {
                 isFullScreenT9DialpadScreen -> 0.dp
+                isExpressiveSheetDismissOnly -> 0.dp
                 isMaterialExpressiveDialpadScreen -> 32.dp
                 else -> 28.dp
             }
@@ -529,7 +532,10 @@ fun DialPadScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxSize()
-                    .offset(y = slideDistance * closeProgress.value)
+                    .then(
+                        if (isExpressiveSheetDismissOnly) Modifier
+                        else Modifier.offset(y = slideDistance * closeProgress.value)
+                    )
                     .then(
                         if (useOxygenDialpadGlass && !hasCustomBg) Modifier.oxygenGlass(
                             shape = RoundedCornerShape(topStart = topSheetCorner, topEnd = topSheetCorner),
@@ -740,6 +746,7 @@ fun DialPadScreen(
                                 navigator = navigator,
                                 onDismiss = { closeWithSlowAnimation() },
                                 closing = dialpadClosing,
+                                keypadDismissProgress = if (isExpressiveSheetDismissOnly) closeProgress.value else 0f,
                                 onNavigateToContact = { contactId, phoneNumber ->
                                     navigator.navigate(ContactDetailsScreenDestination(contactId = contactId, phoneNumber = phoneNumber))
                                 }
@@ -771,7 +778,8 @@ fun DialPadContent(
      *  that hosts the ModalBottomSheet call — clearing focus/hiding the keyboard from out there
      *  silently misses the search field's real owner, which is what caused the keyboard to
      *  glitch/flash back open only sometimes (whenever that mismatch happened to matter). */
-    closing: Boolean = false
+    closing: Boolean = false,
+    keypadDismissProgress: Float = 0f
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -2998,6 +3006,12 @@ fun DialPadContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
+                        .graphicsLayer {
+                            if (keypadDismissProgress > 0f) {
+                                translationY = size.height * keypadDismissProgress
+                                alpha = (1f - keypadDismissProgress * 0.2f).coerceIn(0f, 1f)
+                            }
+                        }
                 ) {
                 // Subtle soft top shadow / tonal step (or 0.5.dp iOS hairline in EyeOS) so results and keypad never blend together
                 if (isEyeOsGlass && !hasCustomBg) {
@@ -3699,7 +3713,7 @@ fun DialPadContent(
 
         // ── Floating Reopen Dialpad FAB ──
         AnimatedVisibility(
-            visible = !isDialpadExpanded && showDialpad,
+            visible = !isDialpadExpanded && showDialpad && !closing && keypadDismissProgress <= 0.01f,
             enter = scaleIn(tween(150), initialScale = 0.8f) + fadeIn(tween(150)),
             exit = scaleOut(tween(120), targetScale = 0.8f) + fadeOut(tween(120)),
             modifier = Modifier

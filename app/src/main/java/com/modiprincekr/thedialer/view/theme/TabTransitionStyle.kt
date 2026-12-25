@@ -78,6 +78,28 @@ object TabTransitionStyle : NavHostAnimatedDestinationStyle() {
 
     private fun isTabRoute(route: String?): Boolean = routeOrder(route) >= 0
 
+    private fun isDialpadRoute(route: String?): Boolean {
+        if (route == null) return false
+        return route.contains("dial_pad_screen", ignoreCase = true)
+    }
+
+    private fun isMaterialExpressiveLookActive(): Boolean {
+        return try {
+            GlobalContext.get().get<PreferenceManager>().getAppLook() == PreferenceManager.APP_LOOK_MATERIAL_EXPRESSIVE
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun isRtlForExpressive(): Boolean {
+        return try {
+            val prefs = GlobalContext.get().get<PreferenceManager>()
+            com.modiprincekr.thedialer.controller.util.AppLanguageManager.isRtl(null, prefs.getAppLanguage())
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     override val enterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         val fromTab = isTabRoute(initialState.destination.route)
         val toTab   = isTabRoute(targetState.destination.route)
@@ -145,8 +167,11 @@ object TabTransitionStyle : NavHostAnimatedDestinationStyle() {
                     )
                 }
             }
+            isMaterialExpressiveLookActive() && isDialpadRoute(targetState.destination.route) -> {
+                fadeIn(tween(animDuration(180)))
+            }
             fromTab && toTab && !isLandscapeMode -> {
-                val goRight = toIdx > fromIdx
+                val goRight = if (isMaterialExpressiveLookActive() && isRtlForExpressive()) toIdx < fromIdx else toIdx > fromIdx
                 slideInHorizontally(
                     animationSpec = tween(animDuration(200), easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)),
                     initialOffsetX = { if (goRight) (it * 0.25f).toInt() else -(it * 0.25f).toInt() }
@@ -210,8 +235,11 @@ object TabTransitionStyle : NavHostAnimatedDestinationStyle() {
                     ) + fadeOut(tween(animDuration(110), easing = exitEasingIn))
                 }
             }
+            isMaterialExpressiveLookActive() && isDialpadRoute(targetState.destination.route) -> {
+                fadeOut(tween(animDuration(160), delayMillis = 80))
+            }
             fromTab && toTab && !isLandscapeMode -> {
-                val goRight = toIdx > fromIdx
+                val goRight = if (isMaterialExpressiveLookActive() && isRtlForExpressive()) toIdx < fromIdx else toIdx > fromIdx
                 slideOutHorizontally(
                     animationSpec = tween(animDuration(140), easing = FastOutLinearInEasing),
                     targetOffsetX = { if (goRight) -(it * 0.25f).toInt() else (it * 0.25f).toInt() }
@@ -290,8 +318,11 @@ object TabTransitionStyle : NavHostAnimatedDestinationStyle() {
                     )
                 }
             }
+            isMaterialExpressiveLookActive() && isDialpadRoute(initialState.destination.route) -> {
+                fadeIn(tween(animDuration(120)))
+            }
             fromTab && toTab && !isLandscapeMode -> {
-                val goRight = toIdx > fromIdx
+                val goRight = if (isMaterialExpressiveLookActive() && isRtlForExpressive()) toIdx < fromIdx else toIdx > fromIdx
                 slideInHorizontally(
                     animationSpec = tween(animDuration(200), easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)),
                     initialOffsetX = { if (goRight) (it * 0.25f).toInt() else -(it * 0.25f).toInt() }
@@ -362,8 +393,11 @@ object TabTransitionStyle : NavHostAnimatedDestinationStyle() {
                     ) + fadeOut(tween(animDuration(110), easing = exitEasingIn))
                 }
             }
+            isMaterialExpressiveLookActive() && isDialpadRoute(initialState.destination.route) -> {
+                fadeOut(tween(animDuration(150), easing = FastOutLinearInEasing))
+            }
             fromTab && toTab && !isLandscapeMode -> {
-                val goRight = toIdx > fromIdx
+                val goRight = if (isMaterialExpressiveLookActive() && isRtlForExpressive()) toIdx < fromIdx else toIdx > fromIdx
                 slideOutHorizontally(
                     animationSpec = tween(animDuration(140), easing = FastOutLinearInEasing),
                     targetOffsetX = { if (goRight) -(it * 0.25f).toInt() else (it * 0.25f).toInt() }

@@ -856,20 +856,22 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     isLight -> Color(0xFFFFFFFF)
                     else -> MaterialTheme.colorScheme.surface
                 }
-                val sheetTopRadius = if (isMaterialExpressiveLook) 32.dp else 28.dp
+                val sheetTopRadius = if (isMaterialExpressiveLook) 0.dp else 28.dp
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val scale = lerp(0.10f, 1f, p)
-                            scaleX = scale
-                            scaleY = scale
-                            transformOrigin = TransformOrigin(pivotX, pivotY)
+                            if (!isMaterialExpressiveLook) {
+                                val scale = lerp(0.10f, 1f, p)
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(pivotX, pivotY)
+                            }
                             this.alpha = ((p - 0.03f) / 0.97f).coerceIn(0f, 1f)
                         },
                     shape = RoundedCornerShape(
-                        topStart = if (p < 0.96f || isMaterialExpressiveLook) sheetTopRadius else 0.dp,
-                        topEnd = if (p < 0.96f || isMaterialExpressiveLook) sheetTopRadius else 0.dp,
+                        topStart = if (p < 0.96f && !isMaterialExpressiveLook) sheetTopRadius else 0.dp,
+                        topEnd = if (p < 0.96f && !isMaterialExpressiveLook) sheetTopRadius else 0.dp,
                         bottomStart = 0.dp,
                         bottomEnd = 0.dp
                     ),
@@ -953,6 +955,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                                 navigator = navigator,
                                 onDismiss = { closeDialpad(null) },
                                 closing = dialpadClosing,
+                                keypadDismissProgress = if (isMaterialExpressiveLook) (1f - p).coerceIn(0f, 1f) else 0f,
                                 onNavigateToContact = { contactId, phoneNumber ->
                                     navigator.navigate(
                                         ContactDetailsScreenDestination(
@@ -1096,6 +1099,7 @@ private fun FavouritesSection(
                 state = lazyRowState,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(bottom = 4.dp)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
@@ -1776,7 +1780,7 @@ fun CallLogFullContent(
                         containerColor = spec.containerColor,
                         badgeBgColor = spec.badgeBgColor,
                         badgeContentColor = spec.badgeContentColor,
-                        modifier = if (isExpressiveCompact) Modifier.size(width = 104.dp, height = 92.dp) else Modifier.size(110.dp),
+                        modifier = if (isExpressiveCompact) Modifier.size(width = 104.dp, height = 106.dp) else Modifier.size(110.dp),
                         onClick = spec.onClick,
                         onLongClick = spec.onLongClick
                     )
@@ -1820,7 +1824,7 @@ fun CallLogFullContent(
                             onToggleExpand = onToggleFavoritesExpand,
                             onContactClick = onFavoriteContactClick,
                             onContactLongClick = onFavoriteContactLongClick,
-                            showHeaderPill = LocalAppLook.current != AppLook.MATERIAL_EXPRESSIVE
+                            showHeaderPill = true
                         )
                     }
 
@@ -1960,6 +1964,7 @@ fun CallLogFullContent(
                 // no animation — it should never feel like something is "loading". Only an
                 // actual filter change (All/Missed/etc.) gets the slide transition.
                 var hasLoadedOnce by remember { mutableStateOf(false) }
+                val isRtlFilter = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
                 AnimatedContent(
                     targetState = selectedCategoryId,
                     transitionSpec = {
@@ -1974,7 +1979,7 @@ fun CallLogFullContent(
                         } else {
                             val currentIdx = visibleCategories.indexOfFirst { it.id == targetState }
                             val prevIdx = visibleCategories.indexOfFirst { it.id == initialState }
-                            val goingRight = currentIdx > prevIdx
+                            val goingRight = if (isRtlFilter) currentIdx < prevIdx else currentIdx > prevIdx
                             if (goingRight) {
                                 slideInHorizontally(
                                     initialOffsetX = { it },
@@ -2039,7 +2044,7 @@ fun CallLogFullContent(
                                         onToggleExpand = onToggleFavoritesExpand,
                                         onContactClick = onFavoriteContactClick,
                                         onContactLongClick = onFavoriteContactLongClick,
-                                        showHeaderPill = LocalAppLook.current != AppLook.MATERIAL_EXPRESSIVE
+                                        showHeaderPill = true
                                     )
                                 }
                             }
@@ -2370,15 +2375,103 @@ private fun ExpressiveCarouselOverviewRow(
     listState: androidx.compose.foundation.lazy.LazyListState
 ) {
     val isMaterialExpressiveCarousel = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
-    val cardHeight = if (isMaterialExpressiveCarousel) 92.dp else 110.dp
-    val cardWidth = if (isMaterialExpressiveCarousel) 104.dp else 112.dp
+    if (isMaterialExpressiveCarousel) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+        ) {
+            val spacing = 8.dp
+            val cardHeight = 104.dp
+            val cardWidth = if (specs.size in 1..4) {
+                ((maxWidth - 32.dp - spacing * (specs.size - 1)) / specs.size).coerceIn(88.dp, 112.dp)
+            } else {
+                104.dp
+            }
+            val pillShape = RoundedCornerShape(18.dp)
+            LazyRow(
+                state = listState,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing)
+            ) {
+                itemsIndexed(
+                    items = specs,
+                    key = { idx, _ -> cardKeys.getOrElse(idx) { idx.toString() } }
+                ) { index, spec ->
+                    var visible by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) { delay((index * 40).toLong()); visible = true }
+                    val entranceAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(260), label = "expressiveStatAlpha")
+                    Surface(
+                        shape = pillShape,
+                        color = spec.containerColor,
+                        modifier = Modifier
+                            .size(width = cardWidth, height = cardHeight)
+                            .graphicsLayer { alpha = entranceAlpha }
+                            .clip(pillShape)
+                            .combinedClickable(
+                                onClick = spec.onClick,
+                                onLongClick = spec.onLongClick
+                            )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                            horizontalAlignment = Alignment.Start
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(spec.badgeBgColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = spec.icon,
+                                    contentDescription = null,
+                                    tint = spec.badgeContentColor,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                                horizontalAlignment = Alignment.Start
+                            ) {
+                                Text(
+                                    text = spec.value,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = spec.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    val cardHeight = 110.dp
+    val cardWidth = 112.dp
     LazyRow(
         state = listState,
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (isMaterialExpressiveCarousel) 8.dp else 10.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         itemsIndexed(
             items = specs,
@@ -2422,7 +2515,7 @@ private fun ExpressiveCarouselOverviewRow(
             val pillHeight = androidx.compose.ui.unit.lerp(cardHeight - 14.dp, cardHeight, easedFactor)
             val cardScale = 0.94f + 0.06f * easedFactor
             val textAlpha = ((easedFactor - 0.35f) / 0.55f).coerceIn(0f, 1f)
-            val pillShape = RoundedCornerShape(if (isMaterialExpressiveCarousel) 18.dp else 24.dp)
+            val pillShape = RoundedCornerShape(24.dp)
 
             var visible by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { delay((index * 45).toLong()); visible = true }
