@@ -1,4 +1,5 @@
 package com.modiprincekr.thedialer.view.screen
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 
 import android.Manifest
 import android.app.Activity
