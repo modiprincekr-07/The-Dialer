@@ -961,7 +961,7 @@ fun BottomBar(navController: NavController) {
                                 val hasFivePlusTabs = displayedBarTabs.size >= 5
                                 val itemMaxWidth = if (isMaterialExpressiveLook && !horizontalScrollNavbar && hasFivePlusTabs) {
                                     if (tab.selected) {
-                                        val unselectedBudget = (displayedBarTabs.size - 1) * 36.dp + 26.dp
+                                        val unselectedBudget = 36.dp * (displayedBarTabs.size - 1) + 26.dp
                                         (maxPillWidth - unselectedBudget).coerceIn(66.dp, 120.dp)
                                     } else {
                                         (maxPillWidth / displayedBarTabs.size.toFloat()).coerceIn(36.dp, 64.dp)
