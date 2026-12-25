@@ -142,6 +142,13 @@ object CallButtonPrefs {
         prefs.setBoolean(PreferenceManager.KEY_CALL_BUTTONS_FREEFORM, enabled)
     }
 
+    fun isRevoLayoutEnabled(prefs: PreferenceManager): Boolean =
+        prefs.getBoolean(PreferenceManager.KEY_CALL_BUTTONS_REVO_LAYOUT, false)
+
+    fun setRevoLayoutEnabled(prefs: PreferenceManager, enabled: Boolean) {
+        prefs.setBoolean(PreferenceManager.KEY_CALL_BUTTONS_REVO_LAYOUT, enabled)
+    }
+
     /** Loads saved freeform positions as fractions (0f..1f) of the draggable area. Format: "id:x:y|id:x:y". */
     fun getFreeformPositions(prefs: PreferenceManager): Map<String, Pair<Float, Float>> {
         val raw = prefs.getString(PreferenceManager.KEY_CALL_BUTTONS_FREEFORM_POSITIONS, null) ?: return emptyMap()

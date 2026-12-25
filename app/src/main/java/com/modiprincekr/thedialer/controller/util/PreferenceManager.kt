@@ -1382,6 +1382,7 @@ class PreferenceManager(context: Context) {
                 key == KEY_CALL_BUTTONS_ORDER ||
                 key == KEY_CALL_BUTTONS_DISABLED ||
                 key == KEY_CALL_BUTTONS_FREEFORM ||
+                key == KEY_CALL_BUTTONS_REVO_LAYOUT ||
                 key == KEY_CALL_BUTTONS_FREEFORM_POSITIONS ||
                 key == KEY_CALL_BUTTONS_SHOW_NAMES ||
                 key == KEY_CALL_BUTTONS_ELEMENT_SIZE -> true
@@ -2972,6 +2973,9 @@ class PreferenceManager(context: Context) {
         // position on the preview/call screen instead of snapping into the fixed 3-per-row
         // grid. Off by default (unticked).
         const val KEY_CALL_BUTTONS_FREEFORM = "call_buttons_freeform"
+        // Revo Layout — preset ongoing call layout with SIM chip, quick top actions, wide tiles,
+        // compact outlined secondary row, and full-width End call pill.
+        const val KEY_CALL_BUTTONS_REVO_LAYOUT = "call_buttons_revo_layout"
         // Freeform positions — JSON-encoded map of button id -> {x, y} as fractions (0f..1f)
         // of the available preview/call area, only used while KEY_CALL_BUTTONS_FREEFORM is on.
         const val KEY_CALL_BUTTONS_FREEFORM_POSITIONS = "call_buttons_freeform_positions"
@@ -3358,10 +3362,12 @@ class PreferenceManager(context: Context) {
         const val KEY_INCOMING_FONT_SIZE_SCALE  = "incoming_font_size_scale" // Float, default 1.0f (0.7f..1.5f)
         const val KEY_INCOMING_ELEMENTS_THEME   = "incoming_elements_theme"  // "auto" | "light" | "dark"
         const val KEY_INCOMING_AUTO_REFRESH_WALLPAPER = "incoming_auto_refresh_wallpaper"
-        const val KEY_INCOMING_ANSWER_STYLE    = "incoming_answer_style"   // "google_modern" | "google_classic" | "full_screen_calling_card"
+        const val KEY_INCOMING_ANSWER_STYLE    = "incoming_answer_style"   // "google_modern" | "google_classic" | "full_screen_calling_card" | "ios_slide" | "buttons"
         const val ANSWER_STYLE_MODERN           = "google_modern"
         const val ANSWER_STYLE_CLASSIC          = "google_classic"
         const val ANSWER_STYLE_CALLING_CARD     = "full_screen_calling_card"
+        const val ANSWER_STYLE_IOS_SLIDE        = "ios_slide"
+        const val ANSWER_STYLE_BUTTONS          = "buttons"
 
         const val KEY_ONGOING_BG_TYPE           = "ongoing_bg_type"          // "none" | "wallpaper" | "picture" | "video"
         const val KEY_ONGOING_BG_PATH           = "ongoing_bg_path"

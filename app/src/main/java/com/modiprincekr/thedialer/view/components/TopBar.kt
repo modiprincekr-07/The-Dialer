@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -348,7 +349,7 @@ fun ExpressiveTonalIconButton(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    size: Dp = 40.dp,
+    size: Dp = 42.dp,
     content: @Composable () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
@@ -359,19 +360,24 @@ fun ExpressiveTonalIconButton(
         label = "expressiveBtnScale"
     )
     Surface(
-        onClick = onClick,
         modifier = modifier
             .size(size)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
-            },
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = source,
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick
+            ),
         shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
         shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-        interactionSource = source
+        tonalElevation = 0.dp
     ) {
         Box(contentAlignment = Alignment.Center) {
             content()
@@ -732,6 +738,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                 }
                 ExpressiveTonalIconButton(
                     onClick = onSearchClick,
+                    size = 42.dp,
                     containerColor = if (isGlass) {
                         Color.Transparent
                     } else if (isEyeOsGlass) {
@@ -760,7 +767,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                         isEyeOsGlass = isEyeOsGlass,
                         isDark = isDark,
                         isEyeOsDark = isEyeOsDark,
-                        size = 40.dp,
+                        size = 42.dp,
                         onClick = onGhostQuickToggle,
                         onLongClick = onGhostOpenScreen
                     )
@@ -769,7 +776,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                         isEyeOsGlass = isEyeOsGlass,
                         isDark = isDark,
                         isEyeOsDark = isEyeOsDark,
-                        size = 40.dp,
+                        size = 42.dp,
                         onClick = {
                             if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                                 performAppHaptic(
@@ -798,6 +805,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                     }
                     ExpressiveTonalIconButton(
                         onClick = onAddContactClick,
+                        size = 42.dp,
                         containerColor = if (isOxygenOsLook) MaterialTheme.colorScheme.primary
                         else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.secondaryContainer
                         else if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark).copy(alpha = 0.16f)
@@ -817,7 +825,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                 SettingsIconButton(
                     navigator = navigator,
                     isExpanded = isSettingsRunning,
-                    containerSizeOverride = 40.dp
+                    containerSizeOverride = 42.dp
                 )
             }
         )
@@ -1017,7 +1025,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                                 isEyeOsGlass = isEyeOsGlass,
                                 isDark = isDark,
                                 isEyeOsDark = eyeOsIsDark(),
-                                size = 44.dp,
+                                size = 42.dp,
                                 onClick = onGhostQuickToggle,
                                 onLongClick = onGhostOpenScreen
                             )
@@ -1026,7 +1034,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                                 isEyeOsGlass = isEyeOsGlass,
                                 isDark = isDark,
                                 isEyeOsDark = eyeOsIsDark(),
-                                size = 44.dp,
+                                size = 42.dp,
                                 onClick = {
                                     if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
                                         performAppHaptic(
@@ -1041,7 +1049,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                         }
 
                         // Spacer placeholder preserving identical SearchBarPill width and alignment
-                        Spacer(modifier = Modifier.size(52.dp))
+                        Spacer(modifier = Modifier.size(42.dp))
                     }
 
                     // Settings button rendered in floating top layer above row and search bar
@@ -1050,7 +1058,11 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                             .align(Alignment.CenterEnd)
                             .zIndex(if (isSettingsRunning) 1000f else 2f)
                     ) {
-                        SettingsIconButton(navigator = navigator, isExpanded = isSettingsRunning)
+                        SettingsIconButton(
+                            navigator = navigator,
+                            isExpanded = isSettingsRunning,
+                            containerSizeOverride = 42.dp
+                        )
                     }
                 }
             }
@@ -1081,12 +1093,29 @@ private fun TheDropeTopActionButton(
     }
     val iconTint = if (transferActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
 
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        label = "theDropeBtnScale"
+    )
     Surface(
-        onClick = onClick,
         shape = CircleShape,
         color = containerBg,
         modifier = Modifier
             .size(size)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = source,
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick
+            )
             .then(
                 if (isGlass && !transferActive) {
                     Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
@@ -1275,12 +1304,12 @@ fun SettingsIconButton(
     val iconBgShapeScale = remember(settingsVer) { prefs.getIconBgShapeScale() }
     val safeContainerSize = containerSizeOverride ?: (50.dp * iconBgShapeScale).coerceIn(40.dp, 56.dp)
     val safeIconSize = if (containerSizeOverride != null) 20.dp else (22.dp * iconSizeScale).coerceIn(16.dp, 28.dp)
-    val settingsShapeKey = remember(iconShape, isMaterialExpressiveLook) {
-        if (isMaterialExpressiveLook) IconShapeRegistry.KEY_CIRCLE
+    val settingsShapeKey = remember(iconShape, isMaterialExpressiveLook, containerSizeOverride) {
+        if (isMaterialExpressiveLook || containerSizeOverride != null) IconShapeRegistry.KEY_CIRCLE
         else IconShapeRegistry.resolveShapeKey(iconShape, "top_bar_settings")
     }
-    val settingsShape = if (isMaterialExpressiveLook) CircleShape else IconShapeRegistry.resolveShape(settingsShapeKey, defaultSettingsShape, 0.dp)
-    val shouldAnimateSettings = !isMaterialExpressiveLook && iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
+    val settingsShape = if (isMaterialExpressiveLook || containerSizeOverride != null) CircleShape else IconShapeRegistry.resolveShape(settingsShapeKey, defaultSettingsShape, 0.dp)
+    val shouldAnimateSettings = !isMaterialExpressiveLook && containerSizeOverride == null && iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
     val rotationAngleProvider = LocalPfpRotationAngle.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
@@ -1291,28 +1320,29 @@ fun SettingsIconButton(
 
     var iconCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
+    val onSettingsClick: () -> Unit = {
+        if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
+            performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
+        }
+        SettingsClickTracker.isSettingsOpening = true
+        SettingsClickTracker.triggerSettingsOpenBounce()
+        iconCoordinates?.let { coords ->
+            val center = coords.boundsInRoot().center
+            val rootSize = coords.findRootCoordinates().size
+            if (rootSize.width > 0 && rootSize.height > 0) {
+                val px = (center.x / rootSize.width.toFloat()).coerceIn(0f, 1f)
+                val py = (center.y / rootSize.height.toFloat()).coerceIn(0f, 1f)
+                SettingsClickTracker.settingsIconOrigin = TransformOrigin(px, py)
+            }
+            SettingsClickTracker.recordTap(center.x, center.y, rootSize.width.toFloat(), rootSize.height.toFloat())
+        } ?: run {
+            SettingsClickTracker.settingsIconOrigin = TransformOrigin(0.92f, 0.05f)
+            SettingsClickTracker.recordNormalized(0.92f, 0.05f)
+        }
+        navigator.navigate(SettingsScreenDestination())
+    }
+
     Surface(
-        onClick = {
-            if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
-                performAppHaptic(context, prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light", prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f))
-            }
-            SettingsClickTracker.isSettingsOpening = true
-            SettingsClickTracker.triggerSettingsOpenBounce()
-            iconCoordinates?.let { coords ->
-                val center = coords.boundsInRoot().center
-                val rootSize = coords.findRootCoordinates().size
-                if (rootSize.width > 0 && rootSize.height > 0) {
-                    val px = (center.x / rootSize.width.toFloat()).coerceIn(0f, 1f)
-                    val py = (center.y / rootSize.height.toFloat()).coerceIn(0f, 1f)
-                    SettingsClickTracker.settingsIconOrigin = TransformOrigin(px, py)
-                }
-                SettingsClickTracker.recordTap(center.x, center.y, rootSize.width.toFloat(), rootSize.height.toFloat())
-            } ?: run {
-                SettingsClickTracker.settingsIconOrigin = TransformOrigin(0.92f, 0.05f)
-                SettingsClickTracker.recordNormalized(0.92f, 0.05f)
-            }
-            navigator.navigate(SettingsScreenDestination())
-        },
         modifier = modifier
             .size(safeContainerSize)
             .zIndex(if (isExpanded) 1000f else 2f)
@@ -1335,6 +1365,13 @@ fun SettingsIconButton(
                     SettingsClickTracker.settingsIconOrigin = TransformOrigin(px, py)
                 }
             }
+            .clip(settingsShape)
+            .clickable(
+                interactionSource = settingsSource,
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onSettingsClick
+            )
             .then(
                 when {
                     useGlassSettingsBtn && isEyeOsLiquidGlass -> Modifier.eyeOsGlassSurface(shape = settingsShape)
@@ -1349,8 +1386,7 @@ fun SettingsIconButton(
             else -> settingsBgColor
         },
         shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-        interactionSource = settingsSource
+        tonalElevation = 0.dp
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

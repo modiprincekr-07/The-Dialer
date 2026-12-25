@@ -2184,8 +2184,22 @@ fun ExpressiveCallScreen(
     // Manual state for the optional "Record" Feature Button — toggles the bundled call
     // recorder's foreground service on/off for this call. Purely a manual trigger; the
     // recorder's own auto-record setting (Settings → Call Recording) is unaffected.
-    var isManuallyRecording by remember { mutableStateOf(false) }
+    val isManuallyRecordingState = remember { mutableStateOf(false) }
+    var isManuallyRecording by isManuallyRecordingState
     val isRecordingServiceActive by com.coolappstore.everdialer.by.svhp.feature.AppFeatures.isCurrentlyRecordingFlow().collectAsState()
+    val isRecActive = isManuallyRecording || isRecordingServiceActive
+    var recordingSeconds by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isRecActive) {
+        if (!isRecActive) {
+            recordingSeconds = 0L
+        } else {
+            recordingSeconds = 0L
+            while (true) {
+                delay(1000L)
+                recordingSeconds += 1L
+            }
+        }
+    }
     var showNoteWindow by remember { mutableStateOf(false) }
 
     // ── Call-lock biometric ────────────────────────────────────────────────
@@ -2308,6 +2322,9 @@ fun ExpressiveCallScreen(
     // real call screen only *renders* this saved layout; dragging/editing happens in Settings.
     val freeformEnabled = remember(settingsVersion) {
         prefs?.let { CallButtonPrefs.isFreeformEnabled(it) } ?: false
+    }
+    val revoLayoutEnabled = remember(settingsVersion) {
+        prefs?.let { CallButtonPrefs.isRevoLayoutEnabled(it) } ?: false
     }
     val freeformPositions = remember(settingsVersion) {
         prefs?.let { CallButtonPrefs.getFreeformPositions(it) } ?: emptyMap()
@@ -2829,7 +2846,6 @@ fun ExpressiveCallScreen(
                 }
             }
             CallButtonPrefs.ID_RECORD -> {
-                val isRecActive = isManuallyRecording || isRecordingServiceActive
                 AnimatedCallButton(
                     icon = if (isRecActive) Icons.Default.Stop else Icons.Default.FiberManualRecord,
                     label = if (isRecActive) "Recording" else "Record",
@@ -2937,6 +2953,91 @@ fun ExpressiveCallScreen(
                 }
             }
         )
+    }
+
+    @Composable
+    fun RenderIncomingControlsForStyle() {
+        val onAns: () -> Unit = {
+            if (!isPocketBlocked()) {
+                if (callBiometricUnlocked) {
+                    try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
+                    handleOngoingUiAfterAnswer(context, prefs)
+                } else {
+                    pendingAction = {
+                        try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
+                        handleOngoingUiAfterAnswer(context, prefs)
+                    }
+                    showCallBiometricUnlock = true
+                }
+            }
+        }
+        val onDec: () -> Unit = {
+            if (!isPocketBlocked()) {
+                if (callBiometricUnlocked) {
+                    try { call.disconnect() } catch (_: Exception) {}
+                } else {
+                    pendingAction = { try { call.disconnect() } catch (_: Exception) {} }
+                    showCallBiometricUnlock = true
+                }
+            }
+        }
+        val onMuteRinger = { com.modiprincekr.thedialer.controller.util.silenceRingingCall(context) }
+        val resolvedHandleColor = if (isSaturatedSolidBrightDark) Color.Black else null
+        when (incomingAnswerStyle) {
+            PreferenceManager.ANSWER_STYLE_CLASSIC -> {
+                ClassicSwipeToAnswer(
+                    onAnswer = onAns,
+                    onDecline = onDec,
+                    onMessage = onMessageButtonClick,
+                    onMute = onMuteRinger,
+                    showMuteButton = showIncomingMuteButton,
+                    labelColor = incomingElemFgColor,
+                    bgColor = incomingElemBgColor,
+                    isPocketBlocked = isPocketBlocked,
+                    isDark = isIncomingElementsDark,
+                    handleColor = resolvedHandleColor
+                )
+            }
+            PreferenceManager.ANSWER_STYLE_IOS_SLIDE -> {
+                IosSlideToAnswer(
+                    onAnswer = onAns,
+                    onDecline = onDec,
+                    onMessage = onMessageButtonClick,
+                    onMute = onMuteRinger,
+                    showMuteButton = showIncomingMuteButton,
+                    labelColor = incomingElemFgColor,
+                    bgColor = incomingElemBgColor,
+                    isPocketBlocked = isPocketBlocked,
+                    isDark = isIncomingElementsDark
+                )
+            }
+            PreferenceManager.ANSWER_STYLE_BUTTONS -> {
+                ButtonsAnswerControls(
+                    onAnswer = onAns,
+                    onDecline = onDec,
+                    onMessage = onMessageButtonClick,
+                    onMute = onMuteRinger,
+                    showMuteButton = showIncomingMuteButton,
+                    labelColor = incomingElemFgColor,
+                    bgColor = incomingElemBgColor,
+                    isPocketBlocked = isPocketBlocked
+                )
+            }
+            else -> {
+                NewSwipeToAnswer(
+                    onAnswer = onAns,
+                    onDecline = onDec,
+                    onMessage = onMessageButtonClick,
+                    onMute = onMuteRinger,
+                    showMuteButton = showIncomingMuteButton,
+                    labelColor = incomingElemFgColor,
+                    bgColor = incomingElemBgColor,
+                    isPocketBlocked = isPocketBlocked,
+                    isDark = isIncomingElementsDark,
+                    handleColor = resolvedHandleColor
+                )
+            }
+        }
     }
 
     val configuration = LocalConfiguration.current
@@ -3435,77 +3536,7 @@ fun ExpressiveCallScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            if (incomingAnswerStyle == PreferenceManager.ANSWER_STYLE_CLASSIC) {
-                                ClassicSwipeToAnswer(
-                                    onAnswer = {
-                                        if (!isPocketBlocked()) {
-                                            if (callBiometricUnlocked) {
-                                                try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
-                                                handleOngoingUiAfterAnswer(context, prefs)
-                                            } else {
-                                                pendingAction = {
-                                                    try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
-                                                    handleOngoingUiAfterAnswer(context, prefs)
-                                                }
-                                                showCallBiometricUnlock = true
-                                            }
-                                        }
-                                    },
-                                    onDecline = {
-                                        if (!isPocketBlocked()) {
-                                            if (callBiometricUnlocked) {
-                                                try { call.disconnect() } catch (_: Exception) {}
-                                            } else {
-                                                pendingAction = { try { call.disconnect() } catch (_: Exception) {} }
-                                                showCallBiometricUnlock = true
-                                            }
-                                        }
-                                    },
-                                    onMessage = onMessageButtonClick,
-                                    onMute = { com.modiprincekr.thedialer.controller.util.silenceRingingCall(context) },
-                                    showMuteButton = showIncomingMuteButton,
-                                    labelColor = incomingElemFgColor,
-                                    bgColor = incomingElemBgColor,
-                                    isPocketBlocked = isPocketBlocked,
-                                    isDark = isIncomingElementsDark,
-                                    handleColor = if (isSaturatedSolidBrightDark) Color.Black else null
-                                )
-                            } else {
-                                NewSwipeToAnswer(
-                                    onAnswer = {
-                                        if (!isPocketBlocked()) {
-                                            if (callBiometricUnlocked) {
-                                                try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
-                                                handleOngoingUiAfterAnswer(context, prefs)
-                                            } else {
-                                                pendingAction = {
-                                                    try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
-                                                    handleOngoingUiAfterAnswer(context, prefs)
-                                                }
-                                                showCallBiometricUnlock = true
-                                            }
-                                        }
-                                    },
-                                    onDecline = {
-                                        if (!isPocketBlocked()) {
-                                            if (callBiometricUnlocked) {
-                                                try { call.disconnect() } catch (_: Exception) {}
-                                            } else {
-                                                pendingAction = { try { call.disconnect() } catch (_: Exception) {} }
-                                                showCallBiometricUnlock = true
-                                            }
-                                        }
-                                    },
-                                    onMessage = onMessageButtonClick,
-                                    onMute = { com.modiprincekr.thedialer.controller.util.silenceRingingCall(context) },
-                                    showMuteButton = showIncomingMuteButton,
-                                    labelColor = incomingElemFgColor,
-                                    bgColor = incomingElemBgColor,
-                                    isPocketBlocked = isPocketBlocked,
-                                    isDark = isIncomingElementsDark,
-                                    handleColor = if (isSaturatedSolidBrightDark) Color.Black else null
-                                )
-                            }
+                            RenderIncomingControlsForStyle()
                         }
                     }
                 }
@@ -3571,6 +3602,85 @@ fun ExpressiveCallScreen(
                                         showCallBiometricUnlock = true
                                     }
                                 }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (!isIncomingMode && revoLayoutEnabled) {
+                        RevoLayoutOngoingCallScreen(
+                            contactName = contactName,
+                            phoneNumber = phoneNumber,
+                            photoUri = photoUri,
+                            showContactPfp = showContactPfp,
+                            showPhoneNumber = showPhoneNumber,
+                            simSlot = simSlot,
+                            callState = effectiveCallState,
+                            callDuration = callDuration,
+                            isOnHold = isOnHold,
+                            isDisconnecting = isDisconnecting,
+                            isAutoRedialActive = isAutoRedialActive,
+                            isMuted = isMuted,
+                            isSpeakerOn = isSpeakerOn,
+                            isBluetoothActive = isBluetoothActive,
+                            isWiredHeadsetActive = effectiveAudioRoute == CallAudioState.ROUTE_WIRED_HEADSET,
+                            isExternalConnected = isExternalConnected,
+                            showDialpad = showDialpad,
+                            isRecActive = isRecActive,
+                            recordingSeconds = recordingSeconds,
+                            showNoteWindow = showNoteWindow,
+                            canShowMerge = canShowMerge,
+                            hasHeldCall = hasHeldCall,
+                            heldCallName = heldCallName,
+                            spamWarningReason = spamWarningReason,
+                            hasCustomBg = hasCustomBg,
+                            isDark = isDark,
+                            onBgColor = onBgColor,
+                            subtleColor = subtleColor,
+                            onAutoRedialClick = { CallService.toggleAutoRedial() },
+                            onWhatsAppVideoClick = {
+                                if (noteText.isNotBlank() && phoneNumber.isNotEmpty()) {
+                                    NoteManager.writeNote(context, contactName, phoneNumber, noteText)
+                                }
+                                CallService.switchToWhatsAppVideo(context, phoneNumber)
+                            },
+                            onMuteClick = {
+                                if (isExternalConnected) showMicSwitcherPopup = true
+                                else CallService.setMuted(!isMuted)
+                            },
+                            onSpeakerClick = {
+                                if (isExternalConnected) {
+                                    showAudioSwitcherPopup = true
+                                } else {
+                                    val targetRoute = if (isSpeakerOn) CallAudioState.ROUTE_EARPIECE else CallAudioState.ROUTE_SPEAKER
+                                    localAudioRoute = targetRoute
+                                    CallService.setAudioRoute(targetRoute)
+                                    (context as? CallActivity)?.updateActivityProximityScreenOffGate()
+                                }
+                            },
+                            onKeypadClick = { showDialpad = !showDialpad },
+                            onRecordClick = {
+                                com.coolappstore.everdialer.by.svhp.feature.AppFeatures.toggleManualRecording(context, isRecActive)
+                                isManuallyRecording = !isRecActive
+                            },
+                            onHoldClick = {
+                                if (isOnHold) {
+                                    localHoldState = false
+                                    try { call.unhold() } catch (_: Exception) {}
+                                } else {
+                                    localHoldState = true
+                                    try { call.hold() } catch (_: Exception) {}
+                                }
+                            },
+                            onAddOrMergeClick = {
+                                if (canShowMerge) showMergeConfirm = true else showAddPersonSheet = true
+                            },
+                            onNotesClick = { showNoteWindow = !showNoteWindow },
+                            onSwapHeldClick = { CallService.swapCalls() },
+                            onEndCallClick = {
+                                CallService.cancelAutoRedial()
+                                if (noteText.isNotBlank() && phoneNumber.isNotEmpty()) {
+                                    NoteManager.writeNote(context, contactName, phoneNumber, noteText)
+                                }
+                                try { call.disconnect() } catch (_: Exception) {}
                             },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -3888,77 +3998,7 @@ fun ExpressiveCallScreen(
                                 .align(Alignment.BottomCenter)
                                 .graphicsLayer { alpha = incomingControlsAlpha }
                         ) {
-                            if (incomingAnswerStyle == PreferenceManager.ANSWER_STYLE_CLASSIC) {
-                                ClassicSwipeToAnswer(
-                                    onAnswer = {
-                                        if (!isPocketBlocked()) {
-                                            if (callBiometricUnlocked) {
-                                                try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
-                                                handleOngoingUiAfterAnswer(context, prefs)
-                                            } else {
-                                                pendingAction = {
-                                                    try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
-                                                    handleOngoingUiAfterAnswer(context, prefs)
-                                                }
-                                                showCallBiometricUnlock = true
-                                            }
-                                        }
-                                    },
-                                    onDecline = {
-                                        if (!isPocketBlocked()) {
-                                            if (callBiometricUnlocked) {
-                                                try { call.disconnect() } catch (_: Exception) {}
-                                            } else {
-                                                pendingAction = { try { call.disconnect() } catch (_: Exception) {} }
-                                                showCallBiometricUnlock = true
-                                            }
-                                        }
-                                    },
-                                    onMessage = onMessageButtonClick,
-                                    onMute = { com.modiprincekr.thedialer.controller.util.silenceRingingCall(context) },
-                                    showMuteButton = showIncomingMuteButton,
-                                    labelColor = incomingElemFgColor,
-                                    bgColor = incomingElemBgColor,
-                                    isPocketBlocked = isPocketBlocked,
-                                    isDark = isIncomingElementsDark,
-                                    handleColor = if (isSaturatedSolidBrightDark) Color.Black else null
-                                )
-                            } else {
-                                NewSwipeToAnswer(
-                                    onAnswer = {
-                                        if (!isPocketBlocked()) {
-                                            if (callBiometricUnlocked) {
-                                                try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
-                                                handleOngoingUiAfterAnswer(context, prefs)
-                                            } else {
-                                                pendingAction = {
-                                                    try { call.answer(VideoProfile.STATE_AUDIO_ONLY) } catch (_: Exception) {}
-                                                    handleOngoingUiAfterAnswer(context, prefs)
-                                                }
-                                                showCallBiometricUnlock = true
-                                            }
-                                        }
-                                    },
-                                    onDecline = {
-                                        if (!isPocketBlocked()) {
-                                            if (callBiometricUnlocked) {
-                                                try { call.disconnect() } catch (_: Exception) {}
-                                            } else {
-                                                pendingAction = { try { call.disconnect() } catch (_: Exception) {} }
-                                                showCallBiometricUnlock = true
-                                            }
-                                        }
-                                    },
-                                    onMessage = onMessageButtonClick,
-                                    onMute = { com.modiprincekr.thedialer.controller.util.silenceRingingCall(context) },
-                                    showMuteButton = showIncomingMuteButton,
-                                    labelColor = incomingElemFgColor,
-                                    bgColor = incomingElemBgColor,
-                                    isPocketBlocked = isPocketBlocked,
-                                    isDark = isIncomingElementsDark,
-                                    handleColor = if (isSaturatedSolidBrightDark) Color.Black else null
-                                )
-                            }
+                            RenderIncomingControlsForStyle()
                         }
                     }
                     }
@@ -5349,6 +5389,947 @@ fun NewSwipeToAnswer(
                         .graphicsLayer { rotationZ = iconRotation }
                 )
             }
+            }
+        }
+    }
+}
+
+@Composable
+fun IosSlideToAnswer(
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit,
+    onMessage: () -> Unit = {},
+    onMute: () -> Unit = {},
+    showMuteButton: Boolean = false,
+    labelColor: Color = MaterialTheme.colorScheme.onPrimaryContainer.copy(0.8f),
+    bgColor: Color = colorLerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, 0.55f),
+    isPocketBlocked: () -> Boolean = { false },
+    isDark: Boolean = isSystemInDarkTheme()
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val slideOffsetPx = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val thumbSizeDp = 64.dp
+    val trackPadDp = 6.dp
+    val thumbSizePx = with(density) { thumbSizeDp.toPx() }
+    val trackPadPx = with(density) { trackPadDp.toPx() }
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+    val maxSlidePx = (trackWidthPx - thumbSizePx - trackPadPx * 2f).coerceAtLeast(1f)
+    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val dragSign = if (isRtl) -1f else 1f
+    val progress = ((slideOffsetPx.value * dragSign) / maxSlidePx).coerceIn(0f, 1f)
+
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isOxygenOs = LocalAppLook.current == AppLook.OXYGEN_OS
+    val isLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 84.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        // Quick reply & optional Mute pills
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = onMessage,
+                shape = CircleShape,
+                color = if (isEyeOsGlass || isOxygenOs) Color.Transparent else bgColor,
+                modifier = Modifier
+                    .height(44.dp)
+                    .width(if (showMuteButton) 130.dp else 144.dp)
+                    .then(
+                        when {
+                            isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
+                            isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
+                            else -> Modifier
+                        }
+                    )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.ChatBubble, null, tint = labelColor, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(com.modiprincekr.thedialer.controller.util.tr("Message"), color = labelColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (showMuteButton) {
+                Spacer(Modifier.width(16.dp))
+                Surface(
+                    onClick = onMute,
+                    shape = CircleShape,
+                    color = if (isEyeOsGlass || isOxygenOs) Color.Transparent else bgColor,
+                    modifier = Modifier
+                        .height(44.dp)
+                        .width(130.dp)
+                        .then(
+                            when {
+                                isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
+                                isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
+                                else -> Modifier
+                            }
+                        )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Default.VolumeOff, null, tint = labelColor, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(com.modiprincekr.thedialer.controller.util.tr("Mute"), color = labelColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Full-width iOS slide-to-answer pill
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .height(thumbSizeDp + trackPadDp * 2)
+                .then(
+                    when {
+                        isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
+                        isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
+                        else -> Modifier.clip(CircleShape).background(if (isDark) Color.White.copy(alpha = 0.14f) else bgColor)
+                    }
+                )
+                .onSizeChanged { trackWidthPx = it.width.toFloat() },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (progress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress)
+                        .clip(CircleShape)
+                        .background(Color(0xFF34C759).copy(alpha = 0.25f + 0.45f * progress))
+                )
+            }
+
+            Text(
+                text = com.modiprincekr.thedialer.controller.util.tr("Slide to answer"),
+                color = labelColor.copy(alpha = ((1f - progress * 1.4f).coerceIn(0f, 1f)) * 0.9f),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(start = 28.dp)
+            )
+
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = trackPadDp)
+                    .offset { IntOffset(slideOffsetPx.value.roundToInt(), 0) }
+                    .size(thumbSizeDp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF34C759))
+                    .pointerInput(isRtl, maxSlidePx) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                coroutineScope.launch {
+                                    if ((slideOffsetPx.value * dragSign) >= maxSlidePx * 0.78f && !isPocketBlocked()) {
+                                        slideOffsetPx.animateTo(maxSlidePx * dragSign, tween(140))
+                                        onAnswer()
+                                    } else {
+                                        slideOffsetPx.animateTo(
+                                            0f,
+                                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                coroutineScope.launch {
+                                    slideOffsetPx.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                                }
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                if (!isPocketBlocked()) {
+                                    coroutineScope.launch {
+                                        val next = slideOffsetPx.value + dragAmount
+                                        val clamped = if (isRtl) next.coerceIn(-maxSlidePx, 0f) else next.coerceIn(0f, maxSlidePx)
+                                        slideOffsetPx.snapTo(clamped)
+                                    }
+                                }
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Call,
+                    contentDescription = "Slide to answer",
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        }
+
+        // Centered circular red tap-to-decline button right below the slider
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                onClick = { if (!isPocketBlocked()) onDecline() },
+                shape = CircleShape,
+                color = Color(0xFFFF3B30),
+                shadowElevation = 4.dp,
+                modifier = Modifier.size(68.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.CallEnd,
+                        contentDescription = "Decline",
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+            Text(
+                text = com.modiprincekr.thedialer.controller.util.tr("Decline"),
+                color = labelColor.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+fun ButtonsAnswerControls(
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit,
+    onMessage: () -> Unit = {},
+    onMute: () -> Unit = {},
+    showMuteButton: Boolean = false,
+    labelColor: Color = MaterialTheme.colorScheme.onPrimaryContainer.copy(0.8f),
+    bgColor: Color = colorLerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, 0.55f),
+    isPocketBlocked: () -> Boolean = { false }
+) {
+    val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+    val isOxygenOs = LocalAppLook.current == AppLook.OXYGEN_OS
+    val isLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 96.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(28.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = onMessage,
+                shape = CircleShape,
+                color = if (isEyeOsGlass || isOxygenOs) Color.Transparent else bgColor,
+                modifier = Modifier
+                    .height(44.dp)
+                    .width(if (showMuteButton) 130.dp else 144.dp)
+                    .then(
+                        when {
+                            isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
+                            isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
+                            else -> Modifier
+                        }
+                    )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.ChatBubble, null, tint = labelColor, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(com.modiprincekr.thedialer.controller.util.tr("Message"), color = labelColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (showMuteButton) {
+                Spacer(Modifier.width(16.dp))
+                Surface(
+                    onClick = onMute,
+                    shape = CircleShape,
+                    color = if (isEyeOsGlass || isOxygenOs) Color.Transparent else bgColor,
+                    modifier = Modifier
+                        .height(44.dp)
+                        .width(130.dp)
+                        .then(
+                            when {
+                                isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
+                                isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
+                                else -> Modifier
+                            }
+                        )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Default.VolumeOff, null, tint = labelColor, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(com.modiprincekr.thedialer.controller.util.tr("Mute"), color = labelColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Side-by-side tap-only Decline & Answer buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 36.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = { if (!isPocketBlocked()) onDecline() },
+                    shape = CircleShape,
+                    color = Color(0xFFFF3B30),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.size(74.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.CallEnd,
+                            contentDescription = "Decline",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = com.modiprincekr.thedialer.controller.util.tr("Decline"),
+                    color = labelColor.copy(alpha = 0.9f),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = { if (!isPocketBlocked()) onAnswer() },
+                    shape = CircleShape,
+                    color = Color(0xFF34C759),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.size(74.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = "Answer",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = com.modiprincekr.thedialer.controller.util.tr("Answer"),
+                    color = labelColor.copy(alpha = 0.9f),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RevoLayoutOngoingCallScreen(
+    contactName: String,
+    phoneNumber: String,
+    photoUri: String?,
+    showContactPfp: Boolean,
+    showPhoneNumber: Boolean,
+    simSlot: Int,
+    callState: Int,
+    callDuration: Long,
+    isOnHold: Boolean,
+    isDisconnecting: Boolean,
+    isAutoRedialActive: Boolean,
+    isMuted: Boolean,
+    isSpeakerOn: Boolean,
+    isBluetoothActive: Boolean,
+    isWiredHeadsetActive: Boolean,
+    isExternalConnected: Boolean,
+    showDialpad: Boolean,
+    isRecActive: Boolean,
+    recordingSeconds: Long,
+    showNoteWindow: Boolean,
+    canShowMerge: Boolean,
+    hasHeldCall: Boolean,
+    heldCallName: String,
+    spamWarningReason: String?,
+    hasCustomBg: Boolean,
+    isDark: Boolean,
+    onBgColor: Color,
+    subtleColor: Color,
+    onAutoRedialClick: () -> Unit,
+    onWhatsAppVideoClick: () -> Unit,
+    onMuteClick: () -> Unit,
+    onSpeakerClick: () -> Unit,
+    onKeypadClick: () -> Unit,
+    onRecordClick: () -> Unit,
+    onHoldClick: () -> Unit,
+    onAddOrMergeClick: () -> Unit,
+    onNotesClick: () -> Unit,
+    onSwapHeldClick: () -> Unit,
+    onEndCallClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val tealAccent = if (isDark) Color(0xFF2DD4BF) else Color(0xFF00897B)
+    val tealContainer = if (hasCustomBg) {
+        tealAccent.copy(alpha = 0.25f)
+    } else if (isDark) {
+        Color(0xFF134E4A).copy(alpha = 0.65f)
+    } else {
+        Color(0xFFD8F3EF)
+    }
+    val surfaceBg = if (hasCustomBg) Color.Transparent else if (isDark) Color(0xFF111317) else Color(0xFFF7F8FA)
+    val tonalTileBg = if (hasCustomBg) Color.Black.copy(alpha = 0.48f) else if (isDark) Color(0xFF21242B) else Color(0xFFECEEF2)
+    val tonalTileFg = if (hasCustomBg) Color.White else onBgColor
+    val highContrastBg = if (hasCustomBg || !isDark) Color(0xFF191C20) else Color(0xFFF1F3F6)
+    val highContrastFg = if (hasCustomBg || !isDark) Color.White else Color(0xFF111316)
+    val recordActiveBg = Color(0xFFF4511E)
+    val warmPillBg = Color(0xFFFF6D2E).copy(alpha = if (isDark || hasCustomBg) 0.22f else 0.14f)
+    val warmPillText = if (isDark || hasCustomBg) Color(0xFFFFAB91) else Color(0xFFD84315)
+    val pillOutline = (if (hasCustomBg) Color.White else onBgColor).copy(alpha = 0.18f)
+
+    val displayName = contactName.ifBlank { phoneNumber }.ifBlank { "Unknown" }
+    val initialLetter = displayName.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "#"
+    val simNumber = if (simSlot in 0..1) simSlot + 1 else 1
+    val statusText = when {
+        isOnHold -> com.modiprincekr.thedialer.controller.util.tr("On Hold")
+        callState == Call.STATE_SELECT_PHONE_ACCOUNT -> com.modiprincekr.thedialer.controller.util.tr("Choose account")
+        callState == Call.STATE_ACTIVE -> formatDuration(callDuration)
+        callState == Call.STATE_DIALING -> com.modiprincekr.thedialer.controller.util.tr("Calling")
+        callState == Call.STATE_CONNECTING -> com.modiprincekr.thedialer.controller.util.tr("Calling")
+        callState == Call.STATE_DISCONNECTING || isDisconnecting || callState == Call.STATE_DISCONNECTED -> {
+            if (isAutoRedialActive) com.modiprincekr.thedialer.controller.util.tr("Redialing...")
+            else com.modiprincekr.thedialer.controller.util.tr("Hanging up...")
+        }
+        else -> com.modiprincekr.thedialer.controller.util.tr("Calling")
+    }
+
+    Box(
+        modifier = modifier
+            .background(surfaceBg)
+            .clipToBounds()
+    ) {
+        // Subtle oversized watermark initial letter on the right background
+        Text(
+            text = initialLetter,
+            fontSize = 230.sp,
+            fontWeight = FontWeight.Black,
+            color = (if (hasCustomBg) Color.White else onBgColor).copy(alpha = if (isDark || hasCustomBg) 0.045f else 0.035f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 24.dp, y = 76.dp)
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // ── Top Bar: Left pill chip • SIM 1 | Right 2 rounded-square tonal icon buttons ──
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = tonalTileBg,
+                    border = BorderStroke(1.dp, pillOutline)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF22C55E))
+                        )
+                        Text(
+                            text = "SIM $simNumber",
+                            color = tonalTileFg,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        onClick = onAutoRedialClick,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isAutoRedialActive) highContrastBg else tonalTileBg,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.PhoneCallback,
+                                contentDescription = "Auto Redial",
+                                tint = if (isAutoRedialActive) highContrastFg else tonalTileFg,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onWhatsAppVideoClick,
+                        shape = RoundedCornerShape(14.dp),
+                        color = tonalTileBg,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Videocam,
+                                contentDescription = "WA Video Call",
+                                tint = tonalTileFg,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── Caller Info & PFP Area (Left-Aligned) ──
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 24.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.Start
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = tealContainer,
+                    modifier = Modifier.size(72.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (showContactPfp && !photoUri.isNullOrEmpty()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(Uri.parse(photoUri))
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(20.dp))
+                            )
+                        } else {
+                            Text(
+                                text = initialLetter,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tealAccent
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                if (showPhoneNumber && phoneNumber.isNotBlank() && phoneNumber != contactName) {
+                    Text(
+                        text = phoneNumber,
+                        color = subtleColor,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+
+                Text(
+                    text = displayName,
+                    color = onBgColor,
+                    fontSize = 38.sp,
+                    lineHeight = 42.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = statusText,
+                        color = if (isOnHold) Color(0xFFFFB74D) else tealAccent,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (isRecActive) {
+                        Surface(
+                            shape = CircleShape,
+                            color = warmPillBg
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFF6D2E))
+                                )
+                                Text(
+                                    text = formatDuration(recordingSeconds),
+                                    color = warmPillText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!spamWarningReason.isNullOrBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    SpamWarningBadge(reason = spamWarningReason)
+                }
+
+                if (hasHeldCall) {
+                    Spacer(Modifier.height(12.dp))
+                    MaterialYouHeldCallBadge(
+                        heldCallName = heldCallName,
+                        onClick = onSwapHeldClick
+                    )
+                }
+            }
+
+            // ── Action Grid + Bottom End Call Pill ──
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                val speakerLabel = when {
+                    isBluetoothActive -> "Bluetooth"
+                    isWiredHeadsetActive -> "Headset"
+                    else -> "Speaker"
+                }
+                val speakerIcon = when {
+                    isBluetoothActive -> Icons.Default.Bluetooth
+                    isWiredHeadsetActive -> Icons.Default.Headset
+                    isSpeakerOn -> Icons.AutoMirrored.Filled.VolumeUp
+                    else -> Icons.Default.VolumeDown
+                }
+                val speakerActive = isSpeakerOn || isBluetoothActive || isWiredHeadsetActive
+
+                // Row 1: 2 wide rounded-rect/pill tiles — Mute | Speaker
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val muteBg by animateColorAsState(if (isMuted) highContrastBg else tonalTileBg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoMuteBg")
+                    val muteFg by animateColorAsState(if (isMuted) highContrastFg else tonalTileFg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoMuteFg")
+                    Surface(
+                        onClick = onMuteClick,
+                        shape = RoundedCornerShape(22.dp),
+                        color = muteBg,
+                        modifier = Modifier.weight(1f).height(70.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                contentDescription = if (isMuted) "Unmute" else "Mute",
+                                tint = muteFg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = if (isMuted) "Unmute" else "Mute",
+                                color = muteFg,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (isExternalConnected) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Default.KeyboardArrowDown, null, tint = muteFg, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
+                    val spkBg by animateColorAsState(if (speakerActive) highContrastBg else tonalTileBg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoSpkBg")
+                    val spkFg by animateColorAsState(if (speakerActive) highContrastFg else tonalTileFg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoSpkFg")
+                    Surface(
+                        onClick = onSpeakerClick,
+                        shape = RoundedCornerShape(22.dp),
+                        color = spkBg,
+                        modifier = Modifier.weight(1f).height(70.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = speakerIcon,
+                                contentDescription = speakerLabel,
+                                tint = spkFg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = speakerLabel,
+                                color = spkFg,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (isExternalConnected) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Default.KeyboardArrowDown, null, tint = spkFg, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                // Row 2: 2 wide rounded-rect/pill tiles — Keypad | Record
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val kpBg by animateColorAsState(if (showDialpad) highContrastBg else tonalTileBg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoKpBg")
+                    val kpFg by animateColorAsState(if (showDialpad) highContrastFg else tonalTileFg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoKpFg")
+                    Surface(
+                        onClick = onKeypadClick,
+                        shape = RoundedCornerShape(22.dp),
+                        color = kpBg,
+                        modifier = Modifier.weight(1f).height(70.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Dialpad,
+                                contentDescription = "Keypad",
+                                tint = kpFg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Keypad",
+                                color = kpFg,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    val recBg by animateColorAsState(if (isRecActive) recordActiveBg else tonalTileBg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoRecBg")
+                    val recFg by animateColorAsState(if (isRecActive) Color.White else tonalTileFg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoRecFg")
+                    Surface(
+                        onClick = onRecordClick,
+                        shape = RoundedCornerShape(22.dp),
+                        color = recBg,
+                        modifier = Modifier.weight(1f).height(70.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isRecActive) Icons.Default.Stop else Icons.Default.FiberManualRecord,
+                                contentDescription = if (isRecActive) "Recording" else "Record",
+                                tint = recFg,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = if (isRecActive) "Recording" else "Record",
+                                color = recFg,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Row 3: 3 compact outlined/pill buttons — Hold | + Add call | Notes
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = onHoldClick,
+                        shape = CircleShape,
+                        color = if (isOnHold) highContrastBg else Color.Transparent,
+                        border = BorderStroke(1.dp, if (isOnHold) highContrastBg else pillOutline),
+                        modifier = Modifier.weight(1f).height(50.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isOnHold) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = if (isOnHold) "Unhold" else "Hold",
+                                tint = if (isOnHold) highContrastFg else tonalTileFg,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (isOnHold) "Unhold" else "Hold",
+                                color = if (isOnHold) highContrastFg else tonalTileFg,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onAddOrMergeClick,
+                        shape = CircleShape,
+                        color = if (canShowMerge) Color(0xFF4CAF50) else Color.Transparent,
+                        border = BorderStroke(1.dp, if (canShowMerge) Color(0xFF4CAF50) else pillOutline),
+                        modifier = Modifier.weight(1.15f).height(50.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (canShowMerge) Icons.Default.CallMerge else Icons.Default.Add,
+                                contentDescription = if (canShowMerge) "Merge" else "Add call",
+                                tint = if (canShowMerge) Color.White else tonalTileFg,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (canShowMerge) "Merge" else "Add call",
+                                color = if (canShowMerge) Color.White else tonalTileFg,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onNotesClick,
+                        shape = CircleShape,
+                        color = if (showNoteWindow) highContrastBg else Color.Transparent,
+                        border = BorderStroke(1.dp, if (showNoteWindow) highContrastBg else pillOutline),
+                        modifier = Modifier.weight(1f).height(50.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.EditNote,
+                                contentDescription = "Notes",
+                                tint = if (showNoteWindow) highContrastFg else tonalTileFg,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Notes",
+                                color = if (showNoteWindow) highContrastFg else tonalTileFg,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+
+                // Bottom: Full-width red pill End call button
+                val endInteraction = remember { MutableInteractionSource() }
+                val endPressed by endInteraction.collectIsPressedAsState()
+                Surface(
+                    onClick = onEndCallClick,
+                    shape = CircleShape,
+                    color = Color(0xFFE53935),
+                    interactionSource = endInteraction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(62.dp)
+                        .scale(if (endPressed) 0.97f else 1f)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CallEnd,
+                            contentDescription = "End call",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "End call",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         }
     }

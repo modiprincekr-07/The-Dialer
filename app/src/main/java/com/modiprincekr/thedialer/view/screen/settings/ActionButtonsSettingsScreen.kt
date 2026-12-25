@@ -1,5 +1,7 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -10,6 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PhoneCallback
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,8 +27,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.modiprincekr.thedialer.controller.util.CallButtonPrefs
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
@@ -98,6 +104,7 @@ fun ActionButtonsSettingsScreen(
     var showButtonsMenu by remember { mutableStateOf(false) }
 
     var freeformEnabled by remember { mutableStateOf(CallButtonPrefs.isFreeformEnabled(prefs)) }
+    var revoLayoutEnabled by remember { mutableStateOf(CallButtonPrefs.isRevoLayoutEnabled(prefs)) }
     val freeformPositions = remember {
         mutableStateMapOf<String, Offset>().apply {
             CallButtonPrefs.getFreeformPositions(prefs).forEach { (id, xy) -> put(id, Offset(xy.first, xy.second)) }
@@ -149,6 +156,7 @@ fun ActionButtonsSettingsScreen(
                             enabledMap = enabledMap,
                             hangupWidth = hangupWidth,
                             freeformEnabled = freeformEnabled,
+                            revoLayoutEnabled = revoLayoutEnabled,
                             showNamesEnabled = showNamesEnabled,
                             elementSize = elementSize,
                             containerHeight = containerHeight,
@@ -191,6 +199,22 @@ fun ActionButtonsSettingsScreen(
                         )
                         RivoExpressiveCard {
                             RivoSwitchListItem(
+                                headline = "Revo Layout",
+                                supporting = "Clean ongoing call preset with SIM chip, quick top actions, wide control tiles, and full-width End call button",
+                                leadingIcon = Icons.Default.ViewQuilt,
+                                iconContainerColor = Color(0xFF00897B),
+                                checked = revoLayoutEnabled,
+                                onCheckedChange = { enabled ->
+                                    revoLayoutEnabled = enabled
+                                    CallButtonPrefs.setRevoLayoutEnabled(prefs, enabled)
+                                    if (enabled && freeformEnabled) {
+                                        freeformEnabled = false
+                                        CallButtonPrefs.setFreeformEnabled(prefs, false)
+                                    }
+                                }
+                            )
+                            CardDivider()
+                            RivoSwitchListItem(
                                 headline = "Freeform",
                                 supporting = "Drag and drop buttons anywhere in the preview, instead of snapping to the grid",
                                 leadingIcon = Icons.Default.DashboardCustomize,
@@ -199,6 +223,10 @@ fun ActionButtonsSettingsScreen(
                                 onCheckedChange = {
                                     freeformEnabled = it
                                     CallButtonPrefs.setFreeformEnabled(prefs, it)
+                                    if (it && revoLayoutEnabled) {
+                                        revoLayoutEnabled = false
+                                        CallButtonPrefs.setRevoLayoutEnabled(prefs, false)
+                                    }
                                 }
                             )
                             CardDivider()
@@ -438,6 +466,7 @@ private fun FeatureButtonsPreview(
     enabledMap: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>,
     hangupWidth: Float,
     freeformEnabled: Boolean,
+    revoLayoutEnabled: Boolean = false,
     showNamesEnabled: Boolean,
     elementSize: Float,
     containerHeight: Float = 1.0f,
@@ -575,6 +604,243 @@ private fun FeatureButtonsPreview(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
+        if (revoLayoutEnabled) {
+            val isDarkSurface = MaterialTheme.colorScheme.surface.let {
+                (0.299f * it.red + 0.587f * it.green + 0.114f * it.blue) < 0.5f
+            }
+            val cardBg = if (isDarkSurface) Color(0xFF15171B) else Color(0xFFF7F8FA)
+            val tonalBg = if (isDarkSurface) Color(0xFF23262D) else Color(0xFFECEEF2)
+            val tonalFg = if (isDarkSurface) Color(0xFFF1F3F6) else Color(0xFF1C1F24)
+            val activeDarkBg = if (isDarkSurface) Color(0xFFF1F3F6) else Color(0xFF191C20)
+            val activeDarkFg = if (isDarkSurface) Color(0xFF111316) else Color.White
+            val orangeActiveBg = Color(0xFFFF6D2E)
+            val outlineColor = tonalFg.copy(alpha = 0.16f)
+
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = cardBg,
+                border = BorderStroke(1.dp, outlineColor),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 340.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                    // Watermark letter on right background
+                    Text(
+                        text = "R",
+                        fontSize = 108.sp,
+                        fontWeight = FontWeight.Black,
+                        color = tonalFg.copy(alpha = 0.045f),
+                        modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = 24.dp)
+                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // Top bar: • SIM 1 | Auto Redial + WA Video
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = tonalBg
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF22C55E))
+                                    )
+                                    Text(
+                                        "SIM 1",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tonalFg
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = tonalBg,
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.AutoMirrored.Filled.PhoneCallback, null, tint = tonalFg, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = tonalBg,
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Videocam, null, tint = tonalFg, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // Avatar badge + caller info
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF00897B).copy(alpha = 0.18f),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("R", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00897B))
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("+91 98765 43210", fontSize = 10.sp, color = tonalFg.copy(alpha = 0.65f))
+                        Text("Riya", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = tonalFg)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("00:23", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00897B))
+                            Surface(
+                                shape = CircleShape,
+                                color = orangeActiveBg.copy(alpha = 0.15f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(orangeActiveBg))
+                                    Text("00:12", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = orangeActiveBg)
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        // Row 1: Mute | Speaker
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = tonalBg,
+                                modifier = Modifier.weight(1f).height(42.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.Default.Mic, null, tint = tonalFg, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Mute", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = activeDarkBg,
+                                modifier = Modifier.weight(1f).height(42.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = activeDarkFg, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Speaker", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = activeDarkFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        // Row 2: Keypad | Record
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = tonalBg,
+                                modifier = Modifier.weight(1f).height(42.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.Default.Dialpad, null, tint = tonalFg, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Keypad", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = orangeActiveBg,
+                                modifier = Modifier.weight(1f).height(42.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.Default.FiberManualRecord, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Record", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        // Row 3: Hold | + Add call | Notes
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("Hold", "+ Add call", "Notes").forEach { label ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Transparent,
+                                    border = BorderStroke(1.dp, outlineColor),
+                                    modifier = Modifier.weight(1f).height(30.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                        Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.Medium, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // Bottom End call pill
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFFE53935),
+                            modifier = Modifier.fillMaxWidth().height(38.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("End call", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFF2E2622),
@@ -687,14 +953,16 @@ private fun FeatureButtonsPreview(
                 }
             }
         }
+        }
     }
 
     Spacer(Modifier.height(8.dp))
     Text(
-        if (freeformEnabled)
-            "Drag any button — including Hang Up — anywhere in the preview to place it."
-        else
-            "Tap a button, then tap another to swap their positions. Hang Up always stays last.",
+        when {
+            revoLayoutEnabled -> "Revo Layout preset active for ongoing calls."
+            freeformEnabled -> "Drag any button — including Hang Up — anywhere in the preview to place it."
+            else -> "Tap a button, then tap another to swap their positions. Hang Up always stays last."
+        },
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )

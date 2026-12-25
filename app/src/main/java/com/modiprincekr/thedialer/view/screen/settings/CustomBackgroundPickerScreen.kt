@@ -1111,6 +1111,71 @@ fun CustomBackgroundPickerScreen(
                                                     }
                                                 }
                                             }
+                                        } else if (currentAnswerStyle == PreferenceManager.ANSWER_STYLE_IOS_SLIDE) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.padding(bottom = 6.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .height(42.dp)
+                                                        .fillMaxWidth(0.92f)
+                                                        .clip(CircleShape)
+                                                        .background(previewElemBg),
+                                                    contentAlignment = Alignment.CenterStart
+                                                ) {
+                                                    Text(
+                                                        "Slide to answer",
+                                                        color = previewElemFg.copy(alpha = 0.85f),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                                                        modifier = Modifier.align(Alignment.Center).padding(start = 20.dp)
+                                                    )
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = Color(0xFF34C759),
+                                                        shadowElevation = 2.dp,
+                                                        modifier = Modifier.padding(start = 4.dp).size(34.dp)
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(Icons.Default.Call, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                                        }
+                                                    }
+                                                }
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = Color(0xFFFF3B30),
+                                                    shadowElevation = 2.dp,
+                                                    modifier = Modifier.size(36.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Default.CallEnd, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                                    }
+                                                }
+                                            }
+                                        } else if (currentAnswerStyle == PreferenceManager.ANSWER_STYLE_BUTTONS) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Surface(shape = CircleShape, color = Color(0xFFFF3B30), modifier = Modifier.size(38.dp)) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(Icons.Default.CallEnd, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                                        }
+                                                    }
+                                                    Text("Decline", color = effectiveSubtleColor, style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Medium))
+                                                }
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Surface(shape = CircleShape, color = Color(0xFF34C759), modifier = Modifier.size(38.dp)) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(Icons.Default.Call, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                                        }
+                                                    }
+                                                    Text("Answer", color = effectiveSubtleColor, style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Medium))
+                                                }
+                                            }
                                         } else {
                                             Column(
                                                 horizontalAlignment = Alignment.CenterHorizontally,

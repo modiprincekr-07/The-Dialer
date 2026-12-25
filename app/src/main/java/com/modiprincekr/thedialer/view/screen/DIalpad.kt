@@ -3680,6 +3680,7 @@ fun DialPadContent(
 
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(effectiveKeySpacingV)
                                     ) {
                                         val gridDividerColor = if (hasCustomBg) {
@@ -3916,7 +3917,6 @@ fun DialPadContent(
                                         } else {
                                             val actionMaxCustomW = keyWidth + maxOf(4.dp, effectiveKeySpacingH * 0.85f)
                                             val sideCircleSize = minOf(keyWidth, callH)
-                                            val expressiveCallPillW: Dp? = null
 
                                             @Composable
                                             fun DialpadActionRowContainer(
@@ -3941,20 +3941,23 @@ fun DialPadContent(
                                                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) { rightButton() }
                                                     }
                                                 } else {
-                                                    Box(
-                                                        modifier = baseModifier.width(digitRowWidth),
-                                                        contentAlignment = Alignment.Center
+                                                    // Exact same Row width + horizontal spacing as the 3-column digit rows above
+                                                    // so Add Contact, Call, and Delete sit dead-center beneath *, 0, and #.
+                                                    Row(
+                                                        modifier = baseModifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(effectiveKeySpacingH, Alignment.CenterHorizontally),
+                                                        verticalAlignment = Alignment.CenterVertically
                                                     ) {
                                                         Box(
-                                                            modifier = Modifier.width(keyWidth).align(Alignment.CenterStart),
+                                                            modifier = Modifier.width(keyWidth),
                                                             contentAlignment = Alignment.Center
                                                         ) { leftButton() }
                                                         Box(
-                                                            modifier = Modifier.align(Alignment.Center),
+                                                            modifier = Modifier.width(keyWidth),
                                                             contentAlignment = Alignment.Center
                                                         ) { centerButton() }
                                                         Box(
-                                                            modifier = Modifier.width(keyWidth).align(Alignment.CenterEnd),
+                                                            modifier = Modifier.width(keyWidth),
                                                             contentAlignment = Alignment.Center
                                                         ) { rightButton() }
                                                     }
@@ -3975,7 +3978,7 @@ fun DialPadContent(
                                                         contentDescription = if (isOxygenOsCard) "Hide Dialpad" else "Add Contact",
                                                         containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive) || isOxygenOsCard) Color.Transparent else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.surfaceContainerHigh else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                         contentColor = if (isOxygenOsCard) (if (isDark) Color.White else Color(0xFF111113)) else if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark) else if (isGridButtons) (if (hasCustomBg) (if (isDark) Color.White else Color(0xFF1A1A1C)) else MaterialTheme.colorScheme.onSurface) else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.onSurface else if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
-                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isCustomButtons) Modifier.width(keyWidth).height(callH) else Modifier.size(sideCircleSize),
+                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isCircleButtons) Modifier.size(sideCircleSize) else Modifier.width(keyWidth).height(callH),
                                                         isLarge = true,
                                                         allowWidePill = false,
                                                         maxCustomWidth = actionMaxCustomW,
@@ -3999,7 +4002,7 @@ fun DialPadContent(
                                                         contentDescription = "Call",
                                                         containerColor = if (isGridButtons && hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.35f)) else if (isOxygenOsCard) OxygenOsColors.EmeraldGreen else if (isEyeOsGlass) EyeOsColors.CallGreen else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.primary else Color(0xFF34A853),
                                                         contentColor = if (isMaterialExpressiveLook && !(isGridButtons && hasCustomBg)) MaterialTheme.colorScheme.onPrimary else Color.White,
-                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isCustomButtons) Modifier.width(keyWidth).height(callH) else Modifier.size(sideCircleSize),
+                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isCircleButtons) Modifier.size(sideCircleSize) else Modifier.width(keyWidth).height(callH),
                                                         isLarge = true,
                                                         isCallButton = true,
                                                         allowWidePill = false,
@@ -4022,7 +4025,7 @@ fun DialPadContent(
                                                         contentDescription = "Delete",
                                                         containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive) || isOxygenOsCard) Color.Transparent else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.surfaceContainerHigh else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                         contentColor = if (isOxygenOsCard) (if (isDark) Color.White else Color(0xFF111113)) else if (isEyeOsGlass) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f) else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.onSurfaceVariant else if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
-                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isCustomButtons) Modifier.width(keyWidth).height(callH) else Modifier.size(sideCircleSize),
+                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isCircleButtons) Modifier.size(sideCircleSize) else Modifier.width(keyWidth).height(callH),
                                                         isLarge = true,
                                                         allowWidePill = false,
                                                         maxCustomWidth = actionMaxCustomW,
@@ -4281,14 +4284,6 @@ fun DialerActionExpressive(
         blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON,
         backdrop = LocalDialpadBackdrop.current
     )
-    val buttonShape = if (isCustomButtons) {
-        IconShapeRegistry.resolveShape(resolvedCustomKey, RoundedCornerShape(cornerRadius), 0.dp)
-    } else if (isCircleButtons || isGridButtons) {
-        CircleShape
-    } else {
-        // Default (squircle), Material Expressive, OxygenOS, and EyeOS bottom actions use clean circles
-        CircleShape
-    }
     val useBackdropBlur = !useLiquidGlass && (blurEnabled || actionBlurState.useBlur) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBackdrop != null
 
@@ -4318,6 +4313,19 @@ fun DialerActionExpressive(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
+        val squircleCornerRadius by animateDpAsState(
+            targetValue = if (isVisuallyPressed) 10.dp else minOf(maxHeight / 2, if (isLarge) 22.dp else 18.dp),
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+            label = "ActionSquircleRadius"
+        )
+        val buttonShape = if (isCustomButtons) {
+            IconShapeRegistry.resolveShape(resolvedCustomKey, RoundedCornerShape(cornerRadius), 0.dp)
+        } else if (isCircleButtons || isGridButtons) {
+            CircleShape
+        } else {
+            // Default (squircle) and non-circular card styles match the squircle corner shape of the digit keys above
+            RoundedCornerShape(squircleCornerRadius)
+        }
         val targetSize = if (isCircleButtons && !allowWidePill) minOf(maxWidth, maxHeight) else null
         val baseBtnModifier = if (isCustomButtons) {
             val maxW = if (isLarge) (maxCustomWidth ?: (maxWidth + 4.dp)) else maxWidth

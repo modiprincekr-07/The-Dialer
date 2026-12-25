@@ -1080,11 +1080,13 @@ fun DialpadCustomizationScreen(
                                                         )
                                                     }
                                                 } else {
+                                                    val squirclePreviewShape = RoundedCornerShape(minOf(callH / 2, 22.dp))
                                                     val addKey = if (isCustomButtons) IconShapeRegistry.resolveShapeKey(customShapePref, "Add Contact") else IconShapeRegistry.KEY_DEFAULT
-                                                    val addShape = if (isCustomButtons) IconShapeRegistry.resolveShape(addKey, CircleShape, 0.dp) else CircleShape
+                                                    val addDefaultShape = if (isCircleButtons) CircleShape else squirclePreviewShape
+                                                    val addShape = if (isCustomButtons) IconShapeRegistry.resolveShape(addKey, CircleShape, 0.dp) else addDefaultShape
                                                     val addRotate = isCustomButtons && customShapeAnimate && IconShapeRegistry.isExpressive(addKey)
-                                                    val effAddW = if (isCustomButtons) (keyWidth * bgScale).coerceIn(18.dp, actionMaxCustomW) else minOf(keyWidth, callH)
-                                                    val effAddH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else minOf(keyWidth, callH)
+                                                    val effAddW = if (isCustomButtons) (keyWidth * bgScale).coerceIn(18.dp, actionMaxCustomW) else if (isCircleButtons) minOf(keyWidth, callH) else keyWidth
+                                                    val effAddH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else if (isCircleButtons) minOf(keyWidth, callH) else callH
                                                     val addSq = minOf(effAddW, effAddH)
 
                                                     Box(
@@ -1117,13 +1119,15 @@ fun DialpadCustomizationScreen(
                                                 }
 
                                                 // Call Button
+                                                val squirclePreviewShapeCall = RoundedCornerShape(minOf(callH / 2, 22.dp))
                                                 val callKey = if (isCustomButtons) IconShapeRegistry.resolveShapeKey(customShapePref, "Call") else IconShapeRegistry.KEY_DEFAULT
-                                                val defaultCallShape = CircleShape
+                                                val defaultCallShape = if (isCircleButtons || isGridButtons) CircleShape else squirclePreviewShapeCall
                                                 val callShape = if (isCustomButtons) IconShapeRegistry.resolveShape(callKey, defaultCallShape, 0.dp) else defaultCallShape
                                                 val callRotate = isCustomButtons && customShapeAnimate && IconShapeRegistry.isExpressive(callKey)
-                                                val baseCallW = minOf(keyWidth, callH)
+                                                val baseCallW = if (isCircleButtons || isGridButtons) minOf(keyWidth, callH) else keyWidth
+                                                val baseCallH = if (isCircleButtons || isGridButtons) minOf(keyWidth, callH) else callH
                                                 val effCallW = if (isCustomButtons) (baseCallW * bgScale).coerceIn(18.dp, baseCallW + maxOf(4.dp, effectiveKeySpacingH * 0.85f)) else baseCallW
-                                                val effCallH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else baseCallW
+                                                val effCallH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else baseCallH
                                                 val callSq = minOf(effCallW, effCallH)
 
                                                 Box(
@@ -1171,10 +1175,11 @@ fun DialpadCustomizationScreen(
                                                     }
                                                 } else {
                                                     val delKey = if (isCustomButtons) IconShapeRegistry.resolveShapeKey(customShapePref, "Delete") else IconShapeRegistry.KEY_DEFAULT
-                                                    val delShape = if (isCustomButtons) IconShapeRegistry.resolveShape(delKey, CircleShape, 0.dp) else CircleShape
+                                                    val delDefaultShape = if (isCircleButtons) CircleShape else squirclePreviewShapeCall
+                                                    val delShape = if (isCustomButtons) IconShapeRegistry.resolveShape(delKey, CircleShape, 0.dp) else delDefaultShape
                                                     val delRotate = isCustomButtons && customShapeAnimate && IconShapeRegistry.isExpressive(delKey)
-                                                    val effDelW = if (isCustomButtons) (keyWidth * bgScale).coerceIn(18.dp, actionMaxCustomW) else minOf(keyWidth, callH)
-                                                    val effDelH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else minOf(keyWidth, callH)
+                                                    val effDelW = if (isCustomButtons) (keyWidth * bgScale).coerceIn(18.dp, actionMaxCustomW) else if (isCircleButtons) minOf(keyWidth, callH) else keyWidth
+                                                    val effDelH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else if (isCircleButtons) minOf(keyWidth, callH) else callH
                                                     val delSq = minOf(effDelW, effDelH)
 
                                                     Box(

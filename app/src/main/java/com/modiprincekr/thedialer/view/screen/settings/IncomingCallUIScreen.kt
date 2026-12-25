@@ -168,6 +168,8 @@ fun IncomingCallUIScreen(navigator: DestinationsNavigator, highlightKey: String?
                         val answerStyleLabel = when (currentAnswerStyle) {
                             PreferenceManager.ANSWER_STYLE_CLASSIC -> "Google classic"
                             PreferenceManager.ANSWER_STYLE_CALLING_CARD -> "Full Screen Calling Card"
+                            PreferenceManager.ANSWER_STYLE_IOS_SLIDE -> "iOS slide style"
+                            PreferenceManager.ANSWER_STYLE_BUTTONS -> "Buttons"
                             else -> "Google modern style"
                         }
 
