@@ -632,7 +632,7 @@ fun CollapsibleSettingsSearchPillContainer(
         // Fade text & mic out smoothly BEFORE the pill shrinks past ~65% width so content never wraps or crushes
         val textAndMicAlpha = (1f - easedP / 0.34f).coerceIn(0f, 1f)
         val badgeIconAlpha = ((easedP - 0.14f) / 0.22f).coerceIn(0f, 1f)
-        val pillScale = lerp(1f, 0.86f, ((easedP - 0.45f) / 0.35f).coerceIn(0f, 1f))
+        val pillScale = androidx.compose.ui.util.lerp(1f, 0.86f, ((easedP - 0.45f) / 0.35f).coerceIn(0f, 1f))
         val pillAlpha = (1f - ((easedP - 0.56f) / 0.24f)).coerceIn(0f, 1f)
         val heightFactor = (1f - ((easedP - 0.52f) / 0.48f)).coerceIn(0f, 1f)
 

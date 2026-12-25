@@ -62,6 +62,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
@@ -2397,7 +2398,7 @@ fun DialPadContent(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (keypadOverlayOnly && number.isEmpty() && !isFullScreenT9) Modifier.wrapContentHeight() else Modifier.fillMaxSize())
+                .then(if (keypadOverlayOnly && number.isEmpty() && activeDialpadButtonStyle != PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9) Modifier.wrapContentHeight() else Modifier.fillMaxSize())
                 .then(
                     when {
                         keypadOverlayOnly -> Modifier
@@ -4657,6 +4658,8 @@ fun DialPadKey(
         MaterialTheme.colorScheme.primaryContainer
     }
 
+    val isMaterialExpressiveTonal = isMaterialExpressiveLook && !isGridButtons && !isCustomButtons
+
     val restingBgColor = if (isGridButtons) {
         Color.Transparent
     } else if (hasCustomBg) {
@@ -4667,7 +4670,7 @@ fun DialPadKey(
         } else {
             baseContainer
         }
-    } else if (useExpressiveCircle) {
+    } else if (isMaterialExpressiveTonal) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else if (!isDark) {
         Color(0xFFF2F3F5)
@@ -4678,7 +4681,7 @@ fun DialPadKey(
     val targetBgColor = if (isVisuallyPressed) {
         if (isGridButtons) {
             if (!isDark) Color(0xFFF2F3F5).copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-        } else if (useExpressiveCircle && !hasCustomBg) {
+        } else if (isMaterialExpressiveTonal && !hasCustomBg) {
             MaterialTheme.colorScheme.primaryContainer
         } else if (!isDark && !hasCustomBg) {
             Color(0xFFE2E3E6)
@@ -4698,7 +4701,7 @@ fun DialPadKey(
     val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val restingMainTextColor = remember(restingBgColor, onPrimaryContainer, onSurfaceColor, hasCustomBg, isGridButtons, isDark, isBrightBg, useExpressiveCircle, isOxygenOsKey) {
+    val restingMainTextColor = remember(restingBgColor, onPrimaryContainer, onSurfaceColor, hasCustomBg, isGridButtons, isDark, isBrightBg, isMaterialExpressiveTonal, isOxygenOsKey) {
         if (isGridButtons) {
             if (hasCustomBg) {
                 if (isBrightBg) Color(0xFF1A1A1C) else Color.White
@@ -4707,9 +4710,9 @@ fun DialPadKey(
             }
         } else if (isOxygenOsKey) {
             if (isDark) Color(0xFFFFFFFF) else Color(0xFF111113)
-        } else if (useExpressiveCircle && !hasCustomBg) {
+        } else if (isMaterialExpressiveTonal && !hasCustomBg) {
             onSurfaceColor
-        } else if (!isDark && !hasCustomBg && !useExpressiveCircle) {
+        } else if (!isDark && !hasCustomBg && !isMaterialExpressiveTonal) {
             Color(0xFF1A1A1C)
         } else if (buttonBgLuminance > 0.45) {
             if (androidx.core.graphics.ColorUtils.calculateLuminance(onPrimaryContainer.toArgb()) < 0.45) onPrimaryContainer
@@ -4722,16 +4725,16 @@ fun DialPadKey(
     val targetMainTextColor = if (isVisuallyPressed) {
         if (isGridButtons) restingMainTextColor
         else if (isOxygenOsKey) restingMainTextColor
-        else if (useExpressiveCircle && !hasCustomBg) onPrimaryContainer
+        else if (isMaterialExpressiveTonal && !hasCustomBg) onPrimaryContainer
         else if (!isDark && !hasCustomBg) Color(0xFF1A1A1C)
         else pressedTextColor
     } else restingMainTextColor
     val mainTextColor by animateColorAsState(targetMainTextColor, spring(stiffness = Spring.StiffnessMedium), "DialKeyTextColor")
 
-    val restingSubTextColor = remember(restingMainTextColor, onSurfaceVariantColor, isDark, hasCustomBg, isOxygenOsKey, useExpressiveCircle) {
+    val restingSubTextColor = remember(restingMainTextColor, onSurfaceVariantColor, isDark, hasCustomBg, isOxygenOsKey, isMaterialExpressiveTonal) {
         if (isOxygenOsKey) {
             if (isDark) Color(0xFF9A9AA0) else Color(0xFF636366)
-        } else if (useExpressiveCircle && !hasCustomBg) {
+        } else if (isMaterialExpressiveTonal && !hasCustomBg) {
             onSurfaceVariantColor
         } else {
             restingMainTextColor.copy(alpha = if (!isDark && !hasCustomBg) 0.70f else 0.75f)
@@ -4739,7 +4742,7 @@ fun DialPadKey(
     }
     val targetSubTextColor = if (isVisuallyPressed) {
         if (isOxygenOsKey) restingSubTextColor
-        else if (useExpressiveCircle && !hasCustomBg) onPrimaryContainer.copy(alpha = 0.85f)
+        else if (isMaterialExpressiveTonal && !hasCustomBg) onPrimaryContainer.copy(alpha = 0.85f)
         else if (!isDark && !hasCustomBg) Color(0xFF1A1A1C).copy(alpha = 0.85f)
         else pressedTextColor.copy(alpha = 0.85f)
     } else restingSubTextColor
@@ -4896,8 +4899,8 @@ fun DialPadKey(
         Modifier.width(keyWidth).height(maxOf(keyHeight, buttonHeight))
     } else {
         Modifier.size(
-            width = if (isCircleButtons || useEyeOsCircle) buttonWidth else keyWidth,
-            height = if (isCircleButtons || useEyeOsCircle) buttonHeight else keyHeight
+            width = if (isCircleButtons) buttonWidth else keyWidth,
+            height = if (isCircleButtons) buttonHeight else keyHeight
         )
     }
     val baseBtnSizeModifier = if (isGridButtons && overrideWidth == null) {
