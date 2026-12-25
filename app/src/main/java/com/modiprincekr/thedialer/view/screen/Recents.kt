@@ -423,7 +423,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
             .fillMaxSize()
             .then(
                 if (recentsBlurDp > 0.5.dp && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    Modifier.blur(recentsBlurDp, edgeTreatment = BlurredEdgeTreatment.Clamp)
+                    Modifier.blur(recentsBlurDp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                 } else Modifier
             )
             .graphicsLayer {
