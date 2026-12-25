@@ -1080,10 +1080,10 @@ fun DialpadCustomizationScreen(
                                                     }
                                                 } else {
                                                     val addKey = if (isCustomButtons) IconShapeRegistry.resolveShapeKey(customShapePref, "Add Contact") else IconShapeRegistry.KEY_DEFAULT
-                                                    val addShape = if (isCustomButtons) IconShapeRegistry.resolveShape(addKey, RoundedCornerShape(28.dp), 0.dp) else (if (isCircleButtons) CircleShape else RoundedCornerShape(28.dp))
+                                                    val addShape = if (isCustomButtons) IconShapeRegistry.resolveShape(addKey, CircleShape, 0.dp) else CircleShape
                                                     val addRotate = isCustomButtons && customShapeAnimate && IconShapeRegistry.isExpressive(addKey)
-                                                    val effAddW = if (isCustomButtons) (keyWidth * bgScale).coerceIn(18.dp, actionMaxCustomW) else (if (isCircleButtons) minOf(keyWidth, callH) else keyWidth)
-                                                    val effAddH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else (if (isCircleButtons) minOf(keyWidth, callH) else callH)
+                                                    val effAddW = if (isCustomButtons) (keyWidth * bgScale).coerceIn(18.dp, actionMaxCustomW) else minOf(keyWidth, callH)
+                                                    val effAddH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else minOf(keyWidth, callH)
                                                     val addSq = minOf(effAddW, effAddH)
 
                                                     Box(
@@ -1117,17 +1117,17 @@ fun DialpadCustomizationScreen(
 
                                                 // Call Button
                                                 val callKey = if (isCustomButtons) IconShapeRegistry.resolveShapeKey(customShapePref, "Call") else IconShapeRegistry.KEY_DEFAULT
-                                                val defaultCallShape = if (isCircleButtons || isGridButtons) CircleShape else RoundedCornerShape(28.dp)
+                                                val defaultCallShape = CircleShape
                                                 val callShape = if (isCustomButtons) IconShapeRegistry.resolveShape(callKey, defaultCallShape, 0.dp) else defaultCallShape
                                                 val callRotate = isCustomButtons && customShapeAnimate && IconShapeRegistry.isExpressive(callKey)
-                                                val baseCallW = if (isCircleButtons || isGridButtons) callH else keyWidth
+                                                val baseCallW = minOf(keyWidth, callH)
                                                 val effCallW = if (isCustomButtons) (baseCallW * bgScale).coerceIn(18.dp, baseCallW + maxOf(4.dp, effectiveKeySpacingH * 0.85f)) else baseCallW
-                                                val effCallH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else callH
+                                                val effCallH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else baseCallW
                                                 val callSq = minOf(effCallW, effCallH)
 
                                                 Box(
                                                     modifier = Modifier
-                                                        .width(if (isCircleButtons || isGridButtons) callH else keyWidth)
+                                                        .width(if (isGridButtons) callH else keyWidth)
                                                         .height(callH),
                                                     contentAlignment = Alignment.Center
                                                 ) {
@@ -1155,11 +1155,54 @@ fun DialpadCustomizationScreen(
                                                     }
                                                 }
 
-                                                // Right spacer
+                                                // Delete / Backspace Button directly below #
                                                 if (isGridButtons) {
-                                                    Spacer(modifier = Modifier.size(callH))
+                                                    Box(
+                                                        modifier = Modifier.size(callH),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            Icons.AutoMirrored.Rounded.Backspace,
+                                                            contentDescription = null,
+                                                            tint = previewIconTint,
+                                                            modifier = Modifier.size(26.dp * letterScale)
+                                                        )
+                                                    }
                                                 } else {
-                                                    Spacer(modifier = Modifier.width(keyWidth))
+                                                    val delKey = if (isCustomButtons) IconShapeRegistry.resolveShapeKey(customShapePref, "Delete") else IconShapeRegistry.KEY_DEFAULT
+                                                    val delShape = if (isCustomButtons) IconShapeRegistry.resolveShape(delKey, CircleShape, 0.dp) else CircleShape
+                                                    val delRotate = isCustomButtons && customShapeAnimate && IconShapeRegistry.isExpressive(delKey)
+                                                    val effDelW = if (isCustomButtons) (keyWidth * bgScale).coerceIn(18.dp, actionMaxCustomW) else minOf(keyWidth, callH)
+                                                    val effDelH = if (isCustomButtons) (callH * bgScale).coerceIn(18.dp, 98.dp) else minOf(keyWidth, callH)
+                                                    val delSq = minOf(effDelW, effDelH)
+
+                                                    Box(
+                                                        modifier = Modifier.width(keyWidth).height(callH),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Surface(
+                                                            shape = delShape,
+                                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                            border = previewBorder,
+                                                            modifier = (if (isCustomButtons) {
+                                                                if (delRotate) Modifier.requiredSize(delSq) else Modifier.requiredSize(width = effDelW, height = effDelH)
+                                                            } else {
+                                                                Modifier.size(width = effDelW, height = effDelH)
+                                                            }).then(if (delRotate) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier)
+                                                        ) {
+                                                            Box(
+                                                                contentAlignment = Alignment.Center,
+                                                                modifier = Modifier.then(if (delRotate) Modifier.graphicsLayer { rotationZ = -rotationAngleProvider() } else Modifier)
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.AutoMirrored.Rounded.Backspace,
+                                                                    contentDescription = null,
+                                                                    tint = previewIconTint,
+                                                                    modifier = Modifier.size(26.dp * letterScale)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1748,8 +1791,8 @@ fun DialpadCustomizationScreen(
                         Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_SQUIRCLE, "Default" to Icons.Outlined.RoundedCorner, "Standard rounded buttons"),
                         Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE, "Circular buttons" to Icons.Outlined.RadioButtonUnchecked, "Circle buttons on dialpad"),
                         Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_GRID, "Grid" to Icons.Outlined.GridOn, "Divider grid dialpad layout"),
-                        Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM, "Custom" to Icons.Outlined.Category, "Customize button shapes, rotation & letter size"),
-                        Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9, "Full Screen T9" to Icons.Outlined.Dialpad, "Full-screen circular T9 keypad with smart SIM controls")
+                        Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9, "Full Screen T9" to Icons.Outlined.Dialpad, "Full-screen circular T9 keypad with smart SIM controls"),
+                        Triple(PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM, "Custom" to Icons.Outlined.Category, "Customize button shapes, rotation & letter size")
                     ).forEach { (key, labelAndIcon, desc) ->
                         val (label, optionIcon) = labelAndIcon
                         val isSelected = buttonStyle == key

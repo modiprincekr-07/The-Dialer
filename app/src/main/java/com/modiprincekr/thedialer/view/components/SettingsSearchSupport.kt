@@ -2,6 +2,7 @@ package com.modiprincekr.thedialer.view.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -24,6 +26,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Shape
@@ -621,14 +624,17 @@ fun CollapsibleSettingsSearchPillContainer(
     content: @Composable (textAndMicAlpha: Float) -> Unit
 ) {
     val p = collapseProgress.coerceIn(0f, 1f)
+    val easedP = FastOutSlowInEasing.transform(p)
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val fullWidth = maxWidth
-        val widthProgress = (p / 0.82f).coerceIn(0f, 1f)
-        val currentWidth = lerp(fullWidth, 44.dp, widthProgress)
-        val textAndMicAlpha = (1f - p / 0.38f).coerceIn(0f, 1f)
-        val verticalFactor = (1f - ((p - 0.25f) / 0.75f)).coerceIn(0f, 1f)
-        val pillAlpha = (1f - ((p - 0.56f) / 0.36f)).coerceIn(0f, 1f)
-        val activeShape = if (p > 0.30f) CircleShape else shape
+        val widthProgress = (easedP / 0.80f).coerceIn(0f, 1f)
+        val currentWidth = lerp(fullWidth, 48.dp, widthProgress)
+        // Fade text & mic out smoothly BEFORE the pill shrinks past ~65% width so content never wraps or crushes
+        val textAndMicAlpha = (1f - easedP / 0.34f).coerceIn(0f, 1f)
+        val badgeIconAlpha = ((easedP - 0.14f) / 0.22f).coerceIn(0f, 1f)
+        val pillScale = lerp(1f, 0.86f, ((easedP - 0.45f) / 0.35f).coerceIn(0f, 1f))
+        val pillAlpha = (1f - ((easedP - 0.56f) / 0.24f)).coerceIn(0f, 1f)
+        val heightFactor = (1f - ((easedP - 0.52f) / 0.48f)).coerceIn(0f, 1f)
 
         Box(
             modifier = Modifier
@@ -638,35 +644,45 @@ fun CollapsibleSettingsSearchPillContainer(
                     val h = if (p <= 0.001f) {
                         placeable.height
                     } else {
-                        (placeable.height * verticalFactor).roundToInt().coerceAtLeast(0)
+                        (placeable.height * heightFactor).roundToInt().coerceAtLeast(0)
                     }
                     layout(placeable.width, h) {
-                        placeable.placeRelative(0, h - placeable.height)
+                        placeable.placeRelative(0, 0)
                     }
                 },
             contentAlignment = Alignment.TopEnd
         ) {
             Surface(
-                shape = activeShape,
+                shape = shape,
                 color = containerColor,
                 border = border,
                 modifier = Modifier
                     .width(currentWidth)
-                    .graphicsLayer { alpha = pillAlpha }
-                    .clip(activeShape)
+                    .graphicsLayer {
+                        alpha = pillAlpha
+                        scaleX = pillScale
+                        scaleY = pillScale
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                    }
+                    .clip(shape)
                     .then(surfaceModifier)
             ) {
-                Box(contentAlignment = Alignment.CenterStart) {
-                    content(textAndMicAlpha)
-                    if (p > 0.005f) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().clipToBounds(),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Box(modifier = Modifier.requiredWidth(fullWidth)) {
+                        content(textAndMicAlpha)
+                    }
+                    if (badgeIconAlpha > 0.005f) {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = null,
                             tint = leadingIconTint,
                             modifier = Modifier
-                                .padding(start = lerp(16.dp, 12.dp, widthProgress))
+                                .padding(start = lerp(16.dp, 14.dp, widthProgress))
                                 .size(20.dp)
-                                .graphicsLayer { alpha = 1f - textAndMicAlpha }
+                                .graphicsLayer { alpha = badgeIconAlpha }
                         )
                     }
                 }
@@ -750,7 +766,6 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
     val isOxygenDark = oxygenOsIsDark()
     val appRoundness = LocalCardCornerRadius.current.value.coerceAtLeast(0f).dp
     val searchShape = RoundedCornerShape(appRoundness)
-    val activeGlassShape = if (collapseProgress > 0.30f) CircleShape else searchShape
 
     val containerBg = when {
         isOxygenGlass -> Color.Transparent
@@ -759,8 +774,8 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val glassModifier = when {
-        isOxygenGlass -> Modifier.oxygenGlass(shape = activeGlassShape, isDark = isOxygenDark, elevated = isFocused)
-        isEyeOsGlass && useGlass -> Modifier.eyeOsGlassSurface(shape = activeGlassShape)
+        isOxygenGlass -> Modifier.oxygenGlass(shape = searchShape, isDark = isOxygenDark, elevated = isFocused)
+        isEyeOsGlass && useGlass -> Modifier.eyeOsGlassSurface(shape = searchShape)
         else -> Modifier
     }
     val surfaceBorder = if (isOxygenGlass || (isEyeOsGlass && useGlass)) null

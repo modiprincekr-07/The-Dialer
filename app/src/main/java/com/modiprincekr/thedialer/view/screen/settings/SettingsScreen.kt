@@ -831,16 +831,16 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
 
-                    val activeSearchShape = if (searchCollapseProgress > 0.30f) CircleShape else RoundedCornerShape(28.dp)
+                    val searchShape = RoundedCornerShape(28.dp)
 
-                    // Main Search Box (Smoothly shrinks to top-right circular Search icon on scroll)
+                    // Main Search Box (Smoothly shrinks to top-right/bottom-right circular Search icon on scroll)
                     com.modiprincekr.thedialer.view.components.CollapsibleSettingsSearchPillContainer(
                         collapseProgress = searchCollapseProgress,
-                        shape = RoundedCornerShape(28.dp),
+                        shape = searchShape,
                         containerColor = searchContainerBg,
                         border = if (isOxygenSettings) null else BorderStroke(1.dp, if (isSaturatedActive && (isBackgroundTarget || isSaturatedContainer)) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
                         surfaceModifier = if (isOxygenSettings) Modifier.oxygenGlass(
-                            shape = activeSearchShape,
+                            shape = searchShape,
                             isDark = isOxygenDark,
                             elevated = isSearchFocused
                         ) else Modifier,

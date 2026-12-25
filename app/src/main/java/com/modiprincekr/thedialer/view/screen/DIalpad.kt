@@ -781,7 +781,8 @@ fun DialPadContent(
      *  glitch/flash back open only sometimes (whenever that mismatch happened to matter). */
     closing: Boolean = false,
     keypadDismissProgress: Float = 0f,
-    keypadOverlayOnly: Boolean = false
+    keypadOverlayOnly: Boolean = false,
+    onNumberNotEmptyChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -1567,6 +1568,13 @@ fun DialPadContent(
 
     val activeDialpadButtonStyle = remember(settingsState) { prefs.getDialpadButtonStyle() }
     val showAlphabetsInDialpad = remember(settingsState) { prefs.isDialpadShowAlphabets() }
+
+    LaunchedEffect(number.isNotEmpty()) {
+        onNumberNotEmptyChange(number.isNotEmpty())
+    }
+    DisposableEffect(Unit) {
+        onDispose { onNumberNotEmptyChange(false) }
+    }
 
     CompositionLocalProvider(
         LocalDensity provides dialpadDensity,
@@ -2389,7 +2397,7 @@ fun DialPadContent(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (keypadOverlayOnly) Modifier.wrapContentHeight() else Modifier.fillMaxSize())
+                .then(if (keypadOverlayOnly && number.isEmpty() && !isFullScreenT9) Modifier.wrapContentHeight() else Modifier.fillMaxSize())
                 .then(
                     when {
                         keypadOverlayOnly -> Modifier
@@ -2405,14 +2413,17 @@ fun DialPadContent(
         val showDialpad = keypadOverlayOnly || (!searchFieldFocused && searchQuery.isEmpty())
 
         // Layout: search bar fixed at top, scrollable middle (results/pills/clipboard),
-        // dialpad card fixed at bottom. When keypadOverlayOnly is true, render only the
-        // floating T9 suggestions (while typing digits) and the bottom keypad sheet directly
-        // over the real Recents screen behind it.
+        // dialpad card fixed at bottom. When keypadOverlayOnly is true:
+        // - if number is empty: render only the bottom keypad sheet over the blurred Recents background.
+        // - if number is non-empty: render a full-screen T9 match list strictly above the keypad over a solid background.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (keypadOverlayOnly) Modifier.wrapContentHeight() else Modifier.fillMaxSize().heightIn(max = boundedMaxH)),
-            verticalArrangement = if (keypadOverlayOnly) Arrangement.Bottom else Arrangement.Top
+                .then(
+                    if (keypadOverlayOnly && number.isEmpty()) Modifier.wrapContentHeight()
+                    else Modifier.fillMaxSize().heightIn(max = boundedMaxH)
+                ),
+            verticalArrangement = if (keypadOverlayOnly && number.isEmpty()) Arrangement.Bottom else Arrangement.Top
         ) {
 
         if (!keypadOverlayOnly) {
@@ -2587,123 +2598,252 @@ fun DialPadContent(
             content: @Composable BoxScope.() -> Unit
         ) {
             if (keypadOverlayOnly) {
-                Column(
-                    modifier = modifier
-                        .fillMaxWidth()
-                        .wrapContentHeight(),
-                    verticalArrangement = Arrangement.Bottom
-                ) {
-                    if (isUssdQuery && matchingUssdCodes.isNotEmpty()) {
-                        UssdDialpadSuggestions(
-                            matchingCodes = matchingUssdCodes,
-                            onSelectCode = { item ->
-                                replaceNumber(item.code)
-                                UssdRepository.executeCode(context, item.code)
-                            }
-                        )
-                    } else if (number.isNotEmpty() && (recentSearchMatches.isNotEmpty() || searchResults.isNotEmpty() || extraSearchResults.isNotEmpty())) {
-                        val t9Radius = if (isEyeOsGlass) 16.dp else 24.dp
-                        Surface(
-                            shape = RoundedCornerShape(t9Radius),
-                            color = if (isEyeOsGlass) Color.Transparent else resultsCardBg,
+                if (number.isNotEmpty()) {
+                    Column(
+                        modifier = modifier
+                            .fillMaxSize()
+                            .statusBarsPadding(),
+                        verticalArrangement = Arrangement.Bottom
+                    ) {
+                        // Top number-clear / info bar space so T9 matches sit cleanly above keypad
+                        Box(
                             modifier = Modifier
+                                .weight(1f)
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .heightIn(max = 220.dp)
-                                .then(
-                                    if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
-                                        shape = RoundedCornerShape(t9Radius),
-                                        overWallpaper = hasCustomBg,
-                                        borderWidth = 0.dp
-                                    ) else Modifier
-                                )
+                                .clipToBounds()
                         ) {
                             LazyColumn(
                                 state = resultsListState,
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(vertical = 4.dp)
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
+                                verticalArrangement = Arrangement.Top
                             ) {
-                                itemsIndexed(
-                                    items = recentSearchMatches,
-                                    key = { idx, m -> "ov_recent_${m.contactId ?: m.entry.number}_${m.entry.date}_$idx" }
-                                ) { _, match ->
-                                    val matchNum = match.entry.number.ifBlank {
-                                        match.resolvedContact?.phoneNumbers?.firstOrNull().orEmpty()
+                                if (isUssdQuery && matchingUssdCodes.isNotEmpty()) {
+                                    item(key = "ov_ussd_suggestions", contentType = "ussd_suggestions") {
+                                        UssdDialpadSuggestions(
+                                            matchingCodes = matchingUssdCodes,
+                                            onSelectCode = { item ->
+                                                replaceNumber(item.code)
+                                                UssdRepository.executeCode(context, item.code)
+                                            }
+                                        )
                                     }
-                                    SingleTile(
-                                        title = match.displayName,
-                                        subtitle = if (match.displayName == matchNum) null else matchNum,
-                                        photoUri = match.photoUri,
-                                        icon = if (match.photoUri == null && match.contactId.isNullOrBlank()) Icons.Default.History else null,
-                                        phoneNumber = matchNum,
-                                        onAvatarClick = {
-                                            saveDialpadSearchQuery()
-                                            navigateToContact(contactId = match.contactId, phoneNumber = matchNum)
-                                        },
-                                        onClick = {
-                                            saveDialpadSearchQuery()
-                                            if (showSimButtons && matchNum.isNotEmpty()) {
-                                                replaceNumber(matchNum)
-                                            } else if (directCallOnTap && matchNum.isNotEmpty()) {
-                                                initiateCall(matchNum)
-                                            } else {
-                                                navigateToContact(contactId = match.contactId, phoneNumber = matchNum)
+                                } else {
+                                    val totalCount = recentSearchMatches.size + searchResults.size + extraSearchResults.size
+                                    itemsIndexed(
+                                        items = recentSearchMatches,
+                                        key = { idx, m -> "ov_recent_${m.contactId ?: m.entry.number}_${m.entry.date}_$idx" }
+                                    ) { index, match ->
+                                        val isFirst = index == 0
+                                        val isLast = index == totalCount - 1
+                                        val cardRadius = if (isEyeOsGlass) 16.dp else 24.dp
+                                        val shape = when {
+                                            totalCount <= 1 -> RoundedCornerShape(cardRadius)
+                                            isFirst -> RoundedCornerShape(topStart = cardRadius, topEnd = cardRadius)
+                                            isLast -> RoundedCornerShape(bottomStart = cardRadius, bottomEnd = cardRadius)
+                                            else -> RectangleShape
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                                .padding(top = if (isFirst) 4.dp else 0.dp, bottom = if (isLast) 4.dp else 0.dp)
+                                                .clip(shape)
+                                                .then(
+                                                    if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                        shape = shape,
+                                                        overWallpaper = hasCustomBg,
+                                                        borderWidth = 0.dp
+                                                    ) else Modifier.background(resultsCardBg)
+                                                )
+                                                .padding(top = if (isFirst && !isEyeOsGlass) 8.dp else 0.dp, bottom = if (isLast && !isEyeOsGlass) 8.dp else 0.dp)
+                                        ) {
+                                            val matchNum = match.entry.number.ifBlank {
+                                                match.resolvedContact?.phoneNumbers?.firstOrNull().orEmpty()
+                                            }
+                                            SingleTile(
+                                                title = match.displayName,
+                                                subtitle = if (match.displayName == matchNum) null else matchNum,
+                                                photoUri = match.photoUri,
+                                                icon = if (match.photoUri == null && match.contactId.isNullOrBlank()) Icons.Default.History else null,
+                                                phoneNumber = matchNum,
+                                                onAvatarClick = {
+                                                    saveDialpadSearchQuery()
+                                                    navigateToContact(contactId = match.contactId, phoneNumber = matchNum)
+                                                },
+                                                onClick = {
+                                                    saveDialpadSearchQuery()
+                                                    if (showSimButtons && matchNum.isNotEmpty()) {
+                                                        replaceNumber(matchNum)
+                                                    } else if (directCallOnTap && matchNum.isNotEmpty()) {
+                                                        initiateCall(matchNum)
+                                                    } else {
+                                                        navigateToContact(contactId = match.contactId, phoneNumber = matchNum)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    itemsIndexed(
+                                        items = searchResults,
+                                        key = { _, contact -> "ov_contact_${contact.id}" }
+                                    ) { contactIndex, contact ->
+                                        val globalIndex = recentSearchMatches.size + contactIndex
+                                        val isFirst = globalIndex == 0
+                                        val isLast = globalIndex == totalCount - 1
+                                        val cardRadius = if (isEyeOsGlass) 16.dp else 24.dp
+                                        val shape = when {
+                                            totalCount <= 1 -> RoundedCornerShape(cardRadius)
+                                            isFirst -> RoundedCornerShape(topStart = cardRadius, topEnd = cardRadius)
+                                            isLast -> RoundedCornerShape(bottomStart = cardRadius, bottomEnd = cardRadius)
+                                            else -> RectangleShape
+                                        }
+                                        val primaryNum = prefs.getContactDefaultNumber(contact.id)?.takeIf { it in contact.phoneNumbers }
+                                        val contactNum = primaryNum ?: contact.phoneNumbers.firstOrNull()
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                                .padding(top = if (isFirst) 4.dp else 0.dp, bottom = if (isLast) 4.dp else 0.dp)
+                                                .clip(shape)
+                                                .then(
+                                                    if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                        shape = shape,
+                                                        overWallpaper = hasCustomBg,
+                                                        borderWidth = 0.dp
+                                                    ) else Modifier.background(resultsCardBg)
+                                                )
+                                                .padding(top = if (isFirst && !isEyeOsGlass) 8.dp else 0.dp, bottom = if (isLast && !isEyeOsGlass) 8.dp else 0.dp)
+                                        ) {
+                                            SingleTile(
+                                                title = contact.name,
+                                                subtitle = contactNum,
+                                                photoUri = contact.photoUri,
+                                                onAvatarClick = {
+                                                    saveDialpadSearchQuery()
+                                                    navigateToContact(contactId = contact.id)
+                                                },
+                                                onClick = {
+                                                    saveDialpadSearchQuery()
+                                                    if (showSimButtons && !contactNum.isNullOrEmpty()) {
+                                                        replaceNumber(contactNum)
+                                                    } else if (directCallOnTap && !contactNum.isNullOrEmpty()) {
+                                                        initiateCall(contactNum)
+                                                    } else {
+                                                        navigateToContact(contactId = contact.id)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    itemsIndexed(
+                                        items = extraSearchResults,
+                                        key = { _, extra -> "ov_${extraResultKey(extra)}" }
+                                    ) { extraIndex, extra ->
+                                        val globalIndex = recentSearchMatches.size + searchResults.size + extraIndex
+                                        val isFirst = globalIndex == 0
+                                        val isLast = globalIndex == totalCount - 1
+                                        val cardRadius = if (isEyeOsGlass) 16.dp else 24.dp
+                                        val shape = when {
+                                            totalCount <= 1 -> RoundedCornerShape(cardRadius)
+                                            isFirst -> RoundedCornerShape(topStart = cardRadius, topEnd = cardRadius)
+                                            isLast -> RoundedCornerShape(bottomStart = cardRadius, bottomEnd = cardRadius)
+                                            else -> RectangleShape
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                                .padding(top = if (isFirst) 4.dp else 0.dp, bottom = if (isLast) 4.dp else 0.dp)
+                                                .clip(shape)
+                                                .then(
+                                                    if (isEyeOsGlass) Modifier.eyeOsGlassSurface(
+                                                        shape = shape,
+                                                        overWallpaper = hasCustomBg,
+                                                        borderWidth = 0.dp
+                                                    ) else Modifier.background(resultsCardBg)
+                                                )
+                                                .padding(top = if (isFirst && !isEyeOsGlass) 8.dp else 0.dp, bottom = if (isLast && !isEyeOsGlass) 8.dp else 0.dp)
+                                        ) {
+                                            DialpadExtraResultTile(
+                                                result = extra,
+                                                onCallNumber = { num ->
+                                                    saveDialpadSearchQuery()
+                                                    if (showSimButtons) {
+                                                        replaceNumber(num)
+                                                    } else if (directCallOnTap) {
+                                                        initiateCall(num)
+                                                    } else {
+                                                        navigateToContact(phoneNumber = num)
+                                                    }
+                                                },
+                                                onOpenContactInfo = { num ->
+                                                    saveDialpadSearchQuery()
+                                                    navigateToContact(phoneNumber = num)
+                                                }
+                                            )
+                                        }
+                                    }
+                                    if (!isEyeOsGlass && recentSearchMatches.isEmpty() && searchResults.isEmpty() && extraSearchResults.isEmpty()) {
+                                        item(key = "ov_create_add_contact_actions", contentType = "actions") {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(50.dp))
+                                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                                        .clickable {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            val intent = Intent(Intent.ACTION_INSERT).apply {
+                                                                type = ContactsContract.RawContacts.CONTENT_TYPE
+                                                                putExtra(ContactsContract.Intents.Insert.PHONE, number)
+                                                            }
+                                                            context.startActivity(intent)
+                                                        }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center
+                                                    ) {
+                                                        Icon(Icons.Default.PersonAdd, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("Create contact", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                                    }
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(50.dp))
+                                                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                                                        .clickable {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            showSelectExistingContactDialog = true
+                                                        }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center
+                                                    ) {
+                                                        Icon(Icons.Default.Person, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("Add to contact", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                                    }
+                                                }
                                             }
                                         }
-                                    )
-                                }
-                                itemsIndexed(
-                                    items = searchResults,
-                                    key = { _, contact -> "ov_contact_${contact.id}" }
-                                ) { _, contact ->
-                                    val primaryNum = prefs.getContactDefaultNumber(contact.id)?.takeIf { it in contact.phoneNumbers }
-                                    val contactNum = primaryNum ?: contact.phoneNumbers.firstOrNull()
-                                    SingleTile(
-                                        title = contact.name,
-                                        subtitle = contactNum,
-                                        photoUri = contact.photoUri,
-                                        onAvatarClick = {
-                                            saveDialpadSearchQuery()
-                                            navigateToContact(contactId = contact.id)
-                                        },
-                                        onClick = {
-                                            saveDialpadSearchQuery()
-                                            if (showSimButtons && !contactNum.isNullOrEmpty()) {
-                                                replaceNumber(contactNum)
-                                            } else if (directCallOnTap && !contactNum.isNullOrEmpty()) {
-                                                initiateCall(contactNum)
-                                            } else {
-                                                navigateToContact(contactId = contact.id)
-                                            }
-                                        }
-                                    )
-                                }
-                                itemsIndexed(
-                                    items = extraSearchResults,
-                                    key = { _, extra -> "ov_${extraResultKey(extra)}" }
-                                ) { _, extra ->
-                                    DialpadExtraResultTile(
-                                        result = extra,
-                                        onCallNumber = { num ->
-                                            saveDialpadSearchQuery()
-                                            if (showSimButtons) {
-                                                replaceNumber(num)
-                                            } else if (directCallOnTap) {
-                                                initiateCall(num)
-                                            } else {
-                                                navigateToContact(phoneNumber = num)
-                                            }
-                                        },
-                                        onOpenContactInfo = { num ->
-                                            saveDialpadSearchQuery()
-                                            navigateToContact(phoneNumber = num)
-                                        }
-                                    )
+                                    }
                                 }
                             }
                         }
+                        Box(modifier = Modifier.fillMaxWidth().wrapContentHeight(), content = content)
                     }
-                    Box(modifier = Modifier.fillMaxWidth().wrapContentHeight(), content = content)
+                } else {
+                    Box(modifier = modifier.fillMaxWidth().wrapContentHeight(), content = content)
                 }
             } else {
                 Box(modifier = modifier, content = content)
@@ -2711,7 +2851,7 @@ fun DialPadContent(
         }
 
         DialpadLayerContainer(
-            modifier = if (keypadOverlayOnly) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.weight(1f).fillMaxWidth()
+            modifier = if (keypadOverlayOnly && number.isEmpty()) Modifier.fillMaxWidth().wrapContentHeight() else Modifier.weight(1f).fillMaxWidth()
         ) {
             if (!keypadOverlayOnly) {
             // Layer 1 (Results List): stable, unchanging height viewport
@@ -3217,7 +3357,6 @@ fun DialPadContent(
                                         else if (!isDark) Color(0xFFFFFFFF)
                                         else MaterialTheme.colorScheme.surfaceContainerLow
                                     )
-                                    .then(if (!hasCustomBg) Modifier.border(1.dp, dialpadBorderColor, dialpadContainerShape) else Modifier)
                             }
                         )
                 ) {
@@ -3247,9 +3386,7 @@ fun DialPadContent(
                             val isCircleButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CIRCLE
                             val isGridButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_GRID
                             val isCustomButtons = buttonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_CUSTOM
-                            val useEyeOsCircle = isEyeOsGlass && !isCustomButtons && !isGridButtons
-                            val useExpressiveCircle = isMaterialExpressiveLook && !isCustomButtons && !isGridButtons
-                            val effectiveIsCircle = isCircleButtons || useEyeOsCircle || useExpressiveCircle
+                            val effectiveIsCircle = isCircleButtons
                             val customShapePref = remember(settingsState) { prefs.getDialpadCustomShape() }
                             val customShapeIsCompact = isCustomButtons && IconShapeRegistry.parseShapeKeys(customShapePref).none {
                                 it == IconShapeRegistry.KEY_DEFAULT || it == IconShapeRegistry.KEY_SQUARE
@@ -3301,11 +3438,7 @@ fun DialPadContent(
                             // For circle / compact custom expressive buttons
                             val circleSpacingV: Dp = (((8.dp * scaleFactor).coerceIn(6.dp, 10.dp) * heightScalePref).value * spacingHeightScale).coerceIn(0f, 36f).dp
                             val maxCircleDiameterFromW = ((availableRowWidth - 48f) / 3f).coerceAtLeast(48f)
-                            val baseCircleDiameter = if (useEyeOsCircle && !isCircleButtons) {
-                                (minOf(70f + 4f * screenProgress, maxCircleDiameterFromW) * heightScale * heightScalePref).coerceIn(50f, 74f)
-                            } else {
-                                (minOf(62f + 6f * screenProgress, maxCircleDiameterFromW) * heightScale * heightScalePref).coerceIn(44f, 76f)
-                            }
+                            val baseCircleDiameter = (minOf(62f + 6f * screenProgress, maxCircleDiameterFromW) * heightScale * heightScalePref).coerceIn(44f, 76f)
                             val circleDiameter: Dp = (baseCircleDiameter * minOf(buttonWidthScale, buttonHeightScale)).coerceIn(24f, maxAllowedKeyW).dp
 
                             val circleSpacingH: Dp = run {
@@ -3359,12 +3492,13 @@ fun DialPadContent(
                                 effectiveKeySpacingH.value.coerceAtMost(((availableRowWidth - simBtnW.value * 4f) / 3f).coerceAtLeast(0f)).dp
                             }
 
+                            val navBarBottomPad = if (keypadOverlayOnly) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
                             Column(
                                 modifier = Modifier.padding(
                                     start = 6.dp,
                                     end = 6.dp,
                                     top = ((8 * scaleFactor).coerceIn(6f, 10f) * heightScalePref).dp,
-                                    bottom = ((16 * scaleFactor).coerceIn(12f, 20f) * heightScalePref).dp
+                                    bottom = ((16 * scaleFactor).coerceIn(12f, 20f) * heightScalePref).dp + navBarBottomPad
                                 ),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(effectiveKeySpacingV)
@@ -3781,10 +3915,7 @@ fun DialPadContent(
                                         } else {
                                             val actionMaxCustomW = keyWidth + maxOf(4.dp, effectiveKeySpacingH * 0.85f)
                                             val sideCircleSize = minOf(keyWidth, callH)
-                                            val maxExpressiveCallW = (digitRowWidth - keyWidth - sideCircleSize - 16.dp).coerceAtLeast(sideCircleSize)
-                                            val expressiveCallPillW = if ((isMaterialExpressiveLook || isOxygenOsCard) && !isGridButtons && !isCustomButtons) {
-                                                maxOf(sideCircleSize * 1.65f, 118.dp).coerceAtMost(maxExpressiveCallW)
-                                            } else null
+                                            val expressiveCallPillW: Dp? = null
 
                                             @Composable
                                             fun DialpadActionRowContainer(
@@ -3843,9 +3974,9 @@ fun DialPadContent(
                                                         contentDescription = if (isOxygenOsCard) "Hide Dialpad" else "Add Contact",
                                                         containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive) || isOxygenOsCard) Color.Transparent else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.surfaceContainerHigh else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                         contentColor = if (isOxygenOsCard) (if (isDark) Color.White else Color(0xFF111113)) else if (isEyeOsGlass) EyeOsColors.accentBlue(isEyeOsDark) else if (isGridButtons) (if (hasCustomBg) (if (isDark) Color.White else Color(0xFF1A1A1C)) else MaterialTheme.colorScheme.onSurface) else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.onSurface else if (!isDark) Color(0xFF1A1A1C) else MaterialTheme.colorScheme.onSurface,
-                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isOxygenOsCard) Modifier.width(keyWidth * 0.85f).height(callH) else if (expressiveCallPillW != null) Modifier.size(sideCircleSize) else Modifier.width(keyWidth).height(callH),
+                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isCustomButtons) Modifier.width(keyWidth).height(callH) else Modifier.size(sideCircleSize),
                                                         isLarge = true,
-                                                        allowWidePill = isOxygenOsCard,
+                                                        allowWidePill = false,
                                                         maxCustomWidth = actionMaxCustomW,
                                                         maxCustomHeight = 98.dp
                                                     )
@@ -3867,10 +3998,10 @@ fun DialPadContent(
                                                         contentDescription = "Call",
                                                         containerColor = if (isGridButtons && hasCustomBg) (if (isDark) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.35f)) else if (isOxygenOsCard) OxygenOsColors.EmeraldGreen else if (isEyeOsGlass) EyeOsColors.CallGreen else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.primary else Color(0xFF34A853),
                                                         contentColor = if (isMaterialExpressiveLook && !(isGridButtons && hasCustomBg)) MaterialTheme.colorScheme.onPrimary else Color.White,
-                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (expressiveCallPillW != null) Modifier.width(expressiveCallPillW).height(callH) else Modifier.width(keyWidth).height(callH),
+                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isCustomButtons) Modifier.width(keyWidth).height(callH) else Modifier.size(sideCircleSize),
                                                         isLarge = true,
                                                         isCallButton = true,
-                                                        allowWidePill = expressiveCallPillW != null,
+                                                        allowWidePill = false,
                                                         maxCustomWidth = actionMaxCustomW,
                                                         maxCustomHeight = 98.dp
                                                     )
@@ -3890,9 +4021,9 @@ fun DialPadContent(
                                                         contentDescription = "Delete",
                                                         containerColor = if (isGridButtons || (isEyeOsGlass && !isEyeOsLiquidGlass && !dialpadButtonBlurState.isAnyEffectActive) || isOxygenOsCard) Color.Transparent else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.surfaceContainerHigh else if (!isDark) Color(0xFFF2F3F5) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                         contentColor = if (isOxygenOsCard) (if (isDark) Color.White else Color(0xFF111113)) else if (isEyeOsGlass) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f) else if (isMaterialExpressiveLook) MaterialTheme.colorScheme.onSurfaceVariant else if (!isDark) Color(0xFFE53935) else Color(0xFFFF5252),
-                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isOxygenOsCard) Modifier.width(keyWidth * 0.85f).height(callH) else if (expressiveCallPillW != null) Modifier.size(sideCircleSize) else Modifier.width(keyWidth).height(callH),
+                                                        modifier = if (isGridButtons) Modifier.size(callH) else if (isCustomButtons) Modifier.width(keyWidth).height(callH) else Modifier.size(sideCircleSize),
                                                         isLarge = true,
-                                                        allowWidePill = isOxygenOsCard,
+                                                        allowWidePill = false,
                                                         maxCustomWidth = actionMaxCustomW,
                                                         maxCustomHeight = 98.dp
                                                     )
@@ -4151,28 +4282,11 @@ fun DialerActionExpressive(
     )
     val buttonShape = if (isCustomButtons) {
         IconShapeRegistry.resolveShape(resolvedCustomKey, RoundedCornerShape(cornerRadius), 0.dp)
-    } else if (isOxygenOsAction && !isGridButtons) {
+    } else if (isCircleButtons || isGridButtons) {
         CircleShape
-    } else if (allowWidePill && !isGridButtons) {
-        RoundedCornerShape(percent = 50)
-    } else if (isEyeOsGlass && !isGridButtons) {
-        CircleShape
-    } else if (isCircleButtons || (isGridButtons && isCallButton)) {
-        CircleShape
-    } else if (isGridButtons) {
-        CircleShape
-    } else if (isMaterialExpressiveAction && !isGridButtons) {
-        if (isVisuallyPressed) RoundedCornerShape(18.dp) else CircleShape
-    } else if (isExpressive) {
-        if (isCallButton) {
-            if (isVisuallyPressed) com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes.Cookie12Sided.toShape()
-            else com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes.Sunny.toShape()
-        } else {
-            if (isVisuallyPressed) com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes.Cookie6Sided.toShape()
-            else RoundedCornerShape(cornerRadius)
-        }
     } else {
-        RoundedCornerShape(cornerRadius)
+        // Default (squircle), Material Expressive, OxygenOS, and EyeOS bottom actions use clean circles
+        CircleShape
     }
     val useBackdropBlur = !useLiquidGlass && (blurEnabled || actionBlurState.useBlur) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBackdrop != null
@@ -4499,17 +4613,14 @@ fun DialPadKey(
         blurKey = PreferenceManager.KEY_BLUR_DIALPAD_CALL_BUTTON,
         backdrop = LocalDialpadBackdrop.current
     )
-    val useEyeOsCircle = isEyeOsGlass && !isCustomButtons && !isGridButtons
-    val useExpressiveCircle = isMaterialExpressiveLook && !isCustomButtons && !isGridButtons
-
     val buttonWidth = when {
         isCustomButtons -> if (shouldAnimateCustom) customSq else rawCustomW
-        isCircleButtons || useEyeOsCircle || useExpressiveCircle -> minOf(keyWidth, keyHeight)
+        isCircleButtons -> minOf(keyWidth, keyHeight)
         else -> keyWidth
     }
     val buttonHeight = when {
         isCustomButtons -> if (shouldAnimateCustom) customSq else rawCustomH
-        isCircleButtons || useEyeOsCircle || useExpressiveCircle -> minOf(keyWidth, keyHeight)
+        isCircleButtons -> minOf(keyWidth, keyHeight)
         else -> keyHeight
     }
     val showAlphabets = remember(settingsState) { prefs.isDialpadShowAlphabets() }
@@ -4521,7 +4632,7 @@ fun DialPadKey(
     val showSubInKey = showLetters && (!isGridButtons || isPlusSubKey || isPasteSubKey || showAlphabets)
 
     val cornerRadius by animateDpAsState(
-        targetValue = if (isVisuallyPressed) 10.dp else minOf(keyHeight / 2, if (compact) 22.dp else 26.dp),
+        targetValue = if (isVisuallyPressed) 10.dp else minOf(keyHeight / 2, if (compact) 18.dp else 22.dp),
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "ButtonShapeAnimation"
     )
@@ -4529,15 +4640,8 @@ fun DialPadKey(
         IconShapeRegistry.resolveShape(resolvedCustomKey, RoundedCornerShape(cornerRadius), 0.dp)
     } else if (isGridButtons) {
         RectangleShape
-    } else if (isOxygenOsKey) {
+    } else if (isCircleButtons) {
         CircleShape
-    } else if (useExpressiveCircle) {
-        if (isVisuallyPressed) RoundedCornerShape(18.dp) else CircleShape
-    } else if (isCircleButtons || useEyeOsCircle) {
-        CircleShape
-    } else if (com.modiprincekr.thedialer.view.theme.isMaterialExpressive() && !isMaterialExpressiveLook) {
-        if (isVisuallyPressed) com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes.Cookie4Sided.toShape()
-        else RoundedCornerShape(cornerRadius)
     } else {
         RoundedCornerShape(cornerRadius)
     }

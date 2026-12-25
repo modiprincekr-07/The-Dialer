@@ -1697,7 +1697,7 @@ fun RivoSettingsScaffold(
     }
     val animatedSearchCollapse by animateFloatAsState(
         targetValue = searchController.targetCollapseFraction,
-        animationSpec = spring(dampingRatio = 0.88f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
         label = "settingsSearchCollapse"
     )
     val useInlineLayoutFlow = !settingsAtBottom && (useCollapsibleHero || !needTopBarBackdrop)
@@ -1862,7 +1862,7 @@ fun SettingsPillTopAppBar(
     val searchCollapseProgress = LocalSettingsSearchCollapseProgress.current
     val showCollapsedSearchBtn = searchController != null &&
         searchController.hasSearchBar &&
-        searchCollapseProgress >= 0.48f
+        searchCollapseProgress >= 0.72f
 
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
@@ -1875,7 +1875,7 @@ fun SettingsPillTopAppBar(
     val solidStyle = remember(settingsVer, isDark) { prefs.getSolidIconsStyle(isDark) }
     val context = LocalContext.current
 
-    if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) {
+    if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE && !LocalSettingsPillAtBottom.current) {
         val hasAnyHeroActions = actions != null || endActions != null || (searchController?.hasSearchBar == true)
         com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveTopBar(
             title = "",
@@ -1949,6 +1949,10 @@ fun SettingsPillTopAppBar(
         else -> solidPillBackground
     }
 
+    val bottomPillBorder = if (isAtBottom && !useLgPill && !useBlurPill) {
+        BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+    } else null
+
     val mainPill: @Composable (Modifier) -> Unit = { pillModifier ->
         Surface(
             modifier = pillModifier
@@ -1957,9 +1961,9 @@ fun SettingsPillTopAppBar(
                 .then(pillEffectModifier),
             shape = pillShape,
             color = effectivePillColor,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            border = null
+            tonalElevation = if (isAtBottom && !useLgPill && !useBlurPill) 3.dp else 0.dp,
+            shadowElevation = if (isAtBottom) 6.dp else 0.dp,
+            border = bottomPillBorder
         ) {
             Row(
                 modifier = Modifier
@@ -2080,22 +2084,29 @@ fun SettingsPillTopAppBar(
         AnimatedVisibility(
             visible = hasRightPillContent,
             modifier = pillModifier,
-            enter = fadeIn(tween(180)) + scaleIn(
+            enter = fadeIn(tween(200)) + scaleIn(
                 initialScale = 0.72f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f)
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
+            ) + expandHorizontally(
+                expandFrom = Alignment.Start,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
             ),
-            exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.72f)
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.72f) + shrinkHorizontally(shrinkTowards = Alignment.Start)
         ) {
-            Surface(
-                modifier = Modifier
-                    .wrapContentSize()
-                    .then(pillEffectModifier),
-                shape = pillShape,
-                color = effectivePillColor,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-                border = null
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isAtBottom) {
+                    Spacer(Modifier.width(10.dp))
+                }
+                Surface(
+                    modifier = Modifier
+                        .wrapContentSize()
+                        .then(pillEffectModifier),
+                    shape = pillShape,
+                    color = effectivePillColor,
+                    tonalElevation = if (isAtBottom && !useLgPill && !useBlurPill) 3.dp else 0.dp,
+                    shadowElevation = if (isAtBottom) 6.dp else 0.dp,
+                    border = bottomPillBorder
+                ) {
                 Row(
                     modifier = Modifier
                         .wrapContentWidth()
@@ -2158,6 +2169,7 @@ fun SettingsPillTopAppBar(
                     }
                 }
             }
+            }
         }
     }
 
@@ -2184,16 +2196,13 @@ fun SettingsPillTopAppBar(
         contentAlignment = if (isAtBottom) Alignment.Center else Alignment.CenterStart
     ) {
         if (isAtBottom) {
-            if (!hasRightPillContent) {
-                mainPill(Modifier)
-            } else {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    mainPill(Modifier.weight(1f, fill = false))
-                    endActionsPill(Modifier)
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                mainPill(Modifier.weight(1f, fill = false))
+                endActionsPill(Modifier)
             }
         } else {
             Row(
@@ -2223,8 +2232,8 @@ fun SettingsPillTopAppBar(
     val searchCollapseProgress = LocalSettingsSearchCollapseProgress.current
     val showCollapsedSearchBtn = searchController != null &&
         searchController.hasSearchBar &&
-        searchCollapseProgress >= 0.48f
-    if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE) {
+        searchCollapseProgress >= 0.72f
+    if (LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE && !LocalSettingsPillAtBottom.current) {
         val hasAnyHeroActions = actions != null || endActions != null || (searchController?.hasSearchBar == true)
         com.modiprincekr.thedialer.view.theme.expressive.MaterialExpressiveTopBar(
             title = title,

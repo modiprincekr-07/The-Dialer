@@ -59,10 +59,12 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import kotlinx.coroutines.isActive
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.BlurredEdgeTreatment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -205,6 +207,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
 
     var fabCenter by remember { mutableStateOf<Offset?>(null) }
     var dialpadClosing by remember { mutableStateOf(false) }
+    var dialpadHasNumber by remember { mutableStateOf(false) }
     val dialpadProgress = remember { Animatable(if (showDialpad) 1f else 0f) }
 
     val currentNavEntry by navController.currentBackStackEntryAsState()
@@ -237,6 +240,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 )
             }
         } else {
+            dialpadHasNumber = false
             dialpadProgress.snapTo(0f)
             NavBarVisibilityState.hideForDialpad = false
         }
@@ -251,6 +255,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
     val closeDialpad: ((() -> Unit)?) -> Unit = { onClosed ->
         if (showDialpad && !dialpadClosing) {
             dialpadClosing = true
+            dialpadHasNumber = false
             scope.launch {
                 dialpadProgress.animateTo(
                     targetValue = 0f,
@@ -400,6 +405,13 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
 
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isMaterialExpressiveLook = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
+    val activeDialpadButtonStyle = remember(settingsVersion) { prefs.getDialpadButtonStyle() }
+    val isFullScreenT9Style = activeDialpadButtonStyle == PreferenceManager.DIALPAD_BUTTON_STYLE_FULLSCREEN_T9
+    val recentsBlurDp by animateDpAsState(
+        targetValue = if (isDialpadOpen && !dialpadHasNumber && !isFullScreenT9Style) 22.dp else 0.dp,
+        animationSpec = tween(durationMillis = 240),
+        label = "recentsDialpadBlur"
+    )
     val (collapseFraction, heroNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState()
     val hasCustomRecentsBg = dialpadBgType == "wallpaper"
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas(hasCustomBackground = hasCustomRecentsBg)) {
@@ -409,6 +421,11 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                if (recentsBlurDp > 0.5.dp && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    Modifier.blur(recentsBlurDp, edgeTreatment = BlurredEdgeTreatment.Clamp)
+                } else Modifier
+            )
             .graphicsLayer {
                 val p = dialpadProgress.value
                 alpha = if (dialpadBgType == "wallpaper" && p > 0.05f) (1f - p * 1.5f).coerceIn(0f, 1f) else 1f
@@ -802,19 +819,57 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
         }
 
         if (p > 0.001f || showDialpad) {
-            // Subtle tap-to-dismiss scrim over the real Recents background
+            val isLightDialpad = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) >= 0.5
+            val isEyeOsDarkDialpad = eyeOsIsDark()
+            val solidDialpadScreenBg = when {
+                isEyeOsGlass -> EyeOsColors.canvasColor(isEyeOsDarkDialpad)
+                !isLightDialpad -> MaterialTheme.colorScheme.surface
+                else -> Color(0xFFFFFFFF)
+            }
+            val typingSolidAlpha by animateFloatAsState(
+                targetValue = if (dialpadHasNumber || isFullScreenT9Style) 1f else 0f,
+                animationSpec = tween(durationMillis = 220),
+                label = "dialpadSolidBgAlpha"
+            )
+
+            // Scrim when dialpad number is empty (smoothly dims blurred Recents)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(20f)
-                    .background(Color.Black.copy(alpha = (if (dialpadBgType == "wallpaper" && dialpadBgDim > 0f) dialpadBgDim else 0.28f) * p))
+                    .background(
+                        Color.Black.copy(
+                            alpha = (if (dialpadBgType == "wallpaper" && dialpadBgDim > 0f) dialpadBgDim
+                            else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) 0.16f
+                            else 0.36f) * p * (1f - typingSolidAlpha)
+                        )
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { closeDialpad(null) }
             )
 
-            // Bottom-anchored Dialpad Keypad Sheet sliding cleanly over the real Recents screen
+            // Smooth transition to solid full-screen background when typing digits or in Full Screen T9
+            if (typingSolidAlpha > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(20.5f)
+                        .graphicsLayer { alpha = (typingSolidAlpha * p).coerceIn(0f, 1f) }
+                        .then(
+                            if (hasDialpadCustomBg && dialpadBgType == "wallpaper") {
+                                if (dialpadBgDim > 0f) Modifier.background(Color.Black.copy(alpha = dialpadBgDim)) else Modifier
+                            } else {
+                                Modifier.background(solidDialpadScreenBg)
+                            }
+                        )
+                )
+            }
+
+            // Bottom-anchored Dialpad Keypad Sheet (or full-screen T9 match surface when typing)
+            // Note: no outer navigationBarsPadding() so the keypad's own background fills down behind
+            // the system navigation bar without any empty gap or divider line.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -826,10 +881,12 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .wrapContentHeight()
-                        .navigationBarsPadding()
+                        .then(
+                            if (dialpadHasNumber || isFullScreenT9Style) Modifier.fillMaxSize()
+                            else Modifier.wrapContentHeight()
+                        )
                         .graphicsLayer {
-                            translationY = (1f - p) * slideOffsetPx
+                            translationY = if (dialpadHasNumber || isFullScreenT9Style) 0f else (1f - p) * slideOffsetPx
                             alpha = (p * 1.35f).coerceIn(0f, 1f)
                         }
                 ) {
@@ -842,6 +899,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                                 onDismiss = { closeDialpad(null) },
                                 closing = dialpadClosing,
                                 keypadOverlayOnly = true,
+                                onNumberNotEmptyChange = { dialpadHasNumber = it },
                                 onNavigateToContact = { contactId, phoneNumber ->
                                     navigator.navigate(
                                         ContactDetailsScreenDestination(
