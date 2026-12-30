@@ -1,0 +1,73 @@
+name: Send Release APK to Telegram Updates
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  notify-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p apk
+          gh release download "${{ github.event.release.tag_name }}" \
+            --repo "${{ github.repository }}" \
+            --pattern "*.apk" \
+            --dir apk
+          ls -lh apk/
+
+      - name: Send APK & Release Notes to Telegram
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TOPIC_ID: ${{ secrets.TELEGRAM_UPDATES_TOPIC_ID }}
+          TAG: ${{ github.event.release.tag_name }}
+          TITLE: ${{ github.event.release.name }}
+          BODY: ${{ github.event.release.body }}
+          URL: ${{ github.event.release.html_url }}
+        run: |
+          APK_FILE=$(ls apk/*.apk | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "No APK asset found in this release."
+            exit 1
+          fi
+
+          CAPTION=$(python3 - << 'PY'
+          import html, os
+
+          tag = html.escape(os.environ.get("TAG", ""))
+          title = html.escape(os.environ.get("TITLE") or os.environ.get("TAG", ""))
+          body = html.escape(os.environ.get("BODY", "").strip())
+          url = html.escape(os.environ.get("URL", ""), quote=True)
+
+          header = f"🚀 <b>{title}</b> ({tag})\n\n"
+          footer = f"\n\n🔗 <a href=\"{url}\">View on GitHub</a>"
+          max_body = max(0, 1020 - len(header) - len(footer))
+
+          if len(body) > max_body:
+              body = body[:max(0, max_body - 3)] + "..."
+
+          print(header + body + footer, end="")
+          PY
+          )
+
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST \
+            "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
+            -F "chat_id=${CHAT_ID}" \
+            -F "message_thread_id=${TOPIC_ID}" \
+            -F "document=@${APK_FILE}" \
+            -F "caption=${CAPTION}" \
+            -F "parse_mode=HTML")
+
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          echo "$RESPONSE" | sed '$d'
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "Telegram API failed with HTTP $HTTP_CODE"
+            exit 1
+          fi
