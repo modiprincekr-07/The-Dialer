@@ -2,7 +2,6 @@ package com.modiprincekr.thedialer.view.components
 
 import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -15,9 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.controller.util.BlurElementConfig
@@ -58,6 +57,7 @@ fun LiquidGlassPanel(
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
     val glass3dConfig = remember(settingsVer) { prefs.getGlass3dConfig() }
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val alpha = if (isGlassActive) 0.24f else 0.36f
     val baseFill = tintColor.copy(alpha = alpha)
 
@@ -65,6 +65,7 @@ fun LiquidGlassPanel(
         modifier = modifier.glass3dSurface(
             shape = shape,
             config = glass3dConfig,
+            isDark = isDark,
             showOuterShadow = showSpecularSheen,
             fallbackBaseColor = baseFill
         )
@@ -99,6 +100,7 @@ data class ElementLiquidBlurState(
     val lgConfig: LiquidGlassElementConfig,
     val blurConfig: BlurElementConfig,
     val glass3dConfig: Glass3dConfig = Glass3dConfig(),
+    val isDark: Boolean = false,
     val backdrop: Backdrop?
 ) {
     val isAnyEffectActive: Boolean get() = useLiquidGlass || useBlur
@@ -139,6 +141,7 @@ fun rememberElementLiquidBlurState(
     val lgConfig = remember(settingsVer, lgKey) { prefs.getLiquidGlassConfig(lgKey) }
     val blurConfig = remember(settingsVer, blurKey) { prefs.getBlurConfig(blurKey) }
     val glass3dConfig = remember(settingsVer) { prefs.getGlass3dConfig() }
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
 
     val canRenderShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop != null
     val lgActive = (lgMaster && lgElem) || overrideEnabled
@@ -153,6 +156,7 @@ fun rememberElementLiquidBlurState(
         lgConfig = lgConfig,
         blurConfig = blurConfig,
         glass3dConfig = glass3dConfig,
+        isDark = isDark,
         backdrop = backdrop
     )
 }
@@ -173,6 +177,7 @@ fun rememberMasterGlass3dState(
     val lgConfig = remember(settingsVer) { prefs.getLiquidGlassDefaultConfig(PreferenceManager.KEY_LG_BOTTOM_NAV) }
     val blurConfig = remember(settingsVer) { prefs.getBlurDefaultConfig(PreferenceManager.KEY_BLUR_BOTTOM_NAV) }
     val glass3dConfig = remember(settingsVer) { prefs.getGlass3dConfig() }
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
 
     val canRenderShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop != null
     val lgActive = lgMaster || overrideEnabled
@@ -187,13 +192,14 @@ fun rememberMasterGlass3dState(
         lgConfig = lgConfig,
         blurConfig = blurConfig,
         glass3dConfig = glass3dConfig,
+        isDark = isDark,
         backdrop = backdrop
     )
 }
 
 /**
- * Applies the shared 4-layer glass3d.dev engine (backdrop filter, HSL tint, procedural
- * tileable texture, and 3D depth + rim lighting) consistently across all App Look skins,
+ * Applies the shared 4-layer glass engine (theme-aware backdrop blur/filter, frosted tint,
+ * polished procedural tileable texture, and 3D depth + rim lighting) consistently across all App Look skins,
  * with a smooth translucent fallback when a live backdrop isn't available or on API < 31.
  */
 fun Modifier.applyElementLiquidBlur(
@@ -210,8 +216,10 @@ fun Modifier.applyElementLiquidBlur(
             backdrop = backdrop,
             shape = shape,
             config = state.glass3dConfig,
+            isDark = state.isDark,
             isLiquidGlass = true,
             lgConfig = state.lgConfig,
+            blurConfig = state.blurConfig,
             showOuterShadow = showOuterShadow,
             extraTint = extraTint,
             highlight = highlight
@@ -220,8 +228,10 @@ fun Modifier.applyElementLiquidBlur(
             backdrop = backdrop,
             shape = shape,
             config = state.glass3dConfig,
+            isDark = state.isDark,
             isLiquidGlass = false,
             lgConfig = null,
+            blurConfig = state.blurConfig,
             showOuterShadow = showOuterShadow,
             extraTint = extraTint,
             highlight = highlight
@@ -229,6 +239,7 @@ fun Modifier.applyElementLiquidBlur(
         state.isFeatureToggledOn -> this.glass3dSurface(
             shape = shape,
             config = state.glass3dConfig,
+            isDark = state.isDark,
             showOuterShadow = showOuterShadow,
             extraTint = extraTint
         )

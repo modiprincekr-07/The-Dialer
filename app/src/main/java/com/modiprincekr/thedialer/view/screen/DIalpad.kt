@@ -4372,10 +4372,12 @@ fun DialerActionExpressive(
                         backdrop = effectiveBackdrop,
                         shape = buttonShape,
                         config = actionBlurState.glass3dConfig,
+                        isDark = isDark,
                         isLiquidGlass = true,
                         lgConfig = lgCallButtonConfig,
+                        blurConfig = blurCallButtonConfig,
                         showOuterShadow = !(isGridButtons && !isCallButton),
-                        extraTint = if (isGridButtons && !isCallButton) null else animatedBgColor.copy(alpha = 0.42f)
+                        extraTint = if (isGridButtons && !isCallButton) null else animatedBgColor.copy(alpha = if (isCallButton) 0.72f else 0.42f)
                     )
                     .combinedClickable(
                         onClick = wrappedOnClick,
@@ -4395,10 +4397,12 @@ fun DialerActionExpressive(
                         backdrop = effectiveBackdrop,
                         shape = buttonShape,
                         config = actionBlurState.glass3dConfig,
+                        isDark = isDark,
                         isLiquidGlass = false,
                         lgConfig = null,
+                        blurConfig = blurCallButtonConfig,
                         showOuterShadow = !(isGridButtons && !isCallButton),
-                        extraTint = if (isGridButtons && !isCallButton) null else animatedBgColor.copy(alpha = 0.38f)
+                        extraTint = if (isGridButtons && !isCallButton) null else animatedBgColor.copy(alpha = if (isCallButton) 0.72f else 0.38f)
                     )
                     .combinedClickable(
                         onClick = wrappedOnClick,
@@ -4417,8 +4421,9 @@ fun DialerActionExpressive(
                     .glass3dSurface(
                         shape = buttonShape,
                         config = actionBlurState.glass3dConfig,
+                        isDark = isDark,
                         showOuterShadow = !(isGridButtons && !isCallButton),
-                        extraTint = if (isGridButtons && !isCallButton) null else animatedBgColor.copy(alpha = 0.42f)
+                        extraTint = if (isGridButtons && !isCallButton) null else animatedBgColor.copy(alpha = if (isCallButton) 0.72f else 0.42f)
                     )
                     .combinedClickable(
                         onClick = wrappedOnClick,
@@ -4957,8 +4962,10 @@ fun DialPadKey(
                         backdrop = effectiveBackdrop,
                         shape = buttonShape,
                         config = keyBlurState.glass3dConfig,
+                        isDark = isDark,
                         isLiquidGlass = true,
                         lgConfig = lgConfig ?: keyBlurState.lgConfig,
+                        blurConfig = blurConfig ?: keyBlurState.blurConfig,
                         showOuterShadow = !isGridButtons,
                         extraTint = if (isGridButtons) null else bgColor.copy(alpha = 0.36f)
                     )
@@ -4979,8 +4986,10 @@ fun DialPadKey(
                         backdrop = effectiveBackdrop,
                         shape = buttonShape,
                         config = keyBlurState.glass3dConfig,
+                        isDark = isDark,
                         isLiquidGlass = false,
                         lgConfig = null,
+                        blurConfig = blurConfig ?: keyBlurState.blurConfig,
                         showOuterShadow = !isGridButtons,
                         extraTint = if (isGridButtons) null else bgColor.copy(alpha = 0.36f)
                     )
@@ -5000,6 +5009,7 @@ fun DialPadKey(
                     .glass3dSurface(
                         shape = buttonShape,
                         config = keyBlurState.glass3dConfig,
+                        isDark = isDark,
                         showOuterShadow = !isGridButtons,
                         extraTint = if (isGridButtons) null else bgColor.copy(alpha = 0.36f)
                     )

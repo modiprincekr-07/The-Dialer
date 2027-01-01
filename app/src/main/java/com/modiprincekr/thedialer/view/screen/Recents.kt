@@ -85,8 +85,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.unit.Dp
@@ -414,7 +416,16 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
         animationSpec = tween(durationMillis = 240),
         label = "recentsDialpadBlur"
     )
+    val isOneHandedRecents = com.modiprincekr.thedialer.view.theme.LocalAppBarMode.current == com.modiprincekr.thedialer.view.theme.AppBarMode.ONE_HANDED
+    val showOverviewCardInRecents = remember(settingsVersion) {
+        prefs.getBoolean(PreferenceManager.KEY_SHOW_CALL_OVERVIEW_CARD, true)
+    }
     val (collapseFraction, heroNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState()
+    val (compactOverviewCollapseFraction, compactOverviewNestedScroll) = com.modiprincekr.thedialer.view.components.rememberOneHandedCollapseState(
+        collapseRangeDp = 120.dp,
+        enabled = !isOneHandedRecents && !isEyeOsGlass && showOverviewCardInRecents && !isLandscape
+    )
+    val overviewCollapseFraction = if (isOneHandedRecents) collapseFraction else compactOverviewCollapseFraction
     val hasCustomRecentsBg = dialpadBgType == "wallpaper"
     Box(modifier = Modifier.fillMaxSize().eyeOsScreenCanvas(hasCustomBackground = hasCustomRecentsBg)) {
     CompositionLocalProvider(
@@ -433,6 +444,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 alpha = if (dialpadBgType == "wallpaper" && p > 0.05f) (1f - p * 1.5f).coerceIn(0f, 1f) else 1f
             }
             .nestedScroll(heroNestedScroll)
+            .nestedScroll(compactOverviewNestedScroll)
             .nestedScroll(nestedScrollConnection)
             .pointerInput(isRtl) {
                 // Use PointerEventPass.Final so children (LazyColumn) get events first.
@@ -627,7 +639,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         shape = fabShape,
                         shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
                         showOuterShadow = true,
-                        extraTint = fabBg.copy(alpha = 0.36f)
+                        extraTint = fabBg.copy(alpha = 0.74f)
                     )
                 ) { Icon(Icons.Default.Dialpad, "Dialpad") }
             } else if (isEyeOsGlass && isEyeOsLiquidGlass) {
@@ -694,6 +706,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 },
                 listState = listState,
                 isDialpadOpen = isDialpadOpen,
+                overviewCollapseFraction = overviewCollapseFraction,
                 selectionMode = selectionMode,
                 selectedLogs = selectedLogs,
                 onSelectionModeChange = { selectionMode = it },
@@ -981,6 +994,7 @@ private fun FavouritesSection(
     Column(modifier = modifier.fillMaxWidth()) {
         if (showHeaderPill) {
             val favPillGlass = rememberMasterGlass3dState(backdrop = null)
+            val isDarkFavPill = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
             val favPillShape = RoundedCornerShape(12.dp)
             Box(
                 modifier = Modifier
@@ -990,6 +1004,7 @@ private fun FavouritesSection(
                             Modifier.glass3dSurface(
                                 shape = favPillShape,
                                 config = favPillGlass.glass3dConfig,
+                                isDark = isDarkFavPill,
                                 showOuterShadow = false
                             )
                         } else {
@@ -1144,6 +1159,7 @@ fun CallLogFullContent(
     onRequestPermission: () -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState,
     isDialpadOpen: Boolean = false,
+    overviewCollapseFraction: Float = 0f,
     selectionMode: Boolean = false,
     selectedLogs: Set<String> = emptySet(),
     onSelectionModeChange: (Boolean) -> Unit = {},
@@ -1743,8 +1759,9 @@ fun CallLogFullContent(
                     }
                 }
 
-                // In portrait, render stat cards and pills above the list (sticky)
-                // In landscape, they go inside the LazyColumn so they scroll with content
+                // In portrait, render stat cards and pills above the list (sticky).
+                // Call Overview smoothly collapses in sync with scroll in both One-Handed and Compact modes,
+                // stopping at the Favourites row and filter chips so they remain sticky/pinned.
                 if (!isLandscape) {
                     AnimatedVisibility(
                         visible = !isDialpadOpen,
@@ -1753,7 +1770,26 @@ fun CallLogFullContent(
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             if (!isEyeOsGlass && showCallOverviewCard && visibleStatCards.isNotEmpty()) {
-                                CallOverviewRow()
+                                val overviewRemaining = (1f - overviewCollapseFraction).coerceIn(0f, 1f)
+                                if (overviewRemaining > 0.005f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clipToBounds()
+                                            .layout { measurable, constraints ->
+                                                val placeable = measurable.measure(constraints)
+                                                val collapsedH = (placeable.height * overviewRemaining).roundToInt()
+                                                layout(placeable.width, collapsedH) {
+                                                    placeable.placeRelative(0, collapsedH - placeable.height)
+                                                }
+                                            }
+                                            .graphicsLayer {
+                                                alpha = overviewRemaining
+                                            }
+                                    ) {
+                                        CallOverviewRow()
+                                    }
+                                }
                             }
 
                             if (!hideRecentsFavourites && orderedFavorites.isNotEmpty()) {
@@ -1856,6 +1892,7 @@ fun CallLogFullContent(
                                                 Modifier.glass3dSurface(
                                                     shape = chipShape,
                                                     config = filterChipGlass.glass3dConfig,
+                                                    isDark = isDark,
                                                     showOuterShadow = false,
                                                     extraTint = if (isSelected) containerColor.copy(alpha = 0.72f) else null
                                                 )
@@ -2628,6 +2665,7 @@ private fun EyeOsRecentsFilterBar(
                     Modifier.glass3dSurface(
                         shape = trackShape,
                         config = masterFilterGlass.glass3dConfig,
+                        isDark = isDark,
                         showOuterShadow = false
                     )
                 } else Modifier

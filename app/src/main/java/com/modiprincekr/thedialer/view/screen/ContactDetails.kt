@@ -26,10 +26,13 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -4148,63 +4151,24 @@ private fun TelegramContactHeader(
             }
         }
 
-        // ── Stage C: Sticky Compact Top Bar Backdrop (fades/slides in over 0.55f..1.0f) ──
-        if (stickyProgress > 0.01f) {
-            val stickyBgColor = when {
-                isEyeOsGlass && isEyeOsLiquidGlass -> Color.Transparent
-                isEyeOsGlass -> EyeOsColors.barBackgroundColor(isEyeOsDark)
-                else -> MaterialTheme.colorScheme.surfaceContainer
-            }
-            val stickyDividerColor = if (isEyeOsGlass) {
-                EyeOsColors.dividerColor(isEyeOsDark)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-            }
-            Surface(
-                color = stickyBgColor,
-                shadowElevation = if (isEyeOsGlass) 0.dp else 2.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .zIndex(15f)
-                    .graphicsLayer {
-                        alpha = stickyProgress
-                        translationY = (1f - stickyProgress) * -with(density) { 10.dp.toPx() }
-                    }
-                    .then(
-                        if (isEyeOsGlass && isEyeOsLiquidGlass) {
-                            Modifier.eyeOsGlassSurface(
-                                shape = androidx.compose.ui.graphics.RectangleShape,
-                                overWallpaper = hasCustomBg,
-                                elevated = true,
-                                borderWidth = 0.dp
-                            )
-                        } else Modifier
-                    )
-                    .then(
-                        if (stickyProgress > 0.8f) {
-                            Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
-                        } else Modifier
-                    )
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.statusBarsPadding().height(56.dp))
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = stickyDividerColor
-                    )
-                }
-            }
+        val headerGlassState = rememberMasterGlass3dState(backdrop = LocalLiquidGlassBackdrop.current)
+        val isDarkHeader = headerGlassState.isDark
+        val effectiveHeaderIconTint = if (headerGlassState.isFeatureToggledOn) {
+            androidx.compose.ui.graphics.lerp(
+                MaterialTheme.colorScheme.onSurface,
+                Color.White,
+                easeExpand
+            )
+        } else {
+            androidx.compose.ui.graphics.lerp(baseFloatingTint, Color.White, easeExpand)
+        }
+        val scrolledFallbackBorderColor = if (isDarkHeader) {
+            Color.White.copy(alpha = 0.14f)
+        } else {
+            Color.Black.copy(alpha = 0.08f)
         }
 
-        val headerGlassState = rememberMasterGlass3dState(backdrop = LocalLiquidGlassBackdrop.current)
-
-        // ── Pinned Top Controls (Back, Compact 32.dp PFP + Name, Expandable Menu & 3-Dot) ──
+        // ── Pinned Top Controls: 3 separate floating elements (← Circle, Center PFP+Name Pill, ⋮ Circle) ──
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -4214,8 +4178,7 @@ private fun TelegramContactHeader(
                 .height(56.dp)
                 .padding(horizontal = 16.dp)
         ) {
-            // Top-left Back Button
-            val floatingBgAlpha = (1f - stickyProgress).coerceIn(0f, 1f)
+            // 1. Top-left Circular Back Button
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -4225,7 +4188,6 @@ private fun TelegramContactHeader(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .graphicsLayer { alpha = floatingBgAlpha }
                         .then(
                             if (headerGlassState.isFeatureToggledOn) {
                                 Modifier.applyElementLiquidBlur(
@@ -4236,12 +4198,18 @@ private fun TelegramContactHeader(
                                 )
                             } else if (isEyeOsGlass) {
                                 Modifier.eyeOsGlassCircle(
-                                    overWallpaper = hasCustomBg || expandProgress > 0.25f
+                                    overWallpaper = hasCustomBg || expandProgress > 0.25f || stickyProgress > 0.2f
                                 )
                             } else {
                                 Modifier
+                                    .shadow(elevation = if (stickyProgress > 0.1f) 4.dp else 0.dp, shape = CircleShape)
                                     .clip(CircleShape)
                                     .background(topFloatingBg)
+                                    .then(
+                                        if (stickyProgress > 0.1f) {
+                                            Modifier.border(0.5.dp, scrolledFallbackBorderColor, CircleShape)
+                                        } else Modifier
+                                    )
                             }
                         )
                 )
@@ -4249,56 +4217,94 @@ private fun TelegramContactHeader(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = topIconTint
+                        tint = effectiveHeaderIconTint
                     )
                 }
             }
 
-            // Center Compact 32.dp PFP + Single-line Contact Name (fades/slides in over 0.55f..1.0f)
+            // 2. Center Compact 32.dp PFP + Single-line Contact Name Pill (fades/slides in over 0.55f..1.0f)
             if (stickyProgress > 0.01f) {
-                Row(
+                val centerPillShape = RoundedCornerShape(percent = 50)
+                val centerPillSolidBg = when {
+                    headerGlassState.isFeatureToggledOn || isEyeOsGlass -> Color.Transparent
+                    isSaturatedActive -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+                val centerPillTextColor = when {
+                    headerGlassState.isFeatureToggledOn || isEyeOsGlass -> MaterialTheme.colorScheme.onSurface
+                    isSaturatedActive -> MaterialTheme.colorScheme.onPrimary
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                Surface(
+                    shape = centerPillShape,
+                    color = centerPillSolidBg,
+                    tonalElevation = 0.dp,
+                    shadowElevation = if (headerGlassState.isFeatureToggledOn || isEyeOsGlass) 0.dp else 4.dp,
+                    border = if (!headerGlassState.isFeatureToggledOn && !isEyeOsGlass) {
+                        BorderStroke(0.5.dp, scrolledFallbackBorderColor)
+                    } else null,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(horizontal = 56.dp)
+                        .padding(horizontal = 54.dp)
+                        .heightIn(min = 44.dp)
                         .graphicsLayer {
                             alpha = stickyProgress * (if (showTopActionMenu) 0.15f else 1f)
                             translationY = (1f - stickyProgress) * with(density) { 10.dp.toPx() }
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    CompositionLocalProvider(
-                        com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
-                    ) {
-                        RotatingPfpShapeContainer(
-                            shapeKey = pfpShapeSetting,
-                            shape = compactPfpShape,
-                            animateRotation = animatePfpShape,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            RivoAvatar(
-                                name = displayName,
-                                photoUri = photoUri,
-                                forcePersonIcon = false,
-                                size = 32.dp,
-                                modifier = Modifier.fillMaxSize(),
-                                shape = androidx.compose.ui.graphics.RectangleShape
-                            )
                         }
+                        .then(
+                            if (headerGlassState.isFeatureToggledOn) {
+                                Modifier.applyElementLiquidBlur(
+                                    state = headerGlassState,
+                                    shape = centerPillShape,
+                                    shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
+                                    showOuterShadow = true
+                                )
+                            } else if (isEyeOsGlass) {
+                                Modifier.eyeOsGlassPill(
+                                    overWallpaper = hasCustomBg || stickyProgress > 0.2f,
+                                    elevated = true
+                                )
+                            } else Modifier
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        CompositionLocalProvider(
+                            com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig provides contactAvatarConfig
+                        ) {
+                            RotatingPfpShapeContainer(
+                                shapeKey = pfpShapeSetting,
+                                shape = compactPfpShape,
+                                animateRotation = animatePfpShape,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                RivoAvatar(
+                                    name = displayName,
+                                    photoUri = photoUri,
+                                    forcePersonIcon = false,
+                                    size = 32.dp,
+                                    modifier = Modifier.fillMaxSize(),
+                                    shape = androidx.compose.ui.graphics.RectangleShape
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = centerPillTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
 
-            // Top-right Expandable Action Pill + 3-Dot Button
+            // 3. Top-right Expandable Action Pill + Circular 3-Dot Overflow Button
             Row(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -4313,7 +4319,6 @@ private fun TelegramContactHeader(
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .graphicsLayer { alpha = floatingBgAlpha }
                             .then(
                                 if (headerGlassState.isFeatureToggledOn) {
                                     Modifier.applyElementLiquidBlur(
@@ -4324,12 +4329,18 @@ private fun TelegramContactHeader(
                                     )
                                 } else if (isEyeOsGlass) {
                                     Modifier.eyeOsGlassCircle(
-                                        overWallpaper = hasCustomBg || expandProgress > 0.25f
+                                        overWallpaper = hasCustomBg || expandProgress > 0.25f || stickyProgress > 0.2f
                                     )
                                 } else {
                                     Modifier
+                                        .shadow(elevation = if (stickyProgress > 0.1f) 4.dp else 0.dp, shape = CircleShape)
                                         .clip(CircleShape)
                                         .background(topFloatingBg)
+                                        .then(
+                                            if (stickyProgress > 0.1f) {
+                                                Modifier.border(0.5.dp, scrolledFallbackBorderColor, CircleShape)
+                                            } else Modifier
+                                        )
                                 }
                             )
                     )
@@ -4337,7 +4348,7 @@ private fun TelegramContactHeader(
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "More actions",
-                            tint = topIconTint
+                            tint = effectiveHeaderIconTint
                         )
                     }
                 }

@@ -116,7 +116,7 @@ fun AppSearchBar(
     val masterGlassSearch = rememberMasterGlass3dState(backdrop = null)
     val useEyeOsSearchPill = isEyeOsGlass && !(isSaturatedActive && (isSaturatedContainer || isBackgroundTarget))
     val useGlassSearchPill = useEyeOsSearchPill && isEyeOsLiquidGlass
-    val useGlass3dSearchBar = masterGlassSearch.isFeatureToggledOn || isOxygenOsLook || useGlassSearchPill
+    val useGlass3dSearchBar = masterGlassSearch.isFeatureToggledOn || (isOxygenOsLook && LocalEyeOsLiquidGlass.current) || useGlassSearchPill
     val resolvedSearchBg = when {
         useGlass3dSearchBar -> Color.Transparent
         useEyeOsSearchPill && !isEyeOsLiquidGlass ->
@@ -148,7 +148,11 @@ fun AppSearchBar(
             )
             .then(
                 if (useGlass3dSearchBar) {
-                    Modifier.glass3dSurface(shape = CircleShape, config = masterGlassSearch.glass3dConfig)
+                    Modifier.glass3dSurface(
+                        shape = CircleShape,
+                        config = masterGlassSearch.glass3dConfig,
+                        isDark = isDark
+                    )
                 } else {
                     Modifier
                 }

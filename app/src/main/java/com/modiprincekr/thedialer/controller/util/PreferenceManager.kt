@@ -2151,18 +2151,6 @@ class PreferenceManager(context: Context) {
 
     fun getGlass3dConfig(): Glass3dConfig {
         return Glass3dConfig(
-            backdropFilterEnabled = getBoolean(KEY_GLASS3D_BACKDROP_ENABLED, true),
-            blurEnabled = getBoolean(KEY_GLASS3D_BLUR_ENABLED, true),
-            blurRadius = getFloat(KEY_GLASS3D_BLUR_RADIUS, 32f).coerceIn(0f, 64f),
-            brightnessEnabled = getBoolean(KEY_GLASS3D_BRIGHTNESS_ENABLED, true),
-            brightness = getFloat(KEY_GLASS3D_BRIGHTNESS, 0.85f).coerceIn(0f, 2f),
-            saturationEnabled = getBoolean(KEY_GLASS3D_SATURATION_ENABLED, true),
-            saturation = getFloat(KEY_GLASS3D_SATURATION, 2.5f).coerceIn(0f, 4f),
-            colorEnabled = getBoolean(KEY_GLASS3D_COLOR_ENABLED, true),
-            colorAlpha = getFloat(KEY_GLASS3D_COLOR_ALPHA, 0.14f).coerceIn(0f, 1f),
-            colorHue = getFloat(KEY_GLASS3D_COLOR_HUE, 205f).coerceIn(0f, 360f),
-            colorSaturation = getFloat(KEY_GLASS3D_COLOR_SATURATION, 0.20f).coerceIn(0f, 1f),
-            colorLightness = getFloat(KEY_GLASS3D_COLOR_LIGHTNESS, 0.90f).coerceIn(0f, 1f),
             textureEnabled = getBoolean(KEY_GLASS3D_TEXTURE_ENABLED, true),
             textureStyle = Glass3dTextureStyle.fromId(
                 getString(KEY_GLASS3D_TEXTURE_STYLE, Glass3dTextureStyle.EGG_SHELL.id)
@@ -2170,38 +2158,12 @@ class PreferenceManager(context: Context) {
         )
     }
 
-    fun setGlass3dConfig(config: Glass3dConfig) {
-        setBoolean(KEY_GLASS3D_BACKDROP_ENABLED, config.backdropFilterEnabled)
-        setBoolean(KEY_GLASS3D_BLUR_ENABLED, config.blurEnabled)
-        setFloat(KEY_GLASS3D_BLUR_RADIUS, config.blurRadius.coerceIn(0f, 64f))
-        setBoolean(KEY_GLASS3D_BRIGHTNESS_ENABLED, config.brightnessEnabled)
-        setFloat(KEY_GLASS3D_BRIGHTNESS, config.brightness.coerceIn(0f, 2f))
-        setBoolean(KEY_GLASS3D_SATURATION_ENABLED, config.saturationEnabled)
-        setFloat(KEY_GLASS3D_SATURATION, config.saturation.coerceIn(0f, 4f))
-        setBoolean(KEY_GLASS3D_COLOR_ENABLED, config.colorEnabled)
-        setFloat(KEY_GLASS3D_COLOR_ALPHA, config.colorAlpha.coerceIn(0f, 1f))
-        setFloat(KEY_GLASS3D_COLOR_HUE, config.colorHue.coerceIn(0f, 360f))
-        setFloat(KEY_GLASS3D_COLOR_SATURATION, config.colorSaturation.coerceIn(0f, 1f))
-        setFloat(KEY_GLASS3D_COLOR_LIGHTNESS, config.colorLightness.coerceIn(0f, 1f))
-        setBoolean(KEY_GLASS3D_TEXTURE_ENABLED, config.textureEnabled)
-        setString(KEY_GLASS3D_TEXTURE_STYLE, config.textureStyle.id)
+    fun setGlass3dTextureEnabled(enabled: Boolean) {
+        setBoolean(KEY_GLASS3D_TEXTURE_ENABLED, enabled)
     }
 
-    fun resetGlass3dConfig() {
-        remove(KEY_GLASS3D_BACKDROP_ENABLED)
-        remove(KEY_GLASS3D_BLUR_ENABLED)
-        remove(KEY_GLASS3D_BLUR_RADIUS)
-        remove(KEY_GLASS3D_BRIGHTNESS_ENABLED)
-        remove(KEY_GLASS3D_BRIGHTNESS)
-        remove(KEY_GLASS3D_SATURATION_ENABLED)
-        remove(KEY_GLASS3D_SATURATION)
-        remove(KEY_GLASS3D_COLOR_ENABLED)
-        remove(KEY_GLASS3D_COLOR_ALPHA)
-        remove(KEY_GLASS3D_COLOR_HUE)
-        remove(KEY_GLASS3D_COLOR_SATURATION)
-        remove(KEY_GLASS3D_COLOR_LIGHTNESS)
-        remove(KEY_GLASS3D_TEXTURE_ENABLED)
-        remove(KEY_GLASS3D_TEXTURE_STYLE)
+    fun setGlass3dTextureStyle(style: Glass3dTextureStyle) {
+        setString(KEY_GLASS3D_TEXTURE_STYLE, style.id)
     }
 
     // ── Auto Backup Configuration Helpers ─────────────────────────────────
@@ -3119,19 +3081,7 @@ class PreferenceManager(context: Context) {
         const val KEY_BLUR_RECENTS_FAB         = "blur_recents_fab"
         const val KEY_BLUR_SETTINGS_TOP_BAR    = "blur_settings_top_bar"
 
-        // ── glass3d.dev Engine Configuration ─────────────────────────────────
-        const val KEY_GLASS3D_BACKDROP_ENABLED   = "glass3d_backdrop_enabled"
-        const val KEY_GLASS3D_BLUR_ENABLED       = "glass3d_blur_enabled"
-        const val KEY_GLASS3D_BLUR_RADIUS        = "glass3d_blur_radius"
-        const val KEY_GLASS3D_BRIGHTNESS_ENABLED = "glass3d_brightness_enabled"
-        const val KEY_GLASS3D_BRIGHTNESS         = "glass3d_brightness"
-        const val KEY_GLASS3D_SATURATION_ENABLED = "glass3d_saturation_enabled"
-        const val KEY_GLASS3D_SATURATION         = "glass3d_saturation"
-        const val KEY_GLASS3D_COLOR_ENABLED      = "glass3d_color_enabled"
-        const val KEY_GLASS3D_COLOR_ALPHA        = "glass3d_color_alpha"
-        const val KEY_GLASS3D_COLOR_HUE          = "glass3d_color_hue"
-        const val KEY_GLASS3D_COLOR_SATURATION   = "glass3d_color_saturation"
-        const val KEY_GLASS3D_COLOR_LIGHTNESS    = "glass3d_color_lightness"
+        // ── Glass Texture & Grid Bypass ─────────────────────────────────────
         const val KEY_GLASS3D_TEXTURE_ENABLED    = "glass3d_texture_enabled"
         const val KEY_GLASS3D_TEXTURE_STYLE      = "glass3d_texture_style"
         const val KEY_DISABLE_GLASS_ON_GRID_DIALPAD = "disable_glass_on_grid_dialpad"

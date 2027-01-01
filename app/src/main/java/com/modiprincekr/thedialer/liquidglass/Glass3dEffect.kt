@@ -32,22 +32,20 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.modiprincekr.thedialer.controller.util.BlurElementConfig
 import com.modiprincekr.thedialer.controller.util.LiquidGlassElementConfig
 import com.modiprincekr.thedialer.liquidglass.effects.blur
 import com.modiprincekr.thedialer.liquidglass.effects.colorControlsMultiplier
 import com.modiprincekr.thedialer.liquidglass.effects.lens
 import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class Glass3dTextureStyle(val id: String, val label: String) {
@@ -65,49 +63,22 @@ enum class Glass3dTextureStyle(val id: String, val label: String) {
 
 @Immutable
 data class Glass3dConfig(
-    val backdropFilterEnabled: Boolean = true,
-    val blurEnabled: Boolean = true,
-    val blurRadius: Float = 32f,
-    val brightnessEnabled: Boolean = true,
-    val brightness: Float = 0.85f,
-    val saturationEnabled: Boolean = true,
-    val saturation: Float = 2.5f,
-    val colorEnabled: Boolean = true,
-    val colorAlpha: Float = 0.14f,
-    val colorHue: Float = 205f,
-    val colorSaturation: Float = 0.20f,
-    val colorLightness: Float = 0.90f,
     val textureEnabled: Boolean = true,
     val textureStyle: Glass3dTextureStyle = Glass3dTextureStyle.EGG_SHELL
-) {
-    fun resolveTintColor(alphaOverride: Float? = null): Color {
-        val h = colorHue.coerceIn(0f, 360f)
-        val s = colorSaturation.coerceIn(0f, 1f)
-        val l = colorLightness.coerceIn(0f, 1f)
-        val a = (alphaOverride ?: colorAlpha).coerceIn(0f, 1f)
-        return Color.hsl(hue = h, saturation = s, lightness = l, alpha = a)
-    }
-
-    fun formatHslString(): String {
-        val h = colorHue.coerceIn(0f, 360f).roundToInt()
-        val s = (colorSaturation.coerceIn(0f, 1f) * 100f).roundToInt()
-        val l = (colorLightness.coerceIn(0f, 1f) * 100f).roundToInt()
-        val a = String.format(Locale.US, "%.2f", colorAlpha.coerceIn(0f, 1f))
-        return "hsl($h $s% $l% / $a)"
-    }
-}
+)
 
 /**
- * 100% offline procedural tileable texture generator for the 5 glass3d.dev styles.
- * Each 128x128 tile uses periodic toroidal math so edges repeat seamlessly with zero allocation at draw time.
+ * 100% offline procedural tileable texture generator for the 5 glass3d texture styles.
+ * Each 128x128 tile uses periodic toroidal math so edges repeat seamlessly with zero allocation at draw time,
+ * tuned separately for light and dark themes so grain stays refined and never muddy.
  */
 object Glass3dTextureCache {
     private const val TILE_SIZE = 128
-    private val cache = ConcurrentHashMap<Glass3dTextureStyle, ShaderBrush>()
+    private val cache = ConcurrentHashMap<Pair<Glass3dTextureStyle, Boolean>, ShaderBrush>()
 
-    fun brushFor(style: Glass3dTextureStyle): ShaderBrush =
-        cache.getOrPut(style) {
-            val bitmap = generateTileBitmap(style)
+    fun brushFor(style: Glass3dTextureStyle, isDark: Boolean): ShaderBrush =
+        cache.getOrPut(style to isDark) {
+            val bitmap = generateTileBitmap(style, isDark)
             val shader = ImageShader(bitmap.asImageBitmap(), TileMode.Repeated, TileMode.Repeated)
             ShaderBrush(shader)
         }
@@ -147,13 +118,12 @@ object Glass3dTextureCache {
         return nx0 + (nx1 - nx0) * v
     }
 
-    private fun generateTileBitmap(style: Glass3dTextureStyle): Bitmap {
+    private fun generateTileBitmap(style: Glass3dTextureStyle, isDark: Boolean): Bitmap {
         val pixels = IntArray(TILE_SIZE * TILE_SIZE)
         val twoPiOverSize = (2.0 * PI / TILE_SIZE.toDouble()).toFloat()
 
         when (style) {
             Glass3dTextureStyle.RICE_PAPER -> {
-                // Organic fibrous paper: fine warm grain + periodic criss-crossing filaments
                 for (y in 0 until TILE_SIZE) {
                     for (x in 0 until TILE_SIZE) {
                         val fine = hash2d(x, y, 11)
@@ -164,15 +134,17 @@ object Glass3dTextureCache {
                         val fiberB = abs(sin((u * 6f - v * 4f + soft * 1.8f).toDouble())).toFloat()
                         val fiber = ((1f - fiberA).coerceAtLeast(0f).let { it * it * it } +
                             (1f - fiberB).coerceAtLeast(0f).let { it * it * it }) * 0.5f
-                        val luma = (210 + (fine * 45f)).toInt().coerceIn(0, 255)
-                        val alpha = ((fine * 0.35f + soft * 0.25f + fiber * 0.65f) * 145f).toInt().coerceIn(0, 255)
-                        pixels[y * TILE_SIZE + x] = (alpha shl 24) or (luma shl 16) or (luma shl 8) or (luma - 6).coerceAtLeast(0)
+                        val intensity = (fine * 0.25f + soft * 0.20f + fiber * 0.70f).coerceIn(0f, 1f)
+                        val alpha = (intensity * if (isDark) 135f else 110f).toInt().coerceIn(0, 220)
+                        val r = if (isDark) 244 else 132
+                        val g = if (isDark) 246 else 142
+                        val b = if (isDark) 242 else 156
+                        pixels[y * TILE_SIZE + x] = (alpha shl 24) or (r shl 16) or (g shl 8) or b
                     }
                 }
             }
 
             Glass3dTextureStyle.EGG_SHELL -> {
-                // Smooth matte mineral dimples & micro-speckle
                 for (y in 0 until TILE_SIZE) {
                     for (x in 0 until TILE_SIZE) {
                         val n1 = hash2d(x, y, 101)
@@ -181,26 +153,39 @@ object Glass3dTextureCache {
                         val n4 = hash2d(x - 1, y - 1, 101)
                         val micro = (n1 * 0.55f + (n2 + n3 + n4) * 0.15f)
                         val dimple = smoothPeriodicNoise(x.toFloat(), y.toFloat(), 4, 203)
-                        val combined = micro * 0.62f + dimple * 0.38f
-                        val isLight = combined >= 0.48f
-                        val shade = if (isLight) 248 else 26
-                        val alpha = (abs(combined - 0.48f) * 240f).toInt().coerceIn(0, 220)
+                        val combined = micro * 0.58f + dimple * 0.42f
+                        val delta = abs(combined - 0.50f) * 2f
+                        val isHighlight = combined >= 0.50f
+                        val shade = if (isDark) {
+                            if (isHighlight) 248 else 195
+                        } else {
+                            if (isHighlight) 255 else 145
+                        }
+                        val alpha = (delta * if (isDark) 125f else 105f).toInt().coerceIn(0, 200)
                         pixels[y * TILE_SIZE + x] = (alpha shl 24) or (shade shl 16) or (shade shl 8) or shade
                     }
                 }
             }
 
             Glass3dTextureStyle.INK_JET -> {
-                // Crisp high-frequency stochastic micro-droplet stipple
                 for (y in 0 until TILE_SIZE) {
                     for (x in 0 until TILE_SIZE) {
                         val r = hash2d(x, y, 307)
                         val r2 = hash2d(x, y, 409)
-                        val (shade, alpha) = when {
-                            r > 0.84f -> 252 to ((r - 0.84f) / 0.16f * 200f).toInt().coerceIn(0, 210)
-                            r < 0.15f -> 18 to ((0.15f - r) / 0.15f * 175f).toInt().coerceIn(0, 190)
-                            r2 > 0.90f -> 235 to 90
-                            else -> 128 to 14
+                        val (shade, alpha) = if (isDark) {
+                            when {
+                                r > 0.85f -> 252 to ((r - 0.85f) / 0.15f * 165f).toInt().coerceIn(0, 180)
+                                r < 0.12f -> 180 to ((0.12f - r) / 0.12f * 90f).toInt().coerceIn(0, 110)
+                                r2 > 0.91f -> 235 to 75
+                                else -> 220 to 8
+                            }
+                        } else {
+                            when {
+                                r > 0.86f -> 255 to ((r - 0.86f) / 0.14f * 145f).toInt().coerceIn(0, 160)
+                                r < 0.11f -> 125 to ((0.11f - r) / 0.11f * 115f).toInt().coerceIn(0, 130)
+                                r2 > 0.92f -> 150 to 65
+                                else -> 180 to 6
+                            }
                         }
                         pixels[y * TILE_SIZE + x] = (alpha shl 24) or (shade shl 16) or (shade shl 8) or shade
                     }
@@ -208,7 +193,6 @@ object Glass3dTextureCache {
             }
 
             Glass3dTextureStyle.COARSE -> {
-                // Bold frosted pebble grit using multi-scale periodic value noise
                 for (y in 0 until TILE_SIZE) {
                     for (x in 0 until TILE_SIZE) {
                         val n4 = smoothPeriodicNoise(x.toFloat(), y.toFloat(), 4, 503)
@@ -216,15 +200,18 @@ object Glass3dTextureCache {
                         val grit = hash2d(x, y, 709)
                         val v = n4 * 0.50f + n2 * 0.32f + grit * 0.18f
                         val isLight = v >= 0.50f
-                        val shade = if (isLight) 250 else 16
-                        val alpha = (abs(v - 0.50f) * 340f).toInt().coerceIn(0, 235)
+                        val shade = if (isDark) {
+                            if (isLight) 250 else 170
+                        } else {
+                            if (isLight) 255 else 130
+                        }
+                        val alpha = (abs(v - 0.50f) * if (isDark) 240f else 195f).toInt().coerceIn(0, 210)
                         pixels[y * TILE_SIZE + x] = (alpha shl 24) or (shade shl 16) or (shade shl 8) or shade
                     }
                 }
             }
 
             Glass3dTextureStyle.TOPOLOGY -> {
-                // Periodic topographic elevation contour hairlines
                 for (y in 0 until TILE_SIZE) {
                     for (x in 0 until TILE_SIZE) {
                         val u = x * twoPiOverSize
@@ -235,12 +222,14 @@ object Glass3dTextureCache {
                             0.12f * sin(3f * u + 2f * v)
                         val bands = elev * 7.5f
                         val frac = bands - floor(bands)
-                        val distToLine = abs(frac - 0.5f) * 2f // 0 at contour, 1 between
+                        val distToLine = abs(frac - 0.5f) * 2f
                         val lineIntensity = (1f - (distToLine / 0.18f)).coerceIn(0f, 1f)
-                        val micro = hash2d(x, y, 811) * 0.14f
-                        val alpha = ((lineIntensity * 0.85f + micro) * 190f).toInt().coerceIn(0, 220)
-                        val shade = if (lineIntensity > 0.25f) 245 else 210
-                        pixels[y * TILE_SIZE + x] = (alpha shl 24) or (shade shl 16) or (shade shl 8) or 250
+                        val micro = hash2d(x, y, 811) * 0.10f
+                        val alpha = ((lineIntensity * 0.85f + micro) * if (isDark) 175f else 135f).toInt().coerceIn(0, 200)
+                        val r = if (isDark) 240 else 108
+                        val g = if (isDark) 246 else 124
+                        val b = if (isDark) 255 else 148
+                        pixels[y * TILE_SIZE + x] = (alpha shl 24) or (r shl 16) or (g shl 8) or b
                     }
                 }
             }
@@ -256,71 +245,95 @@ private val Glass3dMaskPaint = Paint().apply {
 }
 
 /**
- * Layer 1: Applies the glass3d.dev CSS `backdrop-filter` (`blur`, `brightness`, `saturation`)
+ * Layer 1: Automatic theme-aware backdrop filter (blur + brightness + saturation)
  * via [RenderEffect] on API 31+, plus optional liquid lens refraction.
+ * Keeps Light Theme bright and crisp instead of darkening white surfaces into grey.
  */
 fun BackdropEffectScope.applyGlass3dBackdropEffects(
-    config: Glass3dConfig,
-    refractionHeightPx: Float = 0f,
-    refractionAmountPx: Float = 0f,
-    chromaticAberration: Boolean = false,
-    depthEffect: Boolean = false
+    isDark: Boolean,
+    isLiquidGlass: Boolean,
+    lgConfig: LiquidGlassElementConfig? = null,
+    blurConfig: BlurElementConfig? = null
 ) {
-    if (config.backdropFilterEnabled) {
-        val brightnessMul = if (config.brightnessEnabled) config.brightness else 1f
-        val saturationMul = if (config.saturationEnabled) config.saturation else 1f
-        colorControlsMultiplier(
-            brightnessMultiplier = brightnessMul,
-            saturationMultiplier = saturationMul
-        )
-        if (config.blurEnabled && config.blurRadius > 0f) {
-            blur((config.blurRadius * density).coerceIn(0f, 150f))
+    if (isLiquidGlass && lgConfig != null) {
+        val bMul = if (isDark) {
+            (0.92f + lgConfig.brightness * 0.35f).coerceIn(0.65f, 1.12f)
+        } else {
+            (1.03f + lgConfig.brightness * 0.20f).coerceIn(0.94f, 1.14f)
         }
-    }
-    if (refractionHeightPx > 0f && refractionAmountPx > 0f) {
-        lens(
-            refractionHeight = refractionHeightPx,
-            refractionAmount = refractionAmountPx,
-            chromaticAberration = chromaticAberration,
-            depthEffect = depthEffect
-        )
+        val sMul = lgConfig.saturation.coerceIn(1.0f, 1.8f)
+        colorControlsMultiplier(brightnessMultiplier = bMul, saturationMultiplier = sMul)
+        if (lgConfig.blurRadiusDp > 0f) {
+            blur((lgConfig.blurRadiusDp * density).coerceIn(0f, 120f))
+        }
+        if (lgConfig.refractionHeightDp > 0f && lgConfig.refractionAmountDp > 0f) {
+            lens(
+                refractionHeight = lgConfig.refractionHeightDp * density,
+                refractionAmount = lgConfig.refractionAmountDp * density,
+                chromaticAberration = lgConfig.chromaticAberration,
+                depthEffect = lgConfig.depthEffect
+            )
+        }
+    } else {
+        val blurDp = blurConfig?.blurRadiusDp ?: 22f
+        val satMul = (blurConfig?.saturation ?: if (isDark) 1.35f else 1.25f).coerceIn(1.0f, 1.8f)
+        val bMul = if (isDark) 0.90f else 1.04f
+        colorControlsMultiplier(brightnessMultiplier = bMul, saturationMultiplier = satMul)
+        if (blurDp > 0f) {
+            blur((blurDp * density).coerceIn(0f, 120f))
+        }
     }
 }
 
 /**
- * Layers 2 & 3: Draws the HSL tint layer + offline tileable procedural texture inside [outline].
+ * Layers 2 & 3: Automatic theme-aware frosted tint + polished offline tileable texture inside [outline].
  */
 fun DrawScope.drawGlass3dTintAndTexture(
     outline: Outline,
     clipPath: Path?,
     config: Glass3dConfig,
+    isDark: Boolean,
+    hasLiveBackdrop: Boolean,
     extraTint: Color? = null,
-    fallbackTranslucentBase: Color? = null
+    fallbackBaseColor: Color? = null
 ) {
+    val autoTint = fallbackBaseColor ?: if (isDark) {
+        Color(0xFF181A20).copy(alpha = if (hasLiveBackdrop) 0.44f else 0.72f)
+    } else {
+        Color.White.copy(alpha = if (hasLiveBackdrop) 0.56f else 0.84f)
+    }
+
     val canvas = drawContext.canvas
     canvas.save()
     try {
         canvas.clipOutline(outline, clipPath)
-        if (fallbackTranslucentBase != null && fallbackTranslucentBase.alpha > 0f) {
-            drawOutline(outline = outline, color = fallbackTranslucentBase)
-        }
-        if (config.colorEnabled && config.colorAlpha > 0f) {
-            drawOutline(outline = outline, color = config.resolveTintColor())
+        if (autoTint.alpha > 0f) {
+            drawOutline(outline = outline, color = autoTint)
         }
         if (extraTint != null && extraTint.alpha > 0f) {
             drawOutline(outline = outline, color = extraTint)
         }
         if (config.textureEnabled) {
-            val textureAlpha = when (config.textureStyle) {
-                Glass3dTextureStyle.COARSE -> 0.14f
-                Glass3dTextureStyle.TOPOLOGY -> 0.15f
-                Glass3dTextureStyle.INK_JET -> 0.11f
-                Glass3dTextureStyle.RICE_PAPER -> 0.11f
-                Glass3dTextureStyle.EGG_SHELL -> 0.09f
+            val textureAlpha = if (isDark) {
+                when (config.textureStyle) {
+                    Glass3dTextureStyle.COARSE -> 0.09f
+                    Glass3dTextureStyle.TOPOLOGY -> 0.10f
+                    Glass3dTextureStyle.INK_JET -> 0.07f
+                    Glass3dTextureStyle.RICE_PAPER -> 0.08f
+                    Glass3dTextureStyle.EGG_SHELL -> 0.06f
+                }
+            } else {
+                when (config.textureStyle) {
+                    Glass3dTextureStyle.COARSE -> 0.065f
+                    Glass3dTextureStyle.TOPOLOGY -> 0.075f
+                    Glass3dTextureStyle.INK_JET -> 0.05f
+                    Glass3dTextureStyle.RICE_PAPER -> 0.055f
+                    Glass3dTextureStyle.EGG_SHELL -> 0.045f
+                }
             }
             drawOutline(
                 outline = outline,
-                brush = Glass3dTextureCache.brushFor(config.textureStyle),
+                brush = Glass3dTextureCache.brushFor(config.textureStyle, isDark),
                 alpha = textureAlpha
             )
         }
@@ -330,48 +343,67 @@ fun DrawScope.drawGlass3dTintAndTexture(
 }
 
 /**
- * Layer 4b: Crisp inner specular highlight along top-left edges (`hsl(205 20% 90%)` low-alpha rim)
- * plus subtle inner edge definition (`::after` inset).
+ * Layer 4b: Crisp inner specular highlight along top-left edges + clean hairline definition
+ * so light-theme white glass pills stay sharp and legible over bright backgrounds.
  */
 fun DrawScope.drawGlass3dInnerRim(
     outline: Outline,
-    clipPath: Path?
+    clipPath: Path?,
+    isDark: Boolean
 ) {
     val w = size.width
     val h = size.height
     if (w <= 0f || h <= 0f) return
 
-    val rimBrush = Brush.linearGradient(
-        0.0f to Glass3dRimColor.copy(alpha = 0.62f),
-        0.28f to Glass3dRimColor.copy(alpha = 0.24f),
-        0.65f to Glass3dRimColor.copy(alpha = 0.07f),
-        1.0f to Glass3dRimColor.copy(alpha = 0.20f),
-        start = Offset.Zero,
-        end = Offset(w, h)
-    )
-    val bevelBrush = Brush.linearGradient(
-        0.0f to Glass3dRimColor.copy(alpha = 0.18f),
-        0.45f to Color.Transparent,
-        1.0f to Color.Black.copy(alpha = 0.08f),
-        start = Offset.Zero,
-        end = Offset(w, h)
-    )
+    val rimBrush = if (isDark) {
+        Brush.linearGradient(
+            0.0f to Glass3dRimColor.copy(alpha = 0.48f),
+            0.30f to Glass3dRimColor.copy(alpha = 0.18f),
+            0.68f to Glass3dRimColor.copy(alpha = 0.06f),
+            1.0f to Glass3dRimColor.copy(alpha = 0.16f),
+            start = Offset.Zero,
+            end = Offset(w, h)
+        )
+    } else {
+        Brush.linearGradient(
+            0.0f to Color.White.copy(alpha = 0.92f),
+            0.35f to Color.White.copy(alpha = 0.55f),
+            0.70f to Color(0xFFCBD5E1).copy(alpha = 0.25f),
+            1.0f to Color(0xFF94A3B8).copy(alpha = 0.22f),
+            start = Offset.Zero,
+            end = Offset(w, h)
+        )
+    }
 
     val canvas = drawContext.canvas
     canvas.save()
     try {
         canvas.clipOutline(outline, clipPath)
-        // Subtle inner bevel inset
-        drawOutline(
-            outline = outline,
-            brush = bevelBrush,
-            style = Stroke(width = 3.dp.toPx())
-        )
-        // Crisp top-left specular rim highlight
+        if (!isDark) {
+            // Crisp dark hairline rim for light-theme separation
+            drawOutline(
+                outline = outline,
+                color = Color.Black.copy(alpha = 0.08f),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+        } else {
+            val bevelBrush = Brush.linearGradient(
+                0.0f to Glass3dRimColor.copy(alpha = 0.14f),
+                0.45f to Color.Transparent,
+                1.0f to Color.Black.copy(alpha = 0.08f),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            )
+            drawOutline(
+                outline = outline,
+                brush = bevelBrush,
+                style = Stroke(width = 2.8.dp.toPx())
+            )
+        }
         drawOutline(
             outline = outline,
             brush = rimBrush,
-            style = Stroke(width = 1.4.dp.toPx())
+            style = Stroke(width = 1.3.dp.toPx())
         )
     } finally {
         canvas.restore()
@@ -382,17 +414,21 @@ fun DrawScope.drawGlass3dInnerRim(
  * Layer 4a: Soft multi-layer outer drop shadow with interior cleared via [BlendMode.Clear]
  * so translucent glass never darkens inside its bounds.
  */
-fun Modifier.glass3dOuterShadow(shape: Shape): Modifier =
-    this.then(Glass3dOuterShadowElement(shape))
+fun Modifier.glass3dOuterShadow(
+    shape: Shape,
+    isDark: Boolean = true
+): Modifier = this.then(Glass3dOuterShadowElement(shape, isDark))
 
 private class Glass3dOuterShadowElement(
-    val shape: Shape
+    val shape: Shape,
+    val isDark: Boolean
 ) : ModifierNodeElement<Glass3dOuterShadowNode>() {
-    override fun create(): Glass3dOuterShadowNode = Glass3dOuterShadowNode(shape)
+    override fun create(): Glass3dOuterShadowNode = Glass3dOuterShadowNode(shape, isDark)
 
     override fun update(node: Glass3dOuterShadowNode) {
-        if (node.shape != shape) {
+        if (node.shape != shape || node.isDark != isDark) {
             node.shape = shape
+            node.isDark = isDark
             node.invalidateDraw()
         }
     }
@@ -400,16 +436,18 @@ private class Glass3dOuterShadowElement(
     override fun InspectorInfo.inspectableProperties() {
         name = "glass3dOuterShadow"
         properties["shape"] = shape
+        properties["isDark"] = isDark
     }
 
     override fun equals(other: Any?): Boolean =
-        this === other || (other is Glass3dOuterShadowElement && shape == other.shape)
+        this === other || (other is Glass3dOuterShadowElement && shape == other.shape && isDark == other.isDark)
 
-    override fun hashCode(): Int = shape.hashCode()
+    override fun hashCode(): Int = 31 * shape.hashCode() + isDark.hashCode()
 }
 
 private class Glass3dOuterShadowNode(
-    var shape: Shape
+    var shape: Shape,
+    var isDark: Boolean
 ) : DrawModifierNode, Modifier.Node() {
 
     override val shouldAutoInvalidate: Boolean = false
@@ -420,10 +458,12 @@ private class Glass3dOuterShadowNode(
         val layer = shadowLayer
         if (layer != null && size.width > 0f && size.height > 0f) {
             try {
-                val ambientRadius = 14.dp.toPx()
-                val ambientOffsetY = 5.dp.toPx()
-                val contactRadius = 4.dp.toPx()
+                val ambientRadius = (if (isDark) 14.dp else 11.dp).toPx()
+                val ambientOffsetY = (if (isDark) 5.dp else 4.dp).toPx()
+                val contactRadius = (if (isDark) 4.dp else 3.dp).toPx()
                 val contactOffsetY = 1.5.dp.toPx()
+                val ambientAlpha = if (isDark) 0.16f else 0.08f
+                val contactAlpha = if (isDark) 0.10f else 0.05f
 
                 val pad = ambientRadius * 2.5f
                 val layerSize = IntSize(
@@ -435,8 +475,7 @@ private class Glass3dOuterShadowNode(
                 layer.record(layerSize) {
                     translate(pad, pad) {
                         val canvas = drawContext.canvas
-                        // Layer 1: Soft ambient depth shadow
-                        paint.color = Color.Black.copy(alpha = 0.13f)
+                        paint.color = Color.Black.copy(alpha = ambientAlpha)
                         paint.asFrameworkPaint().maskFilter =
                             BlurMaskFilter(ambientRadius, BlurMaskFilter.Blur.NORMAL)
                         canvas.save()
@@ -444,8 +483,7 @@ private class Glass3dOuterShadowNode(
                         canvas.drawOutline(outline, paint)
                         canvas.restore()
 
-                        // Layer 2: Tighter contact drop shadow
-                        paint.color = Color.Black.copy(alpha = 0.08f)
+                        paint.color = Color.Black.copy(alpha = contactAlpha)
                         paint.asFrameworkPaint().maskFilter =
                             BlurMaskFilter(contactRadius, BlurMaskFilter.Blur.NORMAL)
                         canvas.save()
@@ -453,7 +491,6 @@ private class Glass3dOuterShadowNode(
                         canvas.drawOutline(outline, paint)
                         canvas.restore()
 
-                        // Cut out the interior so glass translucency stays pure
                         canvas.drawOutline(outline, Glass3dMaskPaint)
                     }
                 }
@@ -480,78 +517,72 @@ private class Glass3dOuterShadowNode(
 }
 
 /**
- * Full 4-layer glass3d.dev modifier backed by a live [Backdrop].
- * On API 31+ applies RenderEffect backdrop blur + brightness + saturation, HSL tint,
- * procedural tileable texture, soft multi-layer outer drop shadow, and crisp top-left inner rim.
+ * Full 4-layer glass modifier backed by a live [Backdrop].
  */
 fun Modifier.glass3dBackdrop(
     backdrop: Backdrop,
     shape: Shape,
     config: Glass3dConfig,
+    isDark: Boolean = false,
     isLiquidGlass: Boolean = true,
     lgConfig: LiquidGlassElementConfig? = null,
+    blurConfig: BlurElementConfig? = null,
     showOuterShadow: Boolean = true,
     extraTint: Color? = null,
     highlight: (() -> Highlight?)? = { Highlight.Default }
 ): Modifier {
     val clipPath = Path()
     return this
-        .then(if (showOuterShadow) glass3dOuterShadow(shape) else Modifier)
+        .then(if (showOuterShadow) glass3dOuterShadow(shape, isDark = isDark) else Modifier)
         .drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
-                val d = density
-                val refH = if (isLiquidGlass && lgConfig != null) lgConfig.refractionHeightDp * d else 0f
-                val refA = if (isLiquidGlass && lgConfig != null) lgConfig.refractionAmountDp * d else 0f
                 applyGlass3dBackdropEffects(
-                    config = config,
-                    refractionHeightPx = refH,
-                    refractionAmountPx = refA,
-                    chromaticAberration = isLiquidGlass && (lgConfig?.chromaticAberration == true),
-                    depthEffect = isLiquidGlass && (lgConfig?.depthEffect == true)
+                    isDark = isDark,
+                    isLiquidGlass = isLiquidGlass,
+                    lgConfig = lgConfig,
+                    blurConfig = blurConfig
                 )
             },
             highlight = highlight,
             shadow = null,
             onDrawSurface = {
                 val outline = shape.createOutline(size, layoutDirection, this)
-                val fallbackBase = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                    Glass3dRimColor.copy(alpha = 0.16f)
-                } else {
-                    null
-                }
                 drawGlass3dTintAndTexture(
                     outline = outline,
                     clipPath = if (outline is Outline.Rounded) clipPath else null,
                     config = config,
-                    extraTint = extraTint,
-                    fallbackTranslucentBase = fallbackBase
+                    isDark = isDark,
+                    hasLiveBackdrop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                    extraTint = extraTint
                 )
             },
             onDrawFront = {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 drawGlass3dInnerRim(
                     outline = outline,
-                    clipPath = if (outline is Outline.Rounded) clipPath else null
+                    clipPath = if (outline is Outline.Rounded) clipPath else null,
+                    isDark = isDark
                 )
             }
         )
 }
 
 /**
- * Translucent glass3d.dev surface modifier for controls without a live [Backdrop]
- * (or as the smooth API < 31 fallback): renders translucent frosted fill + HSL tint +
- * procedural tileable texture + soft multi-layer outer drop shadow + crisp inner specular rim.
+ * Translucent glass surface modifier for controls without a live [Backdrop]
+ * (or as the smooth API < 31 fallback): renders theme-aware frosted fill +
+ * polished procedural tileable texture + soft multi-layer outer drop shadow + crisp inner rim.
  */
 fun Modifier.glass3dSurface(
     shape: Shape,
     config: Glass3dConfig,
+    isDark: Boolean = false,
     showOuterShadow: Boolean = true,
     extraTint: Color? = null,
-    fallbackBaseColor: Color = Glass3dRimColor.copy(alpha = 0.18f)
+    fallbackBaseColor: Color? = null
 ): Modifier = this
-    .then(if (showOuterShadow) glass3dOuterShadow(shape) else Modifier)
+    .then(if (showOuterShadow) glass3dOuterShadow(shape, isDark = isDark) else Modifier)
     .clip(shape)
     .drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
@@ -561,13 +592,16 @@ fun Modifier.glass3dSurface(
                 outline = outline,
                 clipPath = clipPath,
                 config = config,
+                isDark = isDark,
+                hasLiveBackdrop = false,
                 extraTint = extraTint,
-                fallbackTranslucentBase = fallbackBaseColor
+                fallbackBaseColor = fallbackBaseColor
             )
             drawContent()
             drawGlass3dInnerRim(
                 outline = outline,
-                clipPath = clipPath
+                clipPath = clipPath,
+                isDark = isDark
             )
         }
     }

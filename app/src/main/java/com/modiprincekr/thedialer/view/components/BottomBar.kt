@@ -221,10 +221,13 @@ fun BottomBar(navController: NavController) {
     val iconOnly         = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_ICON_ONLY_NAV, false) }
     val slideToOpen      = remember(settingsState) { prefs.getBoolean(PreferenceManager.KEY_SLIDE_TO_OPEN, true) }
     val globalBackdrop   = LocalLiquidGlassBackdrop.current
+    val explicitNavGlass = remember(settingsState) {
+        prefs.getBoolean(PreferenceManager.KEY_NAV_BAR_LIQUID_GLASS, false)
+    }
     val bottomNavBlurState = rememberElementLiquidBlurState(
         lgKey = PreferenceManager.KEY_LG_BOTTOM_NAV,
         blurKey = PreferenceManager.KEY_BLUR_BOTTOM_NAV,
-        overrideEnabled = navBarGlass,
+        overrideEnabled = explicitNavGlass,
         backdrop = globalBackdrop
     )
     val useLgBottomNav   = bottomNavBlurState.useLiquidGlass
@@ -1238,7 +1241,7 @@ fun BottomBar(navController: NavController) {
                                                 shape = dialpadBtnShape,
                                                 shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
                                                 showOuterShadow = true,
-                                                extraTint = dialpadBaseColor.copy(alpha = 0.36f)
+                                                extraTint = dialpadBaseColor.copy(alpha = 0.74f)
                                             )
                                         } else Modifier
                                     )

@@ -484,7 +484,7 @@ fun ExpressiveCollapsibleHeader(
                         },
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = if (isLiquidGlassActive) {
-                            Modifier.glass3dSurface(shape = CircleShape, config = masterGlassState.glass3dConfig)
+                            Modifier.glass3dSurface(shape = CircleShape, config = masterGlassState.glass3dConfig, isDark = isDark)
                         } else {
                             Modifier
                         }
@@ -754,7 +754,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                     },
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = if (isGlass) {
-                        Modifier.glass3dSurface(shape = CircleShape, config = masterGlassTop.glass3dConfig)
+                        Modifier.glass3dSurface(shape = CircleShape, config = masterGlassTop.glass3dConfig, isDark = isDark)
                     } else {
                         Modifier
                     }
@@ -1124,7 +1124,7 @@ private fun TheDropeTopActionButton(
             }
             .then(
                 if (isGlass && !transferActive) {
-                    Modifier.glass3dSurface(shape = CircleShape, config = glass3dConfig)
+                    Modifier.glass3dSurface(shape = CircleShape, config = glass3dConfig, isDark = isDark)
                 } else Modifier
             )
             .clip(CircleShape)
@@ -1194,7 +1194,7 @@ private fun GhostModeTopActionButton(
             }
             .then(
                 if (isGlass && !isActive) {
-                    Modifier.glass3dSurface(shape = CircleShape, config = glass3dConfig)
+                    Modifier.glass3dSurface(shape = CircleShape, config = glass3dConfig, isDark = isDark)
                 } else {
                     Modifier.background(containerColor, CircleShape)
                 }
@@ -1381,7 +1381,7 @@ fun SettingsIconButton(
             }
             .then(
                 if (useGlassSettingsBtn) {
-                    Modifier.glass3dSurface(shape = settingsShape, config = masterGlassSettingsBtn.glass3dConfig)
+                    Modifier.glass3dSurface(shape = settingsShape, config = masterGlassSettingsBtn.glass3dConfig, isDark = isDark)
                 } else Modifier
             )
             .clip(settingsShape)
@@ -1550,7 +1550,7 @@ fun SettingsBackIconButton(
         modifier = modifier
             .size(44.dp * iconBgShapeScale)
             .then(if (shouldAnimateBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier)
-            .then(if (useGlassBack) Modifier.glass3dSurface(shape = backButtonShape, config = masterGlassBack.glass3dConfig) else Modifier),
+            .then(if (useGlassBack) Modifier.glass3dSurface(shape = backButtonShape, config = masterGlassBack.glass3dConfig, isDark = isDark) else Modifier),
         colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = if (useGlassBack) Color.Transparent else containerBg,
             contentColor = if (useGlassBack) MaterialTheme.colorScheme.onSurface else contentFg,
@@ -1894,7 +1894,7 @@ private fun SettingsCollapsedSearchActionButton(
             },
             contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = if (isLiquidGlassActive) {
-                Modifier.glass3dSurface(shape = CircleShape, config = collapsedSearchGlass.glass3dConfig)
+                Modifier.glass3dSurface(shape = CircleShape, config = collapsedSearchGlass.glass3dConfig, isDark = isDark)
             } else {
                 Modifier
             }

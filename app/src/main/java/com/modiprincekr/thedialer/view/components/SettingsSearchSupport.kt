@@ -780,7 +780,7 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val glassModifier = if (useGlass3dSearch) {
-        Modifier.glass3dSurface(shape = searchShape, config = settingsSearchGlassState.glass3dConfig)
+        Modifier.glass3dSurface(shape = searchShape, config = settingsSearchGlassState.glass3dConfig, isDark = settingsSearchGlassState.isDark)
     } else {
         Modifier
     }

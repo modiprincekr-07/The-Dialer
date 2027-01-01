@@ -848,7 +848,8 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         border = if (useSettingsSearchGlass) null else BorderStroke(1.dp, if (isSaturatedActive && (isBackgroundTarget || isSaturatedContainer)) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
                         surfaceModifier = if (useSettingsSearchGlass) Modifier.glass3dSurface(
                             shape = searchShape,
-                            config = settingsSearchGlassState.glass3dConfig
+                            config = settingsSearchGlassState.glass3dConfig,
+                            isDark = isDark
                         ) else Modifier,
                         leadingIconTint = searchIconColor
                     ) { textAndMicAlpha ->
