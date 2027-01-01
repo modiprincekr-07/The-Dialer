@@ -75,6 +75,7 @@ import com.modiprincekr.thedialer.APP_VERSION
 import com.modiprincekr.thedialer.controller.util.BackupManager
 import com.modiprincekr.thedialer.controller.util.DefaultDialerManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.oxygenGlass
@@ -845,7 +846,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         shape = searchShape,
                         containerColor = searchContainerBg,
                         border = if (useSettingsSearchGlass) null else BorderStroke(1.dp, if (isSaturatedActive && (isBackgroundTarget || isSaturatedContainer)) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
-                        surfaceModifier = if (useSettingsSearchGlass) com.modiprincekr.thedialer.liquidglass.glass3dSurface(
+                        surfaceModifier = if (useSettingsSearchGlass) Modifier.glass3dSurface(
                             shape = searchShape,
                             config = settingsSearchGlassState.glass3dConfig
                         ) else Modifier,

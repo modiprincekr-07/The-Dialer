@@ -1586,6 +1586,26 @@ fun ContactDetailsScreen(
             val contactTopBarGlass = rememberMasterGlass3dState(backdrop = contactHeroBackdrop)
             val useContactHeroBackdrop = contactTopBarGlass.isFeatureToggledOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+            val avatarGlowColor = remember(displayName, contactAvatarConfig) {
+                when {
+                    contactAvatarConfig.colorfulAvatars -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
+                    contactAvatarConfig.solidIcons -> contactAvatarConfig.solidBgColor
+                    else -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
+                }
+            }
+            val contactNameColor = if (hasCustomBg) {
+                if (isCustomBgBright) Color(0xFF1C1B1F) else Color.White
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+            val headerNumber = (contactDefaultNumber ?: contactPhoneNumbers.firstOrNull() ?: displayPhone)
+                .takeIf { it != "Unknown" && it.isNotBlank() }
+            val heroSubtitle = if (headerNumber != null && headerNumber != displayName) {
+                val phoneEntry = contact?.phones?.firstOrNull { it.number == headerNumber || numbersLikelyMatch(it.number, headerNumber) }
+                val typeLabel = if (phoneEntry != null) getPhoneTypeLabel(phoneEntry.type, phoneEntry.label).lowercase() else "mobile"
+                "$typeLabel • $headerNumber"
+            } else null
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1689,26 +1709,6 @@ fun ContactDetailsScreen(
             }
 
             val cardBg = if (hasCustomPageBg) (if (isDark) Color.Black.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.70f)) else null
-
-            val avatarGlowColor = remember(displayName, contactAvatarConfig) {
-                when {
-                    contactAvatarConfig.colorfulAvatars -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
-                    contactAvatarConfig.solidIcons -> contactAvatarConfig.solidBgColor
-                    else -> com.modiprincekr.thedialer.view.components.avatarColors[kotlin.math.abs(displayName.hashCode()) % com.modiprincekr.thedialer.view.components.avatarColors.size]
-                }
-            }
-            val contactNameColor = if (hasCustomBg) {
-                if (isCustomBgBright) Color(0xFF1C1B1F) else Color.White
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            }
-            val headerNumber = (contactDefaultNumber ?: contactPhoneNumbers.firstOrNull() ?: displayPhone)
-                .takeIf { it != "Unknown" && it.isNotBlank() }
-            val heroSubtitle = if (headerNumber != null && headerNumber != displayName) {
-                val phoneEntry = contact?.phones?.firstOrNull { it.number == headerNumber || numbersLikelyMatch(it.number, headerNumber) }
-                val typeLabel = if (phoneEntry != null) getPhoneTypeLabel(phoneEntry.type, phoneEntry.label).lowercase() else "mobile"
-                "$typeLabel • $headerNumber"
-            } else null
 
             CompositionLocalProvider(LocalCompactDetailsDensity provides isDefaultCompactLook) {
             LazyColumn(
