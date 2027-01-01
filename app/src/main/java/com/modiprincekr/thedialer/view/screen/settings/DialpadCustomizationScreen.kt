@@ -48,7 +48,7 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.*
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
-import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
+import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -142,7 +142,7 @@ fun DialpadCustomizationScreen(
     val dialpadLetterSizeScale = remember(dialpadLetterSize) {
         PreferenceManager.calcDialpadLetterSizeScale(dialpadLetterSize)
     }
-    val rotationAngleProvider = LocalPfpRotationAngle.current
+    val rotationAngleProvider = rememberPfpRotationAngle(isCustomButtons && customShapeAnimate)
 
     var isPreviewLocked by remember { mutableStateOf(true) }
     val scrollState = rememberScrollState()

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.modiprincekr.thedialer.controller.util.DefaultSmsManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
 import org.koin.compose.koinInject
 
 val DEFAULT_SEARCH_FILTER_ORDER = listOf(
@@ -107,22 +108,34 @@ fun SearchFilterButton(modifier: Modifier = Modifier, size: androidx.compose.ui.
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val filterGlassState = rememberMasterGlass3dState(backdrop = null)
+    val useFilterGlass = filterGlassState.isFeatureToggledOn
     Box(modifier = modifier) {
         Surface(
             onClick = { expanded = true },
-            modifier = Modifier.size(size),
+            modifier = Modifier
+                .size(size)
+                .then(
+                    if (useFilterGlass) {
+                        Modifier.glass3dSurface(
+                            shape = CircleShape,
+                            config = filterGlassState.glass3dConfig,
+                            isDark = isDark
+                        )
+                    } else Modifier
+                ),
             shape = CircleShape,
-            color = buttonBg
+            color = if (useFilterGlass) Color.Transparent else buttonBg
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Default.FilterList,
                     contentDescription = "Filter search results",
-                    tint = buttonFg
+                    tint = if (useFilterGlass) MaterialTheme.colorScheme.onSurface else buttonFg
                 )
             }
         }
-        DropdownMenu(
+        RivoGlassDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             shape = RoundedCornerShape(20.dp),

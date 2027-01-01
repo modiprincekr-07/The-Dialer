@@ -32,6 +32,7 @@ import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
+import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
@@ -107,6 +108,49 @@ fun BackupSettingsScreen(
             (restoreCallLogs && restoreContents!!.hasCallLogs) ||
             (restoreSms && restoreContents!!.hasSms)
     )
+
+    var selectedContactsFormat by remember { mutableStateOf(BackupManager.ContactsExportFormat.VCF) }
+    var pendingContactsFormat by remember { mutableStateOf(BackupManager.ContactsExportFormat.VCF) }
+    var contactsOpMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    val exportContactsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fmt = pendingContactsFormat
+            screenState = BackupScreenState.Creating
+            scope.launch(Dispatchers.IO) {
+                val res = BackupManager.exportContactsToUri(context, uri, fmt)
+                withContext(Dispatchers.Main) {
+                    screenState = BackupScreenState.Idle
+                    contactsOpMessage = if (res.success) {
+                        true to "Exported ${res.count} contacts as ${fmt.label}."
+                    } else {
+                        false to (res.errorMessage ?: "Failed to export contacts.")
+                    }
+                }
+            }
+        }
+    }
+
+    val importContactsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            screenState = BackupScreenState.Restoring
+            scope.launch(Dispatchers.IO) {
+                val res = BackupManager.importContactsFromUri(context, uri)
+                withContext(Dispatchers.Main) {
+                    screenState = BackupScreenState.Idle
+                    contactsOpMessage = if (res.success) {
+                        true to "Restored ${res.count} new contacts (${res.skipped} skipped/duplicates)."
+                    } else {
+                        false to (res.errorMessage ?: "Failed to restore contacts.")
+                    }
+                }
+            }
+        }
+    }
 
     // ── File Launchers ────────────────────────────────────────────────────────
     val saveBackupLauncher = rememberLauncherForActivityResult(
@@ -476,11 +520,131 @@ fun BackupSettingsScreen(
                     }
                 }
 
+                item {
+                    RivoAnimatedSection(delayMs = 90L) {
+                        Column {
+                            Text(
+                                text = "Offline Local Contacts Export",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
+                            )
+                            RivoExpressiveCard(
+                                modifier = Modifier.settingsSearchHighlight("offline_contacts_backup", null) {}
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.Contacts, contentDescription = null, tint = Color(0xFFFF9800))
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Backup Contacts (Offline)",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "Export contacts locally in VCF, CSV, or JSON",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        BackupManager.ContactsExportFormat.entries.forEach { fmt ->
+                                            val isSelected = selectedContactsFormat == fmt
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { selectedContactsFormat = fmt },
+                                                label = { Text(fmt.extension.uppercase(), fontWeight = FontWeight.SemiBold) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            pendingContactsFormat = selectedContactsFormat
+                                            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                                            exportContactsLauncher.launch("TheDialer_Contacts_$ts.${selectedContactsFormat.extension}")
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    ) {
+                                        Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Export Contacts as ${selectedContactsFormat.extension.uppercase()}", fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
 
             }
 
             // ── Tab 1: Restore Backup ─────────────────────────────────────────
             if (selectedTab == 1) {
+                item {
+                    RivoAnimatedSection(delayMs = 35L) {
+                        Column {
+                            Text(
+                                text = "Import a local contacts file directly on device",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
+                            )
+                            RivoExpressiveCard(
+                                modifier = Modifier.settingsSearchHighlight("offline_contacts_backup", null) {}
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.Contacts, contentDescription = null, tint = Color(0xFFFF9800))
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Restore Contacts (VCF, CSV, JSON)",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "Offline import with duplicate skip protection",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            importContactsLauncher.launch(
+                                                arrayOf("text/vcard", "text/x-vcard", "text/csv", "text/comma-separated-values", "application/json", "text/plain", "*/*")
+                                            )
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Choose VCF / CSV / JSON File", fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     RivoAnimatedSection(delayMs = 50L) {
                         Column {
@@ -724,5 +888,26 @@ fun BackupSettingsScreen(
             )
         }
         BackupScreenState.Idle -> {}
+    }
+
+    contactsOpMessage?.let { (isOk, msg) ->
+        AlertDialog(
+            onDismissRequest = { contactsOpMessage = null },
+            icon = {
+                Icon(
+                    if (isOk) Icons.Default.CheckCircle else Icons.Default.Error,
+                    contentDescription = null,
+                    tint = if (isOk) ColorGreen else ColorRed,
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = { Text(if (isOk) "Contacts Transfer Complete" else "Contacts Transfer Failed", fontWeight = FontWeight.Bold) },
+            text = { Text(msg) },
+            confirmButton = {
+                TextButton(onClick = { contactsOpMessage = null }) {
+                    Text("OK")
+                }
+            }
+        )
     }
 }

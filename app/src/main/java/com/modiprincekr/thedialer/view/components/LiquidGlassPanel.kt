@@ -3,8 +3,11 @@ package com.modiprincekr.thedialer.view.components
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
@@ -245,4 +248,60 @@ fun Modifier.applyElementLiquidBlur(
         )
         else -> this
     }
+}
+
+@Composable
+fun rememberDropdownGlassState(): ElementLiquidBlurState = rememberElementLiquidBlurState(
+    lgKey = PreferenceManager.KEY_LG_DROPDOWN_MENU,
+    blurKey = PreferenceManager.KEY_BLUR_DROPDOWN_MENU,
+    backdrop = null
+)
+
+@Composable
+fun RivoGlassDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(18.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val glassState = rememberDropdownGlassState()
+    val useGlass = glassState.isFeatureToggledOn
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        shape = shape,
+        containerColor = if (useGlass) Color.Transparent else MenuDefaults.containerColor,
+        tonalElevation = if (useGlass) 0.dp else MenuDefaults.TonalElevation,
+        shadowElevation = if (useGlass) 0.dp else MenuDefaults.ShadowElevation,
+        modifier = if (useGlass) {
+            modifier.glass3dSurface(
+                shape = shape,
+                config = glassState.glass3dConfig,
+                isDark = glassState.isDark
+            )
+        } else {
+            modifier
+        },
+        content = content
+    )
+}
+
+@Composable
+fun rememberBottomSheetGlassState(): ElementLiquidBlurState =
+    rememberMasterGlass3dState(backdrop = null)
+
+fun Modifier.rivoGlassSheetSurface(
+    state: ElementLiquidBlurState,
+    shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+): Modifier = if (state.isFeatureToggledOn) {
+    this.glass3dSurface(
+        shape = shape,
+        config = state.glass3dConfig,
+        isDark = state.isDark,
+        showOuterShadow = false,
+        fallbackBaseColor = if (state.isDark) Color(0xFF181A20).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.90f)
+    )
+} else {
+    this
 }

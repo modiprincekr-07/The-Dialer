@@ -39,6 +39,7 @@ import com.modiprincekr.thedialer.modal.data.Contact
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
+import com.modiprincekr.thedialer.view.components.RivoGlassDropdownMenu
 import com.modiprincekr.thedialer.view.components.SelectExistingContactDialog
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
@@ -98,7 +99,7 @@ fun SpeedDialScreenContent(
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        DropdownMenu(
+                        RivoGlassDropdownMenu(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false }
                         ) {

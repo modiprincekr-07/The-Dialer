@@ -325,4 +325,109 @@ object RingHapticManager {
         }
         visualizer = null
     }
+
+    enum class CallActionEvent { PLACE, DECLINE, HANGUP }
+
+    fun playCallActionFeedback(context: Context, event: CallActionEvent) {
+        val appContext = context.applicationContext
+        val prefs = PreferenceManager(appContext)
+        val hapticsEnabled = prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)
+        val dtmfSoundEnabled = prefs.getBoolean(PreferenceManager.KEY_DTMF_TONE, true)
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+        val isSilentRinger = am?.ringerMode == android.media.AudioManager.RINGER_MODE_SILENT
+        val isDndTotalSilence = nm?.currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_NONE
+        val isDndAlarmsOnly = nm?.currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS
+        val allowSound = dtmfSoundEnabled && !isSilentRinger && !isDndTotalSilence && !isDndAlarmsOnly &&
+            (am?.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL || am?.mode == android.media.AudioManager.MODE_IN_CALL)
+
+        if (hapticsEnabled && !isDndTotalSilence) {
+            runCatching {
+                val strength = prefs.getString(PreferenceManager.KEY_APP_HAPTICS_STRENGTH, "light") ?: "light"
+                val customIntensity = prefs.getFloat(PreferenceManager.KEY_HAPTICS_CUSTOM_INTENSITY, 0.5f).coerceIn(0.15f, 1f)
+                val baseAmp = when (strength) {
+                    "strong" -> 230
+                    "custom" -> (customIntensity * 255f).toInt().coerceIn(30, 255)
+                    else -> 130
+                }
+                val vibrator = getVibrator(appContext)
+                if (vibrator.hasVibrator()) {
+                    val hasAmp = vibrator.hasAmplitudeControl()
+                    val effect = when (event) {
+                        CallActionEvent.PLACE -> VibrationEffect.createOneShot(24L, if (hasAmp) baseAmp else VibrationEffect.DEFAULT_AMPLITUDE)
+                        CallActionEvent.DECLINE -> if (hasAmp) {
+                            VibrationEffect.createWaveform(longArrayOf(0L, 28L, 38L, 20L), intArrayOf(0, baseAmp, 0, (baseAmp * 0.7f).toInt().coerceAtLeast(30)), -1)
+                        } else {
+                            VibrationEffect.createWaveform(longArrayOf(0L, 28L, 38L, 20L), -1)
+                        }
+                        CallActionEvent.HANGUP -> VibrationEffect.createOneShot(36L, if (hasAmp) (baseAmp * 1.1f).toInt().coerceIn(40, 255) else VibrationEffect.DEFAULT_AMPLITUDE)
+                    }
+                    val attrs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_TOUCH).build()
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+                    } else null
+                    doVibrate(vibrator, effect, attrs)
+                }
+            }
+        }
+
+        if (allowSound) {
+            scope.launch(Dispatchers.Default) {
+                runCatching {
+                    val stream = if (am?.mode == android.media.AudioManager.MODE_IN_CALL || am?.mode == android.media.AudioManager.MODE_IN_COMMUNICATION) {
+                        android.media.AudioManager.STREAM_VOICE_CALL
+                    } else {
+                        android.media.AudioManager.STREAM_SYSTEM
+                    }
+                    val tg = android.media.ToneGenerator(stream, 62)
+                    val (tone, durMs) = when (event) {
+                        CallActionEvent.PLACE -> android.media.ToneGenerator.TONE_PROP_ACK to 90
+                        CallActionEvent.DECLINE -> android.media.ToneGenerator.TONE_PROP_NACK to 130
+                        CallActionEvent.HANGUP -> android.media.ToneGenerator.TONE_PROP_PROMPT to 150
+                    }
+                    tg.startTone(tone, durMs)
+                    delay(durMs + 120L)
+                    runCatching { tg.release() }
+                }
+            }
+        }
+    }
+
+    fun playCallWaitingAlertPulse(context: Context) {
+        val appContext = context.applicationContext
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+        val isDndTotalSilence = nm?.currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_NONE
+        if (!isDndTotalSilence && am?.ringerMode != android.media.AudioManager.RINGER_MODE_SILENT) {
+            runCatching {
+                val vibrator = getVibrator(appContext)
+                if (vibrator.hasVibrator()) {
+                    val effect = if (vibrator.hasAmplitudeControl()) {
+                        VibrationEffect.createWaveform(longArrayOf(0L, 140L, 90L, 140L), intArrayOf(0, 180, 0, 180), -1)
+                    } else {
+                        VibrationEffect.createWaveform(longArrayOf(0L, 140L, 90L, 140L), -1)
+                    }
+                    val attrs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_NOTIFICATION).build()
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION)
+                    } else null
+                    doVibrate(vibrator, effect, attrs)
+                }
+            }
+        }
+        if (!isDndTotalSilence && am?.ringerMode != android.media.AudioManager.RINGER_MODE_SILENT &&
+            am?.ringerMode != android.media.AudioManager.RINGER_MODE_VIBRATE
+        ) {
+            scope.launch(Dispatchers.Default) {
+                runCatching {
+                    val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 75)
+                    tg.startTone(android.media.ToneGenerator.TONE_SUP_CALL_WAITING, 420)
+                    delay(520L)
+                    runCatching { tg.release() }
+                }
+            }
+        }
+    }
 }

@@ -94,6 +94,7 @@ class PreferenceManager(context: Context) {
     val rippleTriggerBackGestures: StateFlow<Boolean> = _rippleTriggerBackGestures.asStateFlow()
 
     private fun readTextAnimationConfig(): TextAnimationConfig = TextAnimationConfig(
+        enabled = prefs.getBoolean(KEY_TEXT_ANIM_ENABLED, true),
         speed = prefs.getString(KEY_TEXT_ANIM_SPEED, TEXT_ANIM_SPEED_NORMAL) ?: TEXT_ANIM_SPEED_NORMAL,
         curve = prefs.getString(KEY_TEXT_ANIM_CURVE, TEXT_ANIM_CURVE_SOFT) ?: TEXT_ANIM_CURVE_SOFT,
         fromBlur = prefs.getBoolean(KEY_TEXT_ANIM_FROM_BLUR, true),
@@ -125,6 +126,7 @@ class PreferenceManager(context: Context) {
 
     fun resetTextAnimationDefaults() {
         prefs.edit()
+            .putBoolean(KEY_TEXT_ANIM_ENABLED, true)
             .putString(KEY_TEXT_ANIM_SPEED, TEXT_ANIM_SPEED_NORMAL)
             .putString(KEY_TEXT_ANIM_CURVE, TEXT_ANIM_CURVE_SOFT)
             .putBoolean(KEY_TEXT_ANIM_FROM_BLUR, true)
@@ -1597,6 +1599,8 @@ class PreferenceManager(context: Context) {
                 KEY_LG_DIALPAD_CALL_BUTTON to true,
                 KEY_LG_CONTACTS_FAB to true,
                 KEY_LG_RECENTS_FAB to true,
+                KEY_LG_INCOMING_CALL_UI to true,
+                KEY_LG_ONGOING_CALL_UI to true,
                 KEY_LG_SETTINGS_TOP_BAR to false,
                 KEY_SHOW_CALL_OVERVIEW_CARD to false,
                 KEY_CALL_OVERVIEW_ANIMATION to false,
@@ -1658,6 +1662,8 @@ class PreferenceManager(context: Context) {
                 KEY_LG_DIALPAD_CALL_BUTTON to true,
                 KEY_LG_CONTACTS_FAB to true,
                 KEY_LG_RECENTS_FAB to true,
+                KEY_LG_INCOMING_CALL_UI to true,
+                KEY_LG_ONGOING_CALL_UI to true,
                 KEY_LG_SETTINGS_TOP_BAR to true,
                 KEY_PILL_NAV to true,
                 KEY_APP_BAR_MODE to APP_BAR_MODE_COMPACT,
@@ -2033,22 +2039,26 @@ class PreferenceManager(context: Context) {
     fun getLiquidGlassDefaultConfig(elementKey: String): LiquidGlassElementConfig {
         val defaultBlur = when (elementKey) {
             KEY_LG_DROPDOWN_MENU -> 6f
+            KEY_LG_INCOMING_CALL_UI, KEY_LG_ONGOING_CALL_UI -> 4f
             KEY_LG_CONTACTS_FAB, KEY_LG_RECENTS_FAB -> 2f
             else -> 2f
         }
         val defaultRefractionHeight = when (elementKey) {
             KEY_LG_BOTTOM_NAV, KEY_LG_CONTACTS_FAB, KEY_LG_RECENTS_FAB -> 23f
+            KEY_LG_INCOMING_CALL_UI, KEY_LG_ONGOING_CALL_UI -> 22f
             KEY_LG_DROPDOWN_MENU -> 40f
             else -> 18f
         }
         val defaultRefractionAmount = when (elementKey) {
-            KEY_LG_BOTTOM_NAV, KEY_LG_CONTACTS_FAB, KEY_LG_RECENTS_FAB -> 64f
+            KEY_LG_BOTTOM_NAV, KEY_LG_CONTACTS_FAB, KEY_LG_RECENTS_FAB,
+            KEY_LG_INCOMING_CALL_UI, KEY_LG_ONGOING_CALL_UI -> 64f
             KEY_LG_DROPDOWN_MENU -> 248f
             KEY_LG_DIALPAD_CALL_BUTTON -> 52f
             else -> 48f
         }
         val defaultSaturation = when (elementKey) {
             KEY_LG_BOTTOM_NAV, KEY_LG_DROPDOWN_MENU, KEY_LG_CONTACTS_FAB, KEY_LG_RECENTS_FAB -> 1.4f
+            KEY_LG_INCOMING_CALL_UI, KEY_LG_ONGOING_CALL_UI -> 1.35f
             KEY_LG_DIALPAD_CALL_BUTTON -> 1.3f
             else -> 1.0f
         }
@@ -2267,18 +2277,18 @@ class PreferenceManager(context: Context) {
 
     fun hasAnyAnimatedExpressivePfpShape(): Boolean {
         val screenPairs = listOf(
-            KEY_CONTACTS_PFP_SHAPE to KEY_CONTACTS_PFP_SHAPE_ANIMATE,
-            KEY_CALL_LOGS_PFP_SHAPE to KEY_CALL_LOGS_PFP_SHAPE_ANIMATE,
-            KEY_FAVORITES_PFP_SHAPE to KEY_FAVORITES_PFP_SHAPE_ANIMATE,
-            KEY_DIALPAD_PFP_SHAPE to KEY_DIALPAD_PFP_SHAPE_ANIMATE,
-            KEY_CONTACT_INFO_PFP_SHAPE to KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE,
-            KEY_SMS_PFP_SHAPE to KEY_SMS_PFP_SHAPE_ANIMATE,
-            KEY_INCOMING_CUSTOM_PFP_SHAPE to KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE,
-            KEY_ONGOING_CUSTOM_PFP_SHAPE to KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE
+            "contacts" to KEY_CONTACTS_PFP_SHAPE_ANIMATE,
+            "calls" to KEY_CALL_LOGS_PFP_SHAPE_ANIMATE,
+            "favorites" to KEY_FAVORITES_PFP_SHAPE_ANIMATE,
+            "dialpad" to KEY_DIALPAD_PFP_SHAPE_ANIMATE,
+            "contact_info" to KEY_CONTACT_INFO_PFP_SHAPE_ANIMATE,
+            "messages" to KEY_SMS_PFP_SHAPE_ANIMATE,
+            "incoming_call" to KEY_INCOMING_CUSTOM_PFP_SHAPE_ANIMATE,
+            "ongoing_call" to KEY_ONGOING_CUSTOM_PFP_SHAPE_ANIMATE
         )
-        for ((shapeKey, animateKey) in screenPairs) {
+        for ((screenKey, animateKey) in screenPairs) {
             if (!getBoolean(animateKey, true)) continue
-            val rawShape = getString(shapeKey, null)?.takeIf { it.isNotBlank() } ?: getSelectedPfpShape()
+            val rawShape = getPfpShapeForScreen(screenKey)
             val hasCustom = com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
                 .parseShapeKeys(rawShape)
                 .any { k ->
@@ -2346,6 +2356,22 @@ class PreferenceManager(context: Context) {
 
     fun isAuthAutoEnterEnabled(): Boolean = getBoolean(KEY_AUTH_AUTO_ENTER, false)
     fun setAuthAutoEnterEnabled(enabled: Boolean) = setBoolean(KEY_AUTH_AUTO_ENTER, enabled)
+
+    fun getPostUpdateUnvisitedKeys(): Set<String> {
+        val raw = getString(KEY_POST_UPDATE_UNVISITED_KEYS, "") ?: ""
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun setPostUpdateUnvisitedKeys(keys: Set<String>) {
+        setString(KEY_POST_UPDATE_UNVISITED_KEYS, keys.joinToString(","))
+    }
+
+    fun markPostUpdateKeyVisited(key: String) {
+        val current = getPostUpdateUnvisitedKeys()
+        if (key in current) {
+            setPostUpdateUnvisitedKeys(current - key)
+        }
+    }
 
     fun isContactsLauncherIconEnabled(): Boolean =
         getBoolean(KEY_CONTACTS_LAUNCHER_ICON_ENABLED, false)
@@ -3070,6 +3096,8 @@ class PreferenceManager(context: Context) {
         const val KEY_LG_DIALPAD_CALL_BUTTON   = "lg_dialpad_call_button"
         const val KEY_LG_CONTACTS_FAB          = "lg_contacts_fab"
         const val KEY_LG_RECENTS_FAB           = "lg_recents_fab"
+        const val KEY_LG_INCOMING_CALL_UI      = "lg_incoming_call_ui"
+        const val KEY_LG_ONGOING_CALL_UI       = "lg_ongoing_call_ui"
         const val KEY_LG_SETTINGS_TOP_BAR      = "lg_settings_top_bar"
         const val KEY_SETTINGS_HEADER_AT_BOTTOM = "settings_header_at_bottom"
         const val KEY_BLUR_EFFECTS            = "blur_effects_ui"
@@ -3079,6 +3107,8 @@ class PreferenceManager(context: Context) {
         const val KEY_BLUR_DIALPAD_CALL_BUTTON = "blur_dialpad_call_button"
         const val KEY_BLUR_CONTACTS_FAB        = "blur_contacts_fab"
         const val KEY_BLUR_RECENTS_FAB         = "blur_recents_fab"
+        const val KEY_BLUR_INCOMING_CALL_UI    = "blur_incoming_call_ui"
+        const val KEY_BLUR_ONGOING_CALL_UI     = "blur_ongoing_call_ui"
         const val KEY_BLUR_SETTINGS_TOP_BAR    = "blur_settings_top_bar"
 
         // ── Glass Texture & Grid Bypass ─────────────────────────────────────
@@ -3366,6 +3396,8 @@ class PreferenceManager(context: Context) {
         const val KEY_APP_OPEN_COUNT                = "app_open_count"
         const val KEY_LAST_APP_VERSION              = "last_app_version"
         const val KEY_DONATE_POPUP_SHOWN_INSTALL    = "donate_popup_shown_install"
+        const val KEY_POST_UPDATE_UNVISITED_KEYS    = "post_update_unvisited_keys"
+        const val KEY_POST_UPDATE_WHATS_NEW_VERSION = "post_update_whats_new_shown_version"
 
         const val KEY_FLOATING_CALL_POS_PORTRAIT_X  = "floating_call_pos_portrait_x"
         const val KEY_FLOATING_CALL_POS_PORTRAIT_Y  = "floating_call_pos_portrait_y"
@@ -3621,6 +3653,7 @@ class PreferenceManager(context: Context) {
 }
 
 data class TextAnimationConfig(
+    val enabled: Boolean = true,
     val speed: String = PreferenceManager.TEXT_ANIM_SPEED_NORMAL,
     val curve: String = PreferenceManager.TEXT_ANIM_CURVE_SOFT,
     val fromBlur: Boolean = true,

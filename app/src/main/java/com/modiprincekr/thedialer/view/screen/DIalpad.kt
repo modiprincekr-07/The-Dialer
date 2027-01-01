@@ -85,11 +85,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import com.modiprincekr.thedialer.view.components.AnimatedTypingOutlinedTextField
+import com.modiprincekr.thedialer.view.components.GlyphMorphKind
+import com.modiprincekr.thedialer.view.components.classifyGlyphCursor
 import com.modiprincekr.thedialer.view.components.textAnimEasing
 import com.modiprincekr.thedialer.view.components.LocalAvatarDisplayConfig
 import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
 import com.modiprincekr.thedialer.view.components.rememberAvatarDisplayConfig
+import androidx.compose.ui.graphics.TransformOrigin
 import com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
+import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
@@ -539,13 +543,30 @@ fun DialPadScreen(
                 prefs.isDisableGlassOnGridDialpad()
             }
             val useOxygenDialpadGlass = !bypassGridGlassScreen && isOxygenDialpadScreen && LocalEyeOsLiquidGlass.current
+            val openT = openAlpha.value.coerceIn(0f, 1f)
+            val closeT = closeProgress.value.coerceIn(0f, 1f)
+            val openScale = if (isFullScreenT9DialpadScreen || hasEnteredOnce && openT >= 0.999f) 1f else androidx.compose.ui.util.lerp(0.18f, 1f, openT)
             Surface(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(
-                        if (isExpressiveSheetDismissOnly) Modifier
-                        else Modifier.offset(y = slideDistance * closeProgress.value)
-                    )
+                    .graphicsLayer {
+                        if (!isExpressiveSheetDismissOnly) {
+                            if (dialpadClosing && !isDraggingHandle) {
+                                val morphOut = (1f - closeT).coerceIn(0f, 1f)
+                                scaleX = androidx.compose.ui.util.lerp(0.14f, 1f, morphOut)
+                                scaleY = androidx.compose.ui.util.lerp(0.14f, 1f, morphOut)
+                                transformOrigin = TransformOrigin(0.86f, 0.88f)
+                                alpha = (morphOut / 0.35f).coerceIn(0f, 1f)
+                            } else if (closeT > 0.001f) {
+                                translationY = with(density) { (slideDistance * closeT).toPx() }
+                            } else if (openT < 0.999f) {
+                                scaleX = openScale
+                                scaleY = openScale
+                                transformOrigin = TransformOrigin(0.86f, 0.88f)
+                                alpha = (openT / 0.30f).coerceIn(0f, 1f)
+                            }
+                        }
+                    }
                     .then(
                         if (useOxygenDialpadGlass && !hasCustomBg) Modifier.oxygenGlass(
                             shape = RoundedCornerShape(topStart = topSheetCorner, topEnd = topSheetCorner),
@@ -870,16 +891,19 @@ fun DialPadContent(
     // (normal typing behaviour), but the user can tap anywhere in the number to move it, so they
     // can fill in a missing digit in the middle without having to delete and retype everything.
     var cursorPosition by remember(initialNumber) { mutableIntStateOf(number.length) }
+    var lastDigitEditTimeMs by remember { mutableLongStateOf(0L) }
 
     // Route every edit through these so the cursor position stays correct and consistent no
     // matter where the edit originates from (dialpad keys, backspace, paste, clipboard banner,
     // clearing on secret-code detection, etc.)
     fun insertAtCursor(text: String) {
+        lastDigitEditTimeMs = android.os.SystemClock.uptimeMillis()
         val at = cursorPosition.coerceIn(0, number.length)
         number = number.substring(0, at) + text + number.substring(at)
         cursorPosition = at + text.length
     }
     fun backspaceAtCursor() {
+        lastDigitEditTimeMs = android.os.SystemClock.uptimeMillis()
         val at = cursorPosition.coerceIn(0, number.length)
         if (at > 0) {
             number = number.removeRange(at - 1, at)
@@ -887,6 +911,7 @@ fun DialPadContent(
         }
     }
     fun replaceNumber(text: String) {
+        lastDigitEditTimeMs = android.os.SystemClock.uptimeMillis()
         number = text
         cursorPosition = text.length
     }
@@ -2572,11 +2597,12 @@ fun DialPadContent(
 
         // Safe coroutine-based scroll-to-collapse observer: avoids mutating layout state
         // synchronously inside NestedScrollConnection or invalidating focus mid-scroll.
-        LaunchedEffect(resultsListState) {
+        LaunchedEffect(resultsListState, keypadOverlayOnly) {
             snapshotFlow {
                 resultsListState.isScrollInProgress to (resultsListState.firstVisibleItemIndex to resultsListState.firstVisibleItemScrollOffset)
             }.collect { (isScrolling, pos) ->
-                if (isScrolling && isDialpadExpanded && (pos.first > 0 || pos.second > 24)) {
+                val recentlyTyped = android.os.SystemClock.uptimeMillis() - lastDigitEditTimeMs < 600L
+                if (!keypadOverlayOnly && !recentlyTyped && isScrolling && isDialpadExpanded && (pos.first > 0 || pos.second > 48)) {
                     keyboardController?.hide()
                     isDialpadExpanded = false
                 }
@@ -3518,13 +3544,27 @@ fun DialPadContent(
                                 verticalArrangement = Arrangement.spacedBy(effectiveKeySpacingV)
                             ) {
                                 if (keypadOverlayOnly && onDismiss != null) {
+                                    val dismissDragThresholdPx = with(density) { 56.dp.toPx() }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(top = 4.dp, bottom = 2.dp)
-                                            .pointerInput(Unit) {
-                                                detectVerticalDragGestures { _, dragAmount ->
-                                                    if (dragAmount > 14f) onDismiss()
+                                            .pointerInput(dismissDragThresholdPx) {
+                                                var dragAccum = 0f
+                                                detectVerticalDragGestures(
+                                                    onDragStart = { dragAccum = 0f },
+                                                    onDragEnd = { dragAccum = 0f },
+                                                    onDragCancel = { dragAccum = 0f }
+                                                ) { _, dragAmount ->
+                                                    if (dragAmount > 0f) {
+                                                        dragAccum += dragAmount
+                                                        if (dragAccum > dismissDragThresholdPx) {
+                                                            dragAccum = 0f
+                                                            onDismiss()
+                                                        }
+                                                    } else {
+                                                        dragAccum = (dragAccum + dragAmount).coerceAtLeast(0f)
+                                                    }
                                                 }
                                             },
                                         contentAlignment = Alignment.Center
@@ -4261,7 +4301,7 @@ fun DialerActionExpressive(
         else IconShapeRegistry.KEY_DEFAULT
     }
     val shouldAnimateCustom = isCustomButtons && customAnimate && IconShapeRegistry.isExpressive(resolvedCustomKey)
-    val rotationAngleProvider = LocalPfpRotationAngle.current
+    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimateCustom)
 
     val scale by animateFloatAsState(
         targetValue = if (isVisuallyPressed) (if (isGridButtons && !isCallButton) 0.92f else 0.88f) else 1f,
@@ -4629,7 +4669,7 @@ fun DialPadKey(
         else IconShapeRegistry.KEY_DEFAULT
     }
     val shouldAnimateCustom = isCustomButtons && customAnimate && IconShapeRegistry.isExpressive(resolvedCustomKey)
-    val rotationAngleProvider = LocalPfpRotationAngle.current
+    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimateCustom)
 
     val resolvedMaxCustomW = maxCustomWidth ?: (keyWidth + 4.dp)
     val rawCustomW = (keyWidth * customBgShapeScale).coerceIn(18.dp, resolvedMaxCustomW)
@@ -5144,25 +5184,70 @@ private fun DialpadStyledCaret(
     fontHeightDp: Dp,
     cursorShape: String,
     cursorColor: Color,
+    morphBlend: Float = 0f,
+    morphHeightFactor: Float = 0.78f,
+    morphCircleWeight: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val safeHeight = fontHeightDp.coerceAtLeast(18.dp)
     val tinted = cursorColor.copy(alpha = cursorAlpha.coerceIn(0f, 1f))
+    val blend = morphBlend.coerceIn(0f, 1f)
+    val circleW = morphCircleWeight.coerceIn(0f, 1f)
+    val circleSize = (safeHeight * 0.36f).coerceIn(7.dp, 12.dp)
+    val targetBarH = (safeHeight * (morphHeightFactor / 0.78f)).coerceIn(8.dp, safeHeight * 1.15f)
+    val activeHeight = androidx.compose.ui.unit.lerp(safeHeight, targetBarH, blend)
+
+    fun Float.lerpTo(end: Float, t: Float): Float = this + (end - this) * t.coerceIn(0f, 1f)
+
+    if (circleW > 0.02f || (blend > 0.02f && cursorShape == PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_UNDERLINE)) {
+        val restW = when (cursorShape) {
+            PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_THIN -> 1.4f
+            PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BOLD -> 3.8f
+            PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BLOCK -> 12f
+            PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_UNDERLINE -> 14f
+            else -> 2.5f
+        }
+        val restH = if (cursorShape == PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_UNDERLINE) 2.6f else safeHeight.value
+        val barPeakW = 2.6f.lerpTo(circleSize.value, circleW)
+        val barPeakH = targetBarH.value.lerpTo(circleSize.value, circleW)
+        val drawW = restW.lerpTo(barPeakW, blend).dp
+        val drawH = restH.lerpTo(barPeakH, blend).dp
+        val drawCorner = restW.lerpTo(circleSize.value / 2f, circleW).coerceAtLeast(1f).dp
+        Box(
+            modifier = modifier.height(safeHeight),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(drawW)
+                    .height(drawH)
+                    .background(tinted, RoundedCornerShape(drawCorner))
+            )
+        }
+        return
+    }
+
     when (cursorShape) {
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_THIN -> {
-            Box(modifier = modifier.width(1.4.dp).height(safeHeight).background(tinted, RoundedCornerShape(1.dp)))
+            Box(modifier = modifier.height(safeHeight), contentAlignment = Alignment.BottomCenter) {
+                Box(modifier = Modifier.width(1.4.dp).height(activeHeight).background(tinted, RoundedCornerShape(1.dp)))
+            }
         }
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BOLD -> {
-            Box(modifier = modifier.width(3.8.dp).height(safeHeight).background(tinted, RoundedCornerShape(1.5.dp)))
+            Box(modifier = modifier.height(safeHeight), contentAlignment = Alignment.BottomCenter) {
+                Box(modifier = Modifier.width(3.8.dp).height(activeHeight).background(tinted, RoundedCornerShape(1.5.dp)))
+            }
         }
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BLOCK -> {
-            Box(
-                modifier = modifier
-                    .width(12.dp)
-                    .height(safeHeight)
-                    .background(cursorColor.copy(alpha = cursorAlpha * 0.35f), RoundedCornerShape(4.dp))
-                    .border(1.4.dp, tinted, RoundedCornerShape(4.dp))
-            )
+            Box(modifier = modifier.height(safeHeight), contentAlignment = Alignment.BottomCenter) {
+                Box(
+                    modifier = Modifier
+                        .width(12.dp)
+                        .height(activeHeight)
+                        .background(cursorColor.copy(alpha = cursorAlpha * 0.35f), RoundedCornerShape(4.dp))
+                        .border(1.4.dp, tinted, RoundedCornerShape(4.dp))
+                )
+            }
         }
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_UNDERLINE -> {
             Box(
@@ -5173,7 +5258,9 @@ private fun DialpadStyledCaret(
             }
         }
         else -> {
-            Box(modifier = modifier.width(2.5.dp).height(safeHeight).background(tinted, RoundedCornerShape(1.dp)))
+            Box(modifier = modifier.height(safeHeight), contentAlignment = Alignment.BottomCenter) {
+                Box(modifier = Modifier.width(2.5.dp).height(activeHeight).background(tinted, RoundedCornerShape(1.dp)))
+            }
         }
     }
 }
@@ -5208,11 +5295,23 @@ private fun DialpadNumberDisplay(
             animationSpec = infiniteRepeatable(tween(4500, easing = LinearEasing), RepeatMode.Restart),
             label = "rainbowHue"
         )
-        val caretColor = when (animConfig.cursorColor) {
-            PreferenceManager.TEXT_ANIM_CURSOR_COLOR_ACCENT -> MaterialTheme.colorScheme.tertiary
-            PreferenceManager.TEXT_ANIM_CURSOR_COLOR_RAINBOW -> Color.hsv(rainbowHue, 0.85f, 0.98f)
-            else -> MaterialTheme.colorScheme.primary
+        val caretColor = if (!animConfig.enabled) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            when (animConfig.cursorColor) {
+                PreferenceManager.TEXT_ANIM_CURSOR_COLOR_ACCENT -> MaterialTheme.colorScheme.tertiary
+                PreferenceManager.TEXT_ANIM_CURSOR_COLOR_RAINBOW -> Color.hsv(rainbowHue, 0.85f, 0.98f)
+                else -> MaterialTheme.colorScheme.primary
+            }
         }
+
+        val idCounter = remember { mutableStateOf(0) }
+        val stableChars = remember { mutableStateListOf<Pair<Int, Char>>() }
+        val dialpadMorphBlend = remember { Animatable(0f) }
+        val dialpadMorphHeight = remember { Animatable(0.78f) }
+        val dialpadMorphCircle = remember { Animatable(0f) }
+        var dialpadMorphEpoch by remember { mutableIntStateOf(0) }
+        var dialpadLastChar by remember { mutableStateOf<Char?>(null) }
 
         // Progressively scale down after 6 digits so 13+ digits comfortably fit
         val baseFontSize = fontSize.toFloat()
@@ -5222,9 +5321,6 @@ private fun DialpadNumberDisplay(
             step <= 7 -> 1.0f - (step * 0.06f)
             else -> (0.58f - (step - 7) * 0.025f).coerceAtLeast(0.35f)
         }
-
-        val idCounter = remember { mutableStateOf(0) }
-        val stableChars = remember { mutableStateListOf<Pair<Int, Char>>() }
 
         LaunchedEffect(number) {
             if (number.isEmpty()) {
@@ -5251,6 +5347,45 @@ private fun DialpadNumberDisplay(
             val insertText = number.substring(prefixLen, number.length - suffixLen)
             insertText.forEachIndexed { i, ch ->
                 stableChars.add(prefixLen + i, Pair(idCounter.value++, ch))
+            }
+            if (animConfig.enabled) {
+                dialpadLastChar = insertText.lastOrNull() ?: number.lastOrNull()
+                dialpadMorphEpoch++
+            }
+        }
+
+        LaunchedEffect(dialpadMorphEpoch, animConfig.enabled, animConfig.cursorSpeed) {
+            if (!animConfig.enabled || dialpadMorphEpoch == 0) {
+                dialpadMorphBlend.snapTo(0f)
+                dialpadMorphHeight.snapTo(0.78f)
+                dialpadMorphCircle.snapTo(0f)
+                return@LaunchedEffect
+            }
+            val kind = classifyGlyphCursor(dialpadLastChar)
+            val targetH = when (kind) {
+                GlyphMorphKind.TALL -> 0.94f
+                GlyphMorphKind.MID -> 0.46f
+                GlyphMorphKind.LOW_CIRCLE -> 0.28f
+            }
+            val targetC = if (kind == GlyphMorphKind.LOW_CIRCLE) 1f else 0f
+            val strikeMs = 75
+            val returnStiff = when (animConfig.cursorSpeed) {
+                PreferenceManager.TEXT_ANIM_CURSOR_SPEED_VERY_FAST -> 620f
+                PreferenceManager.TEXT_ANIM_CURSOR_SPEED_FAST -> 460f
+                PreferenceManager.TEXT_ANIM_CURSOR_SPEED_NORMAL -> 300f
+                else -> 200f
+            }
+            val easing = CubicBezierEasing(0.18f, 1.16f, 0.36f, 1f)
+            kotlinx.coroutines.coroutineScope {
+                launch { dialpadMorphBlend.animateTo(1f, tween(strikeMs, easing = easing)) }
+                launch { dialpadMorphHeight.animateTo(targetH, tween(strikeMs, easing = easing)) }
+                launch { dialpadMorphCircle.animateTo(targetC, tween(strikeMs, easing = easing)) }
+            }
+            delay(35L)
+            kotlinx.coroutines.coroutineScope {
+                launch { dialpadMorphBlend.animateTo(0f, spring(dampingRatio = 0.46f, stiffness = returnStiff)) }
+                launch { dialpadMorphHeight.animateTo(0.78f, spring(dampingRatio = 0.46f, stiffness = returnStiff)) }
+                launch { dialpadMorphCircle.animateTo(0f, spring(dampingRatio = 0.48f, stiffness = returnStiff)) }
             }
         }
 
@@ -5279,7 +5414,8 @@ private fun DialpadNumberDisplay(
             ),
             label = "hardCursorAlpha"
         )
-        val cursorAlpha = if (animConfig.softBlinking) softCursorAlpha else hardCursorAlpha
+        val cursorAlpha = if (!animConfig.enabled) hardCursorAlpha else if (animConfig.softBlinking) softCursorAlpha else hardCursorAlpha
+        val activeCaretShape = if (animConfig.enabled) animConfig.cursorShape else PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_NORMAL
 
         val clampedCursor = cursorPosition.coerceIn(0, stableChars.size)
 
@@ -5328,8 +5464,11 @@ private fun DialpadNumberDisplay(
                         DialpadStyledCaret(
                             cursorAlpha = cursorAlpha,
                             fontHeightDp = with(density) { (textStyle.fontSize.toDp() * 0.95f).coerceAtLeast(20.dp) },
-                            cursorShape = animConfig.cursorShape,
-                            cursorColor = caretColor
+                            cursorShape = activeCaretShape,
+                            cursorColor = caretColor,
+                            morphBlend = if (animConfig.enabled) dialpadMorphBlend.value else 0f,
+                            morphHeightFactor = if (animConfig.enabled) dialpadMorphHeight.value else 0.78f,
+                            morphCircleWeight = if (animConfig.enabled) dialpadMorphCircle.value else 0f
                         )
                     }
                 }
@@ -5355,30 +5494,30 @@ private fun DialpadNumberDisplay(
                         items = stableChars,
                         key   = { _, pair -> pair.first }
                     ) { index, pair ->
-                        var appeared by remember { mutableStateOf(false) }
+                        var appeared by remember { mutableStateOf(!animConfig.enabled) }
                         LaunchedEffect(Unit) { appeared = true }
 
-                        val enterDuration = animConfig.characterDurationMs
-                        val startOffsetY = if (animConfig.slideFromAbove) -18.dp else 16.dp
+                        val enterDuration = if (animConfig.enabled) animConfig.characterDurationMs else 0
+                        val startOffsetY = if (animConfig.enabled && animConfig.slideFromAbove) -18.dp else if (animConfig.enabled) 16.dp else 0.dp
                         val offsetY by animateDpAsState(
-                            targetValue  = if (appeared) 0.dp else startOffsetY,
+                            targetValue  = if (appeared || !animConfig.enabled) 0.dp else startOffsetY,
                             animationSpec = tween(enterDuration, easing = easeCurve),
                             label = "charOffY"
                         )
                         val alpha by animateFloatAsState(
-                            targetValue  = if (appeared) 1f else 0f,
+                            targetValue  = if (appeared || !animConfig.enabled) 1f else 0f,
                             animationSpec = tween(enterDuration, easing = FastOutSlowInEasing),
                             label = "charAlpha"
                         )
-                        val startScale = if (animConfig.growFromPoint) 0.3f else 0.92f
+                        val startScale = if (animConfig.enabled && animConfig.growFromPoint) 0.3f else if (animConfig.enabled) 0.92f else 1f
                         val scale by animateFloatAsState(
-                            targetValue  = if (appeared) 1f else startScale,
+                            targetValue  = if (appeared || !animConfig.enabled) 1f else startScale,
                             animationSpec = tween(enterDuration, easing = easeCurve),
                             label = "charScale"
                         )
-                        val startRot = if (animConfig.rotateIn) (if (pair.first % 2 == 0) 18f else -18f) else 0f
+                        val startRot = if (animConfig.enabled && animConfig.rotateIn) (if (pair.first % 2 == 0) 18f else -18f) else 0f
                         val rotZ by animateFloatAsState(
-                            targetValue = if (appeared) 0f else startRot,
+                            targetValue = if (appeared || !animConfig.enabled) 0f else startRot,
                             animationSpec = tween(enterDuration, easing = easeCurve),
                             label = "charRotZ"
                         )
@@ -5388,8 +5527,11 @@ private fun DialpadNumberDisplay(
                                 DialpadStyledCaret(
                                     cursorAlpha = cursorAlpha,
                                     fontHeightDp = with(density) { (textStyle.fontSize.toDp() * 0.95f).coerceAtLeast(18.dp) },
-                                    cursorShape = animConfig.cursorShape,
+                                    cursorShape = activeCaretShape,
                                     cursorColor = caretColor,
+                                    morphBlend = if (animConfig.enabled) dialpadMorphBlend.value else 0f,
+                                    morphHeightFactor = if (animConfig.enabled) dialpadMorphHeight.value else 0.78f,
+                                    morphCircleWeight = if (animConfig.enabled) dialpadMorphCircle.value else 0f,
                                     modifier = Modifier
                                         .offset(x = (-2).dp)
                                         .align(Alignment.CenterStart)
@@ -5439,8 +5581,11 @@ private fun DialpadNumberDisplay(
                                 DialpadStyledCaret(
                                     cursorAlpha = cursorAlpha,
                                     fontHeightDp = with(density) { (textStyle.fontSize.toDp() * 0.95f).coerceAtLeast(18.dp) },
-                                    cursorShape = animConfig.cursorShape,
-                                    cursorColor = caretColor
+                                    cursorShape = activeCaretShape,
+                                    cursorColor = caretColor,
+                                    morphBlend = if (animConfig.enabled) dialpadMorphBlend.value else 0f,
+                                    morphHeightFactor = if (animConfig.enabled) dialpadMorphHeight.value else 0.78f,
+                                    morphCircleWeight = if (animConfig.enabled) dialpadMorphCircle.value else 0f
                                 )
                             }
                         }

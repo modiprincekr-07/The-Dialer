@@ -28,6 +28,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.BottomSheetDefaults
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -277,16 +280,18 @@ internal fun ContactInsightDetailSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetGlass = rememberBottomSheetGlassState()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = palette.background,
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else palette.background,
         contentColor = palette.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.35f)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .rivoGlassSheetSurface(sheetGlass)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -504,17 +509,19 @@ internal fun InsightsPreferencesSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val goalPresets = listOf(0, 5, 10, 20, 30, 50)
+    val sheetGlass = rememberBottomSheetGlassState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = palette.background,
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else palette.background,
         contentColor = palette.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.35f)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .rivoGlassSheetSurface(sheetGlass)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),

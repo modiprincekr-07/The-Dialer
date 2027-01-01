@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.modiprincekr.thedialer.view.components.RivoCheckboxListItem
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -2382,15 +2384,17 @@ fun InterfaceScreen(navigator: DestinationsNavigator, highlightKey: String? = nu
 
             if (showAppModeSheet) {
                 val appModeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                val sheetGlass = rememberBottomSheetGlassState()
                 ModalBottomSheet(
                     onDismissRequest = { showAppModeSheet = false },
                     sheetState = appModeSheetState,
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .rivoGlassSheetSurface(sheetGlass)
                             .padding(horizontal = 20.dp)
                             .padding(bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)

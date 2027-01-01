@@ -411,7 +411,7 @@ fun FullScreenT9Dialpad(
                         )
                     }
 
-                    DropdownMenu(
+                    RivoGlassDropdownMenu(
                         expanded = showAddContactMenu,
                         onDismissRequest = { showAddContactMenu = false }
                     ) {

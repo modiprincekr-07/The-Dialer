@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,6 +81,8 @@ import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
 import com.modiprincekr.thedialer.view.components.RivoSectionHeader
 import com.modiprincekr.thedialer.view.components.SettingsSearchEntryPoint
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.expressive.PfpShapeRegistry
@@ -539,15 +542,17 @@ private fun UpiDonateBottomSheet(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
+    val sheetGlass = rememberBottomSheetGlassState()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .rivoGlassSheetSurface(sheetGlass)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -767,6 +772,7 @@ private fun CreatorAndDonateBentoSection(
     onBuyMeACoffeeClick: () -> Unit,
     onGitHubSponsorClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val scallopShape: Shape = remember<Shape> { PfpShapeRegistry.Scallop8.shape }
     val avatarSpin = rememberInfiniteTransition(label = "creatorAvatarScallopSpin")
     val avatarAngle by avatarSpin.animateFloat(
@@ -910,11 +916,26 @@ private fun CreatorAndDonateBentoSection(
                         }
                     }
 
-                    BentoTactileButton(
-                        text = "Portfolio & Socials",
-                        leadingIcon = Icons.Rounded.Language,
-                        onClick = onPortfolioClick
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BentoTactileButton(
+                            text = "Portfolio & Socials",
+                            leadingIcon = Icons.Rounded.Language,
+                            onClick = onPortfolioClick,
+                            fillWidth = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BentoTactileButton(
+                            text = "Community",
+                            leadingIcon = Icons.Rounded.Groups,
+                            onClick = { openLink(context, "https://t.me/yawpex") },
+                            fillWidth = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }

@@ -228,7 +228,7 @@ fun ContactSortButton(
             }
         }
 
-        DropdownMenu(
+        RivoGlassDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.widthIn(min = 230.dp)

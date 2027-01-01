@@ -34,7 +34,7 @@ import com.modiprincekr.thedialer.view.components.performAppHaptic
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
-import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
+import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -51,8 +51,6 @@ fun DialpadButtonShapesScreen(
     val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
     val settingsVer by prefs.settingsChanged.collectAsState()
-    val rotationAngleProvider = LocalPfpRotationAngle.current
-
     val rawShapePref = remember(settingsVer) {
         prefs.getDialpadCustomShape()
     }
@@ -65,6 +63,7 @@ fun DialpadButtonShapesScreen(
     var animateRotation by remember(settingsVer) {
         mutableStateOf(prefs.getDialpadCustomShapeAnimate())
     }
+    val rotationAngleProvider = rememberPfpRotationAngle(animateRotation)
     var letterSize by remember(settingsVer) {
         mutableStateOf(prefs.getDialpadCustomLetterSize())
     }

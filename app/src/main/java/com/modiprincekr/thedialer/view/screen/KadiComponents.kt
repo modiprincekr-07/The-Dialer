@@ -59,6 +59,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -205,17 +207,19 @@ internal fun KadiNodeActionSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val node = info.node
     val isCenter = node.isCenter
+    val sheetGlass = rememberBottomSheetGlassState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = palette.canvas,
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else palette.canvas,
         contentColor = palette.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.36f)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .rivoGlassSheetSurface(sheetGlass)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -690,15 +694,17 @@ internal fun KadiAskSheet(
         }
     }
 
+    val sheetGlass = rememberBottomSheetGlassState()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = palette.canvas,
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else palette.canvas,
         contentColor = palette.textPrimary
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .rivoGlassSheetSurface(sheetGlass)
                 .verticalScroll(scrollState)
                 .imePadding()
                 .navigationBarsPadding()
@@ -828,16 +834,18 @@ internal fun KadiSettingsSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showResetConfirm by remember { mutableStateOf(false) }
+    val sheetGlass = rememberBottomSheetGlassState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = palette.canvas,
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else palette.canvas,
         contentColor = palette.textPrimary
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .rivoGlassSheetSurface(sheetGlass)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),

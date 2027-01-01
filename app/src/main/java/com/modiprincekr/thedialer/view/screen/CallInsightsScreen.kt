@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
+import com.modiprincekr.thedialer.view.components.RivoGlassDropdownMenu
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -320,7 +321,7 @@ fun CallInsightsScreen(
                             )
                         }
 
-                        DropdownMenu(
+                        RivoGlassDropdownMenu(
                             expanded = showMonthMenu,
                             onDismissRequest = { showMonthMenu = false }
                         ) {

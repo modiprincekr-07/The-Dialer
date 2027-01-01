@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
+import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
 
 /**
  * Metadata and Shape holder for Icon Shapes.
@@ -155,7 +155,7 @@ fun RotatingIconShapeContainer(
         PfpShapeRegistry.getShape(shapeKey)
     }
     val shouldAnimate = isExpressive && animateRotation
-    val rotationAngleProvider = LocalPfpRotationAngle.current
+    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimate)
 
     Box(
         modifier = modifier

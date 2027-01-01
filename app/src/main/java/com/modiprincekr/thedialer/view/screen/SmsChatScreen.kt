@@ -138,6 +138,8 @@ import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
 import com.modiprincekr.thedialer.view.theme.eyeOsIsDark
 import com.modiprincekr.thedialer.view.theme.eyeOsScreenCanvas
 import com.modiprincekr.thedialer.view.theme.rememberEyeOsGlassPalette
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ContactDetailsScreenDestination
@@ -3067,14 +3069,16 @@ fun SmsChatScreen(
 
     // Attachment bottom sheet
     if (showAttachmentSheet) {
+        val sheetGlass = rememberBottomSheetGlassState()
         ModalBottomSheet(
             onDismissRequest = { showAttachmentSheet = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .rivoGlassSheetSurface(sheetGlass, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .navigationBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally

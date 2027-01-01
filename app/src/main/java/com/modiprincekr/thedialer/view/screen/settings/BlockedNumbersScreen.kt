@@ -32,6 +32,7 @@ import com.modiprincekr.thedialer.modal.data.CallLogEntry
 import com.modiprincekr.thedialer.controller.util.BlockedNumbersManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.*
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
 import com.modiprincekr.thedialer.view.theme.ProvideScaledDensity
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
@@ -136,11 +137,22 @@ fun BlockedNumbersScreen(navigator: DestinationsNavigator) {
             )
         },
         floatingActionButton = {
+            val fabGlass = rememberMasterGlass3dState(backdrop = null)
+            val useFabGlass = fabGlass.isFeatureToggledOn
+            val fabShape = RoundedCornerShape(16.dp)
             FloatingActionButton(
                 onClick = { showAddBlockDialog = true },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shape = RoundedCornerShape(16.dp)
+                containerColor = if (useFabGlass) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
+                contentColor = if (useFabGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = fabShape,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = if (useFabGlass) 0.dp else 6.dp),
+                modifier = if (useFabGlass) {
+                    Modifier.glass3dSurface(
+                        shape = fabShape,
+                        config = fabGlass.glass3dConfig,
+                        isDark = fabGlass.isDark
+                    )
+                } else Modifier
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = "Block a number")
             }

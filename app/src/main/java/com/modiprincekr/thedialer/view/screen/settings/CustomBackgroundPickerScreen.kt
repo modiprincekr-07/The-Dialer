@@ -1112,6 +1112,16 @@ fun CustomBackgroundPickerScreen(
                                                 }
                                             }
                                         } else if (currentAnswerStyle == PreferenceManager.ANSWER_STYLE_IOS_SLIDE) {
+                                            val iosPickerTrackBg = if (!isIncomingElementsDark && !isSaturatedActive && !hasCustomBg) {
+                                                colorLerp(previewElemBg, Color(0xFFCBD5E1), 0.35f)
+                                            } else {
+                                                previewElemBg
+                                            }
+                                            val iosPickerTextColor = if (androidx.core.graphics.ColorUtils.calculateLuminance(android.graphics.Color.argb((iosPickerTrackBg.alpha * 255).toInt(), (iosPickerTrackBg.red * 255).toInt(), (iosPickerTrackBg.green * 255).toInt(), (iosPickerTrackBg.blue * 255).toInt())) > 0.45) {
+                                                Color(0xFF111318)
+                                            } else {
+                                                Color.White
+                                            }
                                             Column(
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1122,12 +1132,12 @@ fun CustomBackgroundPickerScreen(
                                                         .height(42.dp)
                                                         .fillMaxWidth(0.92f)
                                                         .clip(CircleShape)
-                                                        .background(previewElemBg),
+                                                        .background(iosPickerTrackBg),
                                                     contentAlignment = Alignment.CenterStart
                                                 ) {
                                                     Text(
                                                         "Slide to answer",
-                                                        color = previewElemFg.copy(alpha = 0.85f),
+                                                        color = iosPickerTextColor.copy(alpha = 0.92f),
                                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
                                                         modifier = Modifier.align(Alignment.Center).padding(start = 20.dp)
                                                     )

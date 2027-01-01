@@ -37,10 +37,11 @@ class ContactsRepository(private val contentResolver: ContentResolver, private v
             val contactIdIdx = cursor.getColumnIndex(ContactsContract.RawContacts.CONTACT_ID)
             val typeIdx      = cursor.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_TYPE)
             val nameIdx      = cursor.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_NAME)
+            if (contactIdIdx < 0) return emptyMap()
             while (cursor.moveToNext()) {
-                val contactId = if (contactIdIdx >= 0) cursor.getString(contactIdIdx) ?: continue else continue
-                val type = cursor.getString(typeIdx) ?: ""
-                val name = cursor.getString(nameIdx) ?: ""
+                val contactId = cursor.getString(contactIdIdx) ?: continue
+                val type = if (typeIdx >= 0) cursor.getString(typeIdx) ?: "" else ""
+                val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
                 val key = buildAccountKey(type, name)
                 val seen = seenAccountKeyByContactId.getOrPut(contactId) { mutableSetOf() }
                 if (seen.add(key)) {
@@ -86,18 +87,51 @@ class ContactsRepository(private val contentResolver: ContentResolver, private v
         emptyList()
     }
 
+    private class MutableContactBuilder(
+        val id: String,
+        val name: String,
+        val photoUri: String?,
+        val isFavorite: Boolean,
+        val sourceAccounts: List<String>,
+        val timesContacted: Int,
+        val lastTimeContacted: Long,
+        val dateAdded: Long
+    ) {
+        val phoneNumberSet = LinkedHashSet<String>()
+        val phones = mutableListOf<ContactPhone>()
+        val phoneKeySet = LinkedHashSet<String>()
+        val emailSet = LinkedHashSet<String>()
+        val addressSet = LinkedHashSet<String>()
+        val events = mutableListOf<ContactEvent>()
+        val eventSet = LinkedHashSet<ContactEvent>()
+        val noteParts = LinkedHashSet<String>()
+
+        fun build(): Contact = Contact(
+            id = id,
+            name = name,
+            phoneNumbers = phoneNumberSet.toList(),
+            phones = phones,
+            emails = emailSet.toList(),
+            addresses = addressSet.toList(),
+            events = events,
+            photoUri = photoUri,
+            isFavorite = isFavorite,
+            sourceAccounts = sourceAccounts,
+            note = if (noteParts.isEmpty()) null else noteParts.joinToString("\n"),
+            timesContacted = timesContacted,
+            lastTimeContacted = lastTimeContacted,
+            dateAdded = dateAdded
+        )
+    }
+
     private fun getContactsInternal(enabledAccountKeys: Set<String>): List<Contact> {
         // Build list of contact IDs allowed by the enabled account filter
         val allowedContactIds: Set<String>? = if (enabledAccountKeys.isNotEmpty()) {
             buildAllowedContactIds(enabledAccountKeys)
         } else null // null = no filter, show all
 
-        // Build contact_id -> distinct source-account labels (Google account(s), SIM, phone
-        // storage, etc.) once up front, so ContactDetails can show the user where a contact is
-        // actually stored/synced without a separate per-contact query.
         val sourceAccountsByContactId = buildSourceAccountsByContactId()
-
-        val contactsMap = mutableMapOf<String, Contact>()
+        val builders = LinkedHashMap<String, MutableContactBuilder>(512)
 
         val projection = arrayOf(
             ContactsContract.Data.CONTACT_ID,
@@ -108,93 +142,124 @@ class ContactsRepository(private val contentResolver: ContentResolver, private v
             ContactsContract.Data.DATA2,
             ContactsContract.Data.DATA3,
             ContactsContract.Data.STARRED,
-            ContactsContract.Data.RAW_CONTACT_ID,
             ContactsContract.Data.TIMES_CONTACTED,
             ContactsContract.Data.LAST_TIME_CONTACTED,
             ContactsContract.Data.CONTACT_LAST_UPDATED_TIMESTAMP
         )
 
-        contentResolver.query(
-            ContactsContract.Data.CONTENT_URI,
-            projection,
-            null,
-            null,
-            "${ContactsContract.Data.DISPLAY_NAME_PRIMARY} ASC"
-        )?.use { cursor ->
-            val idIdx = cursor.getColumnIndex(ContactsContract.Data.CONTACT_ID)
-            val nameIdx = cursor.getColumnIndex(ContactsContract.Data.DISPLAY_NAME_PRIMARY)
-            val photoIdx = cursor.getColumnIndex(ContactsContract.Data.PHOTO_URI)
-            val mimeIdx = cursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
-            val data1Idx = cursor.getColumnIndex(ContactsContract.Data.DATA1)
-            val data2Idx = cursor.getColumnIndex(ContactsContract.Data.DATA2)
-            val data3Idx = cursor.getColumnIndex(ContactsContract.Data.DATA3)
-            val starredIdx = cursor.getColumnIndex(ContactsContract.Data.STARRED)
-            val timesContactedIdx = cursor.getColumnIndex(ContactsContract.Data.TIMES_CONTACTED)
-            val lastContactedIdx = cursor.getColumnIndex(ContactsContract.Data.LAST_TIME_CONTACTED)
-            val lastUpdatedIdx = cursor.getColumnIndex(ContactsContract.Data.CONTACT_LAST_UPDATED_TIMESTAMP)
+        val mimeSelection = "${ContactsContract.Data.MIMETYPE} IN (?, ?, ?, ?, ?)"
+        val mimeArgs = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
+            ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE,
+            ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE,
+            ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE,
+            ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE
+        )
 
-            while (cursor.moveToNext()) {
-                val id = cursor.getString(idIdx) ?: continue
+        val cursor = try {
+            contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                projection,
+                mimeSelection,
+                mimeArgs,
+                "${ContactsContract.Data.DISPLAY_NAME_PRIMARY} ASC"
+            )
+        } catch (_: Exception) {
+            // Fallback query for OEM providers that restrict complex projections or sorting
+            val fallbackProjection = arrayOf(
+                ContactsContract.Data.CONTACT_ID,
+                ContactsContract.Data.DISPLAY_NAME_PRIMARY,
+                ContactsContract.Data.PHOTO_URI,
+                ContactsContract.Data.MIMETYPE,
+                ContactsContract.Data.DATA1,
+                ContactsContract.Data.DATA2,
+                ContactsContract.Data.DATA3,
+                ContactsContract.Data.STARRED
+            )
+            contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                fallbackProjection,
+                mimeSelection,
+                mimeArgs,
+                null
+            )
+        }
 
-                // Apply account filter: skip contacts not from allowed contact IDs
+        cursor?.use { c ->
+            val idIdx = c.getColumnIndex(ContactsContract.Data.CONTACT_ID)
+            val nameIdx = c.getColumnIndex(ContactsContract.Data.DISPLAY_NAME_PRIMARY)
+            val photoIdx = c.getColumnIndex(ContactsContract.Data.PHOTO_URI)
+            val mimeIdx = c.getColumnIndex(ContactsContract.Data.MIMETYPE)
+            val data1Idx = c.getColumnIndex(ContactsContract.Data.DATA1)
+            val data2Idx = c.getColumnIndex(ContactsContract.Data.DATA2)
+            val data3Idx = c.getColumnIndex(ContactsContract.Data.DATA3)
+            val starredIdx = c.getColumnIndex(ContactsContract.Data.STARRED)
+            val timesContactedIdx = c.getColumnIndex(ContactsContract.Data.TIMES_CONTACTED)
+            val lastContactedIdx = c.getColumnIndex(ContactsContract.Data.LAST_TIME_CONTACTED)
+            val lastUpdatedIdx = c.getColumnIndex(ContactsContract.Data.CONTACT_LAST_UPDATED_TIMESTAMP)
+
+            if (idIdx < 0 || mimeIdx < 0 || data1Idx < 0) return emptyList()
+
+            while (c.moveToNext()) {
+                val id = c.getString(idIdx) ?: continue
                 if (allowedContactIds != null && id !in allowedContactIds) continue
 
-                val mimeType = cursor.getString(mimeIdx)
-                val data1 = cursor.getString(data1Idx) ?: continue
-                val isStarred = cursor.getInt(starredIdx) == 1
+                val mimeType = c.getString(mimeIdx) ?: continue
+                val data1 = c.getString(data1Idx) ?: continue
 
-                val contact = contactsMap.getOrPut(id) {
-                    val rawLastUpdated = if (lastUpdatedIdx >= 0) cursor.getLong(lastUpdatedIdx) else 0L
+                val builder = builders.getOrPut(id) {
+                    val rawLastUpdated = if (lastUpdatedIdx >= 0) c.getLong(lastUpdatedIdx) else 0L
                     val dateAddedVal = if (rawLastUpdated > 0L) rawLastUpdated else (id.toLongOrNull() ?: 0L)
-                    Contact(
+                    MutableContactBuilder(
                         id = id,
-                        name = cursor.getString(nameIdx) ?: "Unknown",
-                        photoUri = cursor.getString(photoIdx),
-                        isFavorite = isStarred,
+                        name = (if (nameIdx >= 0) c.getString(nameIdx) else null) ?: "Unknown",
+                        photoUri = if (photoIdx >= 0) c.getString(photoIdx) else null,
+                        isFavorite = starredIdx >= 0 && c.getInt(starredIdx) == 1,
                         sourceAccounts = sourceAccountsByContactId[id]?.toList() ?: emptyList(),
-                        timesContacted = if (timesContactedIdx >= 0) cursor.getInt(timesContactedIdx) else 0,
-                        lastTimeContacted = if (lastContactedIdx >= 0) cursor.getLong(lastContactedIdx) else 0L,
+                        timesContacted = if (timesContactedIdx >= 0) c.getInt(timesContactedIdx) else 0,
+                        lastTimeContacted = if (lastContactedIdx >= 0) c.getLong(lastContactedIdx) else 0L,
                         dateAdded = dateAddedVal
                     )
                 }
 
-                when {
-                    mimeType == ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE -> {
-                        val type = cursor.getInt(data2Idx)
-                        val label = cursor.getString(data3Idx)
-                        val phone = ContactPhone(data1, type, label)
-                        contactsMap[id] = contact.copy(
-                            phoneNumbers = (contact.phoneNumbers + data1).distinct(),
-                            phones = (contact.phones + phone).distinctBy { it.number }
-                        )
+                when (mimeType) {
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE -> {
+                        builder.phoneNumberSet.add(data1)
+                        if (builder.phoneKeySet.add(data1)) {
+                            val type = if (data2Idx >= 0) c.getInt(data2Idx) else ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                            val label = if (data3Idx >= 0) c.getString(data3Idx) else null
+                            builder.phones.add(ContactPhone(data1, type, label))
+                        }
                     }
-                    mimeType == ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE -> {
-                        contactsMap[id] = contact.copy(emails = (contact.emails + data1).distinct())
+                    ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE -> {
+                        builder.emailSet.add(data1)
                     }
-                    mimeType == ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE -> {
-                        contactsMap[id] = contact.copy(addresses = (contact.addresses + data1).distinct())
+                    ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE -> {
+                        builder.addressSet.add(data1)
                     }
-                    mimeType == ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE -> {
-                        val type = cursor.getInt(data2Idx)
-                        val label = cursor.getString(data3Idx)
+                    ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE -> {
+                        val type = if (data2Idx >= 0) c.getInt(data2Idx) else ContactsContract.CommonDataKinds.Event.TYPE_OTHER
+                        val label = if (data3Idx >= 0) c.getString(data3Idx) else null
                         val event = ContactEvent(type, label, data1)
-                        contactsMap[id] = contact.copy(events = (contact.events + event).distinct())
+                        if (builder.eventSet.add(event)) {
+                            builder.events.add(event)
+                        }
                     }
-                    mimeType == ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE -> {
-                        if (data1.isNotBlank()) {
-                            val existingNote = contact.note
-                            val trimmed = data1.trim()
-                            val parts = existingNote?.split("\n")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
-                            val updatedNote = if (parts.contains(trimmed)) existingNote else if (existingNote.isNullOrBlank()) trimmed else "$existingNote\n$trimmed"
-                            contactsMap[id] = contact.copy(note = updatedNote)
+                    ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE -> {
+                        val trimmed = data1.trim()
+                        if (trimmed.isNotEmpty()) {
+                            builder.noteParts.add(trimmed)
                         }
                     }
                 }
             }
         }
-        return contactsMap.values.toList()
-            .filter { it.phoneNumbers.isNotEmpty() }
+        return builders.values
+            .asSequence()
+            .filter { it.phoneNumberSet.isNotEmpty() }
+            .map { it.build() }
             .sortedBy { it.name }
+            .toList()
     }
 
     private fun matchesAccountFilter(key: String, accountType: String, accountName: String, enabledKeys: Set<String>): Boolean {
@@ -244,11 +309,12 @@ class ContactsRepository(private val contentResolver: ContentResolver, private v
             val contactIdIdx = cursor.getColumnIndex(ContactsContract.RawContacts.CONTACT_ID)
             val typeIdx = cursor.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_TYPE)
             val nameIdx = cursor.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_NAME)
+            if (contactIdIdx < 0) return emptySet()
 
             while (cursor.moveToNext()) {
-                val contactId = if (contactIdIdx >= 0) cursor.getString(contactIdIdx) ?: continue else continue
-                val accountType = cursor.getString(typeIdx) ?: ""
-                val accountName = cursor.getString(nameIdx) ?: ""
+                val contactId = cursor.getString(contactIdIdx) ?: continue
+                val accountType = if (typeIdx >= 0) cursor.getString(typeIdx) ?: "" else ""
+                val accountName = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
                 val key = buildAccountKey(accountType, accountName)
 
                 if (matchesAccountFilter(key, accountType, accountName, enabledKeys)) {

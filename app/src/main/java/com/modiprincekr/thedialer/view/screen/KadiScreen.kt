@@ -1,6 +1,8 @@
 package com.modiprincekr.thedialer.view.screen
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
 import android.widget.Toast
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,14 +45,17 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,8 +67,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.core.content.ContextCompat
+import com.modiprincekr.thedialer.controller.ContactsViewModel
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
+import com.modiprincekr.thedialer.view.components.RivoAvatar
+import com.modiprincekr.thedialer.view.components.rememberMasterGlass3dState
+import org.koin.compose.viewmodel.koinActivityViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -359,9 +372,13 @@ fun KadiScreen(
 
     // UI dialog/sheet states
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
-    var addParentNodeId by remember { mutableStateOf<String?>(null) }
+    var addParentNodeId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPickedContact by remember { mutableStateOf<PickedContactData?>(null) }
-    var showAddManualDialog by remember { mutableStateOf(false) }
+    var showAddManualDialog by rememberSaveable { mutableStateOf(false) }
+    var showContactPickerDialog by rememberSaveable { mutableStateOf(false) }
+    var contactPickerQuery by rememberSaveable { mutableStateOf("") }
+    val contactsViewModel: ContactsViewModel = koinActivityViewModel()
+    val allContacts by contactsViewModel.allContacts.collectAsState()
     var editNode by remember { mutableStateOf<KadiNodeEntity?>(null) }
     var linkSourceNode by remember { mutableStateOf<KadiNodeEntity?>(null) }
     var deleteTargetInfo by remember { mutableStateOf<KadiNodeInfo?>(null) }
@@ -758,6 +775,8 @@ fun KadiScreen(
 
         // Floating Re-center button (bottom-right)
         if (!isListView) {
+            val kadiFabGlass = rememberMasterGlass3dState(backdrop = null)
+            val useKadiFabGlass = kadiFabGlass.isFeatureToggledOn
             FloatingActionButton(
                 onClick = {
                     targetQuat = KadiQuat.IDENTITY
@@ -768,13 +787,22 @@ fun KadiScreen(
                     velY = 0f
                 },
                 shape = CircleShape,
-                containerColor = palette.pillBg,
+                containerColor = if (useKadiFabGlass) Color.Transparent else palette.pillBg,
                 contentColor = palette.textPrimary,
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = if (useKadiFabGlass) 0.dp else 2.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 18.dp, bottom = navBottomPad + 96.dp)
                     .size(46.dp)
+                    .then(
+                        if (useKadiFabGlass) {
+                            Modifier.glass3dSurface(
+                                shape = CircleShape,
+                                config = kadiFabGlass.glass3dConfig,
+                                isDark = kadiFabGlass.isDark
+                            )
+                        } else Modifier
+                    )
             ) {
                 Icon(Icons.Outlined.CenterFocusWeak, contentDescription = "Re-center orb", modifier = Modifier.size(21.dp))
             }
@@ -792,7 +820,20 @@ fun KadiScreen(
             onAddFromContacts = {
                 addParentNodeId = selectedInfo.node.nodeId
                 selectedNodeId = null
-                contactPickerLauncher.launch(null)
+                contactPickerQuery = ""
+                if (allContacts.isEmpty() &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    contactsViewModel.fetchContacts()
+                }
+                if (allContacts.isNotEmpty() || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                    showContactPickerDialog = true
+                } else {
+                    runCatching { contactPickerLauncher.launch(null) }.onFailure {
+                        Toast.makeText(context, "Grant Contacts permission or add manually", Toast.LENGTH_SHORT).show()
+                        showAddManualDialog = true
+                    }
+                }
             },
             onAddManually = {
                 addParentNodeId = selectedInfo.node.nodeId
@@ -816,6 +857,115 @@ fun KadiScreen(
             onDelete = {
                 deleteTargetInfo = selectedInfo
                 selectedNodeId = null
+            }
+        )
+    }
+
+    // Safe In-App Contact Picker Dialog (avoids external PickContact ActivityNotFound / lifecycle crashes)
+    if (showContactPickerDialog && addParentNodeId != null) {
+        val filteredContacts = remember(allContacts, contactPickerQuery) {
+            val q = contactPickerQuery.trim().lowercase()
+            if (q.isEmpty()) allContacts
+            else allContacts.filter { c ->
+                c.name.lowercase().contains(q) || c.phoneNumbers.any { it.lowercase().contains(q) }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = {
+                showContactPickerDialog = false
+                addParentNodeId = null
+            },
+            title = { Text("Select Contact", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = contactPickerQuery,
+                        onValueChange = { contactPickerQuery = it },
+                        placeholder = { Text("Search name or number") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (filteredContacts.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (allContacts.isEmpty()) "No contacts loaded" else "No matching contacts",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.subInk
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(filteredContacts.take(150), key = { it.id }) { contact ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            pendingPickedContact = PickedContactData(
+                                                displayName = contact.name.ifBlank {
+                                                    contact.phoneNumbers.firstOrNull() ?: "Contact"
+                                                },
+                                                contactId = contact.id,
+                                                lookupKey = null,
+                                                phoneNumber = contact.phoneNumbers.firstOrNull(),
+                                                photoUri = contact.photoUri
+                                            )
+                                            showContactPickerDialog = false
+                                            showAddManualDialog = true
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RivoAvatar(
+                                        name = contact.name,
+                                        photoUri = contact.photoUri,
+                                        size = 38.dp
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = contact.name.ifBlank { "Unnamed" },
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val primaryNum = contact.phoneNumbers.firstOrNull()
+                                        if (!primaryNum.isNullOrBlank()) {
+                                            Text(
+                                                text = primaryNum,
+                                                fontSize = 12.sp,
+                                                color = palette.subInk,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showContactPickerDialog = false
+                        addParentNodeId = null
+                    }
+                ) { Text("Cancel") }
             }
         )
     }

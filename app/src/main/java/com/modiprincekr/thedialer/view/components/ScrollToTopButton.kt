@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -39,13 +40,26 @@ fun ScrollToTopButton(visible: Boolean, onClick: () -> Unit) {
                 label = "arrowFloat"
             )
 
+            val scrollFabGlass = rememberMasterGlass3dState()
+            val scrollFabShape = RoundedCornerShape(16.dp)
+            val useScrollFabGlass = scrollFabGlass.isFeatureToggledOn
             SmallFloatingActionButton(
                 onClick = onClick,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shape = RoundedCornerShape(16.dp),
-                elevation = FloatingActionButtonDefaults.elevation(2.dp),
-                modifier = Modifier.offset(y = offsetY.dp)
+                containerColor = if (useScrollFabGlass) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
+                contentColor = if (useScrollFabGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = scrollFabShape,
+                elevation = FloatingActionButtonDefaults.elevation(if (useScrollFabGlass) 0.dp else 2.dp),
+                modifier = Modifier
+                    .offset(y = offsetY.dp)
+                    .then(
+                        if (useScrollFabGlass) {
+                            Modifier.applyElementLiquidBlur(
+                                state = scrollFabGlass,
+                                shape = scrollFabShape,
+                                showOuterShadow = true
+                            )
+                        } else Modifier
+                    )
             ) {
                 Icon(Icons.Default.KeyboardArrowUp, "Scroll to top")
             }

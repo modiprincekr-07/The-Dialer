@@ -259,7 +259,6 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
     val closeDialpad: ((() -> Unit)?) -> Unit = { onClosed ->
         if (showDialpad && !dialpadClosing) {
             dialpadClosing = true
-            dialpadHasNumber = false
             scope.launch {
                 dialpadProgress.animateTo(
                     targetValue = 0f,
@@ -267,6 +266,7 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 )
                 NavBarVisibilityState.hideForDialpad = false
                 showDialpad = false
+                dialpadHasNumber = false
                 dialpadClosing = false
                 onClosed?.invoke()
             }
@@ -858,17 +858,30 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                 )
             }
 
-            // Bottom-anchored Dialpad Keypad Sheet (or full-screen T9 match surface when typing)
-            // Note: no outer navigationBarsPadding() so the keypad's own background fills down behind
-            // the system navigation bar without any empty gap or divider line.
+            // FAB-anchored morph/expand container (grows out of the Dialpad FAB and shrinks back into it)
+            var containerRootRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .zIndex(21f),
+                    .zIndex(21f)
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            containerRootRect = coords.boundsInRoot()
+                        }
+                    },
                 contentAlignment = Alignment.BottomCenter
             ) {
-                val density = LocalDensity.current
-                val slideOffsetPx = with(density) { 460.dp.toPx() }
+                val morphP = p.coerceIn(0f, 1f)
+                val morphScale = androidx.compose.ui.util.lerp(0.14f, 1f, morphP)
+                val anchorX = containerRootRect?.let { r ->
+                    val fc = fabCenter
+                    if (fc != null && r.width > 1f) ((fc.x - r.left) / r.width).coerceIn(0.12f, 0.94f) else 0.86f
+                } ?: 0.86f
+                val anchorY = containerRootRect?.let { r ->
+                    val fc = fabCenter
+                    if (fc != null && r.height > 1f) ((fc.y - r.top) / r.height).coerceIn(0.45f, 0.95f) else 0.86f
+                } ?: 0.86f
+                val cornerMorphDp = ((1f - morphP) * 28f).dp
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -877,8 +890,26 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                             else Modifier.wrapContentHeight()
                         )
                         .graphicsLayer {
-                            translationY = if (dialpadHasNumber || isFullScreenT9Style) 0f else (1f - p) * slideOffsetPx
-                            alpha = (p * 1.35f).coerceIn(0f, 1f)
+                            val boxH = size.height.coerceAtLeast(1f)
+                            val boxW = size.width.coerceAtLeast(1f)
+                            val fc = fabCenter
+                            val rootRect = containerRootRect
+                            if (fc != null && rootRect != null && rootRect.height > 1f) {
+                                // Map FAB center into this Box's coordinate space (it is aligned BottomCenter)
+                                val boxTopInRoot = rootRect.bottom - boxH
+                                val localPx = ((fc.x - rootRect.left) / boxW).coerceIn(0.08f, 0.95f)
+                                val localPy = ((fc.y - boxTopInRoot) / boxH).coerceIn(0.10f, 0.98f)
+                                transformOrigin = TransformOrigin(localPx, localPy)
+                            } else {
+                                transformOrigin = TransformOrigin(anchorX, anchorY)
+                            }
+                            scaleX = morphScale
+                            scaleY = morphScale
+                            alpha = ((morphP - 0.03f) / 0.28f).coerceIn(0f, 1f)
+                            if (morphP < 0.99f) {
+                                shape = RoundedCornerShape(cornerMorphDp)
+                                clip = true
+                            }
                         }
                 ) {
                     CompositionLocalProvider(

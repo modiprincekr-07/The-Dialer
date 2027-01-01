@@ -39,7 +39,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
@@ -51,6 +53,14 @@ import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassPill
 import com.modiprincekr.thedialer.view.theme.eyeOsGlassSurface
+import com.modiprincekr.thedialer.liquidglass.LocalLiquidGlassBackdrop
+import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
+import com.modiprincekr.thedialer.liquidglass.backdrops.rememberLayerBackdrop
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
+import com.modiprincekr.thedialer.view.components.applyElementLiquidBlur
+import com.modiprincekr.thedialer.view.components.rememberBackdropRequired
+import com.modiprincekr.thedialer.view.components.rememberElementLiquidBlurState
+import com.modiprincekr.thedialer.view.components.rememberMasterGlass3dState
 import com.modiprincekr.thedialer.controller.util.getSimCarrierName
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.PhoneCallback
@@ -75,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp as colorLerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -131,6 +142,7 @@ import android.content.res.Configuration
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
@@ -1577,6 +1589,11 @@ private fun FullScreenCallingCardSwipeControls(
         ),
         label = "dotStep"
     )
+    val incomingGlassState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_INCOMING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_INCOMING_CALL_UI
+    )
+    val useGlassTrack = incomingGlassState.isFeatureToggledOn
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1588,9 +1605,21 @@ private fun FullScreenCallingCardSwipeControls(
                 .width(trackWidthDp)
                 .height(trackHeightDp)
                 .align(Alignment.Start)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.18f))
-                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                .then(
+                    if (useGlassTrack) {
+                        Modifier.applyElementLiquidBlur(
+                            state = incomingGlassState,
+                            shape = CircleShape,
+                            showOuterShadow = true,
+                            extraTint = Color.Black.copy(alpha = 0.22f)
+                        )
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    }
+                )
                 .then(
                     Modifier.pointerInput(maxAnswerDragPx) {
                         detectHorizontalDragGestures(
@@ -1664,9 +1693,21 @@ private fun FullScreenCallingCardSwipeControls(
                 .width(trackWidthDp)
                 .height(trackHeightDp)
                 .align(Alignment.End)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.18f))
-                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                .then(
+                    if (useGlassTrack) {
+                        Modifier.applyElementLiquidBlur(
+                            state = incomingGlassState,
+                            shape = CircleShape,
+                            showOuterShadow = true,
+                            extraTint = Color.Black.copy(alpha = 0.22f)
+                        )
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    }
+                )
                 .then(
                     Modifier.pointerInput(maxDeclineDragPx) {
                         detectHorizontalDragGestures(
@@ -1837,14 +1878,30 @@ private fun FullScreenCallingCardOverlay(
             ) {
                 // Message Pill
                 val isEyeOsCallingCard = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
+                val callingCardGlassState = rememberElementLiquidBlurState(
+                    lgKey = PreferenceManager.KEY_LG_INCOMING_CALL_UI,
+                    blurKey = PreferenceManager.KEY_BLUR_INCOMING_CALL_UI
+                )
+                val useCallingCardGlass = !isEyeOsCallingCard && callingCardGlassState.isFeatureToggledOn
                 Surface(
                     onClick = onMessage,
                     shape = RoundedCornerShape(50),
-                    color = if (isEyeOsCallingCard) Color.Transparent else Color.White.copy(alpha = 0.22f),
-                    border = if (isEyeOsCallingCard) null else androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
+                    color = if (isEyeOsCallingCard || useCallingCardGlass) Color.Transparent else Color.White.copy(alpha = 0.22f),
+                    border = if (isEyeOsCallingCard || useCallingCardGlass) null else androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
                     modifier = Modifier
                         .height(38.dp)
-                        .then(if (isEyeOsCallingCard) Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = true) else Modifier)
+                        .then(
+                            when {
+                                isEyeOsCallingCard -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = true)
+                                useCallingCardGlass -> Modifier.applyElementLiquidBlur(
+                                    state = callingCardGlassState,
+                                    shape = CircleShape,
+                                    showOuterShadow = true,
+                                    extraTint = Color.Black.copy(alpha = 0.22f)
+                                )
+                                else -> Modifier
+                            }
+                        )
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -1873,19 +1930,28 @@ private fun FullScreenCallingCardOverlay(
                 Surface(
                     onClick = onMuteToggle,
                     shape = RoundedCornerShape(50),
-                    color = if (isEyeOsCallingCard) Color.Transparent else if (isMuted) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.22f),
-                    border = if (isEyeOsCallingCard) null else androidx.compose.foundation.BorderStroke(
+                    color = if (isEyeOsCallingCard || useCallingCardGlass) Color.Transparent else if (isMuted) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.22f),
+                    border = if (isEyeOsCallingCard || useCallingCardGlass) null else androidx.compose.foundation.BorderStroke(
                         1.dp,
                         Color.White.copy(alpha = if (isMuted) 0.70f else 0.32f)
                     ),
                     modifier = Modifier
                         .height(38.dp)
                         .then(
-                            if (isEyeOsCallingCard) Modifier.eyeOsGlassPill(
-                                overWallpaper = true,
-                                elevated = isMuted,
-                                forceDark = true
-                            ) else Modifier
+                            when {
+                                isEyeOsCallingCard -> Modifier.eyeOsGlassPill(
+                                    overWallpaper = true,
+                                    elevated = isMuted,
+                                    forceDark = true
+                                )
+                                useCallingCardGlass -> Modifier.applyElementLiquidBlur(
+                                    state = callingCardGlassState,
+                                    shape = CircleShape,
+                                    showOuterShadow = true,
+                                    extraTint = if (isMuted) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.22f)
+                                )
+                                else -> Modifier
+                            }
                         )
                 ) {
                     Row(
@@ -2155,20 +2221,50 @@ fun ExpressiveCallScreen(
     // Also update external connected from audioState changes
     LaunchedEffect(audioState) {
         val supportedMask = audioState?.supportedRouteMask ?: 0
-        if ((supportedMask and CallAudioState.ROUTE_BLUETOOTH) != 0) {
-            if (!isBluetoothConnected) {
-                selectedMicRoute = PreferenceManager.MIC_ROUTE_EXTERNAL
-                CallService.setMicrophoneInputSource(context, InputSource.EXTERNAL)
-            }
-            isBluetoothConnected = true
+        val btConnectedNow = (supportedMask and CallAudioState.ROUTE_BLUETOOTH) != 0 ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !audioState?.supportedBluetoothDevices.isNullOrEmpty())
+        val wiredConnectedNow = (supportedMask and CallAudioState.ROUTE_WIRED_HEADSET) != 0
+        if (btConnectedNow && !isBluetoothConnected) {
+            selectedMicRoute = PreferenceManager.MIC_ROUTE_EXTERNAL
+            CallService.setMicrophoneInputSource(context, InputSource.EXTERNAL)
         }
-        if ((supportedMask and CallAudioState.ROUTE_WIRED_HEADSET) != 0) {
-            isWiredHeadsetConnected = true
-        }
+        isBluetoothConnected = btConnectedNow
+        isWiredHeadsetConnected = wiredConnectedNow
     }
 
-    val isExternalConnected = isBluetoothConnected || isWiredHeadsetConnected ||
-        ((audioState?.supportedRouteMask ?: 0) and (CallAudioState.ROUTE_BLUETOOTH or CallAudioState.ROUTE_WIRED_HEADSET)) != 0
+    val connectedBluetoothDevices = remember(audioState) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            audioState?.supportedBluetoothDevices?.toList().orEmpty()
+        } else {
+            emptyList()
+        }
+    }
+    val bluetoothDeviceNames = remember(connectedBluetoothDevices, context) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val outputBtNames = runCatching {
+            am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                ?.filter {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            (it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+                }
+                ?.mapNotNull { it.productName?.toString()?.takeIf { n -> n.isNotBlank() } }
+                ?.distinct()
+                .orEmpty()
+        }.getOrDefault(emptyList())
+        connectedBluetoothDevices.mapIndexed { idx, dev ->
+            val resolvedName = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) dev.alias else null
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: outputBtNames.getOrNull(idx)
+                ?: "Bluetooth Device ${idx + 1}"
+            dev to resolvedName
+        }
+    }
+    val bluetoothCount = if (connectedBluetoothDevices.isNotEmpty()) connectedBluetoothDevices.size else if (isBluetoothConnected) 1 else 0
+    val isExternalConnected = bluetoothCount >= 1 || isWiredHeadsetConnected
     // When answered from notification, skip the incoming screen by treating
     // a brief STATE_RINGING flash as already-active for UI purposes
     val effectiveCallState = if (skipIncomingScreen && callState == Call.STATE_RINGING) Call.STATE_ACTIVE else callState
@@ -2877,7 +2973,26 @@ fun ExpressiveCallScreen(
                     btnColor = controlBtnColor, activeBtnColor = controlBtnActiveColor,
                     fgColor = controlBtnFg, activeFgColor = controlBtnActiveFg
                 ) { showMoreMenu = true }
-                DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                val moreMenuGlass = rememberElementLiquidBlurState(
+                    lgKey = PreferenceManager.KEY_LG_DROPDOWN_MENU,
+                    blurKey = PreferenceManager.KEY_BLUR_DROPDOWN_MENU,
+                    backdrop = null
+                )
+                val moreMenuDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+                DropdownMenu(
+                    expanded = showMoreMenu,
+                    onDismissRequest = { showMoreMenu = false },
+                    containerColor = if (moreMenuGlass.isFeatureToggledOn) Color.Transparent else MenuDefaults.containerColor,
+                    tonalElevation = if (moreMenuGlass.isFeatureToggledOn) 0.dp else MenuDefaults.TonalElevation,
+                    shadowElevation = if (moreMenuGlass.isFeatureToggledOn) 0.dp else MenuDefaults.ShadowElevation,
+                    modifier = if (moreMenuGlass.isFeatureToggledOn) {
+                        Modifier.glass3dSurface(
+                            shape = RoundedCornerShape(16.dp),
+                            config = moreMenuGlass.glass3dConfig,
+                            isDark = moreMenuDark
+                        )
+                    } else Modifier
+                ) {
                     DropdownMenuItem(
                         text = { Text(if (showNoteWindow) "Hide Note" else "Note") },
                         leadingIcon = { Icon(Icons.Default.EditNote, null) },
@@ -3064,7 +3179,18 @@ fun ExpressiveCallScreen(
         animationSpec = tween(220),
         label = "dialpadAlpha"
     )
-    androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides clampedCallDensity) {
+    val callBackdrop = rememberLayerBackdrop()
+    val needCallBackdrop = rememberBackdropRequired(
+        lgKey = PreferenceManager.KEY_LG_INCOMING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_INCOMING_CALL_UI
+    ) || rememberBackdropRequired(
+        lgKey = PreferenceManager.KEY_LG_ONGOING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_ONGOING_CALL_UI
+    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalDensity provides clampedCallDensity,
+        LocalLiquidGlassBackdrop provides (if (needCallBackdrop) callBackdrop else null)
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -3085,6 +3211,11 @@ fun ExpressiveCallScreen(
             val isCallingCardActive = isFullScreenCallingCardStyle(incomingAnswerStyle)
             val hasCustomOngoingBg = ongoingBgConfig.hasCustomBg && ongoingBgConfig.bgFile != null
 
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (needCallBackdrop) Modifier.layerBackdrop(callBackdrop) else Modifier)
+            ) {
             if (isCallingCardActive) {
                 if (!hasCustomOngoingBg) {
                     // Incoming & Ongoing both use Full Screen Calling Card HD photo (falling back to custom wallpaper if no photo)
@@ -3170,6 +3301,7 @@ fun ExpressiveCallScreen(
                     )
                 }
             }
+            } // end callBackdrop Box
 
             if (hasCustomBg && !isCallingCardActive) {
                 val scrimColor = if (isStatusBgBright) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.38f)
@@ -3545,18 +3677,37 @@ fun ExpressiveCallScreen(
                 // ── PORTRAIT: original layout ────────────────────────────────
                 // Snapshot inset sizes once — never reread them — so window-flag
                 // changes during the call (lock-screen → active) can't shift the layout.
-                val statusBarHeight = with(LocalDensity.current) {
-                    WindowInsets.statusBars.getTop(this).toDp()
+                val currentView = LocalView.current
+                val currentDensity = LocalDensity.current
+                val rootInsets = remember(currentView) { ViewCompat.getRootWindowInsets(currentView) }
+                val liveRootInsets = ViewCompat.getRootWindowInsets(currentView) ?: rootInsets
+                val statusBarHeight = with(currentDensity) {
+                    maxOf(
+                        WindowInsets.statusBars.getTop(this),
+                        WindowInsets.displayCutout.getTop(this),
+                        liveRootInsets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars())?.top ?: 0,
+                        liveRootInsets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())?.top ?: 0
+                    ).toDp()
                 }
-                val navBarHeight = with(LocalDensity.current) {
-                    WindowInsets.navigationBars.getBottom(this).toDp()
+                val navBarHeight = with(currentDensity) {
+                    maxOf(
+                        WindowInsets.navigationBars.getBottom(this),
+                        liveRootInsets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                    ).toDp()
                 }
-                val frozenStatusBarHeight = remember { statusBarHeight }
-                val frozenNavBarHeight = remember { navBarHeight }
+                var frozenStatusBarHeight by remember { mutableStateOf(statusBarHeight) }
+                var frozenNavBarHeight by remember { mutableStateOf(navBarHeight) }
+                if (statusBarHeight > frozenStatusBarHeight) {
+                    frozenStatusBarHeight = statusBarHeight
+                }
+                if (navBarHeight > frozenNavBarHeight) {
+                    frozenNavBarHeight = navBarHeight
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = frozenStatusBarHeight, bottom = frozenNavBarHeight)
+                        .consumeWindowInsets(PaddingValues(top = frozenStatusBarHeight, bottom = frozenNavBarHeight))
                         .scale(acceptScale)
                         .alpha(acceptAlpha)
                 ) {
@@ -3635,6 +3786,9 @@ fun ExpressiveCallScreen(
                             isDark = isDark,
                             onBgColor = onBgColor,
                             subtleColor = subtleColor,
+                            hangupWidthFraction = hangupWidthFraction,
+                            elementSizeScale = elementSizeScale,
+                            showNamesEnabled = showElementNames,
                             onAutoRedialClick = { CallService.toggleAutoRedial() },
                             onWhatsAppVideoClick = {
                                 if (noteText.isNotBlank() && phoneNumber.isNotEmpty()) {
@@ -4234,6 +4388,8 @@ fun ExpressiveCallScreen(
     }
 
     if (showAudioSwitcherPopup) {
+        var bluetoothDevicesExpanded by remember(showAudioSwitcherPopup) { mutableStateOf(false) }
+        val activeBtDevice = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) audioState?.activeBluetoothDevice else null
         Dialog(onDismissRequest = { showAudioSwitcherPopup = false }) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
@@ -4297,22 +4453,115 @@ fun ExpressiveCallScreen(
                             showAudioSwitcherPopup = false
                         }
                     )
-                    Spacer(Modifier.height(6.dp))
-                    // External speaker
-                    PopupSwitcherOptionRow(
-                        icon = if (isBluetoothConnected) Icons.Default.Bluetooth else Icons.Default.Headset,
-                        title = "External speaker",
-                        subtitle = if (isBluetoothConnected) "Connected Bluetooth" else "Connected Headset",
-                        isSelected = isExtActive,
-                        onClick = {
-                            val route = if (isBluetoothConnected) CallAudioState.ROUTE_BLUETOOTH else CallAudioState.ROUTE_WIRED_HEADSET
-                            localAudioRoute = route
-                            CallService.setAudioRoute(route)
-                            prefs?.setString(PreferenceManager.KEY_LAST_USED_SPEAKER_ROUTE, PreferenceManager.SPEAKER_ROUTE_EXTERNAL)
-                            (context as? CallActivity)?.updateActivityProximityScreenOffGate()
-                            showAudioSwitcherPopup = false
+                    if (bluetoothCount >= 1) {
+                        Spacer(Modifier.height(6.dp))
+                        if (bluetoothCount == 1) {
+                            val singleBt = bluetoothDeviceNames.firstOrNull()
+                            PopupSwitcherOptionRow(
+                                icon = Icons.Default.Bluetooth,
+                                title = singleBt?.second ?: "Bluetooth",
+                                subtitle = "Connected Bluetooth",
+                                isSelected = isExtActive,
+                                onClick = {
+                                    singleBt?.first?.let { CallService.requestBluetoothAudio(it) }
+                                    localAudioRoute = CallAudioState.ROUTE_BLUETOOTH
+                                    CallService.setAudioRoute(CallAudioState.ROUTE_BLUETOOTH)
+                                    prefs?.setString(PreferenceManager.KEY_LAST_USED_SPEAKER_ROUTE, PreferenceManager.SPEAKER_ROUTE_EXTERNAL)
+                                    (context as? CallActivity)?.updateActivityProximityScreenOffGate()
+                                    showAudioSwitcherPopup = false
+                                }
+                            )
+                        } else {
+                            val activeName = bluetoothDeviceNames.firstOrNull { it.first.address == activeBtDevice?.address }?.second
+                            Surface(
+                                onClick = { bluetoothDevicesExpanded = !bluetoothDevicesExpanded },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isExtActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isExtActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Default.Bluetooth,
+                                                contentDescription = null,
+                                                tint = if (isExtActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = activeName ?: "Bluetooth (${bluetoothDeviceNames.size})",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isExtActive) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${bluetoothDeviceNames.size} connected devices",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (bluetoothDevicesExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = bluetoothDevicesExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, start = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    bluetoothDeviceNames.forEach { (device, deviceLabel) ->
+                                        val isThisBtSelected = isBluetoothActive && activeBtDevice?.address == device.address
+                                        PopupSwitcherOptionRow(
+                                            icon = Icons.Default.BluetoothAudio,
+                                            title = deviceLabel,
+                                            subtitle = if (isThisBtSelected) "Active output" else "Tap to switch",
+                                            isSelected = isThisBtSelected,
+                                            onClick = {
+                                                CallService.requestBluetoothAudio(device)
+                                                localAudioRoute = CallAudioState.ROUTE_BLUETOOTH
+                                                CallService.setAudioRoute(CallAudioState.ROUTE_BLUETOOTH)
+                                                prefs?.setString(PreferenceManager.KEY_LAST_USED_SPEAKER_ROUTE, PreferenceManager.SPEAKER_ROUTE_EXTERNAL)
+                                                (context as? CallActivity)?.updateActivityProximityScreenOffGate()
+                                                showAudioSwitcherPopup = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    )
+                    } else if (isWiredHeadsetConnected) {
+                        Spacer(Modifier.height(6.dp))
+                        PopupSwitcherOptionRow(
+                            icon = Icons.Default.Headset,
+                            title = "External speaker",
+                            subtitle = "Connected Headset",
+                            isSelected = isExtActive,
+                            onClick = {
+                                localAudioRoute = CallAudioState.ROUTE_WIRED_HEADSET
+                                CallService.setAudioRoute(CallAudioState.ROUTE_WIRED_HEADSET)
+                                prefs?.setString(PreferenceManager.KEY_LAST_USED_SPEAKER_ROUTE, PreferenceManager.SPEAKER_ROUTE_EXTERNAL)
+                                (context as? CallActivity)?.updateActivityProximityScreenOffGate()
+                                showAudioSwitcherPopup = false
+                            }
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                 }
             }
@@ -4625,18 +4874,35 @@ private fun AddPersonSheet(
         }
     }
 
+    val sheetGlass = rememberMasterGlass3dState(backdrop = null)
+    val sheetDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else MaterialTheme.colorScheme.surface,
         dragHandle = {
             Box(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                 Surface(shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f), modifier = Modifier.size(width = 36.dp, height = 4.dp)) {}
             }
         }
     ) {
-        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (sheetGlass.isFeatureToggledOn) {
+                        Modifier.glass3dSurface(
+                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                            config = sheetGlass.glass3dConfig,
+                            isDark = sheetDark,
+                            showOuterShadow = false,
+                            fallbackBaseColor = if (sheetDark) Color(0xFF181A20).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.90f)
+                        )
+                    } else Modifier
+                )
+                .navigationBarsPadding()
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -4933,6 +5199,12 @@ fun AnimatedCallButton(
     }
 
     val isEyeOsFgBright = (0.299f * fgColor.red + 0.587f * fgColor.green + 0.114f * fgColor.blue) > 0.55f
+    val ongoingGlassState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_ONGOING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_ONGOING_CALL_UI
+    )
+    val useOngoingGlassBtn = !useOxygenFrosted && !useEyeOsFrostedInactive &&
+        !isActive && !label.equals("hang up", ignoreCase = true) && ongoingGlassState.isFeatureToggledOn
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.Center) {
             Surface(
@@ -4957,6 +5229,11 @@ fun AnimatedCallButton(
                                 elevated = isPressed,
                                 forceDark = isEyeOsFgBright
                             )
+                            useOngoingGlassBtn -> Modifier.applyElementLiquidBlur(
+                                state = ongoingGlassState,
+                                shape = buttonShape,
+                                showOuterShadow = true
+                            )
                             else -> Modifier
                         }
                     ),
@@ -4964,6 +5241,7 @@ fun AnimatedCallButton(
                 color = when {
                     useOxygenFrosted -> Color.Transparent
                     useEyeOsFrostedInactive -> Color.Transparent
+                    useOngoingGlassBtn -> Color.Transparent
                     isActive -> if (isOxygenOsBtn && label.equals("recording", ignoreCase = true)) OxygenOsColors.CoralRed
                         else if (isOxygenOsBtn && label.equals("hang up", ignoreCase = true)) OxygenOsColors.CoralRed
                         else if (isEyeOsGlass) eyeOsResolvedActiveBg
@@ -5161,6 +5439,10 @@ fun NewSwipeToAnswer(
     val pulseGrowth by animateFloatAsState(targetValue = hintTarget, animationSpec = hintSpec, label = "pulseGrowth")
     val pulseAlpha by animateFloatAsState(targetValue = hintTarget * 0.09f, animationSpec = hintSpec, label = "pulseAlpha")
     val pulseColor = if (isDark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f) else Color.White
+    val incomingGlassState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_INCOMING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_INCOMING_CALL_UI
+    )
 
     Column(
         modifier = Modifier
@@ -5180,10 +5462,11 @@ fun NewSwipeToAnswer(
             val isOxygenOsSwipe = LocalAppLook.current == AppLook.OXYGEN_OS
             val isMaterialExpressiveSwipe = LocalAppLook.current == AppLook.MATERIAL_EXPRESSIVE
             val isEyeOsSwipeLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
+            val useSwipeGlass = !isEyeOsSwipeGlass && !isOxygenOsSwipe && incomingGlassState.isFeatureToggledOn
             Surface(
                 onClick = onMessage,
                 shape = CircleShape,
-                color = if (isEyeOsSwipeGlass || isOxygenOsSwipe) Color.Transparent else bgColor,
+                color = if (isEyeOsSwipeGlass || isOxygenOsSwipe || useSwipeGlass) Color.Transparent else bgColor,
                 modifier = Modifier
                     .height(45.dp)
                     .then(
@@ -5194,6 +5477,11 @@ fun NewSwipeToAnswer(
                         when {
                             isOxygenOsSwipe -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
                             isEyeOsSwipeGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsSwipeLabelBright)
+                            useSwipeGlass -> Modifier.applyElementLiquidBlur(
+                                state = incomingGlassState,
+                                shape = CircleShape,
+                                showOuterShadow = true
+                            )
                             else -> Modifier
                         }
                     )
@@ -5220,7 +5508,7 @@ fun NewSwipeToAnswer(
                 Surface(
                     onClick = onMute,
                     shape = CircleShape,
-                    color = if (isEyeOsSwipeGlass || isOxygenOsSwipe) Color.Transparent else bgColor,
+                    color = if (isEyeOsSwipeGlass || isOxygenOsSwipe || useSwipeGlass) Color.Transparent else bgColor,
                     modifier = Modifier
                         .height(45.dp)
                         .width(130.dp)
@@ -5228,6 +5516,11 @@ fun NewSwipeToAnswer(
                             when {
                                 isOxygenOsSwipe -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
                                 isEyeOsSwipeGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsSwipeLabelBright)
+                                useSwipeGlass -> Modifier.applyElementLiquidBlur(
+                                    state = incomingGlassState,
+                                    shape = CircleShape,
+                                    showOuterShadow = true
+                                )
                                 else -> Modifier
                             }
                         )
@@ -5249,6 +5542,7 @@ fun NewSwipeToAnswer(
         val isEyeOsTrackGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
         val isOxygenOsTrack = LocalAppLook.current == AppLook.OXYGEN_OS
         val isEyeOsTrackLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
+        val useTrackGlass = !isEyeOsTrackGlass && !isOxygenOsTrack && incomingGlassState.isFeatureToggledOn
         Box(contentAlignment = Alignment.Center) {
             Box(
                 modifier = Modifier
@@ -5258,6 +5552,11 @@ fun NewSwipeToAnswer(
                         when {
                             isOxygenOsTrack -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
                             isEyeOsTrackGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isEyeOsTrackLabelBright)
+                            useTrackGlass -> Modifier.applyElementLiquidBlur(
+                                state = incomingGlassState,
+                                shape = CircleShape,
+                                showOuterShadow = true
+                            )
                             else -> Modifier.clip(CircleShape).background(bgColor)
                         }
                     )
@@ -5422,6 +5721,40 @@ fun IosSlideToAnswer(
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isOxygenOs = LocalAppLook.current == AppLook.OXYGEN_OS
     val isLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
+    val incomingGlassState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_INCOMING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_INCOMING_CALL_UI
+    )
+    val useGlassPill = !isEyeOsGlass && !isOxygenOs && incomingGlassState.isFeatureToggledOn
+    val bgLuminance = androidx.core.graphics.ColorUtils.calculateLuminance(bgColor.toArgb())
+    val resolvedSolidPillBg = when {
+        !isDark && bgLuminance > 0.80 -> colorLerp(bgColor, Color(0xFFD0D8E4), 0.45f)
+        isDark && bgLuminance > 0.60 -> Color(0xFF23262D)
+        else -> bgColor
+    }
+    val resolvedSolidTrackBg = if (isDark) {
+        Color(0xFF1E2128).copy(alpha = 0.85f)
+    } else {
+        colorLerp(resolvedSolidPillBg, Color(0xFFCBD5E1), 0.30f)
+    }
+    val iosPillBorder = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f)
+    val glassExtraTint = if (useGlassPill) {
+        if (isDark) Color(0xFF181A20).copy(alpha = 0.40f) else Color.White.copy(alpha = 0.72f)
+    } else null
+    val resolvedPillContentColor = when {
+        isOxygenOs -> Color.White
+        isEyeOsGlass -> if (isLabelBright) Color.White else Color(0xFF111318)
+        useGlassPill -> if (isDark) Color.White else Color(0xFF111318)
+        androidx.core.graphics.ColorUtils.calculateLuminance(resolvedSolidPillBg.toArgb()) > 0.45 -> Color(0xFF111318)
+        else -> Color.White
+    }
+    val resolvedTrackContentColor = when {
+        isOxygenOs -> Color.White
+        isEyeOsGlass -> if (isLabelBright) Color.White else Color(0xFF111318)
+        useGlassPill -> if (isDark) Color.White else Color(0xFF111318)
+        androidx.core.graphics.ColorUtils.calculateLuminance(resolvedSolidTrackBg.toArgb()) > 0.45 -> Color(0xFF111318)
+        else -> Color.White
+    }
 
     Column(
         modifier = Modifier
@@ -5439,7 +5772,8 @@ fun IosSlideToAnswer(
             Surface(
                 onClick = onMessage,
                 shape = CircleShape,
-                color = if (isEyeOsGlass || isOxygenOs) Color.Transparent else bgColor,
+                color = if (isEyeOsGlass || isOxygenOs || useGlassPill) Color.Transparent else resolvedSolidPillBg,
+                border = if (isEyeOsGlass || isOxygenOs || useGlassPill) null else BorderStroke(1.dp, iosPillBorder),
                 modifier = Modifier
                     .height(44.dp)
                     .width(if (showMuteButton) 130.dp else 144.dp)
@@ -5447,6 +5781,12 @@ fun IosSlideToAnswer(
                         when {
                             isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
                             isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
+                            useGlassPill -> Modifier.applyElementLiquidBlur(
+                                state = incomingGlassState,
+                                shape = CircleShape,
+                                showOuterShadow = true,
+                                extraTint = glassExtraTint
+                            )
                             else -> Modifier
                         }
                     )
@@ -5455,9 +5795,9 @@ fun IosSlideToAnswer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Icon(Icons.Default.ChatBubble, null, tint = labelColor, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.ChatBubble, null, tint = resolvedPillContentColor, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(com.modiprincekr.thedialer.controller.util.tr("Message"), color = labelColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(com.modiprincekr.thedialer.controller.util.tr("Message"), color = resolvedPillContentColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -5466,7 +5806,8 @@ fun IosSlideToAnswer(
                 Surface(
                     onClick = onMute,
                     shape = CircleShape,
-                    color = if (isEyeOsGlass || isOxygenOs) Color.Transparent else bgColor,
+                    color = if (isEyeOsGlass || isOxygenOs || useGlassPill) Color.Transparent else resolvedSolidPillBg,
+                    border = if (isEyeOsGlass || isOxygenOs || useGlassPill) null else BorderStroke(1.dp, iosPillBorder),
                     modifier = Modifier
                         .height(44.dp)
                         .width(130.dp)
@@ -5474,6 +5815,12 @@ fun IosSlideToAnswer(
                             when {
                                 isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
                                 isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
+                                useGlassPill -> Modifier.applyElementLiquidBlur(
+                                    state = incomingGlassState,
+                                    shape = CircleShape,
+                                    showOuterShadow = true,
+                                    extraTint = glassExtraTint
+                                )
                                 else -> Modifier
                             }
                         )
@@ -5482,9 +5829,9 @@ fun IosSlideToAnswer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(Icons.Default.VolumeOff, null, tint = labelColor, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.VolumeOff, null, tint = resolvedPillContentColor, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(com.modiprincekr.thedialer.controller.util.tr("Mute"), color = labelColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(com.modiprincekr.thedialer.controller.util.tr("Mute"), color = resolvedPillContentColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -5499,7 +5846,16 @@ fun IosSlideToAnswer(
                     when {
                         isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
                         isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
-                        else -> Modifier.clip(CircleShape).background(if (isDark) Color.White.copy(alpha = 0.14f) else bgColor)
+                        useGlassPill -> Modifier.applyElementLiquidBlur(
+                            state = incomingGlassState,
+                            shape = CircleShape,
+                            showOuterShadow = true,
+                            extraTint = glassExtraTint
+                        )
+                        else -> Modifier
+                            .clip(CircleShape)
+                            .background(resolvedSolidTrackBg)
+                            .border(1.dp, iosPillBorder, CircleShape)
                     }
                 )
                 .onSizeChanged { trackWidthPx = it.width.toFloat() },
@@ -5517,7 +5873,7 @@ fun IosSlideToAnswer(
 
             Text(
                 text = com.modiprincekr.thedialer.controller.util.tr("Slide to answer"),
-                color = labelColor.copy(alpha = ((1f - progress * 1.4f).coerceIn(0f, 1f)) * 0.9f),
+                color = resolvedTrackContentColor.copy(alpha = ((1f - progress * 1.4f).coerceIn(0f, 1f)) * 0.94f),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -5620,6 +5976,11 @@ fun ButtonsAnswerControls(
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isOxygenOs = LocalAppLook.current == AppLook.OXYGEN_OS
     val isLabelBright = (0.299f * labelColor.red + 0.587f * labelColor.green + 0.114f * labelColor.blue) > 0.55f
+    val incomingGlassState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_INCOMING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_INCOMING_CALL_UI
+    )
+    val useGlassPill = !isEyeOsGlass && !isOxygenOs && incomingGlassState.isFeatureToggledOn
 
     Column(
         modifier = Modifier
@@ -5636,7 +5997,7 @@ fun ButtonsAnswerControls(
             Surface(
                 onClick = onMessage,
                 shape = CircleShape,
-                color = if (isEyeOsGlass || isOxygenOs) Color.Transparent else bgColor,
+                color = if (isEyeOsGlass || isOxygenOs || useGlassPill) Color.Transparent else bgColor,
                 modifier = Modifier
                     .height(44.dp)
                     .width(if (showMuteButton) 130.dp else 144.dp)
@@ -5644,6 +6005,11 @@ fun ButtonsAnswerControls(
                         when {
                             isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
                             isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
+                            useGlassPill -> Modifier.applyElementLiquidBlur(
+                                state = incomingGlassState,
+                                shape = CircleShape,
+                                showOuterShadow = true
+                            )
                             else -> Modifier
                         }
                     )
@@ -5663,7 +6029,7 @@ fun ButtonsAnswerControls(
                 Surface(
                     onClick = onMute,
                     shape = CircleShape,
-                    color = if (isEyeOsGlass || isOxygenOs) Color.Transparent else bgColor,
+                    color = if (isEyeOsGlass || isOxygenOs || useGlassPill) Color.Transparent else bgColor,
                     modifier = Modifier
                         .height(44.dp)
                         .width(130.dp)
@@ -5671,6 +6037,11 @@ fun ButtonsAnswerControls(
                             when {
                                 isOxygenOs -> Modifier.oxygenGlass(shape = CircleShape, isDark = true, elevated = true)
                                 isEyeOsGlass -> Modifier.eyeOsGlassPill(overWallpaper = true, elevated = true, forceDark = isLabelBright)
+                                useGlassPill -> Modifier.applyElementLiquidBlur(
+                                    state = incomingGlassState,
+                                    shape = CircleShape,
+                                    showOuterShadow = true
+                                )
                                 else -> Modifier
                             }
                         )
@@ -5784,6 +6155,9 @@ private fun RevoLayoutOngoingCallScreen(
     isDark: Boolean,
     onBgColor: Color,
     subtleColor: Color,
+    hangupWidthFraction: Float = 0.5f,
+    elementSizeScale: Float = 1.0f,
+    showNamesEnabled: Boolean = true,
     onAutoRedialClick: () -> Unit,
     onWhatsAppVideoClick: () -> Unit,
     onMuteClick: () -> Unit,
@@ -5832,25 +6206,40 @@ private fun RevoLayoutOngoingCallScreen(
         else -> com.modiprincekr.thedialer.controller.util.tr("Calling")
     }
 
+    val revoWatermarkBackdrop = rememberLayerBackdrop()
+    val revoGlassState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_ONGOING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_ONGOING_CALL_UI,
+        backdrop = if (hasCustomBg) LocalLiquidGlassBackdrop.current else revoWatermarkBackdrop
+    )
+    val useRevoGlass = revoGlassState.isFeatureToggledOn
+    val clampedScale = elementSizeScale.coerceIn(0.8f, 1.25f)
+
     Box(
-        modifier = modifier
-            .background(surfaceBg)
-            .clipToBounds()
+        modifier = modifier.clipToBounds()
     ) {
-        // Subtle oversized watermark initial letter on the right background
-        Text(
-            text = initialLetter,
-            fontSize = 230.sp,
-            fontWeight = FontWeight.Black,
-            color = (if (hasCustomBg) Color.White else onBgColor).copy(alpha = if (isDark || hasCustomBg) 0.045f else 0.035f),
+        Box(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 24.dp, y = 76.dp)
-        )
+                .matchParentSize()
+                .background(surfaceBg)
+                .then(if (!hasCustomBg && useRevoGlass) Modifier.layerBackdrop(revoWatermarkBackdrop) else Modifier)
+        ) {
+            // Subtle oversized half-cut watermark initial letter on the right background
+            Text(
+                text = initialLetter,
+                fontSize = 290.sp,
+                fontWeight = FontWeight.Black,
+                color = (if (hasCustomBg) Color.White else onBgColor).copy(alpha = if (isDark || hasCustomBg) 0.045f else 0.035f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 34.dp, y = 64.dp)
+            )
+        }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -5862,8 +6251,15 @@ private fun RevoLayoutOngoingCallScreen(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = tonalTileBg,
-                    border = BorderStroke(1.dp, pillOutline)
+                    color = if (useRevoGlass) Color.Transparent else tonalTileBg,
+                    border = if (useRevoGlass) null else BorderStroke(1.dp, pillOutline),
+                    modifier = if (useRevoGlass) {
+                        Modifier.applyElementLiquidBlur(
+                            state = revoGlassState,
+                            shape = CircleShape,
+                            showOuterShadow = true
+                        )
+                    } else Modifier
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -5886,11 +6282,26 @@ private fun RevoLayoutOngoingCallScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val autoRedialShape = RoundedCornerShape(14.dp)
                     Surface(
                         onClick = onAutoRedialClick,
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isAutoRedialActive) highContrastBg else tonalTileBg,
-                        modifier = Modifier.size(44.dp)
+                        shape = autoRedialShape,
+                        color = when {
+                            isAutoRedialActive -> highContrastBg
+                            useRevoGlass -> Color.Transparent
+                            else -> tonalTileBg
+                        },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .then(
+                                if (!isAutoRedialActive && useRevoGlass) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = revoGlassState,
+                                        shape = autoRedialShape,
+                                        showOuterShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -5901,11 +6312,22 @@ private fun RevoLayoutOngoingCallScreen(
                             )
                         }
                     }
+                    val waVideoShape = RoundedCornerShape(14.dp)
                     Surface(
                         onClick = onWhatsAppVideoClick,
-                        shape = RoundedCornerShape(14.dp),
-                        color = tonalTileBg,
-                        modifier = Modifier.size(44.dp)
+                        shape = waVideoShape,
+                        color = if (useRevoGlass) Color.Transparent else tonalTileBg,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .then(
+                                if (useRevoGlass) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = revoGlassState,
+                                        shape = waVideoShape,
+                                        showOuterShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -5929,9 +6351,9 @@ private fun RevoLayoutOngoingCallScreen(
                 horizontalAlignment = Alignment.Start
             ) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = tealContainer,
-                    modifier = Modifier.size(72.dp)
+                    modifier = Modifier.size(96.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (showContactPfp && !photoUri.isNullOrEmpty()) {
@@ -5944,12 +6366,12 @@ private fun RevoLayoutOngoingCallScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(24.dp))
                             )
                         } else {
                             Text(
                                 text = initialLetter,
-                                fontSize = 32.sp,
+                                fontSize = 40.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = tealAccent
                             )
@@ -6056,6 +6478,8 @@ private fun RevoLayoutOngoingCallScreen(
                 val speakerActive = isSpeakerOn || isBluetoothActive || isWiredHeadsetActive
 
                 // Row 1: 2 wide rounded-rect/pill tiles — Mute | Speaker
+                val tileShape = RoundedCornerShape(22.dp)
+                val tileHeight = 70.dp * clampedScale
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -6064,9 +6488,20 @@ private fun RevoLayoutOngoingCallScreen(
                     val muteFg by animateColorAsState(if (isMuted) highContrastFg else tonalTileFg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoMuteFg")
                     Surface(
                         onClick = onMuteClick,
-                        shape = RoundedCornerShape(22.dp),
-                        color = muteBg,
-                        modifier = Modifier.weight(1f).height(70.dp)
+                        shape = tileShape,
+                        color = if (!isMuted && useRevoGlass) Color.Transparent else muteBg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(tileHeight)
+                            .then(
+                                if (!isMuted && useRevoGlass) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = revoGlassState,
+                                        shape = tileShape,
+                                        showOuterShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -6077,17 +6512,19 @@ private fun RevoLayoutOngoingCallScreen(
                                 imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
                                 contentDescription = if (isMuted) "Unmute" else "Mute",
                                 tint = muteFg,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(22.dp * clampedScale)
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = if (isMuted) "Unmute" else "Mute",
-                                color = muteFg,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (showNamesEnabled) {
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = if (isMuted) "Unmute" else "Mute",
+                                    color = muteFg,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             if (isExternalConnected) {
                                 Spacer(Modifier.width(4.dp))
                                 Icon(Icons.Default.KeyboardArrowDown, null, tint = muteFg, modifier = Modifier.size(16.dp))
@@ -6099,9 +6536,20 @@ private fun RevoLayoutOngoingCallScreen(
                     val spkFg by animateColorAsState(if (speakerActive) highContrastFg else tonalTileFg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoSpkFg")
                     Surface(
                         onClick = onSpeakerClick,
-                        shape = RoundedCornerShape(22.dp),
-                        color = spkBg,
-                        modifier = Modifier.weight(1f).height(70.dp)
+                        shape = tileShape,
+                        color = if (!speakerActive && useRevoGlass) Color.Transparent else spkBg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(tileHeight)
+                            .then(
+                                if (!speakerActive && useRevoGlass) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = revoGlassState,
+                                        shape = tileShape,
+                                        showOuterShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -6112,17 +6560,19 @@ private fun RevoLayoutOngoingCallScreen(
                                 imageVector = speakerIcon,
                                 contentDescription = speakerLabel,
                                 tint = spkFg,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(22.dp * clampedScale)
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = speakerLabel,
-                                color = spkFg,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (showNamesEnabled) {
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = speakerLabel,
+                                    color = spkFg,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             if (isExternalConnected) {
                                 Spacer(Modifier.width(4.dp))
                                 Icon(Icons.Default.KeyboardArrowDown, null, tint = spkFg, modifier = Modifier.size(16.dp))
@@ -6140,9 +6590,20 @@ private fun RevoLayoutOngoingCallScreen(
                     val kpFg by animateColorAsState(if (showDialpad) highContrastFg else tonalTileFg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoKpFg")
                     Surface(
                         onClick = onKeypadClick,
-                        shape = RoundedCornerShape(22.dp),
-                        color = kpBg,
-                        modifier = Modifier.weight(1f).height(70.dp)
+                        shape = tileShape,
+                        color = if (!showDialpad && useRevoGlass) Color.Transparent else kpBg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(tileHeight)
+                            .then(
+                                if (!showDialpad && useRevoGlass) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = revoGlassState,
+                                        shape = tileShape,
+                                        showOuterShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -6153,17 +6614,19 @@ private fun RevoLayoutOngoingCallScreen(
                                 imageVector = Icons.Default.Dialpad,
                                 contentDescription = "Keypad",
                                 tint = kpFg,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(22.dp * clampedScale)
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = "Keypad",
-                                color = kpFg,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (showNamesEnabled) {
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Keypad",
+                                    color = kpFg,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -6171,9 +6634,20 @@ private fun RevoLayoutOngoingCallScreen(
                     val recFg by animateColorAsState(if (isRecActive) Color.White else tonalTileFg, spring(stiffness = Spring.StiffnessMediumLow), label = "revoRecFg")
                     Surface(
                         onClick = onRecordClick,
-                        shape = RoundedCornerShape(22.dp),
-                        color = recBg,
-                        modifier = Modifier.weight(1f).height(70.dp)
+                        shape = tileShape,
+                        color = if (!isRecActive && useRevoGlass) Color.Transparent else recBg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(tileHeight)
+                            .then(
+                                if (!isRecActive && useRevoGlass) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = revoGlassState,
+                                        shape = tileShape,
+                                        showOuterShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -6184,22 +6658,25 @@ private fun RevoLayoutOngoingCallScreen(
                                 imageVector = if (isRecActive) Icons.Default.Stop else Icons.Default.FiberManualRecord,
                                 contentDescription = if (isRecActive) "Recording" else "Record",
                                 tint = recFg,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(20.dp * clampedScale)
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = if (isRecActive) "Recording" else "Record",
-                                color = recFg,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (showNamesEnabled) {
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = if (isRecActive) "Recording" else "Record",
+                                    color = recFg,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
 
                 // Row 3: 3 compact outlined/pill buttons — Hold | + Add call | Notes
+                val row3Height = 50.dp * clampedScale
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -6208,8 +6685,19 @@ private fun RevoLayoutOngoingCallScreen(
                         onClick = onHoldClick,
                         shape = CircleShape,
                         color = if (isOnHold) highContrastBg else Color.Transparent,
-                        border = BorderStroke(1.dp, if (isOnHold) highContrastBg else pillOutline),
-                        modifier = Modifier.weight(1f).height(50.dp)
+                        border = if (isOnHold || useRevoGlass) null else BorderStroke(1.dp, pillOutline),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(row3Height)
+                            .then(
+                                if (!isOnHold && useRevoGlass) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = revoGlassState,
+                                        shape = CircleShape,
+                                        showOuterShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
@@ -6220,17 +6708,19 @@ private fun RevoLayoutOngoingCallScreen(
                                 imageVector = if (isOnHold) Icons.Default.PlayArrow else Icons.Default.Pause,
                                 contentDescription = if (isOnHold) "Unhold" else "Hold",
                                 tint = if (isOnHold) highContrastFg else tonalTileFg,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(17.dp * clampedScale)
                             )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (isOnHold) "Unhold" else "Hold",
-                                color = if (isOnHold) highContrastFg else tonalTileFg,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (showNamesEnabled) {
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (isOnHold) "Unhold" else "Hold",
+                                    color = if (isOnHold) highContrastFg else tonalTileFg,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -6238,8 +6728,19 @@ private fun RevoLayoutOngoingCallScreen(
                         onClick = onAddOrMergeClick,
                         shape = CircleShape,
                         color = if (canShowMerge) Color(0xFF4CAF50) else Color.Transparent,
-                        border = BorderStroke(1.dp, if (canShowMerge) Color(0xFF4CAF50) else pillOutline),
-                        modifier = Modifier.weight(1.15f).height(50.dp)
+                        border = if (canShowMerge || useRevoGlass) null else BorderStroke(1.dp, pillOutline),
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .height(row3Height)
+                            .then(
+                                if (!canShowMerge && useRevoGlass) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = revoGlassState,
+                                        shape = CircleShape,
+                                        showOuterShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
@@ -6250,17 +6751,19 @@ private fun RevoLayoutOngoingCallScreen(
                                 imageVector = if (canShowMerge) Icons.Default.CallMerge else Icons.Default.Add,
                                 contentDescription = if (canShowMerge) "Merge" else "Add call",
                                 tint = if (canShowMerge) Color.White else tonalTileFg,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(17.dp * clampedScale)
                             )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (canShowMerge) "Merge" else "Add call",
-                                color = if (canShowMerge) Color.White else tonalTileFg,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (showNamesEnabled) {
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (canShowMerge) "Merge" else "Add call",
+                                    color = if (canShowMerge) Color.White else tonalTileFg,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -6268,8 +6771,19 @@ private fun RevoLayoutOngoingCallScreen(
                         onClick = onNotesClick,
                         shape = CircleShape,
                         color = if (showNoteWindow) highContrastBg else Color.Transparent,
-                        border = BorderStroke(1.dp, if (showNoteWindow) highContrastBg else pillOutline),
-                        modifier = Modifier.weight(1f).height(50.dp)
+                        border = if (showNoteWindow || useRevoGlass) null else BorderStroke(1.dp, pillOutline),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(row3Height)
+                            .then(
+                                if (!showNoteWindow && useRevoGlass) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = revoGlassState,
+                                        shape = CircleShape,
+                                        showOuterShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
@@ -6280,54 +6794,73 @@ private fun RevoLayoutOngoingCallScreen(
                                 imageVector = Icons.Default.EditNote,
                                 contentDescription = "Notes",
                                 tint = if (showNoteWindow) highContrastFg else tonalTileFg,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(17.dp * clampedScale)
                             )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "Notes",
-                                color = if (showNoteWindow) highContrastFg else tonalTileFg,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (showNamesEnabled) {
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "Notes",
+                                    color = if (showNoteWindow) highContrastFg else tonalTileFg,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
 
                 Spacer(Modifier.height(2.dp))
 
-                // Bottom: Full-width red pill End call button
+                // Bottom: End call button driven by Hang Up Button Width & Element Size prefs
+                val clampedWidth = hangupWidthFraction.coerceIn(0.1f, 1.0f)
+                val isCircleHangup = clampedWidth <= 0.1f
                 val endInteraction = remember { MutableInteractionSource() }
                 val endPressed by endInteraction.collectIsPressedAsState()
-                Surface(
-                    onClick = onEndCallClick,
-                    shape = CircleShape,
-                    color = Color(0xFFE53935),
-                    interactionSource = endInteraction,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(62.dp)
-                        .scale(if (endPressed) 0.97f else 1f)
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    Surface(
+                        onClick = onEndCallClick,
+                        shape = CircleShape,
+                        color = Color(0xFFE53935),
+                        interactionSource = endInteraction,
+                        modifier = (if (isCircleHangup) {
+                            Modifier.size(62.dp * clampedScale)
+                        } else {
+                            Modifier
+                                .fillMaxWidth(clampedWidth)
+                                .height(62.dp * clampedScale)
+                        }).scale(if (endPressed) 0.97f else 1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CallEnd,
-                            contentDescription = "End call",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "End call",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = if (isCircleHangup) 0.dp else 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CallEnd,
+                                contentDescription = "End call",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp * clampedScale)
+                            )
+                            if (!isCircleHangup && clampedWidth >= 0.35f) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "End call",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -6462,18 +6995,35 @@ private fun FloatingCallNoteBox(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val noteGlassState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_ONGOING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_ONGOING_CALL_UI
+    )
+    val noteShape = RoundedCornerShape(32.dp)
+    val useNoteGlass = noteGlassState.isFeatureToggledOn
     Surface(
         modifier = modifier
-            .shadow(
-                elevation = 16.dp,
-                shape = RoundedCornerShape(32.dp),
-                ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f),
-                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                clip = false
+            .then(
+                if (useNoteGlass) {
+                    Modifier.applyElementLiquidBlur(
+                        state = noteGlassState,
+                        shape = noteShape,
+                        showOuterShadow = true,
+                        extraTint = if (noteGlassState.isDark) Color(0xFF181A20).copy(alpha = 0.52f) else Color.White.copy(alpha = 0.72f)
+                    )
+                } else {
+                    Modifier.shadow(
+                        elevation = 16.dp,
+                        shape = noteShape,
+                        ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f),
+                        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                        clip = false
+                    )
+                }
             ),
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 8.dp,
+        shape = noteShape,
+        color = if (useNoteGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = if (useNoteGlass) 0.dp else 8.dp,
         shadowElevation = 0.dp
     ) {
         Column(modifier = Modifier.padding(22.dp)) {

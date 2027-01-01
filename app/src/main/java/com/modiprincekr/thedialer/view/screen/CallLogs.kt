@@ -16,7 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.graphicsLayer
 import com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
-import com.modiprincekr.thedialer.view.components.LocalPfpRotationAngle
+import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -153,7 +153,7 @@ fun CallLogFullScreen(
                             IconShapeRegistry.resolveShape(backShapeKey, CircleShape, 0.dp)
                         }
                         val shouldAnimateBack = iconAnimate && IconShapeRegistry.isExpressive(backShapeKey)
-                        val rotationAngleProvider = LocalPfpRotationAngle.current
+                        val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimateBack)
 
                         FilledIconButton(
                             onClick = { closeWithAnimation() },

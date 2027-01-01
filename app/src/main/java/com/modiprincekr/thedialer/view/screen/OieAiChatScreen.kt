@@ -62,6 +62,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -103,6 +104,8 @@ import com.modiprincekr.thedialer.ai.OfflineModelState
 import com.modiprincekr.thedialer.ai.OieActionType
 import com.modiprincekr.thedialer.ai.OieAiActionEngine
 import com.modiprincekr.thedialer.ai.core.DisambiguationOption
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import com.modiprincekr.thedialer.ai.core.RiskLevel
 import com.modiprincekr.thedialer.ai.OieAiAgentExecutor
 import com.modiprincekr.thedialer.ai.OieAiEngine
@@ -975,12 +978,15 @@ fun OieAiChatScreen(
         }
 
         if (showMemorySheet) {
+            val sheetGlass = rememberBottomSheetGlassState()
             ModalBottomSheet(
-                onDismissRequest = { showMemorySheet = false }
+                onDismissRequest = { showMemorySheet = false },
+                containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else BottomSheetDefaults.ContainerColor
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .rivoGlassSheetSurface(sheetGlass)
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)

@@ -2,6 +2,8 @@ package com.modiprincekr.thedialer.view.screen.settings
 
 import android.app.DownloadManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -72,12 +74,17 @@ import com.modiprincekr.thedialer.GITHUB_API_RELEASES_LIST
 import com.modiprincekr.thedialer.controller.util.LatestReleaseResult
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.ReleaseInfo
+import com.modiprincekr.thedialer.controller.util.canInstallUnknownApps
+import com.modiprincekr.thedialer.controller.util.createUnknownSourcesIntent
 import com.modiprincekr.thedialer.controller.util.enqueueApkDownload
 import com.modiprincekr.thedialer.controller.util.fetchLatestReleaseResult
 import com.modiprincekr.thedialer.controller.util.fetchReleaseForVersion
 import com.modiprincekr.thedialer.controller.util.getApkDestinationFile
 import com.modiprincekr.thedialer.controller.util.installApkAndScheduleDelete
 import com.modiprincekr.thedialer.controller.util.isNewerVersion
+import com.modiprincekr.thedialer.view.components.PostUpdateGuidanceRegistry
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
@@ -135,6 +142,36 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
     var installedNotes by remember { mutableStateOf<String?>(null) }
     var installedNotesLoaded by remember { mutableStateOf(false) }
     var showCompareSheet by remember { mutableStateOf(false) }
+    var pendingPermissionRelease by remember { mutableStateOf<Pair<ReleaseInfo, Boolean>?>(null) }
+
+    fun proceedWithDownloadOrInstall(release: ReleaseInfo, readyToInstall: Boolean) {
+        if (readyToInstall) {
+            downloadState = DownloadState.Idle
+            installApkAndScheduleDelete(context, getApkDestinationFile(context))
+        } else {
+            val url = release.apkUrl
+            if (url != null) {
+                val id = enqueueApkDownload(context, url)
+                downloadState = if (id != null) DownloadState.Downloading(release, id, 0f) else DownloadState.Failed
+            } else {
+                downloadState = DownloadState.Failed
+            }
+        }
+    }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val pending = pendingPermissionRelease
+        pendingPermissionRelease = null
+        if (pending != null && canInstallUnknownApps(context)) {
+            proceedWithDownloadOrInstall(pending.first, pending.second)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        PostUpdateGuidanceRegistry.markVisited(prefs, "check_for_updates")
+    }
 
     val settingsVersion by prefs.settingsChanged.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -193,23 +230,21 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
     // ── Download confirmation + progress flow ──────────────────────────────
     when (val ds = downloadState) {
         is DownloadState.Confirm -> {
+            val canInstall = canInstallUnknownApps(context)
             PermissionToDownloadDialog(
                 currentVersion = APP_VERSION,
                 latestVersion = ds.release.tagName,
                 readyToInstall = ds.readyToInstall,
+                releaseNotes = ds.release.releaseNotes,
+                needsInstallPermission = !canInstall,
                 onConfirm = {
                     triggerHaptic()
-                    if (ds.readyToInstall) {
+                    if (!canInstallUnknownApps(context)) {
+                        pendingPermissionRelease = ds.release to ds.readyToInstall
                         downloadState = DownloadState.Idle
-                        installApkAndScheduleDelete(context, getApkDestinationFile())
+                        unknownSourcesLauncher.launch(createUnknownSourcesIntent(context))
                     } else {
-                        val url = ds.release.apkUrl
-                        if (url != null) {
-                            val id = enqueueApkDownload(context, url)
-                            downloadState = if (id != null) DownloadState.Downloading(ds.release, id, 0f) else DownloadState.Failed
-                        } else {
-                            downloadState = DownloadState.Failed
-                        }
+                        proceedWithDownloadOrInstall(ds.release, ds.readyToInstall)
                     }
                 },
                 onDismiss = { downloadState = DownloadState.Idle }
@@ -231,7 +266,7 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
                         DownloadManager.STATUS_SUCCESSFUL -> {
                             prefs.setString(PreferenceManager.KEY_DOWNLOADED_UPDATE_VERSION, ds.release.tagName)
                             downloadState = DownloadState.Idle
-                            installApkAndScheduleDelete(context, getApkDestinationFile())
+                            installApkAndScheduleDelete(context, getApkDestinationFile(context))
                             break
                         }
                         DownloadManager.STATUS_FAILED -> {
@@ -343,12 +378,140 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
                             onCheckAgain = { runCheck() },
                             onUpdateClick = { latest ->
                                 triggerHaptic()
-                                val apkFile = getApkDestinationFile()
+                                val apkFile = getApkDestinationFile(context)
                                 val downloadedVersion = prefs.getString(PreferenceManager.KEY_DOWNLOADED_UPDATE_VERSION, null)
                                 val readyToInstall = apkFile.exists() && apkFile.length() > 0L && downloadedVersion == latest.tagName
                                 downloadState = DownloadState.Confirm(latest, readyToInstall)
                             }
                         )
+                    }
+                }
+            }
+
+            // ── Compare Release Notes (moved directly below Check for Updates) ────────
+            RivoAnimatedSection(delayMs = 90L) {
+                RivoExpressiveCard {
+                    RivoListItem(
+                        headline = "Compare Release Notes",
+                        supporting = "Compare installed v$APP_VERSION with the latest release",
+                        leadingIcon = Icons.Outlined.Difference,
+                        iconContainerColor = MaterialTheme.colorScheme.primary,
+                        trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                        onClick = { showCompareSheet = true }
+                    )
+                }
+            }
+
+            // ── Update Preferences Card (moved directly below Compare Release Notes) ─
+            RivoAnimatedSection(delayMs = 130L) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RivoSectionHeader(title = "Options")
+                    RivoExpressiveCard {
+                        RivoSwitchListItem(
+                            headline = "Auto Check For Updates",
+                            supporting = "Automatically check for new releases when app launches",
+                            leadingIcon = Icons.Default.Autorenew,
+                            iconContainerColor = MaterialTheme.colorScheme.primary,
+                            checked = autoUpdateEnabled,
+                            onCheckedChange = { enabled ->
+                                autoUpdateEnabled = enabled
+                                prefs.setBoolean(PreferenceManager.KEY_AUTO_UPDATE_CHECK, enabled)
+                            }
+                        )
+                    }
+
+                    RivoExpressiveCard {
+                        RivoSwitchListItem(
+                            headline = "Notify Updates",
+                            supporting = if (notifyUpdatesEnabled)
+                                "Checking every $notifyUpdatesValue ${if (notifyUpdatesUnit == "hours") "hour(s)" else "day(s)"} in the background"
+                            else
+                                "Periodically check for new releases in background and notify when an update is available",
+                            leadingIcon = Icons.Outlined.NotificationsActive,
+                            iconContainerColor = MaterialTheme.colorScheme.primary,
+                            checked = notifyUpdatesEnabled,
+                            onCheckedChange = { enabled ->
+                                notifyUpdatesEnabled = enabled
+                                prefs.setBoolean(PreferenceManager.KEY_NOTIFY_UPDATES_ENABLED, enabled)
+                                if (enabled) {
+                                    val n = notifyUpdatesValue.toIntOrNull()?.coerceAtLeast(1) ?: 6
+                                    notifyUpdatesValue = n.toString()
+                                    prefs.setInt(PreferenceManager.KEY_NOTIFY_UPDATES_VALUE, n)
+                                    prefs.setString(PreferenceManager.KEY_NOTIFY_UPDATES_UNIT, notifyUpdatesUnit)
+                                    UpdateNotificationManager.scheduleUpdateCheck(context)
+                                } else {
+                                    UpdateNotificationManager.cancelUpdateCheck(context)
+                                }
+                            }
+                        )
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bringIntoViewRequester(bringIntoViewRequester)
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = notifyUpdatesValue,
+                                onValueChange = { raw ->
+                                    val digitsOnly = raw.filter { it.isDigit() }.take(4)
+                                    notifyUpdatesValue = digitsOnly
+                                    scope.launch {
+                                        bringIntoViewRequester.bringIntoView()
+                                    }
+                                    val n = digitsOnly.toIntOrNull()
+                                    if (n != null && n > 0) {
+                                        prefs.setInt(PreferenceManager.KEY_NOTIFY_UPDATES_VALUE, n)
+                                        if (notifyUpdatesEnabled) {
+                                            UpdateNotificationManager.scheduleUpdateCheck(context)
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .width(90.dp)
+                                    .onFocusEvent { focusState ->
+                                        if (focusState.isFocused) {
+                                            scope.launch {
+                                                delay(200)
+                                                bringIntoViewRequester.bringIntoView()
+                                            }
+                                        }
+                                    }
+                            )
+                            FilterChip(
+                                selected = notifyUpdatesUnit == "hours",
+                                onClick = {
+                                    notifyUpdatesUnit = "hours"
+                                    prefs.setString(PreferenceManager.KEY_NOTIFY_UPDATES_UNIT, "hours")
+                                    if (notifyUpdatesEnabled) {
+                                        UpdateNotificationManager.scheduleUpdateCheck(context)
+                                    }
+                                },
+                                label = { Text("Hours") }
+                            )
+                            FilterChip(
+                                selected = notifyUpdatesUnit == "days",
+                                onClick = {
+                                    notifyUpdatesUnit = "days"
+                                    prefs.setString(PreferenceManager.KEY_NOTIFY_UPDATES_UNIT, "days")
+                                    if (notifyUpdatesEnabled) {
+                                        UpdateNotificationManager.scheduleUpdateCheck(context)
+                                    }
+                                },
+                                label = { Text("Days") }
+                            )
+                        }
                     }
                 }
             }
@@ -1477,134 +1640,6 @@ fun UpdatesScreen(navigator: DestinationsNavigator) {
                 }
             }
 
-            // ── Compare Release Notes ─────────────────────────────────
-            RivoAnimatedSection(delayMs = 210L) {
-                RivoExpressiveCard {
-                    RivoListItem(
-                        headline = "Compare Release Notes",
-                        supporting = "Compare installed v$APP_VERSION with the latest release",
-                        leadingIcon = Icons.Outlined.Difference,
-                        iconContainerColor = MaterialTheme.colorScheme.primary,
-                        trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
-                        onClick = { showCompareSheet = true }
-                    )
-                }
-            }
-
-            // ── Update Preferences Card ──────────────────────────────
-            RivoAnimatedSection(delayMs = 240L) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RivoSectionHeader(title = "Options")
-                    RivoExpressiveCard {
-                        RivoSwitchListItem(
-                            headline = "Auto Check For Updates",
-                            supporting = "Automatically check for new releases when app launches",
-                            leadingIcon = Icons.Default.Autorenew,
-                            iconContainerColor = MaterialTheme.colorScheme.primary,
-                            checked = autoUpdateEnabled,
-                            onCheckedChange = { enabled ->
-                                autoUpdateEnabled = enabled
-                                prefs.setBoolean(PreferenceManager.KEY_AUTO_UPDATE_CHECK, enabled)
-                            }
-                        )
-                    }
-
-                    RivoExpressiveCard {
-                        RivoSwitchListItem(
-                            headline = "Notify Updates",
-                            supporting = if (notifyUpdatesEnabled)
-                                "Checking every $notifyUpdatesValue ${if (notifyUpdatesUnit == "hours") "hour(s)" else "day(s)"} in the background"
-                            else
-                                "Periodically check for new releases in background and notify when an update is available",
-                            leadingIcon = Icons.Outlined.NotificationsActive,
-                            iconContainerColor = MaterialTheme.colorScheme.primary,
-                            checked = notifyUpdatesEnabled,
-                            onCheckedChange = { enabled ->
-                                notifyUpdatesEnabled = enabled
-                                prefs.setBoolean(PreferenceManager.KEY_NOTIFY_UPDATES_ENABLED, enabled)
-                                if (enabled) {
-                                    val n = notifyUpdatesValue.toIntOrNull()?.coerceAtLeast(1) ?: 6
-                                    notifyUpdatesValue = n.toString()
-                                    prefs.setInt(PreferenceManager.KEY_NOTIFY_UPDATES_VALUE, n)
-                                    prefs.setString(PreferenceManager.KEY_NOTIFY_UPDATES_UNIT, notifyUpdatesUnit)
-                                    UpdateNotificationManager.scheduleUpdateCheck(context)
-                                } else {
-                                    UpdateNotificationManager.cancelUpdateCheck(context)
-                                }
-                            }
-                        )
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bringIntoViewRequester(bringIntoViewRequester)
-                                .padding(horizontal = 4.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = notifyUpdatesValue,
-                                onValueChange = { raw ->
-                                    val digitsOnly = raw.filter { it.isDigit() }.take(4)
-                                    notifyUpdatesValue = digitsOnly
-                                    scope.launch {
-                                        bringIntoViewRequester.bringIntoView()
-                                    }
-                                    val n = digitsOnly.toIntOrNull()
-                                    if (n != null && n > 0) {
-                                        prefs.setInt(PreferenceManager.KEY_NOTIFY_UPDATES_VALUE, n)
-                                        if (notifyUpdatesEnabled) {
-                                            UpdateNotificationManager.scheduleUpdateCheck(context)
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .width(90.dp)
-                                    .onFocusEvent { focusState ->
-                                        if (focusState.isFocused) {
-                                            scope.launch {
-                                                delay(200)
-                                                bringIntoViewRequester.bringIntoView()
-                                            }
-                                        }
-                                    }
-                            )
-                            FilterChip(
-                                selected = notifyUpdatesUnit == "hours",
-                                onClick = {
-                                    notifyUpdatesUnit = "hours"
-                                    prefs.setString(PreferenceManager.KEY_NOTIFY_UPDATES_UNIT, "hours")
-                                    if (notifyUpdatesEnabled) {
-                                        UpdateNotificationManager.scheduleUpdateCheck(context)
-                                    }
-                                },
-                                label = { Text("Hours") }
-                            )
-                            FilterChip(
-                                selected = notifyUpdatesUnit == "days",
-                                onClick = {
-                                    notifyUpdatesUnit = "days"
-                                    prefs.setString(PreferenceManager.KEY_NOTIFY_UPDATES_UNIT, "days")
-                                    if (notifyUpdatesEnabled) {
-                                        UpdateNotificationManager.scheduleUpdateCheck(context)
-                                    }
-                                },
-                                label = { Text("Days") }
-                            )
-                        }
-                    }
-                }
-            }
-
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -2640,6 +2675,8 @@ private fun PermissionToDownloadDialog(
     currentVersion: String,
     latestVersion: String,
     readyToInstall: Boolean,
+    releaseNotes: String? = null,
+    needsInstallPermission: Boolean = false,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -2665,17 +2702,49 @@ private fun PermissionToDownloadDialog(
         },
         title = {
             Text(
-                if (readyToInstall) "Install Update?" else "Download Update?",
+                if (readyToInstall) "Install v$latestVersion?" else "Update to v$latestVersion?",
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
-            Text(
-                if (readyToInstall)
-                    "The Dialer v$latestVersion has already been downloaded. Would you like to install it now?"
-                else
-                    "The Dialer v$latestVersion is available (you have v$currentVersion). The APK will be downloaded to your Downloads folder."
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    if (readyToInstall) {
+                        "The Dialer v$latestVersion is downloaded and ready to install over v$currentVersion."
+                    } else if (needsInstallPermission) {
+                        "v$currentVersion -> v$latestVersion. Grant \"Install unknown apps\" permission to download & install directly in-app."
+                    } else {
+                        "v$currentVersion -> v$latestVersion will download and launch the in-app installer automatically."
+                    }
+                )
+                if (!releaseNotes.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "What's New",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                releaseNotes.trim(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         },
         confirmButton = {
             Button(
@@ -2683,7 +2752,13 @@ private fun PermissionToDownloadDialog(
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text(if (readyToInstall) "Install Now" else "Download")
+                Text(
+                    when {
+                        readyToInstall -> "Install Now"
+                        needsInstallPermission -> "Allow & Download"
+                        else -> "Download & Install"
+                    }
+                )
             }
         },
         dismissButton = {
@@ -2787,15 +2862,17 @@ private fun CompareReleaseNotesSheet(
         }
     }
 
+    val sheetGlass = rememberBottomSheetGlassState()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .rivoGlassSheetSurface(sheetGlass)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)

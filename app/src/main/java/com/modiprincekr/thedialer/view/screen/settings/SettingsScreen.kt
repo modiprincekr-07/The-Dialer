@@ -97,6 +97,7 @@ import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoListItem
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.ScrollHapticsEffect
+import com.modiprincekr.thedialer.view.components.postUpdateCategoryGlow
 import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.components.globalSettingsSearchEntries
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
@@ -1038,7 +1039,8 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                     Column {
                         SectionLabel("Appearance & Navigation")
                         if (isMaterialExpressiveLook) {
-                            MaterialExpressiveGroupedSection(
+                            Box(modifier = Modifier.postUpdateCategoryGlow("cat_appearance", cornerRadiusDp = 24f)) {
+                                MaterialExpressiveGroupedSection(
                                 rows = listOf(
                                     {
                                         RivoListItem(
@@ -1079,8 +1081,9 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     }
                                 )
                             )
+                            }
                         } else {
-                        RivoExpressiveCard {
+                        RivoExpressiveCard(modifier = Modifier.postUpdateCategoryGlow("cat_appearance")) {
                             RivoListItem(
                                 headline = "Appearance",
                                 supporting = "Color Mode, skins, display & font size, shapes, animations & Liquid Glass",
@@ -1126,7 +1129,8 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                     Column {
                         SectionLabel("Calling & SIM")
                         if (isMaterialExpressiveLook) {
-                            MaterialExpressiveGroupedSection(
+                            Box(modifier = Modifier.postUpdateCategoryGlow("cat_calling", cornerRadiusDp = 24f)) {
+                                MaterialExpressiveGroupedSection(
                                 rows = buildList {
                                     add {
                                         RivoListItem(
@@ -1212,8 +1216,9 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     }
                                 }
                             )
+                            }
                         } else {
-                        RivoExpressiveCard {
+                        RivoExpressiveCard(modifier = Modifier.postUpdateCategoryGlow("cat_calling")) {
                             RivoListItem(
                                 headline = "SIM & Call Placement",
                                 supporting = "Default SIM, confirm call, SIM buttons, colors & accounts",
@@ -2126,7 +2131,8 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                     Column {
                         SectionLabel("Connected Tools, Backup & App")
                         if (isMaterialExpressiveLook) {
-                            MaterialExpressiveGroupedSection(
+                            Box(modifier = Modifier.postUpdateCategoryGlow("cat_connected", cornerRadiusDp = 24f)) {
+                                MaterialExpressiveGroupedSection(
                                 rows = buildList {
                                     add {
                                         RivoListItem(
@@ -2220,8 +2226,9 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     }
                                 }
                             )
+                            }
                         } else {
-                        RivoExpressiveCard {
+                        RivoExpressiveCard(modifier = Modifier.postUpdateCategoryGlow("cat_connected")) {
                             RivoListItem(
                                 headline = "PC Connect",
                                 supporting = "Bluetooth sync with The Dialer PC",

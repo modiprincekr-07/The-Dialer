@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -37,6 +38,7 @@ import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoCollapsibleCard
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
+import com.modiprincekr.thedialer.view.components.RivoGlassDropdownMenu
 import com.modiprincekr.thedialer.view.components.RivoIconBox
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
@@ -549,7 +551,7 @@ private fun FeatureButtonsPreview(
                     }
                 }
 
-                DropdownMenu(
+                RivoGlassDropdownMenu(
                     expanded = showButtonsMenu,
                     onDismissRequest = { onShowButtonsMenuChange(false) },
                     modifier = Modifier.widthIn(min = 240.dp)
@@ -616,24 +618,37 @@ private fun FeatureButtonsPreview(
             val orangeActiveBg = Color(0xFFFF6D2E)
             val outlineColor = tonalFg.copy(alpha = 0.16f)
 
+            val tileScale = elementSize.coerceIn(0.75f, 1.25f)
+            val isCircleHangup = hangupWidth <= 0.1f
+            val clampedHangupWidth = hangupWidth.coerceIn(0.1f, 1.0f)
+
+            // Mobile-screen aspect-ratio live mockup for Revo Layout
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = cardBg,
-                border = BorderStroke(1.dp, outlineColor),
+                border = BorderStroke(1.5.dp, outlineColor),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 340.dp)
+                    .height(310.dp)
+                    .aspectRatio(9f / 16.5f)
             ) {
-                Box(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-                    // Watermark letter on right background
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
+                        .padding(10.dp)
+                ) {
+                    // Half-cut watermark letter on upper-right edge
                     Text(
-                        text = "R",
-                        fontSize = 108.sp,
+                        text = "A",
+                        fontSize = 118.sp,
                         fontWeight = FontWeight.Black,
                         color = tonalFg.copy(alpha = 0.045f),
-                        modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = 24.dp)
+                        modifier = Modifier.align(Alignment.TopEnd).offset(x = 18.dp, y = 26.dp)
                     )
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
                         // Top bar: • SIM 1 | Auto Redial + WA Video
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -645,196 +660,220 @@ private fun FeatureButtonsPreview(
                                 color = tonalBg
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(6.dp)
+                                            .size(5.dp)
                                             .clip(CircleShape)
                                             .background(Color(0xFF22C55E))
                                     )
                                     Text(
                                         "SIM 1",
-                                        fontSize = 10.sp,
+                                        fontSize = 8.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = tonalFg
                                     )
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(7.dp),
                                     color = tonalBg,
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(22.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.AutoMirrored.Filled.PhoneCallback, null, tint = tonalFg, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.AutoMirrored.Filled.PhoneCallback, null, tint = tonalFg, modifier = Modifier.size(11.dp))
                                     }
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(7.dp),
                                     color = tonalBg,
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(22.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Videocam, null, tint = tonalFg, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Default.Videocam, null, tint = tonalFg, modifier = Modifier.size(11.dp))
                                     }
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
-
-                        // Avatar badge + caller info
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF00897B).copy(alpha = 0.18f),
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text("R", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00897B))
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text("+91 98765 43210", fontSize = 10.sp, color = tonalFg.copy(alpha = 0.65f))
-                        Text("Riya", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = tonalFg)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text("00:23", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00897B))
-                            Surface(
-                                shape = CircleShape,
-                                color = orangeActiveBg.copy(alpha = 0.15f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(orangeActiveBg))
-                                    Text("00:12", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = orangeActiveBg)
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        // Row 1: Mute | Speaker
-                        Row(
+                        // Enlarged square avatar badge + masked caller info
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalAlignment = Alignment.Start
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = tonalBg,
-                                modifier = Modifier.weight(1f).height(42.dp)
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF00897B).copy(alpha = 0.18f),
+                                modifier = Modifier.size(42.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(Icons.Default.Mic, null, tint = tonalFg, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Mute", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("A", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00897B))
                                 }
                             }
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = activeDarkBg,
-                                modifier = Modifier.weight(1f).height(42.dp)
+                            Spacer(Modifier.height(6.dp))
+                            Text("+91 98xxxx3210", fontSize = 8.5.sp, color = tonalFg.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Alex", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = activeDarkFg, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Speaker", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = activeDarkFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-
-                        // Row 2: Keypad | Record
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = tonalBg,
-                                modifier = Modifier.weight(1f).height(42.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(Icons.Default.Dialpad, null, tint = tonalFg, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Keypad", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = orangeActiveBg,
-                                modifier = Modifier.weight(1f).height(42.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(Icons.Default.FiberManualRecord, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Record", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-
-                        // Row 3: Hold | + Add call | Notes
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf("Hold", "+ Add call", "Notes").forEach { label ->
+                                Text("00:23", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00897B))
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color.Transparent,
-                                    border = BorderStroke(1.dp, outlineColor),
-                                    modifier = Modifier.weight(1f).height(30.dp)
+                                    color = orangeActiveBg.copy(alpha = 0.15f)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
-                                        Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.Medium, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Box(modifier = Modifier.size(4.dp).clip(CircleShape).background(orangeActiveBg))
+                                        Text("00:12", fontSize = 7.5.sp, fontWeight = FontWeight.SemiBold, color = orangeActiveBg)
                                     }
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
-
-                        // Bottom End call pill
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFFE53935),
-                            modifier = Modifier.fillMaxWidth().height(38.dp)
+                        // Action Tiles + Bottom End Call Pill reacting live to Element Size & Hang Up Width
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
+                            // Row 1: Mute | Speaker
                             Row(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("End call", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = tonalBg,
+                                    modifier = Modifier.weight(1f).height(26.dp * tileScale)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Default.Mic, null, tint = tonalFg, modifier = Modifier.size(10.dp * tileScale))
+                                        if (showNamesEnabled) {
+                                            Spacer(Modifier.width(3.dp))
+                                            Text("Mute", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = activeDarkBg,
+                                    modifier = Modifier.weight(1f).height(26.dp * tileScale)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = activeDarkFg, modifier = Modifier.size(10.dp * tileScale))
+                                        if (showNamesEnabled) {
+                                            Spacer(Modifier.width(3.dp))
+                                            Text("Speaker", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = activeDarkFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Row 2: Keypad | Record
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = tonalBg,
+                                    modifier = Modifier.weight(1f).height(26.dp * tileScale)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Default.Dialpad, null, tint = tonalFg, modifier = Modifier.size(10.dp * tileScale))
+                                        if (showNamesEnabled) {
+                                            Spacer(Modifier.width(3.dp))
+                                            Text("Keypad", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = orangeActiveBg,
+                                    modifier = Modifier.weight(1f).height(26.dp * tileScale)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Default.FiberManualRecord, null, tint = Color.White, modifier = Modifier.size(9.dp * tileScale))
+                                        if (showNamesEnabled) {
+                                            Spacer(Modifier.width(3.dp))
+                                            Text("Record", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Row 3: Hold | + Add call | Notes
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf("Hold", "+ Add", "Notes").forEach { label ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Transparent,
+                                        border = BorderStroke(0.8.dp, outlineColor),
+                                        modifier = Modifier.weight(1f).height(20.dp * tileScale)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 2.dp)) {
+                                            Text(label, fontSize = 7.sp, fontWeight = FontWeight.Medium, color = tonalFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(2.dp))
+
+                            // Live-scaled End call pill driven by hangupWidth & elementSize
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFFE53935),
+                                    modifier = if (isCircleHangup) {
+                                        Modifier.size(28.dp * tileScale)
+                                    } else {
+                                        Modifier
+                                            .fillMaxWidth(clampedHangupWidth)
+                                            .height(28.dp * tileScale)
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = if (isCircleHangup) 0.dp else 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(11.dp * tileScale))
+                                        if (!isCircleHangup && clampedHangupWidth >= 0.35f) {
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("End call", fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

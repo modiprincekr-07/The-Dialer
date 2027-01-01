@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
+import com.modiprincekr.thedialer.view.components.rememberMasterGlass3dState
 import com.modiprincekr.thedialer.view.theme.AppBarMode
 import com.modiprincekr.thedialer.view.theme.LocalAppBarMode
 
@@ -251,14 +253,26 @@ fun MaterialExpressiveTopBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (onBackClick != null) {
+                    val backGlassState = rememberMasterGlass3dState(backdrop = null)
+                    val useBackGlass = backGlassState.isFeatureToggledOn
                     FilledTonalIconButton(
                         onClick = onBackClick,
                         shape = CircleShape,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            containerColor = if (useBackGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier
+                            .size(40.dp)
+                            .then(
+                                if (useBackGlass) {
+                                    Modifier.glass3dSurface(
+                                        shape = CircleShape,
+                                        config = backGlassState.glass3dConfig,
+                                        isDark = backGlassState.isDark
+                                    )
+                                } else Modifier
+                            )
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,

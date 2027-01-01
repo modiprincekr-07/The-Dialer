@@ -165,11 +165,12 @@ fun ContactsToDisplaySheet(
         )
     }
 
+    val sheetGlass = rememberBottomSheetGlassState()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else MaterialTheme.colorScheme.surface,
         dragHandle = {
             com.modiprincekr.thedialer.view.theme.ProvideScaledDensity(prefs = prefs) {
                 Box(
@@ -192,6 +193,7 @@ fun ContactsToDisplaySheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .rivoGlassSheetSurface(sheetGlass)
                     .navigationBarsPadding()
                     .verticalScroll(rememberScrollState(), enabled = !isDragging)
                     .padding(bottom = 24.dp)

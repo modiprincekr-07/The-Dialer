@@ -10,8 +10,10 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.modiprincekr.thedialer.GITHUB_API_RELEASES
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -59,9 +61,11 @@ private fun parseReleaseJson(json: JSONObject): ReleaseInfo? {
 }
 
 suspend fun fetchLatestReleaseResult(apiUrl: String): LatestReleaseResult = withContext(Dispatchers.IO) {
+    // Enforce strictly pointing to modiprincekr-07/The-Dialer releases
+    val targetUrl = if (apiUrl.contains("modiprincekr-07/The-Dialer", ignoreCase = true)) apiUrl else GITHUB_API_RELEASES
     var connection: HttpURLConnection? = null
     try {
-        connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+        connection = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "The-Dialer")
@@ -143,26 +147,49 @@ fun isNewerVersion(latest: String, current: String): Boolean {
 
 private const val APK_FILE_NAME = "TheDialer_update.apk"
 
-/** Public Downloads folder — visible in Files/Downloads app. */
-fun getApkDestinationFile(): File =
-    File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), APK_FILE_NAME)
+fun canInstallUnknownApps(context: Context): Boolean {
+    return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+        runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+}
+
+fun createUnknownSourcesIntent(context: Context): Intent {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}")
+        )
+    } else {
+        Intent(Settings.ACTION_SECURITY_SETTINGS)
+    }
+}
+
+/** App-private external Downloads folder — scoped-storage safe & covered by FileProvider without storage permission. */
+fun getApkDestinationFile(context: Context? = null): File {
+    val dir = context?.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        ?: context?.cacheDir
+        ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    if (!dir.exists()) dir.mkdirs()
+    return File(dir, APK_FILE_NAME)
+}
 
 /**
- * Enqueue an APK download to the public Downloads folder.
+ * Enqueue an APK download to app-private external Downloads folder (no runtime storage permission needed).
  * Returns the DownloadManager download ID, or null on failure.
- * Progress should be polled via DownloadManager.Query from the caller.
  */
 fun enqueueApkDownload(context: Context, apkUrl: String): Long? {
     return try {
-        val file = getApkDestinationFile()
+        val file = getApkDestinationFile(context)
         if (file.exists()) file.delete()
 
         val request = DownloadManager.Request(Uri.parse(apkUrl)).apply {
             setTitle("The Dialer Update")
             setDescription("Downloading latest version…")
-            // Show during download only — no "completed" notification (we launch installer directly)
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, APK_FILE_NAME)
+            if (context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) != null) {
+                setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, APK_FILE_NAME)
+            } else {
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, APK_FILE_NAME)
+            }
             setAllowedOverMetered(true)
             setAllowedOverRoaming(true)
         }

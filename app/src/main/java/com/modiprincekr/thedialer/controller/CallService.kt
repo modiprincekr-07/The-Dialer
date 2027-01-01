@@ -89,8 +89,11 @@ class CallService : InCallService() {
     private val callRingStartTimes = mutableMapOf<Call, Long>()
     private val callAnsweredSet = mutableSetOf<Call>()
     private val handledCallEndedPopups = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Call, Boolean>())
+    private val handledFeedbackCalls = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Call, Boolean>())
+    private val waitingRingCalls = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Call, Boolean>())
     private val pendingAccountSelectionCalls = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Call, Boolean>())
     private val defaultAudioAppliedForCall = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Call, Boolean>())
+    private var callWaitingAlertJob: Job? = null
 
     fun applyDefaultAudioRouting(call: Call) {
         if (!defaultAudioAppliedForCall.add(call)) return
@@ -430,7 +433,7 @@ class CallService : InCallService() {
     companion object {
         private const val CHANNEL_ID = "call_channel"
         private const val CHANNEL_INCOMING_ID = "call_incoming_channel_v3"
-        private const val CHANNEL_CALL_WAITING_ID = "call_waiting_channel_v1"
+        private const val CHANNEL_CALL_WAITING_ID = "call_waiting_channel_v2"
         private const val NOTIFICATION_ID = 101
         private const val NOTIFICATION_CALL_WAITING_ID = 102
 
@@ -723,9 +726,28 @@ class CallService : InCallService() {
             cancelAutoRedial()
             val incoming = _incomingCallSession.value?.call
             if (incoming != null) {
+                instance?.let { s ->
+                    s.handledFeedbackCalls.add(incoming)
+                    val num = incoming.details?.handle?.schemeSpecificPart?.let { android.net.Uri.decode(it) } ?: ""
+                    val callDate = incoming.details?.creationTimeMillis?.takeIf { it > 0 } ?: System.currentTimeMillis()
+                    if (num.isNotBlank()) {
+                        com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.recordUnansweredWaitingCall(s, num, callDate)
+                    }
+                    com.modiprincekr.thedialer.haptics.RingHapticManager.playCallActionFeedback(
+                        s,
+                        com.modiprincekr.thedialer.haptics.RingHapticManager.CallActionEvent.DECLINE
+                    )
+                }
                 try {
-                    incoming.disconnect()
-                } catch (_: Exception) {}
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        incoming.reject(Call.REJECT_REASON_DECLINED)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        incoming.reject(false, null)
+                    }
+                } catch (_: Exception) {
+                    try { incoming.disconnect() } catch (_: Exception) {}
+                }
                 _incomingCallSession.value = null
                 instance?.cancelCallWaitingNotification()
                 _currentCallSession.value?.call?.let { instance?.updateNotification(it) }
@@ -735,9 +757,31 @@ class CallService : InCallService() {
             val call = _currentCallSession.value?.call
                 ?: _heldCallSession.value?.call
                 ?: validCalls.firstOrNull()
+            if (call != null) {
+                instance?.let { s ->
+                    s.handledFeedbackCalls.add(call)
+                    val event = if (call.state == Call.STATE_RINGING) {
+                        com.modiprincekr.thedialer.haptics.RingHapticManager.CallActionEvent.DECLINE
+                    } else {
+                        com.modiprincekr.thedialer.haptics.RingHapticManager.CallActionEvent.HANGUP
+                    }
+                    com.modiprincekr.thedialer.haptics.RingHapticManager.playCallActionFeedback(s, event)
+                }
+            }
             try {
-                call?.disconnect()
-            } catch (_: Exception) {}
+                if (call?.state == Call.STATE_RINGING) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        call.reject(Call.REJECT_REASON_DECLINED)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        call.reject(false, null)
+                    }
+                } else {
+                    call?.disconnect()
+                }
+            } catch (_: Exception) {
+                try { call?.disconnect() } catch (_: Exception) {}
+            }
         }
 
         fun switchToWhatsAppVideo(context: Context, phoneNumber: String = "") {
@@ -1142,9 +1186,20 @@ class CallService : InCallService() {
                 scheduleFollowUpCallLogRefreshes()
                 com.modiprincekr.thedialer.haptics.RingHapticManager.stopIncomingCallHaptics()
                 defaultAudioAppliedForCall.remove(call)
+                val wasUnanswered = callRingStartTimes.containsKey(call) && !callAnsweredSet.contains(call)
                 recordMissedCallDurationIfNeeded(call)
                 val cause = call.details?.disconnectCause
                 val causeCode = cause?.code ?: DisconnectCause.UNKNOWN
+                if (handledFeedbackCalls.add(call)) {
+                    val feedbackEvent = if (wasUnanswered && causeCode == DisconnectCause.REJECTED) {
+                        com.modiprincekr.thedialer.haptics.RingHapticManager.CallActionEvent.DECLINE
+                    } else if (!wasUnanswered || causeCode == DisconnectCause.LOCAL) {
+                        com.modiprincekr.thedialer.haptics.RingHapticManager.CallActionEvent.HANGUP
+                    } else null
+                    if (feedbackEvent != null) {
+                        com.modiprincekr.thedialer.haptics.RingHapticManager.playCallActionFeedback(this@CallService, feedbackEvent)
+                    }
+                }
                 android.util.Log.w(
                     "EverDialerCall",
                     "call DISCONNECTED number=${call.details?.handle} code=$causeCode " +
@@ -1275,6 +1330,7 @@ class CallService : InCallService() {
                 cancelCallWaitingNotification()
                 com.modiprincekr.thedialer.haptics.RingHapticManager.stopIncomingCallHaptics()
                 callAnsweredSet.add(call)
+                waitingRingCalls.remove(call)
                 callConnectTimes.getOrPut(call) { System.currentTimeMillis() }
                 _incomingCallSession.value = null
                 _currentCallSession.value = CallSession(call, state)
@@ -1284,6 +1340,20 @@ class CallService : InCallService() {
                 scheduleFollowUpCallLogRefreshes()
                 cancelCallWaitingNotification()
                 com.modiprincekr.thedialer.haptics.RingHapticManager.stopIncomingCallHaptics()
+                if (!callAnsweredSet.contains(call)) {
+                    val num = call.details?.handle?.schemeSpecificPart?.let { android.net.Uri.decode(it) } ?: ""
+                    val callDate = call.details?.creationTimeMillis?.takeIf { it > 0 } ?: (callRingStartTimes[call] ?: System.currentTimeMillis())
+                    if (num.isNotBlank()) {
+                        com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.recordUnansweredWaitingCall(this@CallService, num, callDate)
+                    }
+                    if (handledFeedbackCalls.add(call) && call.details?.disconnectCause?.code == DisconnectCause.REJECTED) {
+                        com.modiprincekr.thedialer.haptics.RingHapticManager.playCallActionFeedback(
+                            this@CallService,
+                            com.modiprincekr.thedialer.haptics.RingHapticManager.CallActionEvent.DECLINE
+                        )
+                    }
+                }
+                waitingRingCalls.remove(call)
                 recordMissedCallDurationIfNeeded(call)
                 _incomingCallSession.value = null
                 _currentCallSession.value?.call?.let { updateNotification(it) }
@@ -1306,6 +1376,14 @@ class CallService : InCallService() {
         pendingAccountSelectionCalls.remove(call)
 
         if (_incomingCallSession.value?.call == call) {
+            if (!callAnsweredSet.contains(call)) {
+                val num = call.details?.handle?.schemeSpecificPart?.let { android.net.Uri.decode(it) } ?: ""
+                val callDate = call.details?.creationTimeMillis?.takeIf { it > 0 } ?: (callRingStartTimes[call] ?: System.currentTimeMillis())
+                if (num.isNotBlank()) {
+                    com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.recordUnansweredWaitingCall(this, num, callDate)
+                }
+            }
+            waitingRingCalls.remove(call)
             _incomingCallSession.value = null
             cancelCallWaitingNotification()
             _currentCallSession.value?.call?.let { updateNotification(it) }
@@ -1627,20 +1705,17 @@ class CallService : InCallService() {
                 updateNotification(call)
                 launchCallActivity()
             } else {
-                // Incoming second call (Call Waiting): keep ongoing call notification on NOTIFICATION_ID
-                // and post a dedicated heads-up call-waiting notification on NOTIFICATION_CALL_WAITING_ID
-                // plus an audible call-waiting beep if CallActivity is already active.
+                // Incoming second call (Call Waiting): keep ongoing call notification on NOTIFICATION_ID,
+                // post a dedicated heads-up call-waiting notification on NOTIFICATION_CALL_WAITING_ID,
+                // trigger sound + vibration/haptic pulses, and bring up CallActivity if allowed or incoming UI is active.
+                waitingRingCalls.add(call)
                 call.registerCallback(incomingCallCallback)
                 _incomingCallSession.value = CallSession(call, call.state)
                 showCallWaitingNotification(call)
-                try {
-                    val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 70)
-                    tg.startTone(android.media.ToneGenerator.TONE_SUP_CALL_WAITING, 400)
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                        try { tg.release() } catch (_: Throwable) {}
-                    }, 500)
-                } catch (_: Throwable) {}
-                if (prefs.getBoolean(PreferenceManager.KEY_SHOW_FULL_SCREEN_INCOMING_ON_ANY_APPS, false)) {
+                startCallWaitingAlertLoop(call)
+                if (prefs.getBoolean(PreferenceManager.KEY_SHOW_FULL_SCREEN_INCOMING_ON_ANY_APPS, false) ||
+                    CallActivity.isInForeground.value
+                ) {
                     launchCallActivity()
                 }
             }
@@ -1911,7 +1986,8 @@ class CallService : InCallService() {
             )
         }
 
-        // Add extra action buttons for ongoing calls (Notes | Speaker | Mute | Hold | Bluetooth)
+        // Add all 4 ongoing call controls (Notes | Speaker | Mute | Hang Up via CallStyle).
+        // Keeping exactly 3 addAction() entries prevents Android CallStyle from truncating/dropping buttons.
         if (!isRinging) {
             builder.addAction(
                 NotificationCompat.Action.Builder(
@@ -1934,22 +2010,6 @@ class CallService : InCallService() {
                     mutePi
                 ).build()
             )
-            builder.addAction(
-                NotificationCompat.Action.Builder(
-                    R.drawable.ic_notif_hold,
-                    if (isOnHold) "Resume" else "Hold",
-                    holdPi
-                ).build()
-            )
-            if (bluetoothAvailable) {
-                builder.addAction(
-                    NotificationCompat.Action.Builder(
-                        R.drawable.ic_notif_bluetooth,
-                        if (isBluetooth) "Speaker" else "Bluetooth",
-                        bluetoothPi
-                    ).build()
-                )
-            }
         }
 
         val notification = builder.build()
@@ -1972,14 +2032,26 @@ class CallService : InCallService() {
         FloatingCallService.start(this, contactName, number, photoUri)
     }
 
+    private fun startCallWaitingAlertLoop(waitingCall: Call) {
+        callWaitingAlertJob?.cancel()
+        callWaitingAlertJob = CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
+            while (_incomingCallSession.value?.call == waitingCall && waitingCall.state == Call.STATE_RINGING) {
+                com.modiprincekr.thedialer.haptics.RingHapticManager.playCallWaitingAlertPulse(this@CallService)
+                delay(3200L)
+            }
+        }
+    }
+
     private fun showCallWaitingNotification(waitingCall: Call) {
         if (isWhatsAppCall(waitingCall)) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try { nm.deleteNotificationChannel("call_waiting_channel_v1") } catch (_: Exception) {}
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_CALL_WAITING_ID, "Call Waiting Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     enableVibration(true)
+                    vibrationPattern = longArrayOf(0L, 220L, 140L, 220L)
                     setBypassDnd(true)
                 }
             )
@@ -2037,6 +2109,8 @@ class CallService : InCallService() {
     }
 
     private fun cancelCallWaitingNotification() {
+        callWaitingAlertJob?.cancel()
+        callWaitingAlertJob = null
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_CALL_WAITING_ID)
     }
 

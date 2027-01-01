@@ -94,6 +94,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
+import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -1318,12 +1319,15 @@ fun SettingsIconButton(
     val safeContainerSize = containerSizeOverride ?: (50.dp * iconBgShapeScale).coerceIn(40.dp, 56.dp)
     val safeIconSize = if (containerSizeOverride != null) 20.dp else (22.dp * iconSizeScale).coerceIn(16.dp, 28.dp)
     val settingsShapeKey = remember(iconShape, isMaterialExpressiveLook, containerSizeOverride) {
-        if (isMaterialExpressiveLook || containerSizeOverride != null) IconShapeRegistry.KEY_CIRCLE
-        else IconShapeRegistry.resolveShapeKey(iconShape, "top_bar_settings")
+        if (containerSizeOverride != null) IconShapeRegistry.KEY_CIRCLE
+        else {
+            val resolved = IconShapeRegistry.resolveShapeKey(iconShape, "top_bar_settings")
+            if (isMaterialExpressiveLook && resolved == IconShapeRegistry.KEY_DEFAULT) IconShapeRegistry.KEY_CIRCLE else resolved
+        }
     }
-    val settingsShape = if (isMaterialExpressiveLook || containerSizeOverride != null) CircleShape else IconShapeRegistry.resolveShape(settingsShapeKey, defaultSettingsShape, 0.dp)
-    val shouldAnimateSettings = !isMaterialExpressiveLook && containerSizeOverride == null && iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
-    val rotationAngleProvider = LocalPfpRotationAngle.current
+    val settingsShape = if (containerSizeOverride != null || (isMaterialExpressiveLook && settingsShapeKey == IconShapeRegistry.KEY_CIRCLE)) CircleShape else IconShapeRegistry.resolveShape(settingsShapeKey, defaultSettingsShape, 0.dp)
+    val shouldAnimateSettings = containerSizeOverride == null && iconAnimate && IconShapeRegistry.isExpressive(settingsShapeKey)
+    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimateSettings)
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
@@ -1530,7 +1534,7 @@ fun SettingsBackIconButton(
         IconShapeRegistry.resolveShape(backShapeKey, CircleShape, 0.dp)
     }
     val shouldAnimateBack = iconAnimate && IconShapeRegistry.isExpressive(backShapeKey)
-    val rotationAngleProvider = LocalPfpRotationAngle.current
+    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimateBack)
 
     val context = LocalContext.current
     val masterGlassBack = rememberMasterGlass3dState(backdrop = null)
@@ -2055,7 +2059,7 @@ fun SettingsPillTopAppBar(
                         IconShapeRegistry.resolveShape(backShapeKey, CircleShape, 0.dp)
                     }
                     val shouldAnimateBack = iconAnimate && IconShapeRegistry.isExpressive(backShapeKey)
-                    val rotationAngleProvider = LocalPfpRotationAngle.current
+                    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimateBack)
 
                     FilledIconButton(
                         onClick = {
@@ -2186,7 +2190,7 @@ fun SettingsPillTopAppBar(
                             IconShapeRegistry.resolveShape(searchShapeKey, CircleShape, 0.dp)
                         }
                         val shouldAnimateSearch = iconAnimate && IconShapeRegistry.isExpressive(searchShapeKey)
-                        val rotationAngleProvider = LocalPfpRotationAngle.current
+                        val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimateSearch)
                         FilledIconButton(
                             onClick = {
                                 if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {

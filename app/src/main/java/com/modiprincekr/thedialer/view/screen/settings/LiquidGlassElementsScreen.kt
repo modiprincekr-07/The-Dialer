@@ -42,6 +42,7 @@ import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
 import com.modiprincekr.thedialer.liquidglass.backdrops.rememberLayerBackdrop
 import com.modiprincekr.thedialer.liquidglass.drawBackdrop
 import com.modiprincekr.thedialer.liquidglass.effects.*
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
 import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
@@ -99,6 +100,20 @@ private val LG_ELEMENTS = listOf(
         icon = Icons.Outlined.History,
         iconColor = Color(0xFFFF9800)
     ),
+    EffectElement(
+        key = PreferenceManager.KEY_LG_INCOMING_CALL_UI,
+        headline = "Incoming calling UI elements",
+        supporting = "Apply liquid glass to incoming call answer controls and action pills",
+        icon = Icons.Outlined.PhoneCallback,
+        iconColor = Color(0xFF009688)
+    ),
+    EffectElement(
+        key = PreferenceManager.KEY_LG_ONGOING_CALL_UI,
+        headline = "Ongoing calling UI elements",
+        supporting = "Apply liquid glass to ongoing call action buttons and controls",
+        icon = Icons.Outlined.Call,
+        iconColor = Color(0xFFE91E63)
+    ),
 )
 
 private val BLUR_ELEMENTS = listOf(
@@ -136,6 +151,20 @@ private val BLUR_ELEMENTS = listOf(
         supporting = "Apply blur to the dialpad button on recents screen",
         icon = Icons.Outlined.History,
         iconColor = Color(0xFFFF9800)
+    ),
+    EffectElement(
+        key = PreferenceManager.KEY_BLUR_INCOMING_CALL_UI,
+        headline = "Incoming calling UI elements",
+        supporting = "Apply blur to incoming call answer controls and action pills",
+        icon = Icons.Outlined.PhoneCallback,
+        iconColor = Color(0xFF009688)
+    ),
+    EffectElement(
+        key = PreferenceManager.KEY_BLUR_ONGOING_CALL_UI,
+        headline = "Ongoing calling UI elements",
+        supporting = "Apply blur to ongoing call action buttons and controls",
+        icon = Icons.Outlined.Call,
+        iconColor = Color(0xFFE91E63)
     ),
 )
 
@@ -181,6 +210,13 @@ fun LiquidGlassElementsScreen(
     val prefs = koinInject<PreferenceManager>()
     val context = LocalContext.current
     val settingsVer by prefs.settingsChanged.collectAsState()
+
+    LaunchedEffect(Unit) {
+        com.modiprincekr.thedialer.view.components.PostUpdateGuidanceRegistry.markVisited(
+            prefs,
+            "blur_effects_elements_link"
+        )
+    }
 
     var selectedTab by remember { mutableIntStateOf(initialTab) }
 
@@ -236,12 +272,25 @@ fun LiquidGlassElementsScreen(
 
             // ── Pill tabs on top ──────────────────────────────────────────────
             item {
+                val isTabGlassActive = isLgMainEnabled || isBlurMainEnabled
+                val isTabDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
                 RivoAnimatedSection(delayMs = 0L) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .then(
+                                if (isTabGlassActive) {
+                                    Modifier.glass3dSurface(
+                                        shape = RoundedCornerShape(percent = 50),
+                                        config = glass3dConfig,
+                                        isDark = isTabDark
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                }
+                            )
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -694,7 +743,7 @@ private fun EffectElementPreview(
             element.key.contains("call_button") -> if (isCircleButtons) CircleShape else RoundedCornerShape(20.dp)
             element.key.contains("fab") || element.key.contains("dialpad_button") -> CircleShape
             element.key.contains("settings_top_bar") -> RoundedCornerShape(percent = 50)
-            element.key.contains("nav") || element.key.contains("action") -> RoundedCornerShape(22.dp)
+            element.key.contains("nav") || element.key.contains("action") || element.key.contains("call_ui") -> RoundedCornerShape(22.dp)
             else -> RoundedCornerShape(16.dp)
         }
     }
@@ -704,7 +753,7 @@ private fun EffectElementPreview(
             element.key.contains("call_button") -> if (isCircleButtons) Modifier.size(60.dp) else Modifier.size(width = 72.dp, height = 56.dp)
             element.key.contains("fab") || element.key.contains("dialpad_button") -> Modifier.size(56.dp)
             element.key.contains("settings_top_bar") -> Modifier.height(48.dp).fillMaxWidth(0.76f)
-            element.key.contains("nav") || element.key.contains("action") -> Modifier.height(44.dp).fillMaxWidth(0.72f)
+            element.key.contains("nav") || element.key.contains("action") || element.key.contains("call_ui") -> Modifier.height(44.dp).fillMaxWidth(0.76f)
             else -> Modifier.height(48.dp).fillMaxWidth(0.82f)
         }
     }

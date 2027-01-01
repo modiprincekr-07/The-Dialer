@@ -79,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.TextAnimationConfig
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
 import kotlin.math.PI
@@ -324,19 +326,29 @@ private fun pickParticleColor(kind: String, baseTextColor: Color): Color = when 
     else -> baseTextColor
 }
 
-private val SHORT_XHEIGHT_GLYPHS = setOf(
-    'a', 'c', 'e', 'g', 'i', 'j', 'm', 'n', 'o', 'p', 'q', 'r', 's', 'u', 'v', 'w', 'x', 'y', 'z',
-    '•', '=', '<', '>', '+', '-', '~', '*', ':', ';', '.', ',', '_', '\''
+internal enum class GlyphMorphKind {
+    TALL,
+    MID,
+    LOW_CIRCLE
+}
+
+private val TALL_PUNCT_CHARS = setOf(
+    ']', '[', '{', '}', '(', ')', '"', '#', '°', '§', '\'', '*', '%',
+    '!', '?', '/', '\\', '|', '^', '&', '$', '@', '₹', '€', '£', '¥'
 )
 
-internal fun glyphHeightFactor(prevChar: Char?): Float = when {
-    prevChar == null -> 0.54f
-    prevChar in SHORT_XHEIGHT_GLYPHS -> 0.48f
-    prevChar.isUpperCase() -> 0.82f
-    prevChar.isDigit() -> 0.82f
-    prevChar in charArrayOf('t', 'd', 'f', 'h', 'k', 'l', 'b') -> 0.82f
-    else -> 0.82f
+private val LOW_CIRCLE_CHARS = setOf('.', ',', '_', ' ', '\t', '…')
+
+internal fun classifyGlyphCursor(ch: Char?): GlyphMorphKind = when {
+    ch == null -> GlyphMorphKind.MID
+    ch in LOW_CIRCLE_CHARS -> GlyphMorphKind.LOW_CIRCLE
+    ch.isDigit() || ch.isUpperCase() -> GlyphMorphKind.TALL
+    ch in charArrayOf('b', 'd', 'f', 'h', 'k', 'l', 't') -> GlyphMorphKind.TALL
+    ch in TALL_PUNCT_CHARS -> GlyphMorphKind.TALL
+    else -> GlyphMorphKind.MID
 }
+
+private fun lerpFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)
 
 internal fun cursorSpringStiffness(cursorSpeed: String): Float = when (cursorSpeed) {
     PreferenceManager.TEXT_ANIM_CURSOR_SPEED_SMOOTH -> 260f
@@ -361,14 +373,9 @@ internal fun computeGlyphAwareCaretTarget(
 ): CaretTargetMetrics? {
     val safeOffset = selectionStart.coerceIn(0, layoutResult.layoutInput.text.length)
     val rawCursorRect = runCatching { layoutResult.getCursorRect(safeOffset) }.getOrNull() ?: return null
-    val prevChar: Char? = when {
-        safeOffset > 0 && text.isNotEmpty() -> text[(safeOffset - 1).coerceIn(0, text.lastIndex)]
-        text.isNotEmpty() -> text[0]
-        else -> null
-    }
-    val heightFactor = glyphHeightFactor(prevChar)
     val baselineY = rawCursorRect.top + (rawCursorRect.height * 0.84f)
-    val targetHeight = (rawCursorRect.height * heightFactor).coerceAtLeast(10f)
+    // Resting vertical cursor spans full line body cleanly; typing morph impulses animate around this baseline
+    val targetHeight = (rawCursorRect.height * 0.78f).coerceAtLeast(10f)
     val targetTop = baselineY - targetHeight
     val targetBlockWidth = if (safeOffset > 0 && safeOffset - 1 < layoutResult.layoutInput.text.length) {
         runCatching { layoutResult.getBoundingBox(safeOffset - 1).width }
@@ -711,7 +718,10 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
     cursorColor: Color,
     config: TextAnimationConfig,
     lastEditMs: Long,
-    nowMs: Long
+    nowMs: Long,
+    morphBlend: Float = 0f,
+    morphHeightFactor: Float = 0.78f,
+    morphCircleWeight: Float = 0f
 ) {
     // 1. Cursor Trail (ring buffer of up to 6 recent cursor positions)
     if (config.cursorTrail && trailPoints.isNotEmpty()) {
@@ -747,90 +757,122 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
     }
     if (blinkAlpha <= 0.02f) return
 
-    val h = max(8f, caretBottom - caretTop)
+    val baseLineH = max(8f, caretBottom - caretTop)
+    val morphedBaseH = (baseLineH * (morphHeightFactor / 0.78f)).coerceIn(6.dp.toPx(), baseLineH * 1.32f)
+    val effectiveH = lerpFloat(baseLineH, morphedBaseH, morphBlend)
     val speedStretch = if (config.liquidCursor) {
         (abs(dxRemaining) * 0.35f + abs(velocityX) * 0.45f).coerceIn(0f, 14.dp.toPx())
     } else 0f
-    val squeezeDelta = (speedStretch * 0.25f).coerceAtMost(h * 0.26f)
+    val squeezeDelta = (speedStretch * 0.25f).coerceAtMost(effectiveH * 0.26f)
     val col = cursorColor.copy(alpha = blinkAlpha)
+    val circleWeight = morphCircleWeight.coerceIn(0f, 1f)
+    val circleDiam = (baseLineH * 0.36f).coerceIn(6.5.dp.toPx(), 10.dp.toPx())
+
+    fun drawMorphedFromRect(
+        restLeft: Float,
+        restTop: Float,
+        restW: Float,
+        restH: Float,
+        restRadius: Float
+    ) {
+        val circleLeft = caretX - circleDiam / 2f
+        val circleTop = caretBottom - circleDiam
+        val drawLeft = lerpFloat(restLeft, circleLeft, circleWeight)
+        val drawTop = lerpFloat(restTop, circleTop, circleWeight)
+        val drawW = lerpFloat(restW, circleDiam, circleWeight)
+        val drawH = lerpFloat(restH, circleDiam, circleWeight)
+        val drawRadius = lerpFloat(restRadius, circleDiam / 2f, circleWeight)
+        if (config.liquidCursor && (speedStretch > 0.4f || circleWeight > 0.15f)) {
+            drawRoundRect(
+                color = cursorColor.copy(alpha = blinkAlpha * 0.24f),
+                topLeft = Offset(drawLeft - 1.5.dp.toPx(), drawTop - 1.5.dp.toPx()),
+                size = Size(drawW + 3.dp.toPx(), drawH + 3.dp.toPx()),
+                cornerRadius = CornerRadius(drawRadius + 1.5.dp.toPx(), drawRadius + 1.5.dp.toPx())
+            )
+        }
+        drawRoundRect(
+            color = col,
+            topLeft = Offset(drawLeft, drawTop),
+            size = Size(drawW, drawH),
+            cornerRadius = CornerRadius(drawRadius, drawRadius)
+        )
+    }
 
     when (config.cursorShape) {
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_THIN -> {
             val w = 1.5.dp.toPx() + speedStretch
-            val squeezeH = (h - squeezeDelta).coerceAtLeast(6.dp.toPx())
-            val yTop = caretTop + (h - squeezeH) / 2f
-            drawRoundRect(
-                color = col,
-                topLeft = Offset(caretX - w / 2f, yTop),
-                size = Size(w, squeezeH),
-                cornerRadius = CornerRadius(w, w)
-            )
+            val squeezeH = (effectiveH - squeezeDelta).coerceAtLeast(6.dp.toPx())
+            drawMorphedFromRect(caretX - w / 2f, caretBottom - squeezeH, w, squeezeH, w)
         }
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BOLD -> {
             val w = 4.dp.toPx() + speedStretch
-            val squeezeH = (h - squeezeDelta).coerceAtLeast(6.dp.toPx())
-            val yTop = caretTop + (h - squeezeH) / 2f
-            drawRoundRect(
-                color = col,
-                topLeft = Offset(caretX - w / 2f, yTop),
-                size = Size(w, squeezeH),
-                cornerRadius = CornerRadius(w, w)
-            )
+            val squeezeH = (effectiveH - squeezeDelta).coerceAtLeast(6.dp.toPx())
+            drawMorphedFromRect(caretX - w / 2f, caretBottom - squeezeH, w, squeezeH, w)
         }
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_BLOCK -> {
-            val w = max(charWidthHintPx, 8.dp.toPx()) + speedStretch * 0.6f
-            val squeezeH = (h - squeezeDelta * 0.8f).coerceAtLeast(6.dp.toPx())
-            val yTop = caretTop + (h - squeezeH) / 2f
+            val restW = max(charWidthHintPx, 8.dp.toPx()) + speedStretch * 0.6f
+            val squeezeH = (effectiveH - squeezeDelta * 0.8f).coerceAtLeast(6.dp.toPx())
+            val restTop = caretBottom - squeezeH
+            val circleLeft = caretX - circleDiam / 2f
+            val circleTop = caretBottom - circleDiam
+            val drawLeft = lerpFloat(caretX, circleLeft, circleWeight)
+            val drawTop = lerpFloat(restTop, circleTop, circleWeight)
+            val drawW = lerpFloat(restW, circleDiam, circleWeight)
+            val drawH = lerpFloat(squeezeH, circleDiam, circleWeight)
+            val drawR = lerpFloat(4.dp.toPx(), circleDiam / 2f, circleWeight)
             drawRoundRect(
-                color = cursorColor.copy(alpha = blinkAlpha * 0.36f),
-                topLeft = Offset(caretX, yTop),
-                size = Size(w, squeezeH),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                color = cursorColor.copy(alpha = blinkAlpha * lerpFloat(0.36f, 0.92f, circleWeight)),
+                topLeft = Offset(drawLeft, drawTop),
+                size = Size(drawW, drawH),
+                cornerRadius = CornerRadius(drawR, drawR)
             )
             drawRoundRect(
-                color = col.copy(alpha = blinkAlpha * 0.72f),
-                topLeft = Offset(caretX, yTop),
-                size = Size(w, squeezeH),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                color = col.copy(alpha = blinkAlpha * 0.78f),
+                topLeft = Offset(drawLeft, drawTop),
+                size = Size(drawW, drawH),
+                cornerRadius = CornerRadius(drawR, drawR),
                 style = Stroke(width = 1.4.dp.toPx())
             )
         }
         PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_UNDERLINE -> {
-            val w = max(charWidthHintPx * 1.05f, 12.dp.toPx()) + speedStretch * 0.8f
+            val restW = max(charWidthHintPx * 1.05f, 12.dp.toPx()) + speedStretch * 0.8f
             val barH = 2.5.dp.toPx()
+            val restLeft = caretX
+            val restTop = caretBottom - barH
+            // Morph smoothly from underline -> tall/mid vertical caret or baseline circle -> spring back to underline
+            val peakBarW = 2.6.dp.toPx() + speedStretch * 0.45f
+            val peakH = (morphedBaseH - squeezeDelta * 0.5f).coerceAtLeast(6.dp.toPx())
+            val peakLeft = lerpFloat(caretX - peakBarW / 2f, caretX - circleDiam / 2f, circleWeight)
+            val peakTop = lerpFloat(caretBottom - peakH, caretBottom - circleDiam, circleWeight)
+            val peakW = lerpFloat(peakBarW, circleDiam, circleWeight)
+            val peakFinalH = lerpFloat(peakH, circleDiam, circleWeight)
+            val peakRadius = lerpFloat(peakBarW, circleDiam / 2f, circleWeight)
+
+            val drawLeft = lerpFloat(restLeft, peakLeft, morphBlend)
+            val drawTop = lerpFloat(restTop, peakTop, morphBlend)
+            val drawW = lerpFloat(restW, peakW, morphBlend)
+            val drawH = lerpFloat(barH, peakFinalH, morphBlend)
+            val drawRadius = lerpFloat(barH, peakRadius, morphBlend)
+
             if (config.liquidCursor) {
                 drawRoundRect(
                     color = cursorColor.copy(alpha = blinkAlpha * 0.30f),
-                    topLeft = Offset(caretX - 1.5.dp.toPx(), caretBottom - barH - 1.5.dp.toPx()),
-                    size = Size(w + 3.dp.toPx(), barH + 3.dp.toPx()),
-                    cornerRadius = CornerRadius(barH, barH)
+                    topLeft = Offset(drawLeft - 1.5.dp.toPx(), drawTop - 1.5.dp.toPx()),
+                    size = Size(drawW + 3.dp.toPx(), drawH + 3.dp.toPx()),
+                    cornerRadius = CornerRadius(drawRadius + 1.5.dp.toPx(), drawRadius + 1.5.dp.toPx())
                 )
             }
             drawRoundRect(
                 color = col,
-                topLeft = Offset(caretX, caretBottom - barH),
-                size = Size(w, barH),
-                cornerRadius = CornerRadius(barH, barH)
+                topLeft = Offset(drawLeft, drawTop),
+                size = Size(drawW, drawH),
+                cornerRadius = CornerRadius(drawRadius, drawRadius)
             )
         }
         else -> { // "normal"
             val w = 2.5.dp.toPx() + speedStretch
-            val squeezeH = (h - squeezeDelta).coerceAtLeast(6.dp.toPx())
-            val yTop = caretTop + (h - squeezeH) / 2f
-            if (config.liquidCursor && speedStretch > 0.4f) {
-                drawRoundRect(
-                    color = cursorColor.copy(alpha = blinkAlpha * 0.24f),
-                    topLeft = Offset(caretX - w * 0.75f, yTop - 1.dp.toPx()),
-                    size = Size(w * 1.5f, squeezeH + 2.dp.toPx()),
-                    cornerRadius = CornerRadius(w, w)
-                )
-            }
-            drawRoundRect(
-                color = col,
-                topLeft = Offset(caretX - w / 2f, yTop),
-                size = Size(w, squeezeH),
-                cornerRadius = CornerRadius(w, w)
-            )
+            val squeezeH = (effectiveH - squeezeDelta).coerceAtLeast(6.dp.toPx())
+            drawMorphedFromRect(caretX - w / 2f, caretBottom - squeezeH, w, squeezeH, w)
         }
     }
 }
@@ -891,8 +933,13 @@ private class BasicFieldAnimDriver(
     var caretVelX by mutableStateOf(0f)
 
     val animatedCursorTop = Animatable(0f)
-    val animatedCursorHeight = Animatable(fontSizePx * 0.54f)
+    val animatedCursorHeight = Animatable(fontSizePx * 0.78f)
     val animatedBlockWidth = Animatable(fontSizePx * 0.56f)
+    val morphBlend = Animatable(0f)
+    val morphHeightFactor = Animatable(0.78f)
+    val morphCircleWeight = Animatable(0f)
+    var morphEpoch by mutableIntStateOf(0)
+    var lastTypedChar by mutableStateOf<Char?>(null)
     var hasInitializedVertCaret by mutableStateOf(false)
 
     fun onTextLayoutResult(res: TextLayoutResult) {
@@ -939,9 +986,17 @@ private fun rememberBasicFieldAnimDriver(
         lastBurstEpoch.longValue = sendBurstController.burstEpoch
     }
 
-    LaunchedEffect(text) {
+    LaunchedEffect(text, config.enabled) {
         val oldText = driver.lastText
         val newText = text
+        if (!config.enabled) {
+            driver.enteringGlyphs.clear()
+            driver.deletedGhosts.clear()
+            driver.particles.clear()
+            driver.trailPoints.clear()
+            driver.lastText = newText
+            return@LaunchedEffect
+        }
         if (oldText == newText) return@LaunchedEffect
         val now = System.currentTimeMillis()
         driver.lastEditMs = now
@@ -958,6 +1013,16 @@ private fun rememberBasicFieldAnimDriver(
 
         val removedLen = oldText.length - prefix - suffix
         val addedLen = newText.length - prefix - suffix
+
+        if (addedLen > 0 && newText.isNotEmpty()) {
+            val typedIdx = (newText.length - suffix - 1).coerceIn(0, newText.lastIndex)
+            driver.lastTypedChar = newText[typedIdx]
+            driver.morphEpoch++
+        } else if (removedLen > 0 && newText.isNotEmpty()) {
+            val remIdx = prefix.coerceIn(0, newText.lastIndex)
+            driver.lastTypedChar = newText[remIdx]
+            driver.morphEpoch++
+        }
 
         if (config.hapticFeedback && (addedLen > 0 || removedLen > 0)) {
             runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
@@ -1075,11 +1140,46 @@ private fun rememberBasicFieldAnimDriver(
         }
     }
 
-    val hasActiveAnims = driver.enteringGlyphs.isNotEmpty() ||
+    LaunchedEffect(driver.morphEpoch, config.enabled, config.cursorSpeed) {
+        if (!config.enabled || driver.morphEpoch == 0) {
+            driver.morphBlend.snapTo(0f)
+            driver.morphHeightFactor.snapTo(0.78f)
+            driver.morphCircleWeight.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val kind = classifyGlyphCursor(driver.lastTypedChar)
+        val targetHeightFactor = when (kind) {
+            GlyphMorphKind.TALL -> 0.94f
+            GlyphMorphKind.MID -> 0.46f
+            GlyphMorphKind.LOW_CIRCLE -> 0.28f
+        }
+        val targetCircle = if (kind == GlyphMorphKind.LOW_CIRCLE) 1f else 0f
+        val strikeMs = when (config.cursorSpeed) {
+            PreferenceManager.TEXT_ANIM_CURSOR_SPEED_VERY_FAST -> 48
+            PreferenceManager.TEXT_ANIM_CURSOR_SPEED_FAST -> 68
+            PreferenceManager.TEXT_ANIM_CURSOR_SPEED_NORMAL -> 86
+            else -> 105
+        }
+        val returnStiffness = cursorSpringStiffness(config.cursorSpeed) * 0.68f
+        val strikeEasing = CubicBezierEasing(0.18f, 1.16f, 0.36f, 1f)
+        coroutineScope {
+            launch { driver.morphBlend.animateTo(1f, tween(strikeMs, easing = strikeEasing)) }
+            launch { driver.morphHeightFactor.animateTo(targetHeightFactor, tween(strikeMs, easing = strikeEasing)) }
+            launch { driver.morphCircleWeight.animateTo(targetCircle, tween(strikeMs, easing = strikeEasing)) }
+        }
+        delay(35L)
+        coroutineScope {
+            launch { driver.morphBlend.animateTo(0f, spring(dampingRatio = 0.46f, stiffness = returnStiffness)) }
+            launch { driver.morphHeightFactor.animateTo(0.78f, spring(dampingRatio = 0.46f, stiffness = returnStiffness)) }
+            launch { driver.morphCircleWeight.animateTo(0f, spring(dampingRatio = 0.48f, stiffness = returnStiffness)) }
+        }
+    }
+
+    val hasActiveAnims = config.enabled && (driver.enteringGlyphs.isNotEmpty() ||
         driver.deletedGhosts.isNotEmpty() ||
         driver.particles.isNotEmpty() ||
         driver.trailPoints.isNotEmpty() ||
-        isFocused
+        isFocused)
 
     LaunchedEffect(hasActiveAnims) {
         if (!hasActiveAnims) return@LaunchedEffect
@@ -1162,6 +1262,10 @@ private fun AnimatedBasicFieldInnerBox(
                 driver.innerOriginInRoot = coords.positionInRoot()
             }
             .drawWithContent {
+                if (!driver.config.enabled) {
+                    drawContent()
+                    return@drawWithContent
+                }
                 driver.latestLayout?.let { layout ->
                     if (!selection.collapsed) {
                         drawLiquidSelection(layout, selection, animatedCursorColor, driver.config, driver.nowMs)
@@ -1185,7 +1289,7 @@ private fun AnimatedBasicFieldInnerBox(
                         val hScrollOffset = if (singleLine && rawTargetX > size.width) (rawTargetX - size.width + 4.dp.toPx()) else 0f
                         val cx = ((driver.animCaretX ?: rawTargetX) - hScrollOffset).coerceIn(0f, max(0f, size.width - 2f))
                         val fallbackBottom = targetRect?.let { it.top + it.height * 0.84f } ?: max(fontSizePx * 0.84f, size.height - 2f)
-                        val ct = if (driver.hasInitializedVertCaret) driver.animatedCursorTop.value else (fallbackBottom - fontSizePx * 0.54f)
+                        val ct = if (driver.hasInitializedVertCaret) driver.animatedCursorTop.value else (fallbackBottom - fontSizePx * 0.78f)
                         val cb = if (driver.hasInitializedVertCaret) (driver.animatedCursorTop.value + driver.animatedCursorHeight.value) else fallbackBottom
                         val dxRemaining = rawTargetX - (driver.animCaretX ?: rawTargetX)
                         drawAnimatedCaretAndTrail(
@@ -1199,7 +1303,10 @@ private fun AnimatedBasicFieldInnerBox(
                             cursorColor = animatedCursorColor,
                             config = driver.config,
                             lastEditMs = driver.lastEditMs,
-                            nowMs = driver.nowMs
+                            nowMs = driver.nowMs,
+                            morphBlend = driver.morphBlend.value,
+                            morphHeightFactor = driver.morphHeightFactor.value,
+                            morphCircleWeight = driver.morphCircleWeight.value
                         )
                     }
                 }
@@ -1305,11 +1412,12 @@ fun AnimatedTypingBasicTextField(
         animConfigOverride = animConfigOverride
     )
 
-    val activeMaskedIndices = remember(driver.enteringGlyphs.size, driver.nowMs, driver.config.characterDurationMs) {
-        driver.enteringGlyphs.filter { driver.nowMs - it.startMs < driver.config.characterDurationMs }.map { it.index }.toSet()
+    val activeMaskedIndices = remember(driver.enteringGlyphs.size, driver.nowMs, driver.config.characterDurationMs, driver.config.enabled) {
+        if (!driver.config.enabled) emptySet()
+        else driver.enteringGlyphs.filter { driver.nowMs - it.startMs < driver.config.characterDurationMs }.map { it.index }.toSet()
     }
-    val effectiveVisualTransform = remember(visualTransformation, activeMaskedIndices) {
-        if (activeMaskedIndices.isEmpty() || visualTransformation != VisualTransformation.None) {
+    val effectiveVisualTransform = remember(visualTransformation, activeMaskedIndices, driver.config.enabled) {
+        if (!driver.config.enabled || activeMaskedIndices.isEmpty() || visualTransformation != VisualTransformation.None) {
             visualTransformation
         } else {
             MaskIndicesVisualTransformation(visualTransformation, activeMaskedIndices)
@@ -1339,7 +1447,7 @@ fun AnimatedTypingBasicTextField(
             onTextLayout(res)
         },
         interactionSource = resolvedInteraction,
-        cursorBrush = SolidColor(Color.Transparent),
+        cursorBrush = if (driver.config.enabled) SolidColor(Color.Transparent) else SolidColor(MaterialTheme.colorScheme.primary),
         decorationBox = { rawInner ->
             val wrappedInner: @Composable () -> Unit = {
                 AnimatedBasicFieldInnerBox(
@@ -1568,6 +1676,10 @@ private fun AnimatedTypingFieldOverlay(
     content: @Composable (Modifier) -> Unit
 ) {
     val config = rememberTextAnimationConfig()
+    if (!config.enabled) {
+        content(Modifier)
+        return
+    }
     val haptic = LocalHapticFeedback.current
     val textMeasurer = rememberTextMeasurer()
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -1720,8 +1832,13 @@ fun AnimatedTypingPreviewCanvas(
         var sendBurstDot by remember { mutableStateOf<Offset?>(null) }
 
         val animatedCursorTop = remember { Animatable(0f) }
-        val animatedCursorHeight = remember { Animatable(fontSizePx * 0.54f) }
+        val animatedCursorHeight = remember { Animatable(fontSizePx * 0.78f) }
         val animatedBlockWidth = remember { Animatable(fontSizePx * 0.56f) }
+        val morphBlend = remember { Animatable(0f) }
+        val morphHeightFactor = remember { Animatable(0.78f) }
+        val morphCircleWeight = remember { Animatable(0f) }
+        var morphEpoch by remember { mutableIntStateOf(0) }
+        var lastTypedChar by remember { mutableStateOf<Char?>(null) }
         var hasInitializedVertCaret by remember { mutableStateOf(false) }
 
         val targetCursorColor = resolveCursorColor(config, primaryColor, accentColor, rainbowCharStep)
@@ -1762,7 +1879,16 @@ fun AnimatedTypingPreviewCanvas(
             lastEditMs = System.currentTimeMillis()
         }
 
-        LaunchedEffect(text) {
+        LaunchedEffect(text, config.enabled) {
+            if (!config.enabled) {
+                enteringGlyphs.clear()
+                deletedGhosts.clear()
+                particles.clear()
+                trailPoints.clear()
+                prevText = text
+                prevLayout = layoutResult
+                return@LaunchedEffect
+            }
             val old = prevText
             if (old == text) return@LaunchedEffect
             val now = System.currentTimeMillis()
@@ -1780,8 +1906,10 @@ fun AnimatedTypingPreviewCanvas(
 
             val removed = old.length - prefix - suffix
             val added = text.length - prefix - suffix
-            if (added > 0) {
+            if (added > 0 && text.isNotEmpty()) {
                 val endIdx = text.length - suffix
+                lastTypedChar = text[(endIdx - 1).coerceIn(0, text.lastIndex)]
+                morphEpoch++
                 for (idx in prefix until endIdx) {
                     val id = nextId++
                     enteringGlyphs.add(
@@ -1796,6 +1924,10 @@ fun AnimatedTypingPreviewCanvas(
                 }
             }
             if (removed > 0) {
+                if (text.isNotEmpty()) {
+                    lastTypedChar = text[prefix.coerceIn(0, text.lastIndex)]
+                    morphEpoch++
+                }
                 val endDel = old.length - suffix
                 val sendTarget = if (isSendBurstDemoActive && config.burstIntoSendButton && sendBurstDot != null) sendBurstDot else null
                 for (idx in prefix until endDel) {
@@ -1832,7 +1964,47 @@ fun AnimatedTypingPreviewCanvas(
             prevLayout = layoutResult
         }
 
-        LaunchedEffect(Unit) {
+        LaunchedEffect(morphEpoch, config.enabled, config.cursorSpeed) {
+            if (!config.enabled || morphEpoch == 0) {
+                morphBlend.snapTo(0f)
+                morphHeightFactor.snapTo(0.78f)
+                morphCircleWeight.snapTo(0f)
+                return@LaunchedEffect
+            }
+            val kind = classifyGlyphCursor(lastTypedChar)
+            val targetHeightFactor = when (kind) {
+                GlyphMorphKind.TALL -> 0.94f
+                GlyphMorphKind.MID -> 0.46f
+                GlyphMorphKind.LOW_CIRCLE -> 0.28f
+            }
+            val targetCircle = if (kind == GlyphMorphKind.LOW_CIRCLE) 1f else 0f
+            val strikeMs = when (config.cursorSpeed) {
+                PreferenceManager.TEXT_ANIM_CURSOR_SPEED_VERY_FAST -> 48
+                PreferenceManager.TEXT_ANIM_CURSOR_SPEED_FAST -> 68
+                PreferenceManager.TEXT_ANIM_CURSOR_SPEED_NORMAL -> 86
+                else -> 105
+            }
+            val returnStiffness = cursorSpringStiffness(config.cursorSpeed) * 0.68f
+            val strikeEasing = CubicBezierEasing(0.18f, 1.16f, 0.36f, 1f)
+            coroutineScope {
+                launch { morphBlend.animateTo(1f, tween(strikeMs, easing = strikeEasing)) }
+                launch { morphHeightFactor.animateTo(targetHeightFactor, tween(strikeMs, easing = strikeEasing)) }
+                launch { morphCircleWeight.animateTo(targetCircle, tween(strikeMs, easing = strikeEasing)) }
+            }
+            delay(35L)
+            coroutineScope {
+                launch { morphBlend.animateTo(0f, spring(dampingRatio = 0.46f, stiffness = returnStiffness)) }
+                launch { morphHeightFactor.animateTo(0.78f, spring(dampingRatio = 0.46f, stiffness = returnStiffness)) }
+                launch { morphCircleWeight.animateTo(0f, spring(dampingRatio = 0.48f, stiffness = returnStiffness)) }
+            }
+        }
+
+        LaunchedEffect(config.enabled) {
+            if (!config.enabled) {
+                animCaretX = layoutResult.getCursorRect(selection.start.coerceIn(0, layoutResult.layoutInput.text.length)).left
+                caretVelX = 0f
+                return@LaunchedEffect
+            }
             var prevTick = System.currentTimeMillis()
             while (true) {
                 withFrameMillis {
@@ -1890,11 +2062,11 @@ fun AnimatedTypingPreviewCanvas(
         Canvas(modifier = Modifier.matchParentSize()) {
             sendBurstDot = Offset(size.width - 14.dp.toPx(), size.height - 14.dp.toPx())
 
-            if (!selection.collapsed) {
+            if (!selection.collapsed && config.enabled) {
                 drawLiquidSelection(layoutResult, selection, animatedCursorColor, config, nowMs)
             }
 
-            val activeSet = enteringGlyphs
+            val activeSet = if (!config.enabled) emptySet() else enteringGlyphs
                 .filter { nowMs - it.startMs < config.characterDurationMs }
                 .map { it.index }
                 .toSet()
@@ -1916,15 +2088,30 @@ fun AnimatedTypingPreviewCanvas(
                 }
             }
 
-            drawEnteringGlyphs(enteringGlyphs, layoutResult, text, textColor, fontSizePx, config, nowMs)
-            drawDeletedGhostGlyphs(deletedGhosts, nowMs)
-            drawDeletionParticles(particles, nowMs)
+            if (config.enabled) {
+                drawEnteringGlyphs(enteringGlyphs, layoutResult, text, textColor, fontSizePx, config, nowMs)
+                drawDeletedGhostGlyphs(deletedGhosts, nowMs)
+                drawDeletionParticles(particles, nowMs)
+            }
 
             val safeIdx = selection.start.coerceIn(0, layoutResult.layoutInput.text.length)
             val targetRect = runCatching { layoutResult.getCursorRect(safeIdx) }.getOrNull()
+            if (!config.enabled) {
+                if (targetRect != null) {
+                    val h = (targetRect.height * 0.78f).coerceAtLeast(10f)
+                    val topY = targetRect.top + (targetRect.height * 0.84f) - h
+                    drawRoundRect(
+                        color = primaryColor,
+                        topLeft = Offset(targetRect.left.coerceIn(0f, max(0f, size.width - 2f)), topY),
+                        size = Size(2.dp.toPx(), h),
+                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    )
+                }
+                return@Canvas
+            }
             val dxRemaining = (targetRect?.left ?: animCaretX) - animCaretX
             val fallbackBottom = targetRect?.let { it.top + it.height * 0.84f } ?: (fontSizePx * 0.84f)
-            val ct = if (hasInitializedVertCaret) animatedCursorTop.value else (fallbackBottom - fontSizePx * 0.54f)
+            val ct = if (hasInitializedVertCaret) animatedCursorTop.value else (fallbackBottom - fontSizePx * 0.78f)
             val cb = if (hasInitializedVertCaret) (animatedCursorTop.value + animatedCursorHeight.value) else fallbackBottom
 
             drawAnimatedCaretAndTrail(
@@ -1938,7 +2125,10 @@ fun AnimatedTypingPreviewCanvas(
                 cursorColor = animatedCursorColor,
                 config = config,
                 lastEditMs = lastEditMs,
-                nowMs = nowMs
+                nowMs = nowMs,
+                morphBlend = morphBlend.value,
+                morphHeightFactor = morphHeightFactor.value,
+                morphCircleWeight = morphCircleWeight.value
             )
         }
     }

@@ -43,6 +43,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -1072,9 +1074,11 @@ fun TheDropeScreen(
     // Incoming Drop Receive Preview Sheet
     receivedCard?.let { card ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetGlass = rememberBottomSheetGlassState()
         ModalBottomSheet(
             onDismissRequest = { receivedCard = null },
-            sheetState = sheetState
+            sheetState = sheetState,
+            containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else androidx.compose.material3.BottomSheetDefaults.ContainerColor
         ) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = sheetContentVisible,
@@ -1086,6 +1090,7 @@ fun TheDropeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .rivoGlassSheetSurface(sheetGlass)
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp),

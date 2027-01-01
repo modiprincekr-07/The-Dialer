@@ -59,6 +59,8 @@ import com.modiprincekr.thedialer.view.components.RivoDropdownMenuItem
 import com.modiprincekr.thedialer.view.components.RivoScrollAnimatedItem
 import com.modiprincekr.thedialer.view.components.ScrollHapticsEffect
 import com.modiprincekr.thedialer.view.components.TopBar
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ContactScreenDestination
@@ -705,6 +707,7 @@ fun NoteEditorDialog(
         mutableStateOf(NoteManager.readNote(context, contactName, phoneNumber))
     }
 
+    val sheetGlass = rememberBottomSheetGlassState()
     ModalBottomSheet(
         onDismissRequest = {
             NoteManager.writeNote(context, contactName, phoneNumber, text)
@@ -712,12 +715,13 @@ fun NoteEditorDialog(
         },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = if (sheetGlass.isFeatureToggledOn) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface
     ) {
         com.modiprincekr.thedialer.view.theme.ProvideScaledDensity {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .rivoGlassSheetSurface(sheetGlass)
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp)
             ) {

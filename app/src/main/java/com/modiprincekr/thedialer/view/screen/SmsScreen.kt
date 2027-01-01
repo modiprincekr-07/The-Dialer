@@ -39,6 +39,8 @@ import kotlinx.coroutines.isActive
 import com.modiprincekr.thedialer.controller.sms.SmsEventBus
 import com.modiprincekr.thedialer.ai.SmartSmsFlowEngine
 import com.modiprincekr.thedialer.view.components.SmartActionCardItem
+import com.modiprincekr.thedialer.view.components.applyElementLiquidBlur
+import com.modiprincekr.thedialer.view.components.rememberMasterGlass3dState
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1187,6 +1189,8 @@ fun SmsScreen(
                         }
                     )
 
+                val smsFabGlass = rememberMasterGlass3dState()
+                val useSmsFabGlass = smsFabGlass.isFeatureToggledOn
                 FloatingActionButton(
                     onClick = {
                         if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
@@ -1211,16 +1215,25 @@ fun SmsScreen(
                         com.modiprincekr.thedialer.view.theme.SettingsClickTracker.isNewMessageOpen = true
                         navigator.navigate(NewMessageScreenDestination(initialText = null))
                     },
-                    containerColor = fabBg,
+                    containerColor = if (useSmsFabGlass) Color.Transparent else fabBg,
                     contentColor = fabFg,
                     shape = fabShape,
                     elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = newMessageFabElevation,
-                        pressedElevation = newMessageFabElevation,
-                        focusedElevation = newMessageFabElevation,
-                        hoveredElevation = newMessageFabElevation
+                        defaultElevation = if (useSmsFabGlass) 0.dp else newMessageFabElevation,
+                        pressedElevation = if (useSmsFabGlass) 0.dp else newMessageFabElevation,
+                        focusedElevation = if (useSmsFabGlass) 0.dp else newMessageFabElevation,
+                        hoveredElevation = if (useSmsFabGlass) 0.dp else newMessageFabElevation
                     ),
-                    modifier = baseModifier
+                    modifier = baseModifier.then(
+                        if (useSmsFabGlass) {
+                            Modifier.applyElementLiquidBlur(
+                                state = smsFabGlass,
+                                shape = fabShape,
+                                showOuterShadow = true,
+                                extraTint = fabBg.copy(alpha = 0.74f)
+                            )
+                        } else Modifier
+                    )
                 ) {
                     Icon(Icons.Default.AddComment, contentDescription = "New Message")
                 }

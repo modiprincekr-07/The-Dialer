@@ -348,19 +348,14 @@ class ContactsViewModel(
             _isLoading.value = false
             return
         }
-        val isNewContactsLogic = prefs.getBoolean(PreferenceManager.KEY_NEW_CONTACTS_LOGIC, false)
         viewModelScope.launch(Dispatchers.IO) {
             val cached = runCatching { ContactsCache.read(ctx) }.getOrDefault(emptyList())
             if (cached.isNotEmpty() && !hasLoadedFromCache) {
                 hasLoadedFromCache = true
-                _allContacts.value = cached
-                updateDisplayedContacts(cached)
-                _isLoading.value = false
-                if (isNewContactsLogic) {
-                    // With new contacts logic enabled, serve disk cache immediately and
-                    // do not hammer ContentResolver with a full fetch on app open.
-                    // ContentObserver is already registered to pick up any changes.
-                    return@launch
+                withContext(Dispatchers.Main) {
+                    _allContacts.value = cached
+                    updateDisplayedContacts(cached)
+                    _isLoading.value = false
                 }
             }
             fetchContacts()
@@ -383,7 +378,7 @@ class ContactsViewModel(
         val enabledKeys = getEnabledAccountKeys()
         val isUnfiltered = enabledKeys == null
         fetchJob = viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
+            val result = runCatching {
                 val raw = if (enabledKeys == null) {
                     contactsRepo.getContacts()
                 } else if (enabledKeys.isEmpty()) {
@@ -393,14 +388,19 @@ class ContactsViewModel(
                 }
                 val backedUp = ContactsHiderManager.getBackedUpContacts(prefs).values.toList()
                 (raw + backedUp).distinctBy { it.id }
-            }.onSuccess { contacts ->
+            }
+            result.onSuccess { contacts ->
                 hasLoadedFromCache = true
-                _allContacts.value = contacts
-                updateDisplayedContacts(contacts)
-                _isLoading.value = false
+                withContext(Dispatchers.Main) {
+                    _allContacts.value = contacts
+                    updateDisplayedContacts(contacts)
+                    _isLoading.value = false
+                }
                 if (isUnfiltered) ContactsCache.write(ctx, contacts)
             }.onFailure {
-                _isLoading.value = false
+                withContext(Dispatchers.Main) {
+                    _isLoading.value = false
+                }
             }
         }
     }

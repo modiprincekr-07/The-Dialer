@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
+import com.modiprincekr.thedialer.view.components.rememberMasterGlass3dState
 import com.modiprincekr.thedialer.controller.util.FakeCallManager
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.modal.data.FakeCallEntry
@@ -164,12 +166,25 @@ fun FakeCallScreen(navigator: DestinationsNavigator) {
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "fabRotation"
                 )
+                val fabGlass = rememberMasterGlass3dState(backdrop = null)
+                val useFabGlass = fabGlass.isFeatureToggledOn
                 FloatingActionButton(
                     onClick = { fabExpanded = !fabExpanded },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = if (useFabGlass) Color.Transparent else MaterialTheme.colorScheme.primary,
+                    contentColor = if (useFabGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
                     shape = CircleShape,
-                    modifier = Modifier.size(56.dp)
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = if (useFabGlass) 0.dp else 6.dp),
+                    modifier = Modifier
+                        .size(56.dp)
+                        .then(
+                            if (useFabGlass) {
+                                Modifier.glass3dSurface(
+                                    shape = CircleShape,
+                                    config = fabGlass.glass3dConfig,
+                                    isDark = fabGlass.isDark
+                                )
+                            } else Modifier
+                        )
                 ) {
                     Icon(
                         Icons.Default.Add, "Add",
@@ -323,11 +338,23 @@ private fun FabMiniItem(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.padding(end = 4.dp)
     ) {
+        val miniGlass = rememberMasterGlass3dState(backdrop = null)
+        val useMiniGlass = miniGlass.isFeatureToggledOn
         Surface(
             shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = labelShadow,
-            modifier = Modifier.clickable(onClick = onClick)
+            color = if (useMiniGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = if (useMiniGlass) 0.dp else labelShadow,
+            modifier = Modifier
+                .then(
+                    if (useMiniGlass) {
+                        Modifier.glass3dSurface(
+                            shape = RoundedCornerShape(50),
+                            config = miniGlass.glass3dConfig,
+                            isDark = miniGlass.isDark
+                        )
+                    } else Modifier
+                )
+                .clickable(onClick = onClick)
         ) {
             Text(
                 label,
@@ -338,10 +365,21 @@ private fun FabMiniItem(
         }
         SmallFloatingActionButton(
             onClick = onClick,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            containerColor = if (useMiniGlass) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = if (useMiniGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer,
             shape = CircleShape,
-            modifier = Modifier.size(44.dp)
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = if (useMiniGlass) 0.dp else 6.dp),
+            modifier = Modifier
+                .size(44.dp)
+                .then(
+                    if (useMiniGlass) {
+                        Modifier.glass3dSurface(
+                            shape = CircleShape,
+                            config = miniGlass.glass3dConfig,
+                            isDark = miniGlass.isDark
+                        )
+                    } else Modifier
+                )
         ) {
             Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
         }

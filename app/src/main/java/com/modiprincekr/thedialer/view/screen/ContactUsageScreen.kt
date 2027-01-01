@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.modiprincekr.thedialer.controller.util.CallInsightsRepository
 import com.modiprincekr.thedialer.controller.util.CallInsightsSnapshot
+import com.modiprincekr.thedialer.view.components.RivoGlassDropdownMenu
 import com.modiprincekr.thedialer.controller.util.ContactCallInsight
 import com.modiprincekr.thedialer.controller.util.ContactUsageDateRange
 import com.modiprincekr.thedialer.controller.util.ContactUsageSort
@@ -190,7 +191,7 @@ fun ContactUsageScreen(
                         )
                     }
                 }
-                DropdownMenu(
+                RivoGlassDropdownMenu(
                     expanded = showRangeMenu,
                     onDismissRequest = { showRangeMenu = false }
                 ) {
@@ -233,7 +234,7 @@ fun ContactUsageScreen(
                         )
                     }
                 }
-                DropdownMenu(
+                RivoGlassDropdownMenu(
                     expanded = showSortMenu,
                     onDismissRequest = { showSortMenu = false }
                 ) {

@@ -110,6 +110,7 @@ import com.modiprincekr.thedialer.view.theme.expressive.ExpressiveShapeHolder
 import com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
 import com.modiprincekr.thedialer.view.theme.expressive.PetalMaterialShapes
 import com.modiprincekr.thedialer.view.theme.expressive.featureShape
+import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -713,7 +714,7 @@ fun RivoStatCard(
             }
             val badgeShape = IconShapeRegistry.resolveShape(badgeShapeKey, RoundedCornerShape(11.dp), 0.dp)
             val shouldAnimateBadge = iconAnimate && IconShapeRegistry.isExpressive(badgeShapeKey)
-            val rotationAngleProvider = LocalPfpRotationAngle.current
+            val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimateBadge)
 
             Surface(
                 shape = badgeShape,
@@ -971,7 +972,7 @@ fun RivoIconBox(
     }
     val resolvedShape = IconShapeRegistry.resolveShape(effectiveShapeKey, defaultShape, 0.dp)
     val shouldAnimate = iconAnimate && IconShapeRegistry.isExpressive(effectiveShapeKey)
-    val rotationAngleProvider = LocalPfpRotationAngle.current
+    val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimate)
 
     val finalBgColor = if (isMaterialExpressiveLook && !solidIcons) {
         MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1001,8 +1002,8 @@ fun RivoIconBox(
             .size(effectiveBoxSize)
             .scale(iconScale)
             .alpha(iconAlpha)
-            .then(if (shouldAnimate && !isMaterialExpressiveLook) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier),
-        shape = shape ?: if (isMaterialExpressiveLook) CircleShape else resolvedShape,
+            .then(if (shouldAnimate) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier),
+        shape = shape ?: if (isMaterialExpressiveLook && effectiveShapeKey == IconShapeRegistry.KEY_DEFAULT) CircleShape else resolvedShape,
         color = finalBgColor,
         shadowElevation = 0.dp
     ) {
@@ -1010,7 +1011,7 @@ fun RivoIconBox(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (shouldAnimate && !isMaterialExpressiveLook) Modifier.graphicsLayer {
+                    if (shouldAnimate) Modifier.graphicsLayer {
                         rotationZ = -rotationAngleProvider()
                         scaleX = 1.18f
                         scaleY = 1.18f
@@ -2009,7 +2010,7 @@ fun RivoDropdownMenuItem(
                 }
                 val resolvedShape = IconShapeRegistry.resolveShape(effectiveShapeKey, RoundedCornerShape(11.dp), 0.dp)
                 val shouldAnimate = iconAnimate && IconShapeRegistry.isExpressive(effectiveShapeKey)
-                val rotationAngleProvider = LocalPfpRotationAngle.current
+                val rotationAngleProvider = rememberPfpRotationAngle(shouldAnimate)
 
                 val effectiveBoxSize = 36.dp * iconBgShapeScale
                 val effectiveIconSize = 22.dp * iconSizeScale

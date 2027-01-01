@@ -28,6 +28,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import com.modiprincekr.thedialer.view.components.rememberBottomSheetGlassState
+import com.modiprincekr.thedialer.view.components.rivoGlassSheetSurface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -1738,7 +1740,7 @@ fun ContactDetailsScreen(
                                     interactionSource = pfpHitInteraction,
                                     indication = null,
                                     onClick = {
-                                        triggerTapMerge(!isTapMerged)
+                                        showPfpPreview = true
                                     },
                                     onLongClick = {
                                         showPfpPreview = true
@@ -3756,7 +3758,7 @@ private fun TelegramContactHeader(
                 ?.minByOrNull { kotlin.math.abs(it.exactCenterX() - defaultCenterX) }
             if (topRect != null) {
                 val center = Offset(
-                    x = (topRect.exactCenterX() - headerLeftInWindowPx).coerceIn(0f, screenWidthPx),
+                    x = defaultCenterX,
                     y = (topRect.exactCenterY() - headerTopInWindowPx).coerceAtLeast(with(density) { 8.dp.toPx() })
                 )
                 val radius = (minOf(topRect.width(), topRect.height()) / 2f)
@@ -3805,6 +3807,7 @@ private fun TelegramContactHeader(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
                 val winPos = coords.positionInWindow()
                 headerLeftInWindowPx = winPos.x
                 headerTopInWindowPx = winPos.y
@@ -3812,11 +3815,12 @@ private fun TelegramContactHeader(
     ) {
         // ── Stage B: Full-Bleed Pull-Down Overscroll Hero Photo/Avatar Expansion ──
         if (expandProgress > 0.002f) {
-            val expandW = androidx.compose.ui.unit.lerp(restingPfpSizeDp, screenWidthDp, easeExpand)
-            val expandH = androidx.compose.ui.unit.lerp(restingPfpSizeDp, expandedHeroHeightDp, easeExpand)
-            val expandTop = androidx.compose.ui.unit.lerp(restingPfpTopDp, 0.dp, easeExpand)
-            val topCorner = androidx.compose.ui.unit.lerp(54.dp, 0.dp, easeExpand)
-            val botCorner = androidx.compose.ui.unit.lerp(54.dp, 24.dp, easeExpand)
+            val safeEase = easeExpand.coerceIn(0f, 1f)
+            val expandW = androidx.compose.ui.unit.lerp(restingPfpSizeDp, screenWidthDp.coerceAtLeast(restingPfpSizeDp), safeEase).coerceAtLeast(1.dp)
+            val expandH = androidx.compose.ui.unit.lerp(restingPfpSizeDp, expandedHeroHeightDp.coerceAtLeast(restingPfpSizeDp), safeEase).coerceAtLeast(1.dp)
+            val expandTop = androidx.compose.ui.unit.lerp(restingPfpTopDp, 0.dp, safeEase).coerceAtLeast(0.dp)
+            val topCorner = androidx.compose.ui.unit.lerp(54.dp, 0.dp, safeEase).coerceAtLeast(0.dp)
+            val botCorner = androidx.compose.ui.unit.lerp(54.dp, 24.dp, safeEase).coerceAtLeast(0.dp)
             val morphShape = RoundedCornerShape(
                 topStart = topCorner,
                 topEnd = topCorner,
@@ -3842,7 +3846,7 @@ private fun TelegramContactHeader(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    val expandedAvatarSize = androidx.compose.ui.unit.lerp(restingPfpSizeDp, 136.dp, easeExpand)
+                    val expandedAvatarSize = androidx.compose.ui.unit.lerp(restingPfpSizeDp, 136.dp, easeExpand.coerceIn(0f, 1f)).coerceAtLeast(1.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -3892,7 +3896,7 @@ private fun TelegramContactHeader(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = restingPfpTopDp - 18.dp)
+                    .padding(top = (restingPfpTopDp - 18.dp).coerceAtLeast(0.dp))
                     .size(144.dp)
                     .zIndex(2f)
                     .graphicsLayer {
@@ -3951,14 +3955,16 @@ private fun TelegramContactHeader(
                                 }
                             }
                             .onGloballyPositioned { coordinates ->
-                                if (collapseProgress < 0.02f && expandProgress < 0.02f) {
+                                if (coordinates.isAttached && collapseProgress < 0.02f && expandProgress < 0.02f) {
                                     val root = coordinates.findRootCoordinates()
-                                    val rootSize = root.size
-                                    if (rootSize.width > 0 && rootSize.height > 0) {
-                                        val pos = coordinates.positionInRoot()
-                                        val cx = (pos.x + coordinates.size.width / 2f) / rootSize.width.toFloat()
-                                        val cy = (pos.y + coordinates.size.height / 2f) / rootSize.height.toFloat()
-                                        onPfpPositioned(TransformOrigin(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f)))
+                                    if (root.isAttached) {
+                                        val rootSize = root.size
+                                        if (rootSize.width > 0 && rootSize.height > 0) {
+                                            val pos = coordinates.positionInRoot()
+                                            val cx = (pos.x + coordinates.size.width / 2f) / rootSize.width.toFloat()
+                                            val cy = (pos.y + coordinates.size.height / 2f) / rootSize.height.toFloat()
+                                            onPfpPositioned(TransformOrigin(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f)))
+                                        }
                                     }
                                 }
                             }
@@ -3985,10 +3991,10 @@ private fun TelegramContactHeader(
                 val startCenterY = restCenterY - preMergeFrac * with(density) { 18.dp.toPx() }
                 val restRadiusPx = restingPfpSizePx / 2f
 
-                // Magnetic acceleration & vertical hourglass stretch
+                // Magnetic acceleration & vertical hourglass stretch (locked centered horizontally)
                 val magT = mergeProgress.pow(1.45f).coerceIn(0f, 1f)
                 val avatarCenter = Offset(
-                    x = androidx.compose.ui.util.lerp(restCenterX, metaballCutoutCenter.x, magT),
+                    x = restCenterX,
                     y = androidx.compose.ui.util.lerp(startCenterY, metaballCutoutCenter.y, magT)
                 )
                 val pullBell = sin(mergeProgress * PI).toFloat().coerceIn(0f, 1f)
@@ -4068,7 +4074,7 @@ private fun TelegramContactHeader(
                                     .graphicsLayer {
                                         scaleX = diameterRatio * pinchX
                                         scaleY = diameterRatio * stretchY
-                                        translationX = avatarCenter.x - restCenterX
+                                        translationX = 0f
                                         translationY = avatarCenter.y - (restingPfpSizePx / 2f)
                                         alpha = photoAlpha
                                     }
@@ -4372,12 +4378,17 @@ private fun buildSandClockMetaballPath(
     bridgeStrength: Float
 ): Path {
     val path = Path()
+    val safeRa = rA.coerceAtLeast(0f)
     val rxB = (rB * pinchX).coerceAtLeast(0f)
     val ryB = (rB * stretchY).coerceAtLeast(0f)
 
-    if (rA <= 0.5f && rxB <= 0.5f) return path
-    if (rxB <= 0.5f) {
-        path.addOval(Rect(cA.x - rA, cA.y - rA, cA.x + rA, cA.y + rA))
+    if (safeRa <= 0.5f && (rxB <= 0.5f || ryB <= 0.5f)) return path
+    if (safeRa <= 0.5f) {
+        path.addOval(Rect(cB.x - rxB, cB.y - ryB, cB.x + rxB, cB.y + ryB))
+        return path
+    }
+    if (rxB <= 0.5f || ryB <= 0.5f) {
+        path.addOval(Rect(cA.x - safeRa, cA.y - safeRa, cA.x + safeRa, cA.y + safeRa))
         return path
     }
     if (bridgeStrength <= 0.01f) {
@@ -4388,11 +4399,11 @@ private fun buildSandClockMetaballPath(
     val dx = cB.x - cA.x
     val dy = cB.y - cA.y
     val d = hypot(dx, dy)
-    if (d <= abs(rA - rxB) + 1.5f || d <= rA + ryB * 0.45f) {
-        val bigRx = maxOf(rA, rxB)
-        val bigRy = maxOf(rA, ryB)
-        val cx = if (rA >= rxB) cA.x else cB.x
-        val cy = if (rA >= rxB) cA.y else cB.y
+    if (d <= 0.5f || d <= abs(safeRa - rxB) + 1.5f || d <= safeRa + ryB * 0.45f) {
+        val bigRx = maxOf(safeRa, rxB)
+        val bigRy = maxOf(safeRa, ryB)
+        val cx = if (safeRa >= rxB) cA.x else cB.x
+        val cy = if (safeRa >= rxB) cA.y else cB.y
         path.addOval(Rect(cx - bigRx, cy - bigRy, cx + bigRx, cy + bigRy))
         return path
     }
@@ -4419,10 +4430,12 @@ private fun buildSandClockMetaballPath(
     val pBL = Offset(cB.x + cos(bL) * rxB, cB.y + sin(bL) * ryB)
 
     // Pinched hourglass waist width narrowing like sand flowing through an hourglass
-    val gap = (d - rA - ryB).coerceAtLeast(0f)
-    val gapRatio = (gap / (rA + ryB).coerceAtLeast(1f)).coerceIn(0f, 1.5f)
-    val waistHalfW = (minOf(rA, rxB) * (0.30f + 0.50f * (1f - (gapRatio / 1.5f).coerceIn(0f, 1f))))
-        .coerceIn(rA * 0.26f, minOf(rA, rxB) * 0.90f)
+    val gap = (d - safeRa - ryB).coerceAtLeast(0f)
+    val gapRatio = (gap / (safeRa + ryB).coerceAtLeast(1f)).coerceIn(0f, 1.5f)
+    val maxWaistW = (minOf(safeRa, rxB) * 0.90f).coerceAtLeast(0.5f)
+    val minWaistW = minOf(safeRa * 0.26f, maxWaistW)
+    val waistHalfW = (minOf(safeRa, rxB) * (0.30f + 0.50f * (1f - (gapRatio / 1.5f).coerceIn(0f, 1f))))
+        .coerceIn(minWaistW, maxWaistW)
 
     val midFrac = 0.44f
     val midCenter = Offset(cA.x + dx * midFrac, cA.y + dy * midFrac)
@@ -4532,18 +4545,20 @@ fun DescriptionEditorDialog(
     }
     var showAccountPickerDialog by remember { mutableStateOf(false) }
 
+    val sheetGlass = rememberBottomSheetGlassState()
     ModalBottomSheet(
         onDismissRequest = {
             onSave(text.trim(), selectedTarget, updateAllLinkedAccounts)
         },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = if (sheetGlass.isFeatureToggledOn) Color.Transparent else MaterialTheme.colorScheme.surface
     ) {
         com.modiprincekr.thedialer.view.theme.ProvideScaledDensity {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .rivoGlassSheetSurface(sheetGlass)
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp)
             ) {

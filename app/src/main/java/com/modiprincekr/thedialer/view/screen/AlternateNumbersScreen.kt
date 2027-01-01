@@ -40,6 +40,8 @@ import com.modiprincekr.thedialer.view.components.ExpressiveAvatar
 import com.modiprincekr.thedialer.view.components.RivoAvatar
 import com.modiprincekr.thedialer.view.components.RivoSettingsScaffold
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
+import com.modiprincekr.thedialer.view.components.rememberMasterGlass3dState
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
@@ -96,6 +98,8 @@ fun AlternateNumbersScreen(
             )
         },
         floatingActionButton = {
+            val fabGlass = rememberMasterGlass3dState(backdrop = null)
+            val useFabGlass = fabGlass.isFeatureToggledOn
             ExtendedFloatingActionButton(
                 onClick = {
                     editingItem = null
@@ -103,9 +107,21 @@ fun AlternateNumbersScreen(
                 },
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                 text = { Text("Add Number") },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.navigationBarsPadding().padding(bottom = 80.dp)
+                containerColor = if (useFabGlass) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
+                contentColor = if (useFabGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = if (useFabGlass) 0.dp else 6.dp),
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 80.dp)
+                    .then(
+                        if (useFabGlass) {
+                            Modifier.glass3dSurface(
+                                shape = FloatingActionButtonDefaults.extendedFabShape,
+                                config = fabGlass.glass3dConfig,
+                                isDark = fabGlass.isDark
+                            )
+                        } else Modifier
+                    )
             )
         },
         containerColor = MaterialTheme.colorScheme.surface

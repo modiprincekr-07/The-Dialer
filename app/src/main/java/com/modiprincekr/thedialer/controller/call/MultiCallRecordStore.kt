@@ -271,4 +271,50 @@ object MultiCallRecordStore {
             timestamp in (rec.startTime - toleranceMs)..(end + toleranceMs)
         }
     }
+
+    private const val KEY_UNANSWERED_WAITING_JSON = "unanswered_waiting_calls_json"
+
+    @Synchronized
+    fun recordUnansweredWaitingCall(context: Context, number: String, timestamp: Long = System.currentTimeMillis()) {
+        val clean = number.trim()
+        if (clean.isEmpty()) return
+        try {
+            val prefs = getPrefs(context)
+            val arr = JSONArray(prefs.getString(KEY_UNANSWERED_WAITING_JSON, "[]") ?: "[]")
+            val cutoff = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+            val kept = JSONArray()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optLong("ts", 0L) >= cutoff) kept.put(obj)
+            }
+            kept.put(JSONObject().apply {
+                put("num", clean)
+                put("ts", timestamp)
+            })
+            val trimmed = JSONArray()
+            val start = (kept.length() - 60).coerceAtLeast(0)
+            for (i in start until kept.length()) trimmed.put(kept.getJSONObject(i))
+            prefs.edit().putString(KEY_UNANSWERED_WAITING_JSON, trimmed.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
+    @Synchronized
+    fun isUnansweredWaitingCall(context: Context, number: String, timestamp: Long): Boolean {
+        val clean = number.trim()
+        if (clean.isEmpty()) return false
+        return try {
+            val arr = JSONArray(getPrefs(context).getString(KEY_UNANSWERED_WAITING_JSON, "[]") ?: "[]")
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val recNum = obj.optString("num", "")
+                val recTs = obj.optLong("ts", 0L)
+                if (kotlin.math.abs(recTs - timestamp) <= 30_000L && numbersMatch(recNum, clean)) {
+                    return true
+                }
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
 }

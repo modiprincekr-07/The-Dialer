@@ -3,6 +3,11 @@ package com.modiprincekr.thedialer.view.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -103,7 +108,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -215,6 +224,92 @@ import com.modiprincekr.thedialer.controller.util.SearchHistoryManager
  * into a nested screen (e.g. "Auto Redial" inside Call Settings) can be scrolled to and
  * highlighted there too, after navigating with a `highlightKey` nav arg.
  */
+/**
+ * Lightweight post-update registry mapping updated/new/fixed leaf setting keys
+ * to every parent category/screen ancestor key along their navigation path.
+ */
+object PostUpdateGuidanceRegistry {
+    private val leafToAncestors: Map<String, List<String>> = mapOf(
+        "blur_effects_elements_link" to listOf("cat_appearance", "appearance", "interface"),
+        "disable_glass_on_grid_dialpad" to listOf("cat_calling", "dialpad_settings_link"),
+        "offline_contacts_backup" to listOf("cat_connected", "backup_and_restore"),
+        "check_for_updates" to listOf("cat_connected"),
+        "developer_prince" to listOf("cat_connected", "about_app")
+    )
+
+    val allLeafKeys: Set<String> get() = leafToAncestors.keys
+
+    fun seedForUpdate(prefs: PreferenceManager) {
+        prefs.setPostUpdateUnvisitedKeys(allLeafKeys)
+    }
+
+    fun isLeafKey(key: String): Boolean = leafToAncestors.containsKey(key)
+
+    fun isLeafUnvisited(unvisited: Set<String>, key: String): Boolean = key in unvisited
+
+    fun isAncestorActive(unvisited: Set<String>, ancestorKey: String): Boolean {
+        return unvisited.any { leaf ->
+            val path = leafToAncestors[leaf] ?: return@any false
+            ancestorKey in path
+        }
+    }
+
+    fun isKeyGlowing(unvisited: Set<String>, key: String): Boolean =
+        isLeafUnvisited(unvisited, key) || isAncestorActive(unvisited, key)
+
+    fun markVisited(prefs: PreferenceManager, key: String) {
+        if (isLeafKey(key)) {
+            prefs.markPostUpdateKeyVisited(key)
+        }
+    }
+}
+
+@Composable
+fun Modifier.postUpdateCategoryGlow(
+    categoryKey: String,
+    cornerRadiusDp: Float = 24f
+): Modifier {
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVer by prefs.settingsChanged.collectAsState()
+    val unvisited = remember(settingsVer) { prefs.getPostUpdateUnvisitedKeys() }
+    val isGlowing = remember(unvisited, categoryKey) {
+        PostUpdateGuidanceRegistry.isKeyGlowing(unvisited, categoryKey)
+    }
+    if (!isGlowing) return this
+
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val transition = rememberInfiniteTransition(label = "postUpdateCategoryShine_$categoryKey")
+    val shineShift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shineShift"
+    )
+    return this.drawWithContent {
+        drawContent()
+        val glowAlpha = if (isDark) (0.38f + 0.24f * shineShift) else (0.30f + 0.22f * shineShift)
+        val brush = Brush.linearGradient(
+            colors = listOf(
+                primary.copy(alpha = glowAlpha),
+                tertiary.copy(alpha = glowAlpha * 0.85f),
+                primary.copy(alpha = glowAlpha * 0.55f)
+            ),
+            start = Offset(size.width * shineShift * 0.45f, 0f),
+            end = Offset(size.width * (0.65f + shineShift * 0.35f), size.height)
+        )
+        drawRoundRect(
+            brush = brush,
+            cornerRadius = CornerRadius(cornerRadiusDp.dp.toPx()),
+            style = Stroke(width = 1.6.dp.toPx())
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.settingsSearchHighlight(
@@ -226,6 +321,14 @@ fun Modifier.settingsSearchHighlight(
     val isHighlighted = highlightedKey == key
     val flash = remember(key) { Animatable(0f) }
     val highlightColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val prefs = koinInject<PreferenceManager>()
+    val settingsVer by prefs.settingsChanged.collectAsState()
+    val unvisited = remember(settingsVer) { prefs.getPostUpdateUnvisitedKeys() }
+    val isLeafTarget = remember(unvisited, key) { PostUpdateGuidanceRegistry.isLeafUnvisited(unvisited, key) }
+    val isGuidanceActive = remember(unvisited, key) { PostUpdateGuidanceRegistry.isKeyGlowing(unvisited, key) }
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
+
     LaunchedEffect(isHighlighted) {
         if (isHighlighted) {
             // The target row may not have completed its first layout pass yet — this fires
@@ -244,15 +347,70 @@ fun Modifier.settingsSearchHighlight(
                 }
                 attempt++
             }
+            if (isLeafTarget) {
+                PostUpdateGuidanceRegistry.markVisited(prefs, key)
+            }
             flash.snapTo(1f)
             flash.animateTo(0f, animationSpec = tween(1200))
             onConsumed()
         }
     }
+
+    // Auto-clear leaf dot after user inspects a nested target screen option (e.g. Dialpad Grid / Backup / About)
+    LaunchedEffect(isLeafTarget, key) {
+        if (isLeafTarget && key != "check_for_updates" && key != "blur_effects_elements_link") {
+            delay(2600L)
+            PostUpdateGuidanceRegistry.markVisited(prefs, key)
+        }
+    }
+
+    val shineProgress = if (isGuidanceActive) {
+        val infiniteTransition = rememberInfiniteTransition(label = "postUpdateShine_$key")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "shine"
+        ).value
+    } else 0f
+
     return this
         .bringIntoViewRequester(requester)
         .drawWithContent {
             drawContent()
+            if (isGuidanceActive) {
+                val borderAlpha = if (isDark) (0.36f + 0.24f * shineProgress) else (0.28f + 0.22f * shineProgress)
+                val shineBrush = Brush.linearGradient(
+                    colors = listOf(
+                        highlightColor.copy(alpha = borderAlpha),
+                        tertiaryColor.copy(alpha = borderAlpha * 0.85f),
+                        highlightColor.copy(alpha = borderAlpha * 0.55f)
+                    ),
+                    start = Offset(size.width * shineProgress * 0.4f, 0f),
+                    end = Offset(size.width * (0.65f + shineProgress * 0.35f), size.height)
+                )
+                drawRoundRect(
+                    brush = shineBrush,
+                    cornerRadius = CornerRadius(16.dp.toPx()),
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+                if (isLeafTarget) {
+                    val dotCenter = Offset(size.width - 14.dp.toPx(), 14.dp.toPx())
+                    drawCircle(
+                        color = highlightColor.copy(alpha = 0.26f + 0.16f * shineProgress),
+                        radius = 7.dp.toPx(),
+                        center = dotCenter
+                    )
+                    drawCircle(
+                        color = highlightColor,
+                        radius = 3.5.dp.toPx(),
+                        center = dotCenter
+                    )
+                }
+            }
             if (flash.value > 0f) {
                 drawRoundRect(
                     color = highlightColor.copy(alpha = 0.30f * flash.value),

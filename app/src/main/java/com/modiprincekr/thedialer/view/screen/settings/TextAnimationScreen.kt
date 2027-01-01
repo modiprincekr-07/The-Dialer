@@ -135,8 +135,8 @@ fun TextAnimationScreen(navigator: DestinationsNavigator, highlightKey: String? 
     val liveConfig by rememberUpdatedState(config)
 
     LaunchedEffect(Unit) {
-        val line1 = "Typing smoothly"
-        val line2 = "\nAnd a second line"
+        val line1 = "Typing smoothly."
+        val line2 = "\nAnd a second line."
         fun charStepDelayMs(): Long = when (liveConfig.speed) {
             PreferenceManager.TEXT_ANIM_SPEED_FAST -> 55L
             PreferenceManager.TEXT_ANIM_SPEED_SMOOTH -> 165L
@@ -144,6 +144,13 @@ fun TextAnimationScreen(navigator: DestinationsNavigator, highlightKey: String? 
             else -> 105L
         }
         while (true) {
+            if (!liveConfig.enabled) {
+                previewSendBurst = false
+                previewText = "Typing smoothly."
+                previewSelection = TextRange(previewText.length)
+                delay(250L)
+                continue
+            }
             previewSendBurst = false
             // Phase 1: type "Typing smoothly"
             for (i in 1..line1.length) {
@@ -222,8 +229,23 @@ fun TextAnimationScreen(navigator: DestinationsNavigator, highlightKey: String? 
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 16.dp + navBarBottom),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // ── Live Auto-Looping Preview ───────────────────────────────────────
+            // ── Master Toggle ───────────────────────────────────────────────────
             RivoAnimatedSection(delayMs = 0L) {
+                RivoExpressiveCard {
+                    RivoSwitchListItem(
+                        headline = "Text Animation",
+                        supporting = "Animate character entrance, deletion particles, and springy cursor morphing",
+                        leadingIcon = Icons.Outlined.AutoAwesome,
+                        iconContainerColor = Color(0xFFE91E63),
+                        checked = config.enabled,
+                        modifier = Modifier.settingsSearchHighlight("text_anim_enabled", highlightedKey) { highlightedKey = null },
+                        onCheckedChange = { prefs.setBoolean(PreferenceManager.KEY_TEXT_ANIM_ENABLED, it) }
+                    )
+                }
+            }
+
+            // ── Live Auto-Looping Preview ───────────────────────────────────────
+            RivoAnimatedSection(delayMs = 10L) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "preview",

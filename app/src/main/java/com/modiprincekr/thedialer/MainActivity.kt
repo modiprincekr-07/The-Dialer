@@ -71,11 +71,15 @@ import com.modiprincekr.thedialer.controller.util.makeCall
 import com.modiprincekr.thedialer.controller.util.numbersLikelyMatch
 import com.modiprincekr.thedialer.modal.`interface`.IContactsRepository
 import com.modiprincekr.thedialer.view.components.SimPickerDialog
+import com.modiprincekr.thedialer.controller.util.canInstallUnknownApps
+import com.modiprincekr.thedialer.controller.util.createUnknownSourcesIntent
 import com.modiprincekr.thedialer.controller.util.enqueueApkDownload
 import com.modiprincekr.thedialer.controller.util.fetchLatestRelease
 import com.modiprincekr.thedialer.controller.util.getApkDestinationFile
 import com.modiprincekr.thedialer.controller.util.installApkAndScheduleDelete
 import com.modiprincekr.thedialer.controller.util.isNewerVersion
+import com.modiprincekr.thedialer.controller.util.GitChangelogHelper
+import com.modiprincekr.thedialer.view.components.PostUpdateGuidanceRegistry
 import com.modiprincekr.thedialer.view.screen.CallActivity
 import com.modiprincekr.thedialer.view.screen.OnboardingSetupScreen
 import com.modiprincekr.thedialer.view.components.TelegramJoinDialog
@@ -160,6 +164,19 @@ class MainActivity : FragmentActivity() {
         val lang = prefs.getAppLanguage()
         val wrapped = com.modiprincekr.thedialer.controller.util.AppLanguageManager.wrapContext(newBase, lang)
         super.attachBaseContext(wrapped)
+    }
+
+    private var pendingAutoUpdateApkUrl: String? = null
+    private var pendingAutoUpdateDownloadCallback: ((String) -> Unit)? = null
+
+    private val requestUnknownSourcesLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { _ ->
+        val url = pendingAutoUpdateApkUrl
+        pendingAutoUpdateApkUrl = null
+        if (url != null && canInstallUnknownApps(this)) {
+            pendingAutoUpdateDownloadCallback?.invoke(url)
+        }
     }
 
     private val requestRoleLauncher = registerForActivityResult(
@@ -435,10 +452,19 @@ class MainActivity : FragmentActivity() {
 
                 var autoUpdateVersion by remember { mutableStateOf<String?>(null) }
                 var autoUpdateApkUrl by remember { mutableStateOf<String?>(null) }
+                var autoUpdateNotes by remember { mutableStateOf<String?>(null) }
                 var showAutoUpdateDialog by remember { mutableStateOf(false) }
                 var autoDownloadId by remember { mutableStateOf<Long?>(null) }
                 var autoDownloadProgress by remember { mutableFloatStateOf(0f) }
                 var showAutoDownloadProgress by remember { mutableStateOf(false) }
+
+                pendingAutoUpdateDownloadCallback = { url ->
+                    val id = enqueueApkDownload(this@MainActivity, url)
+                    if (id != null) {
+                        autoDownloadId = id
+                        showAutoDownloadProgress = true
+                    }
+                }
 
                 LaunchedEffect(Unit) {
                     val autoCheck = prefs.getBoolean(PreferenceManager.KEY_AUTO_UPDATE_CHECK, true)
@@ -447,6 +473,7 @@ class MainActivity : FragmentActivity() {
                         if (release != null && isNewerVersion(release.tagName, APP_VERSION)) {
                             autoUpdateVersion = release.tagName
                             autoUpdateApkUrl = release.apkUrl
+                            autoUpdateNotes = release.releaseNotes
                             showAutoUpdateDialog = true
                         }
                     }
@@ -468,9 +495,10 @@ class MainActivity : FragmentActivity() {
                                 cursor.close()
                                 when (dmStatus) {
                                     DownloadManager.STATUS_SUCCESSFUL -> {
+                                        prefs.setString(PreferenceManager.KEY_DOWNLOADED_UPDATE_VERSION, autoUpdateVersion ?: "")
                                         showAutoDownloadProgress = false
                                         autoDownloadId = null
-                                        val file = getApkDestinationFile()
+                                        val file = getApkDestinationFile(this@MainActivity)
                                         installApkAndScheduleDelete(this@MainActivity, file)
                                         break
                                     }
@@ -490,13 +518,35 @@ class MainActivity : FragmentActivity() {
                 }
 
                 if (showAutoUpdateDialog) {
+                    val cachedApk = getApkDestinationFile(this@MainActivity)
+                    val readyToInstall = cachedApk.exists() && cachedApk.length() > 0L &&
+                        prefs.getString(PreferenceManager.KEY_DOWNLOADED_UPDATE_VERSION, null) == autoUpdateVersion
+                    val needsPerm = !canInstallUnknownApps(this@MainActivity)
                     com.modiprincekr.thedialer.view.components.UpdateAvailableDialog(
                         currentVersion = com.modiprincekr.thedialer.APP_VERSION,
                         latestVersion = autoUpdateVersion ?: "",
-                        readyToInstall = false,
+                        readyToInstall = readyToInstall,
+                        releaseNotes = autoUpdateNotes,
+                        needsInstallPermission = needsPerm,
                         onAction = {
                             showAutoUpdateDialog = false
-                            navController.navigate(UpdatesScreenDestination.route)
+                            val apkUrl = autoUpdateApkUrl
+                            if (!canInstallUnknownApps(this@MainActivity)) {
+                                if (apkUrl != null) pendingAutoUpdateApkUrl = apkUrl
+                                requestUnknownSourcesLauncher.launch(createUnknownSourcesIntent(this@MainActivity))
+                            } else if (readyToInstall) {
+                                installApkAndScheduleDelete(this@MainActivity, cachedApk)
+                            } else if (apkUrl != null) {
+                                val id = enqueueApkDownload(this@MainActivity, apkUrl)
+                                if (id != null) {
+                                    autoDownloadId = id
+                                    showAutoDownloadProgress = true
+                                } else {
+                                    navController.navigate(UpdatesScreenDestination.route)
+                                }
+                            } else {
+                                navController.navigate(UpdatesScreenDestination.route)
+                            }
                         },
                         onDismiss = { showAutoUpdateDialog = false }
                     )
@@ -509,8 +559,9 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
-                // ── Donate popup state ──────────────────────────────────────
+                // ── Donate + Post-update What's New state ───────────────────
                 var showDonateDialog by remember { mutableStateOf(false) }
+                var showWhatsNewSheet by remember { mutableStateOf(false) }
 
                 LaunchedEffect(Unit) {
                     val lastVersion = prefs.getString(PreferenceManager.KEY_LAST_APP_VERSION, null)
@@ -526,7 +577,9 @@ class MainActivity : FragmentActivity() {
                     } else if (lastVersion != APP_VERSION) {
                         // App update!
                         prefs.setString(PreferenceManager.KEY_LAST_APP_VERSION, APP_VERSION)
-                        showDonateDialog = true
+                        prefs.setString(PreferenceManager.KEY_POST_UPDATE_WHATS_NEW_VERSION, APP_VERSION)
+                        PostUpdateGuidanceRegistry.seedForUpdate(prefs)
+                        showWhatsNewSheet = true
                     } else {
                         // Same version
                         if (openCount == 4 && !prefs.getBoolean(PreferenceManager.KEY_DONATE_POPUP_SHOWN_INSTALL, false)) {
@@ -549,8 +602,22 @@ class MainActivity : FragmentActivity() {
                     callSession?.state != android.telecom.Call.STATE_DISCONNECTED
                 val hasOngoingCall = isCallActive && callSession?.state != android.telecom.Call.STATE_RINGING
 
-                // ── Donate Popup Dialog (shows on update or 4th launch; if in call, waits until call ends) ──
-                if (showDonateDialog && !isCallActive && !showOnboarding && !showTelegramDialog && !showFullScreenIntentDialog) {
+                // ── Post-update What's New Bottom Sheet (~70% screen height) ──
+                if (showWhatsNewSheet && !isCallActive && !showOnboarding && !showTelegramDialog && !showFullScreenIntentDialog) {
+                    val changelogText = remember(APP_VERSION) {
+                        GitChangelogHelper.buildInstalledChangelogMarkdown(APP_VERSION)
+                    }
+                    com.modiprincekr.thedialer.view.components.PostUpdateWhatsNewSheet(
+                        version = APP_VERSION,
+                        changelogMarkdown = changelogText,
+                        onDismiss = {
+                            showWhatsNewSheet = false
+                        }
+                    )
+                }
+
+                // ── Donate Popup Dialog (shows on 4th launch; waits for What's New & active call) ──
+                if (showDonateDialog && !showWhatsNewSheet && !isCallActive && !showOnboarding && !showTelegramDialog && !showFullScreenIntentDialog) {
                     com.modiprincekr.thedialer.view.components.DonateDialog(
                         onDonate = {
                             prefs.setBoolean(PreferenceManager.KEY_DONATE_POPUP_SHOWN_INSTALL, true)

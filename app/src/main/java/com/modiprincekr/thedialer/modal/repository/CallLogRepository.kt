@@ -270,7 +270,17 @@ class CallLogRepository(
         }
 
         val multiRecords = com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.getAllRecords(context)
-        val combinedMultiCalls = combineMultiCalls(callLogs, multiRecords)
+        val normalizedLogs = callLogs.map { entry ->
+            if (entry.type != CallLog.Calls.MISSED_TYPE &&
+                entry.type != CallLog.Calls.OUTGOING_TYPE &&
+                com.modiprincekr.thedialer.controller.call.MultiCallRecordStore.isUnansweredWaitingCall(context, entry.number, entry.date)
+            ) {
+                entry.copy(type = CallLog.Calls.MISSED_TYPE, duration = 0L)
+            } else {
+                entry
+            }
+        }
+        val combinedMultiCalls = combineMultiCalls(normalizedLogs, multiRecords)
         val showWhatsAppCalls = prefs.getBoolean(PreferenceManager.KEY_SHOW_WHATSAPP_CALLS, false)
         val allLogs = if (showWhatsAppCalls) {
             val whatsAppLogs = com.modiprincekr.thedialer.controller.util.WhatsAppCallRepository.getCallLogEntries(context)

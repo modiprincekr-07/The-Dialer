@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -70,6 +71,11 @@ fun ClassicSwipeToAnswer(
         ),
         label = "bounceY"
     )
+    val incomingGlassState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_INCOMING_CALL_UI,
+        blurKey = PreferenceManager.KEY_BLUR_INCOMING_CALL_UI
+    )
+    val useGlassPill = incomingGlassState.isFeatureToggledOn
 
     Column(
         modifier = Modifier
@@ -88,8 +94,17 @@ fun ClassicSwipeToAnswer(
             Surface(
                 onClick = onMessage,
                 shape = CircleShape,
-                color = bgColor,
-                modifier = Modifier.height(45.dp).width(if (showMuteButton) 130.dp else 140.dp)
+                color = if (useGlassPill) Color.Transparent else bgColor,
+                modifier = Modifier
+                    .height(45.dp)
+                    .width(if (showMuteButton) 130.dp else 140.dp)
+                    .then(
+                        if (useGlassPill) Modifier.applyElementLiquidBlur(
+                            state = incomingGlassState,
+                            shape = CircleShape,
+                            showOuterShadow = true
+                        ) else Modifier
+                    )
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -107,8 +122,17 @@ fun ClassicSwipeToAnswer(
                 Surface(
                     onClick = onMute,
                     shape = CircleShape,
-                    color = bgColor,
-                    modifier = Modifier.height(45.dp).width(130.dp)
+                    color = if (useGlassPill) Color.Transparent else bgColor,
+                    modifier = Modifier
+                        .height(45.dp)
+                        .width(130.dp)
+                        .then(
+                            if (useGlassPill) Modifier.applyElementLiquidBlur(
+                                state = incomingGlassState,
+                                shape = CircleShape,
+                                showOuterShadow = true
+                            ) else Modifier
+                        )
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

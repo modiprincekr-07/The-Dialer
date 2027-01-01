@@ -433,6 +433,10 @@ fun makeCall(context: Context, number: String, accountHandle: PhoneAccountHandle
                 context,
                 com.modiprincekr.thedialer.view.components.RippleTrigger.PLACE_CALL
             )
+            com.modiprincekr.thedialer.haptics.RingHapticManager.playCallActionFeedback(
+                context,
+                com.modiprincekr.thedialer.haptics.RingHapticManager.CallActionEvent.PLACE
+            )
             com.modiprincekr.thedialer.ai.security.SafeLogger.d("EverDialerCall", "placeCall uri=${com.modiprincekr.thedialer.ai.security.SafeLogger.maskPhone(sanitized)} account=$accountHandle")
             telecomManager.placeCall(uri, extras)
         } catch (e: Throwable) {

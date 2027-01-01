@@ -1948,4 +1948,383 @@ object BackupManager {
             ?.filter { it.extension == "everdialer" }
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
+
+    enum class ContactsExportFormat(val extension: String, val mimeType: String, val label: String) {
+        VCF("vcf", "text/vcard", "VCF (vCard)"),
+        CSV("csv", "text/csv", "CSV (Spreadsheet)"),
+        JSON("json", "application/json", "JSON (Structured)")
+    }
+
+    data class ContactsTransferResult(
+        val success: Boolean,
+        val count: Int = 0,
+        val skipped: Int = 0,
+        val errorMessage: String? = null
+    )
+
+    fun exportContactsToUri(
+        context: Context,
+        uri: android.net.Uri,
+        format: ContactsExportFormat
+    ): ContactsTransferResult {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.READ_CONTACTS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return ContactsTransferResult(false, errorMessage = "Contacts permission is required to export contacts.")
+        }
+        return try {
+            val contactsRepo = GlobalContext.get().getOrNull<IContactsRepository>()
+                ?: ContactsRepository(context.contentResolver, context)
+            val contacts = contactsRepo.getContacts()
+            val payload = when (format) {
+                ContactsExportFormat.VCF -> buildVcfString(contacts)
+                ContactsExportFormat.CSV -> buildCsvString(contacts)
+                ContactsExportFormat.JSON -> buildContactsJsonString(contacts)
+            }
+            val written = context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(payload.toByteArray(Charsets.UTF_8))
+                true
+            } ?: false
+            if (!written) {
+                ContactsTransferResult(false, errorMessage = "Could not open destination file for writing.")
+            } else {
+                ContactsTransferResult(true, count = contacts.size)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("BackupManager", "exportContactsToUri failed", e)
+            ContactsTransferResult(false, errorMessage = e.message ?: "Failed to export contacts.")
+        }
+    }
+
+    fun importContactsFromUri(
+        context: Context,
+        uri: android.net.Uri
+    ): ContactsTransferResult {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.WRITE_CONTACTS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.READ_CONTACTS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return ContactsTransferResult(false, errorMessage = "Read & Write Contacts permissions are required to restore contacts.")
+        }
+        return try {
+            val rawText = context.contentResolver.openInputStream(uri)?.use { input ->
+                input.bufferedReader(Charsets.UTF_8).readText()
+            } ?: return ContactsTransferResult(false, errorMessage = "Could not read selected file.")
+            val trimmed = rawText.trim()
+            if (trimmed.isEmpty()) {
+                return ContactsTransferResult(false, errorMessage = "Selected file is empty.")
+            }
+            val lowerUri = uri.toString().lowercase(Locale.ROOT)
+            val parsed = when {
+                trimmed.contains("BEGIN:VCARD", ignoreCase = true) || lowerUri.endsWith(".vcf") ->
+                    parseVcfContacts(trimmed)
+                trimmed.startsWith("[") || trimmed.startsWith("{") || lowerUri.endsWith(".json") ->
+                    parseJsonContacts(trimmed)
+                else -> parseCsvContacts(trimmed)
+            }
+            if (parsed.isEmpty()) {
+                return ContactsTransferResult(false, errorMessage = "No valid contacts found in this file.")
+            }
+            val contactsRepo = GlobalContext.get().getOrNull<IContactsRepository>()
+                ?: ContactsRepository(context.contentResolver, context)
+            val existing = contactsRepo.getContacts().toMutableList()
+            var imported = 0
+            var skipped = 0
+            for (c in parsed) {
+                val alreadyExists = existing.any { ec ->
+                    val nameMatch = c.name.isNotBlank() && ec.name.equals(c.name, ignoreCase = true)
+                    val numMatch = c.phoneNumbers.isNotEmpty() && ec.phoneNumbers.any { ep ->
+                        c.phoneNumbers.any { np -> numbersLikelyMatch(ep, np) }
+                    }
+                    (nameMatch && numMatch) || (c.name.isBlank() && numMatch) || (nameMatch && c.phoneNumbers.isEmpty() && ec.phoneNumbers.isEmpty())
+                }
+                if (alreadyExists) {
+                    skipped++
+                } else if (c.name.isNotBlank() || c.phoneNumbers.isNotEmpty()) {
+                    val saved = contactsRepo.saveContact(c)
+                    if (saved) {
+                        imported++
+                        existing.add(c)
+                    } else {
+                        skipped++
+                    }
+                } else {
+                    skipped++
+                }
+            }
+            try {
+                GlobalContext.get().getOrNull<com.modiprincekr.thedialer.controller.ContactsViewModel>()?.fetchContacts()
+            } catch (_: Throwable) {}
+            ContactsTransferResult(true, count = imported, skipped = skipped)
+        } catch (e: Exception) {
+            android.util.Log.e("BackupManager", "importContactsFromUri failed", e)
+            ContactsTransferResult(false, errorMessage = e.message ?: "Failed to restore contacts.")
+        }
+    }
+
+    private fun buildVcfString(contacts: List<Contact>): String {
+        fun esc(s: String): String = s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+        val sb = StringBuilder()
+        for (c in contacts) {
+            val safeName = c.name.ifBlank { c.phoneNumbers.firstOrNull() ?: "Unknown" }
+            sb.append("BEGIN:VCARD\r\n")
+            sb.append("VERSION:3.0\r\n")
+            sb.append("FN:").append(esc(safeName)).append("\r\n")
+            val parts = safeName.trim().split(Regex("\\s+"), limit = 2)
+            val first = parts.getOrNull(0).orEmpty()
+            val last = parts.getOrNull(1).orEmpty()
+            sb.append("N:").append(esc(last)).append(";").append(esc(first)).append(";;;\r\n")
+            for (phone in c.phoneNumbers.distinct()) {
+                if (phone.isNotBlank()) sb.append("TEL;TYPE=CELL:").append(phone.trim()).append("\r\n")
+            }
+            for (email in c.emails.distinct()) {
+                if (email.isNotBlank()) sb.append("EMAIL;TYPE=INTERNET:").append(email.trim()).append("\r\n")
+            }
+            for (addr in c.addresses.distinct()) {
+                if (addr.isNotBlank()) sb.append("ADR;TYPE=HOME:;;").append(esc(addr.trim())).append(";;;;\r\n")
+            }
+            c.note?.takeIf { it.isNotBlank() }?.let { note ->
+                sb.append("NOTE:").append(esc(note)).append("\r\n")
+            }
+            sb.append("END:VCARD\r\n")
+        }
+        return sb.toString()
+    }
+
+    private fun buildCsvString(contacts: List<Contact>): String {
+        fun csvCell(s: String): String = "\"" + s.replace("\"", "\"\"") + "\""
+        val sb = StringBuilder()
+        sb.append("Name,Phone Numbers,Emails,Addresses,Favorite,Note\r\n")
+        for (c in contacts) {
+            sb.append(csvCell(c.name)).append(",")
+                .append(csvCell(c.phoneNumbers.joinToString("; "))).append(",")
+                .append(csvCell(c.emails.joinToString("; "))).append(",")
+                .append(csvCell(c.addresses.joinToString("; "))).append(",")
+                .append(if (c.isFavorite) "true" else "false").append(",")
+                .append(csvCell(c.note ?: ""))
+                .append("\r\n")
+        }
+        return sb.toString()
+    }
+
+    private fun buildContactsJsonString(contacts: List<Contact>): String {
+        val arr = JSONArray()
+        contacts.forEach { c ->
+            val obj = JSONObject()
+            obj.put("name", c.name)
+            obj.put("isFavorite", c.isFavorite)
+            obj.put("phoneNumbers", JSONArray().apply { c.phoneNumbers.forEach { put(it) } })
+            obj.put("emails", JSONArray().apply { c.emails.forEach { put(it) } })
+            obj.put("addresses", JSONArray().apply { c.addresses.forEach { put(it) } })
+            if (!c.note.isNullOrBlank()) obj.put("note", c.note)
+            arr.put(obj)
+        }
+        return arr.toString(2)
+    }
+
+    private fun parseVcfContacts(raw: String): List<Contact> {
+        val unfolded = raw.replace("\r\n ", "").replace("\r\n\t", "").replace("\n ", "").replace("\n\t", "")
+        val lines = unfolded.lines()
+        val result = mutableListOf<Contact>()
+        var inCard = false
+        var fn = ""
+        var structuredName = ""
+        val phones = mutableListOf<String>()
+        val emails = mutableListOf<String>()
+        val addresses = mutableListOf<String>()
+        var note: String? = null
+
+        fun unescapeVcf(v: String): String =
+            v.replace("\\n", "\n").replace("\\N", "\n").replace("\\;", ";").replace("\\,", ",").replace("\\\\", "\\").trim()
+
+        for (rawLine in lines) {
+            val line = rawLine.trim()
+            if (line.equals("BEGIN:VCARD", ignoreCase = true)) {
+                inCard = true
+                fn = ""
+                structuredName = ""
+                phones.clear()
+                emails.clear()
+                addresses.clear()
+                note = null
+                continue
+            }
+            if (line.equals("END:VCARD", ignoreCase = true)) {
+                if (inCard) {
+                    val resolvedName = fn.ifBlank { structuredName }.ifBlank { phones.firstOrNull() ?: "Unknown" }
+                    if (resolvedName.isNotBlank() || phones.isNotEmpty()) {
+                        result.add(
+                            Contact(
+                                id = "",
+                                name = resolvedName,
+                                phoneNumbers = phones.distinct(),
+                                emails = emails.distinct(),
+                                addresses = addresses.distinct(),
+                                note = note
+                            )
+                        )
+                    }
+                }
+                inCard = false
+                continue
+            }
+            if (!inCard) continue
+            val colonIdx = line.indexOf(':')
+            if (colonIdx <= 0) continue
+            val propPart = line.substring(0, colonIdx).uppercase(Locale.ROOT)
+            val valPart = line.substring(colonIdx + 1)
+            val propName = propPart.substringBefore(';')
+            when (propName) {
+                "FN" -> fn = unescapeVcf(valPart)
+                "N" -> {
+                    val nParts = valPart.split(';').map { unescapeVcf(it) }.filter { it.isNotBlank() }
+                    structuredName = if (nParts.size >= 2) "${nParts[1]} ${nParts[0]}".trim() else nParts.firstOrNull().orEmpty()
+                }
+                "TEL" -> valPart.trim().takeIf { it.isNotBlank() }?.let { phones.add(it) }
+                "EMAIL" -> valPart.trim().takeIf { it.isNotBlank() }?.let { emails.add(unescapeVcf(it)) }
+                "ADR" -> {
+                    val joined = valPart.split(';').map { unescapeVcf(it) }.filter { it.isNotBlank() }.joinToString(", ")
+                    if (joined.isNotBlank()) addresses.add(joined)
+                }
+                "NOTE" -> valPart.takeIf { it.isNotBlank() }?.let { note = unescapeVcf(it) }
+            }
+        }
+        return result
+    }
+
+    private fun parseJsonContacts(raw: String): List<Contact> {
+        val arr = if (raw.startsWith("[")) JSONArray(raw) else JSONObject(raw).optJSONArray("contacts") ?: JSONArray()
+        val list = mutableListOf<Contact>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val cName = obj.optString("name", "").trim()
+            val isFavorite = obj.optBoolean("isFavorite", false)
+            val phones = mutableListOf<String>()
+            obj.optJSONArray("phoneNumbers")?.let { pArr ->
+                for (j in 0 until pArr.length()) pArr.optString(j).trim().takeIf { it.isNotBlank() }?.let { phones.add(it) }
+            }
+            if (phones.isEmpty()) {
+                obj.optString("phone", "").trim().takeIf { it.isNotBlank() }?.let { phones.add(it) }
+            }
+            val emails = mutableListOf<String>()
+            obj.optJSONArray("emails")?.let { eArr ->
+                for (j in 0 until eArr.length()) eArr.optString(j).trim().takeIf { it.isNotBlank() }?.let { emails.add(it) }
+            }
+            val addrs = mutableListOf<String>()
+            obj.optJSONArray("addresses")?.let { aArr ->
+                for (j in 0 until aArr.length()) aArr.optString(j).trim().takeIf { it.isNotBlank() }?.let { addrs.add(it) }
+            }
+            val note = obj.optString("note", "").takeIf { it.isNotBlank() }
+            if (cName.isNotBlank() || phones.isNotEmpty()) {
+                list.add(
+                    Contact(
+                        id = "",
+                        name = cName.ifBlank { phones.firstOrNull() ?: "Unknown" },
+                        phoneNumbers = phones.distinct(),
+                        emails = emails.distinct(),
+                        addresses = addrs.distinct(),
+                        isFavorite = isFavorite,
+                        note = note
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun parseCsvContacts(raw: String): List<Contact> {
+        val rows = mutableListOf<List<String>>()
+        val currentRow = mutableListOf<String>()
+        val cell = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < raw.length) {
+            val ch = raw[i]
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < raw.length && raw[i + 1] == '"') {
+                        cell.append('"')
+                        i += 2
+                        continue
+                    } else {
+                        inQuotes = false
+                    }
+                } else {
+                    cell.append(ch)
+                }
+            } else {
+                when (ch) {
+                    '"' -> inQuotes = true
+                    ',' -> {
+                        currentRow.add(cell.toString())
+                        cell.setLength(0)
+                    }
+                    '\r' -> {
+                        if (i + 1 < raw.length && raw[i + 1] == '\n') i++
+                        currentRow.add(cell.toString())
+                        cell.setLength(0)
+                        if (currentRow.any { it.isNotBlank() }) rows.add(currentRow.toList())
+                        currentRow.clear()
+                    }
+                    '\n' -> {
+                        currentRow.add(cell.toString())
+                        cell.setLength(0)
+                        if (currentRow.any { it.isNotBlank() }) rows.add(currentRow.toList())
+                        currentRow.clear()
+                    }
+                    else -> cell.append(ch)
+                }
+            }
+            i++
+        }
+        if (cell.isNotEmpty() || currentRow.isNotEmpty()) {
+            currentRow.add(cell.toString())
+            if (currentRow.any { it.isNotBlank() }) rows.add(currentRow.toList())
+        }
+        if (rows.isEmpty()) return emptyList()
+
+        val firstRowLower = rows.first().map { it.trim().lowercase(Locale.ROOT) }
+        val hasHeader = firstRowLower.any { it.contains("name") || it.contains("phone") || it.contains("number") }
+        val dataRows = if (hasHeader) rows.drop(1) else rows
+        val nameCol = if (hasHeader) firstRowLower.indexOfFirst { it.contains("name") }.takeIf { it >= 0 } ?: 0 else 0
+        val phoneCol = if (hasHeader) firstRowLower.indexOfFirst { it.contains("phone") || it.contains("number") || it.contains("tel") }.takeIf { it >= 0 } ?: 1 else 1
+        val emailCol = if (hasHeader) firstRowLower.indexOfFirst { it.contains("email") } else 2
+        val addrCol = if (hasHeader) firstRowLower.indexOfFirst { it.contains("address") || it.contains("addr") } else 3
+        val favCol = if (hasHeader) firstRowLower.indexOfFirst { it.contains("fav") || it.contains("star") } else 4
+        val noteCol = if (hasHeader) firstRowLower.indexOfFirst { it.contains("note") } else 5
+
+        val list = mutableListOf<Contact>()
+        for (r in dataRows) {
+            val cName = r.getOrNull(nameCol)?.trim().orEmpty()
+            val phones = r.getOrNull(phoneCol)?.split(';')
+                ?.map { it.trim() }?.filter { it.isNotBlank() }?.distinct().orEmpty()
+            val emails = if (emailCol >= 0) r.getOrNull(emailCol)?.split(';')
+                ?.map { it.trim() }?.filter { it.isNotBlank() }?.distinct().orEmpty() else emptyList()
+            val addrs = if (addrCol >= 0) r.getOrNull(addrCol)?.split(';')
+                ?.map { it.trim() }?.filter { it.isNotBlank() }?.distinct().orEmpty() else emptyList()
+            val isFav = if (favCol >= 0) r.getOrNull(favCol)?.trim().equals("true", ignoreCase = true) else false
+            val note = if (noteCol >= 0) r.getOrNull(noteCol)?.trim()?.takeIf { it.isNotBlank() } else null
+            if (cName.isNotBlank() || phones.isNotEmpty()) {
+                list.add(
+                    Contact(
+                        id = "",
+                        name = cName.ifBlank { phones.firstOrNull() ?: "Unknown" },
+                        phoneNumbers = phones,
+                        emails = emails,
+                        addresses = addrs,
+                        isFavorite = isFav,
+                        note = note
+                    )
+                )
+            }
+        }
+        return list
+    }
 }

@@ -92,7 +92,7 @@ fun AnswerStyleScreen(
 
     val previewElemBg = when {
         isSaturatedActive -> MaterialTheme.colorScheme.primary
-        isIncomingElementsDark -> if (hasCustomBg) Color.Black.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerHigh
+        isIncomingElementsDark -> if (hasCustomBg) Color.Black.copy(alpha = 0.55f) else Color(0xFF23262D)
         else -> colorLerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, 0.55f)
     }
     val previewElemFg = when {
@@ -590,6 +590,16 @@ fun AnswerStyleScreen(
                                         }
                                     } else if (currentAnswerStyle == PreferenceManager.ANSWER_STYLE_IOS_SLIDE) {
                                         // ── iOS Slide Style Preview ──
+                                        val iosPreviewTrackBg = if (!isIncomingElementsDark && !isSaturatedActive && !hasCustomBg) {
+                                            colorLerp(previewElemBg, Color(0xFFCBD5E1), 0.35f)
+                                        } else {
+                                            previewElemBg
+                                        }
+                                        val iosPreviewTextColor = if (androidx.core.graphics.ColorUtils.calculateLuminance(iosPreviewTrackBg.hashCode().let { android.graphics.Color.argb((iosPreviewTrackBg.alpha * 255).toInt(), (iosPreviewTrackBg.red * 255).toInt(), (iosPreviewTrackBg.green * 255).toInt(), (iosPreviewTrackBg.blue * 255).toInt()) }) > 0.45) {
+                                            Color(0xFF111318)
+                                        } else {
+                                            Color.White
+                                        }
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -600,12 +610,12 @@ fun AnswerStyleScreen(
                                                     .height(42.dp)
                                                     .fillMaxWidth(0.92f)
                                                     .clip(CircleShape)
-                                                    .background(previewElemBg),
+                                                    .background(iosPreviewTrackBg),
                                                 contentAlignment = Alignment.CenterStart
                                             ) {
                                                 Text(
                                                     "Slide to answer",
-                                                    color = previewElemFg.copy(alpha = 0.85f),
+                                                    color = iosPreviewTextColor.copy(alpha = 0.92f),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
                                                     modifier = Modifier.align(Alignment.Center).padding(start = 20.dp)
                                                 )
