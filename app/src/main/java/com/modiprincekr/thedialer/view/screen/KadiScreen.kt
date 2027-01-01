@@ -897,7 +897,7 @@ fun KadiScreen(
                             Text(
                                 text = if (allContacts.isEmpty()) "No contacts loaded" else "No matching contacts",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = palette.subInk
+                                color = palette.textSecondary
                             )
                         }
                     } else {
@@ -946,7 +946,7 @@ fun KadiScreen(
                                             Text(
                                                 text = primaryNum,
                                                 fontSize = 12.sp,
-                                                color = palette.subInk,
+                                                color = palette.textSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )

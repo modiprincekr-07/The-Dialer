@@ -2048,7 +2048,12 @@ object BackupManager {
                 if (alreadyExists) {
                     skipped++
                 } else if (c.name.isNotBlank() || c.phoneNumbers.isNotEmpty()) {
-                    val saved = contactsRepo.saveContact(c)
+                    val saved = try {
+                        contactsRepo.saveContact(c)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
                     if (saved) {
                         imported++
                         existing.add(c)

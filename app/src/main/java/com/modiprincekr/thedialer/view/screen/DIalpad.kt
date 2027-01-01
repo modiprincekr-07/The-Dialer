@@ -546,6 +546,8 @@ fun DialPadScreen(
             val openT = openAlpha.value.coerceIn(0f, 1f)
             val closeT = closeProgress.value.coerceIn(0f, 1f)
             val openScale = if (isFullScreenT9DialpadScreen || hasEnteredOnce && openT >= 0.999f) 1f else androidx.compose.ui.util.lerp(0.18f, 1f, openT)
+            val density = LocalDensity.current
+            var isDraggingHandle by remember { mutableStateOf(false) }
             Surface(
                 modifier = Modifier
                     .fillMaxSize()
@@ -665,13 +667,11 @@ fun DialPadScreen(
                     } else {
                         BackHandler(enabled = !dialpadClosing && isDialpadTop) { closeWithSlowAnimation() }
                     }
-                    val density = LocalDensity.current
                     val slideDistancePx = with(density) { slideDistance.toPx() }
                     val keyboardController = LocalSoftwareKeyboardController.current
                     val focusManager = LocalFocusManager.current
                     val haptic = LocalHapticFeedback.current
 
-                    var isDraggingHandle by remember { mutableStateOf(false) }
                     val handleWidth by animateDpAsState(
                         targetValue = if (isDraggingHandle) 52.dp else 36.dp,
                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -3544,6 +3544,7 @@ fun DialPadContent(
                                 verticalArrangement = Arrangement.spacedBy(effectiveKeySpacingV)
                             ) {
                                 if (keypadOverlayOnly && onDismiss != null) {
+                                    val density = LocalDensity.current
                                     val dismissDragThresholdPx = with(density) { 56.dp.toPx() }
                                     Box(
                                         modifier = Modifier
