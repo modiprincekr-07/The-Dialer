@@ -1862,49 +1862,26 @@ fun RivoDropdownMenu(
                                 isOxygenOsMenu -> RoundedCornerShape(22.dp)
                                 else -> RoundedCornerShape(24.dp)
                             }
-                            if (useLgDropdown) {
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .applyElementLiquidBlur(
-                                            state = dropdownBlurState,
-                                            shape = menuShape,
-                                            highlight = { Highlight.Plain },
-                                            shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
-                                        ),
-                                    shape = menuShape,
-                                    color = Color.Black.copy(alpha = 0.25f),
-                                    tonalElevation = 0.dp
-                                ) {
-                                    Column(modifier = Modifier.padding(vertical = 8.dp)) { content() }
-                                }
-                            } else if (useBlurDropdown) {
+                            if (useLgDropdown || useBlurDropdown || isDropdownFeatureOn) {
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .applyElementLiquidBlur(
                                             state = dropdownBlurState,
                                             shape = dropdownShape,
-                                            highlight = { Highlight.Default },
-                                            shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
+                                            highlight = { if (useLgDropdown) Highlight.Plain else Highlight.Default },
+                                            shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
+                                            showOuterShadow = true
                                         ),
                                     shape = dropdownShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
+                                    color = Color.Transparent,
                                     tonalElevation = 0.dp
                                 ) {
                                     Column(modifier = Modifier.padding(vertical = 8.dp)) { content() }
                                 }
                             } else {
                                 Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .then(
-                                            if (useFallbackGlassMenu) Modifier.oxygenGlass(
-                                                shape = dropdownShape,
-                                                elevated = true,
-                                                useGlass = true
-                                            ) else Modifier
-                                        ),
+                                    modifier = Modifier.fillMaxWidth(),
                                     shape = dropdownShape,
                                     color = solidMenuColor,
                                     tonalElevation = 0.dp
@@ -1944,11 +1921,12 @@ fun RivoDropdownMenuItem(
         blurKey = PreferenceManager.KEY_BLUR_DROPDOWN_MENU
     )
     val useLgDropdown2 = dropdownBlurState2.useLiquidGlass
+    val isDarkMenu = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
 
-    // Text color: white only when liquid glass dropdown is active
+    // Text color: crisp contrast on both dark and light glass3d surfaces
     val textColor  = when {
         isDestructive -> MaterialTheme.colorScheme.error
-        useLgDropdown2 -> Color.White
+        useLgDropdown2 && isDarkMenu -> Color.White
         else -> MaterialTheme.colorScheme.onSurface
     }
     val tintColor  = if (isDestructive) MaterialTheme.colorScheme.error else iconTint

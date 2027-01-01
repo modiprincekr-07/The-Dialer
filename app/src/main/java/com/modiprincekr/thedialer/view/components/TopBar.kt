@@ -48,6 +48,7 @@ import com.ramcosta.composedestinations.generated.destinations.NotesSettingsScre
 import com.ramcosta.composedestinations.generated.destinations.SmsSettingsScreenDestination
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.modiprincekr.thedialer.liquidglass.Glass3dConfig
 import com.modiprincekr.thedialer.liquidglass.backdrops.LayerBackdrop
 import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
 import com.modiprincekr.thedialer.liquidglass.backdrops.rememberLayerBackdrop
@@ -55,6 +56,7 @@ import com.modiprincekr.thedialer.liquidglass.drawBackdrop
 import com.modiprincekr.thedialer.liquidglass.effects.blur
 import com.modiprincekr.thedialer.liquidglass.effects.colorControls
 import com.modiprincekr.thedialer.liquidglass.effects.lens
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
 import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
@@ -400,7 +402,8 @@ fun ExpressiveCollapsibleHeader(
     val haptic = LocalHapticFeedback.current
     val isCompact = appBarMode == AppBarMode.COMPACT
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val isLiquidGlassActive = LocalEyeOsLiquidGlass.current
+    val masterGlassState = rememberMasterGlass3dState(backdrop = null)
+    val isLiquidGlassActive = LocalEyeOsLiquidGlass.current || masterGlassState.isFeatureToggledOn
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val isEyeOsDark = eyeOsIsDark()
     val density = LocalDensity.current
@@ -472,14 +475,16 @@ fun ExpressiveCollapsibleHeader(
                 ) {
                     ExpressiveTonalIconButton(
                         onClick = onBackClick,
-                        containerColor = if (isEyeOsGlass) {
+                        containerColor = if (isLiquidGlassActive) {
+                            Color.Transparent
+                        } else if (isEyeOsGlass) {
                             if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHigh
                         },
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = if (isLiquidGlassActive) {
-                            Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
+                            Modifier.glass3dSurface(shape = CircleShape, config = masterGlassState.glass3dConfig)
                         } else {
                             Modifier
                         }
@@ -717,7 +722,8 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
     if (sectionTitle != null && (isMaterialExpressiveLook || isOneHandedMode)) {
         val isContactsTab = currentRoute.startsWith("contact_screen", ignoreCase = true)
         val isEyeOsDark = eyeOsIsDark()
-        val isGlass = LocalEyeOsLiquidGlass.current
+        val masterGlassTop = rememberMasterGlass3dState(backdrop = null)
+        val isGlass = LocalEyeOsLiquidGlass.current || masterGlassTop.isFeatureToggledOn
         ExpressiveCollapsibleHeader(
             title = sectionTitle,
             modifier = Modifier
@@ -748,7 +754,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                     },
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = if (isGlass) {
-                        Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
+                        Modifier.glass3dSurface(shape = CircleShape, config = masterGlassTop.glass3dConfig)
                     } else {
                         Modifier
                     }
@@ -764,6 +770,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                         isActive = isGhostOn,
                         isBusy = isGhostBusy,
                         isGlass = isGlass,
+                        glass3dConfig = masterGlassTop.glass3dConfig,
                         isEyeOsGlass = isEyeOsGlass,
                         isDark = isDark,
                         isEyeOsDark = isEyeOsDark,
@@ -773,6 +780,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                     )
                     TheDropeTopActionButton(
                         isGlass = isGlass,
+                        glass3dConfig = masterGlassTop.glass3dConfig,
                         isEyeOsGlass = isEyeOsGlass,
                         isDark = isDark,
                         isEyeOsDark = isEyeOsDark,
@@ -1018,10 +1026,13 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                             modifier = Modifier.weight(1f)
                         )
                         if (isRecentsTab) {
+                            val masterGlassBar = rememberMasterGlass3dState(backdrop = null)
+                            val isBarGlass = LocalEyeOsLiquidGlass.current || masterGlassBar.isFeatureToggledOn
                             GhostModeTopActionButton(
                                 isActive = isGhostOn,
                                 isBusy = isGhostBusy,
-                                isGlass = LocalEyeOsLiquidGlass.current,
+                                isGlass = isBarGlass,
+                                glass3dConfig = masterGlassBar.glass3dConfig,
                                 isEyeOsGlass = isEyeOsGlass,
                                 isDark = isDark,
                                 isEyeOsDark = eyeOsIsDark(),
@@ -1030,7 +1041,8 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
                                 onLongClick = onGhostOpenScreen
                             )
                             TheDropeTopActionButton(
-                                isGlass = LocalEyeOsLiquidGlass.current,
+                                isGlass = isBarGlass,
+                                glass3dConfig = masterGlassBar.glass3dConfig,
                                 isEyeOsGlass = isEyeOsGlass,
                                 isDark = isDark,
                                 isEyeOsDark = eyeOsIsDark(),
@@ -1073,6 +1085,7 @@ fun TopBar(navController: NavController, navigator: DestinationsNavigator) {
 @Composable
 private fun TheDropeTopActionButton(
     isGlass: Boolean,
+    glass3dConfig: Glass3dConfig = Glass3dConfig(),
     isEyeOsGlass: Boolean,
     isDark: Boolean,
     isEyeOsDark: Boolean,
@@ -1109,17 +1122,17 @@ private fun TheDropeTopActionButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
+            .then(
+                if (isGlass && !transferActive) {
+                    Modifier.glass3dSurface(shape = CircleShape, config = glass3dConfig)
+                } else Modifier
+            )
             .clip(CircleShape)
             .clickable(
                 interactionSource = source,
                 indication = ripple(),
                 role = Role.Button,
                 onClick = onClick
-            )
-            .then(
-                if (isGlass && !transferActive) {
-                    Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
-                } else Modifier
             )
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -1149,6 +1162,7 @@ private fun GhostModeTopActionButton(
     isActive: Boolean,
     isBusy: Boolean,
     isGlass: Boolean,
+    glass3dConfig: Glass3dConfig = Glass3dConfig(),
     isEyeOsGlass: Boolean,
     isDark: Boolean,
     isEyeOsDark: Boolean,
@@ -1178,15 +1192,14 @@ private fun GhostModeTopActionButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(CircleShape)
-            .background(containerColor, CircleShape)
             .then(
                 if (isGlass && !isActive) {
-                    Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
+                    Modifier.glass3dSurface(shape = CircleShape, config = glass3dConfig)
                 } else {
-                    Modifier
+                    Modifier.background(containerColor, CircleShape)
                 }
             )
+            .clip(CircleShape)
             .combinedClickable(
                 interactionSource = source,
                 indication = ripple(),
@@ -1315,7 +1328,8 @@ fun SettingsIconButton(
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
     val useEyeOsBtn = isEyeOsGlass && !(isSaturatedActive && isBackgroundTarget)
-    val useGlassSettingsBtn = LocalEyeOsLiquidGlass.current
+    val masterGlassSettingsBtn = rememberMasterGlass3dState(backdrop = null)
+    val useGlassSettingsBtn = LocalEyeOsLiquidGlass.current || masterGlassSettingsBtn.isFeatureToggledOn
     val resolvedEyeOsBtnBg = if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
 
     var iconCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -1365,19 +1379,17 @@ fun SettingsIconButton(
                     SettingsClickTracker.settingsIconOrigin = TransformOrigin(px, py)
                 }
             }
+            .then(
+                if (useGlassSettingsBtn) {
+                    Modifier.glass3dSurface(shape = settingsShape, config = masterGlassSettingsBtn.glass3dConfig)
+                } else Modifier
+            )
             .clip(settingsShape)
             .clickable(
                 interactionSource = settingsSource,
                 indication = ripple(),
                 role = Role.Button,
                 onClick = onSettingsClick
-            )
-            .then(
-                when {
-                    useGlassSettingsBtn && isEyeOsLiquidGlass -> Modifier.eyeOsGlassSurface(shape = settingsShape)
-                    useGlassSettingsBtn -> Modifier.oxygenGlass(shape = settingsShape, isDark = isDark, elevated = true, useGlass = true)
-                    else -> Modifier
-                }
             ),
         shape = settingsShape,
         color = when {
@@ -1521,7 +1533,8 @@ fun SettingsBackIconButton(
     val rotationAngleProvider = LocalPfpRotationAngle.current
 
     val context = LocalContext.current
-    val useGlassBack = LocalEyeOsLiquidGlass.current
+    val masterGlassBack = rememberMasterGlass3dState(backdrop = null)
+    val useGlassBack = LocalEyeOsLiquidGlass.current || masterGlassBack.isFeatureToggledOn
     FilledIconButton(
         onClick = {
             if (prefs.getBoolean(PreferenceManager.KEY_APP_HAPTICS, true)) {
@@ -1537,7 +1550,7 @@ fun SettingsBackIconButton(
         modifier = modifier
             .size(44.dp * iconBgShapeScale)
             .then(if (shouldAnimateBack) Modifier.graphicsLayer { rotationZ = rotationAngleProvider() } else Modifier)
-            .then(if (useGlassBack) Modifier.oxygenGlass(shape = backButtonShape, isDark = isDark, elevated = true, useGlass = true) else Modifier),
+            .then(if (useGlassBack) Modifier.glass3dSurface(shape = backButtonShape, config = masterGlassBack.glass3dConfig) else Modifier),
         colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = if (useGlassBack) Color.Transparent else containerBg,
             contentColor = if (useGlassBack) MaterialTheme.colorScheme.onSurface else contentFg,
@@ -1842,7 +1855,13 @@ private fun SettingsCollapsedSearchActionButton(
     val prefs = koinInject<PreferenceManager>()
     val context = LocalContext.current
     val isEyeOsGlass = LocalAppLook.current == AppLook.FROSTED_EYEOS_GLASS
-    val isLiquidGlassActive = LocalEyeOsLiquidGlass.current
+    val collapsedSearchGlass = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_SETTINGS_TOP_BAR,
+        blurKey = PreferenceManager.KEY_BLUR_SETTINGS_TOP_BAR,
+        defaultElementEnabled = false,
+        backdrop = null
+    )
+    val isLiquidGlassActive = LocalEyeOsLiquidGlass.current || collapsedSearchGlass.isFeatureToggledOn
     val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(MaterialTheme.colorScheme.surface.toArgb()) < 0.5
     val isEyeOsDark = eyeOsIsDark()
 
@@ -1866,14 +1885,16 @@ private fun SettingsCollapsedSearchActionButton(
                 }
                 onClick()
             },
-            containerColor = if (isEyeOsGlass) {
+            containerColor = if (isLiquidGlassActive) {
+                Color.Transparent
+            } else if (isEyeOsGlass) {
                 if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
             } else {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             },
             contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = if (isLiquidGlassActive) {
-                Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = true, useGlass = true)
+                Modifier.glass3dSurface(shape = CircleShape, config = collapsedSearchGlass.glass3dConfig)
             } else {
                 Modifier
             }
@@ -1978,15 +1999,15 @@ fun SettingsPillTopAppBar(
     val pillEffectModifier: Modifier = Modifier.applyElementLiquidBlur(
         state = topBarBlurState,
         shape = pillShape,
-        shadow = null
+        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
+        showOuterShadow = true
     )
     val effectivePillColor = when {
-        useLgPill -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f)
-        useBlurPill -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f)
+        topBarBlurState.isFeatureToggledOn -> Color.Transparent
         else -> solidPillBackground
     }
 
-    val bottomPillBorder = if (isAtBottom && !useLgPill && !useBlurPill) {
+    val bottomPillBorder = if (isAtBottom && !topBarBlurState.isFeatureToggledOn) {
         BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
     } else null
 
@@ -1998,8 +2019,8 @@ fun SettingsPillTopAppBar(
                 .then(pillEffectModifier),
             shape = pillShape,
             color = effectivePillColor,
-            tonalElevation = if (isAtBottom && !useLgPill && !useBlurPill) 3.dp else 0.dp,
-            shadowElevation = if (isAtBottom) 6.dp else 0.dp,
+            tonalElevation = if (isAtBottom && !topBarBlurState.isFeatureToggledOn) 3.dp else 0.dp,
+            shadowElevation = if (isAtBottom && !topBarBlurState.isFeatureToggledOn) 6.dp else 0.dp,
             border = bottomPillBorder
         ) {
             Row(
@@ -2140,8 +2161,8 @@ fun SettingsPillTopAppBar(
                         .then(pillEffectModifier),
                     shape = pillShape,
                     color = effectivePillColor,
-                    tonalElevation = if (isAtBottom && !useLgPill && !useBlurPill) 3.dp else 0.dp,
-                    shadowElevation = if (isAtBottom) 6.dp else 0.dp,
+                    tonalElevation = if (isAtBottom && !topBarBlurState.isFeatureToggledOn) 3.dp else 0.dp,
+                    shadowElevation = if (isAtBottom && !topBarBlurState.isFeatureToggledOn) 6.dp else 0.dp,
                     border = bottomPillBorder
                 ) {
                 Row(

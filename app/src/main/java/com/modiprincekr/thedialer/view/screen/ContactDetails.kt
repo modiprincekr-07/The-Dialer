@@ -75,8 +75,13 @@ import com.ramcosta.composedestinations.generated.destinations.SmsChatScreenDest
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ramcosta.composedestinations.generated.destinations.ContactInfoSettingsScreenDestination
 import com.coolappstore.everdialer.by.svhp.feature.AppFeatures
+import com.modiprincekr.thedialer.liquidglass.LocalLiquidGlassBackdrop
+import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
+import com.modiprincekr.thedialer.liquidglass.backdrops.rememberLayerBackdrop
 import com.modiprincekr.thedialer.view.components.ContactPfpPreviewDialog
 import com.modiprincekr.thedialer.view.components.DialpadBackgroundLayer
+import com.modiprincekr.thedialer.view.components.applyElementLiquidBlur
+import com.modiprincekr.thedialer.view.components.rememberMasterGlass3dState
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -1577,7 +1582,15 @@ fun ContactDetailsScreen(
             val heroExpandedSpacerHeightDp = expandedHeroHeightDp + 16.dp
             val heroSpacerHeightDp = androidx.compose.ui.unit.lerp(heroRestingSpacerHeightDp, heroExpandedSpacerHeightDp, easeExpand)
             val surfaceBgColor = if (isEyeOsGlass) eyeOsCanvas else MaterialTheme.colorScheme.surface
+            val contactHeroBackdrop = rememberLayerBackdrop()
+            val contactTopBarGlass = rememberMasterGlass3dState(backdrop = contactHeroBackdrop)
+            val useContactHeroBackdrop = contactTopBarGlass.isFeatureToggledOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (useContactHeroBackdrop) Modifier.layerBackdrop(contactHeroBackdrop) else Modifier)
+            ) {
             if (isHeaderWallpaperOnly) {
                 Box(
                     modifier = Modifier
@@ -3428,8 +3441,12 @@ fun ContactDetailsScreen(
             item { Spacer(modifier = Modifier.height(100.dp)) }
         }
         }
+        }
 
         // Universal 3-stage Telegram-style elastic PFP hero & magnetic tuck header (all App Look skins)
+        CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides if (useContactHeroBackdrop) contactHeroBackdrop else null
+        ) {
         TelegramContactHeader(
             screenWidthDp = screenWidthDp,
             statusBarTopDp = statusBarTopDp,
@@ -3475,18 +3492,28 @@ fun ContactDetailsScreen(
                     enter = slideInHorizontally(initialOffsetX = { it / 2 }) + fadeIn() + expandHorizontally(expandFrom = Alignment.End),
                     exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End)
                 ) {
+                    val actionPillShape = RoundedCornerShape(50)
                     Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = if (isEyeOsGlass) 0.dp else 6.dp,
-                        shadowElevation = if (isEyeOsGlass) 0.dp else 8.dp,
+                        shape = actionPillShape,
+                        color = if (contactTopBarGlass.isFeatureToggledOn || isEyeOsGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = if (contactTopBarGlass.isFeatureToggledOn || isEyeOsGlass) 0.dp else 6.dp,
+                        shadowElevation = if (contactTopBarGlass.isFeatureToggledOn || isEyeOsGlass) 0.dp else 8.dp,
                         modifier = Modifier
                             .padding(end = 6.dp)
                             .then(
-                                if (isEyeOsGlass) Modifier.eyeOsGlassPill(
-                                    overWallpaper = hasCustomBg,
-                                    elevated = true
-                                ) else Modifier
+                                if (contactTopBarGlass.isFeatureToggledOn) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = contactTopBarGlass,
+                                        shape = actionPillShape,
+                                        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
+                                        showOuterShadow = true
+                                    )
+                                } else if (isEyeOsGlass) {
+                                    Modifier.eyeOsGlassPill(
+                                        overWallpaper = hasCustomBg,
+                                        elevated = true
+                                    )
+                                } else Modifier
                             )
                     ) {
                         Row(
@@ -3600,6 +3627,8 @@ fun ContactDetailsScreen(
                 }
             }
         )
+
+        }
 
         ContactPfpPreviewDialog(
             visible = showPfpPreview,
@@ -4173,6 +4202,8 @@ private fun TelegramContactHeader(
             }
         }
 
+        val headerGlassState = rememberMasterGlass3dState(backdrop = LocalLiquidGlassBackdrop.current)
+
         // ── Pinned Top Controls (Back, Compact 32.dp PFP + Name, Expandable Menu & 3-Dot) ──
         Box(
             modifier = Modifier
@@ -4196,7 +4227,14 @@ private fun TelegramContactHeader(
                         .matchParentSize()
                         .graphicsLayer { alpha = floatingBgAlpha }
                         .then(
-                            if (isEyeOsGlass) {
+                            if (headerGlassState.isFeatureToggledOn) {
+                                Modifier.applyElementLiquidBlur(
+                                    state = headerGlassState,
+                                    shape = CircleShape,
+                                    shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
+                                    showOuterShadow = true
+                                )
+                            } else if (isEyeOsGlass) {
                                 Modifier.eyeOsGlassCircle(
                                     overWallpaper = hasCustomBg || expandProgress > 0.25f
                                 )
@@ -4277,7 +4315,14 @@ private fun TelegramContactHeader(
                             .matchParentSize()
                             .graphicsLayer { alpha = floatingBgAlpha }
                             .then(
-                                if (isEyeOsGlass) {
+                                if (headerGlassState.isFeatureToggledOn) {
+                                    Modifier.applyElementLiquidBlur(
+                                        state = headerGlassState,
+                                        shape = CircleShape,
+                                        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
+                                        showOuterShadow = true
+                                    )
+                                } else if (isEyeOsGlass) {
                                     Modifier.eyeOsGlassCircle(
                                         overWallpaper = hasCustomBg || expandProgress > 0.25f
                                     )

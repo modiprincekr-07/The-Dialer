@@ -57,6 +57,7 @@ fun DialpadSettingsScreen(
     var dialpadMemory by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_DIALPAD_MEMORY, true)) }
     var showCallLogsInDialpadSearchList by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_SHOW_CALL_LOGS_IN_DIALPAD_SEARCH_LIST, true)) }
     var openDialpadDefault by remember { mutableStateOf(prefs.getBoolean(PreferenceManager.KEY_OPEN_DIALPAD_DEFAULT, false)) }
+    var disableGlassOnGridDialpad by remember { mutableStateOf(prefs.isDisableGlassOnGridDialpad()) }
 
     RivoSettingsScaffold(
         modifier = Modifier.settingsMotionBlur(),
@@ -149,6 +150,22 @@ fun DialpadSettingsScreen(
                             onCheckedChange = {
                                 openDialpadDefault = it
                                 prefs.setBoolean(PreferenceManager.KEY_OPEN_DIALPAD_DEFAULT, it)
+                            }
+                        )
+                        HorizontalDivider(
+                            Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        RivoSwitchListItem(
+                            headline = "Turn off liquid glass & blur on Grid dialpad style",
+                            supporting = "Render Grid dialpad keys and sheet cleanly without liquid glass or blur effects",
+                            leadingIcon = Icons.Outlined.Lens,
+                            iconContainerColor = ColorPurple,
+                            checked = disableGlassOnGridDialpad,
+                            modifier = Modifier.settingsSearchHighlight("disable_glass_on_grid_dialpad", highlightedKey) { highlightedKey = null },
+                            onCheckedChange = {
+                                disableGlassOnGridDialpad = it
+                                prefs.setDisableGlassOnGridDialpad(it)
                             }
                         )
                     }

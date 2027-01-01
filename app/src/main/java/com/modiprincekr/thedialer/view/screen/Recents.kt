@@ -134,6 +134,8 @@ import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
 import com.modiprincekr.thedialer.liquidglass.backdrops.rememberLayerBackdrop
 import com.modiprincekr.thedialer.liquidglass.backdrops.layerBackdrop
 import com.modiprincekr.thedialer.liquidglass.LocalLiquidGlassBackdrop
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
+import com.modiprincekr.thedialer.view.components.rememberMasterGlass3dState
 import com.modiprincekr.thedialer.view.theme.OxygenOsColors
 import com.modiprincekr.thedialer.view.theme.oxygenGlass
 import com.modiprincekr.thedialer.view.theme.oxygenOsIsDark
@@ -608,11 +610,11 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     OieAiOrbAvatar(size = if (isMaterialExpressiveRecents) 32.dp else 38.dp)
                 }
             }
-            if (useLiquidGlass) {
+            if (useLiquidGlass || useBlur || recentsBlurState.isFeatureToggledOn) {
                 FloatingActionButton(
                     onClick = onOpenDialpad,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
-                    contentColor = MaterialTheme.colorScheme.primary,
+                    containerColor = Color.Transparent,
+                    contentColor = fabFg,
                     shape = fabShape,
                     elevation = FloatingActionButtonDefaults.elevation(
                         defaultElevation = 0.dp,
@@ -623,35 +625,11 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                     modifier = baseModifier.applyElementLiquidBlur(
                         state = recentsBlurState,
                         shape = fabShape,
-                        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
+                        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
+                        showOuterShadow = true,
+                        extraTint = fabBg.copy(alpha = 0.36f)
                     )
                 ) { Icon(Icons.Default.Dialpad, "Dialpad") }
-            } else if (useBlur) {
-                Box(
-                    modifier = baseModifier.applyElementLiquidBlur(
-                        state = recentsBlurState,
-                        shape = fabShape,
-                        shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default }
-                    )
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(fabBg.copy(alpha = 0.35f), fabShape)
-                    )
-                    FloatingActionButton(
-                        onClick = onOpenDialpad,
-                        containerColor = Color.Transparent,
-                        contentColor = fabFg,
-                        shape = fabShape,
-                        elevation = FloatingActionButtonDefaults.elevation(
-                            defaultElevation = 0.dp,
-                            pressedElevation = 0.dp,
-                            focusedElevation = 0.dp,
-                            hoveredElevation = 0.dp
-                        ),
-                    ) { Icon(Icons.Default.Dialpad, "Dialpad") }
-                }
             } else if (isEyeOsGlass && isEyeOsLiquidGlass) {
                 FloatingActionButton(
                     onClick = onOpenDialpad,
@@ -1002,11 +980,24 @@ private fun FavouritesSection(
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (showHeaderPill) {
+            val favPillGlass = rememberMasterGlass3dState(backdrop = null)
+            val favPillShape = RoundedCornerShape(12.dp)
             Box(
                 modifier = Modifier
                     .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
+                    .then(
+                        if (favPillGlass.isFeatureToggledOn) {
+                            Modifier.glass3dSurface(
+                                shape = favPillShape,
+                                config = favPillGlass.glass3dConfig,
+                                showOuterShadow = false
+                            )
+                        } else {
+                            Modifier
+                                .clip(favPillShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
+                        }
+                    )
                     .clickable(onClick = onToggleExpand)
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
@@ -1826,6 +1817,7 @@ fun CallLogFullContent(
                         else -> MaterialTheme.colorScheme.onPrimaryContainer
                     }
 
+                    val filterChipGlass = rememberMasterGlass3dState(backdrop = null)
                     LazyRow(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -1852,13 +1844,25 @@ fun CallLogFullContent(
                                 animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioMediumBouncy),
                                 label = "chipScale"
                             )
+                            val chipShape = RoundedCornerShape(50.dp)
                             Box {
                                 Surface(
-                                    shape = RoundedCornerShape(50.dp),
-                                    color = containerColor,
+                                    shape = chipShape,
+                                    color = if (filterChipGlass.isFeatureToggledOn) Color.Transparent else containerColor,
                                     modifier = Modifier
                                         .scale(scale)
-                                        .clip(RoundedCornerShape(50.dp))
+                                        .then(
+                                            if (filterChipGlass.isFeatureToggledOn) {
+                                                Modifier.glass3dSurface(
+                                                    shape = chipShape,
+                                                    config = filterChipGlass.glass3dConfig,
+                                                    showOuterShadow = false,
+                                                    extraTint = if (isSelected) containerColor.copy(alpha = 0.72f) else null
+                                                )
+                                            } else {
+                                                Modifier.clip(chipShape)
+                                            }
+                                        )
                                         .combinedClickable(
                                             onClick = {
                                                 previousFilterIndex = visibleCategories.indexOfFirst { it.id == selectedCategoryId }
@@ -2596,9 +2600,11 @@ private fun EyeOsRecentsFilterBar(
 ) {
     if (visibleCategories.isEmpty()) return
     val isOxygenOsBar = LocalAppLook.current == AppLook.OXYGEN_OS
-    val isGlassActive = com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass.current
+    val masterFilterGlass = rememberMasterGlass3dState(backdrop = null)
+    val isGlassActive = com.modiprincekr.thedialer.view.theme.LocalEyeOsLiquidGlass.current || masterFilterGlass.isFeatureToggledOn
     val isDark = eyeOsIsDark()
-    val trackBg = if (isOxygenOsBar && isGlassActive) Color.Transparent else if (isOxygenOsBar) MaterialTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
+    val trackShape = if (isOxygenOsBar) CircleShape else RoundedCornerShape(12.dp)
+    val trackBg = if (isGlassActive) Color.Transparent else if (isOxygenOsBar) MaterialTheme.colorScheme.surfaceContainerHigh else if (isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
     val activeSegmentBg = if (isOxygenOsBar) {
         if (isDark) Color(0xFF323236) else Color.White
     } else if (isDark) Color(0xFF2C2C2E) else Color.White
@@ -2612,12 +2618,20 @@ private fun EyeOsRecentsFilterBar(
     }
 
     Surface(
-        shape = if (isOxygenOsBar) CircleShape else RoundedCornerShape(12.dp),
+        shape = trackShape,
         color = trackBg,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .then(if (isOxygenOsBar && isGlassActive) Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, useGlass = true) else Modifier)
+            .then(
+                if (isGlassActive) {
+                    Modifier.glass3dSurface(
+                        shape = trackShape,
+                        config = masterFilterGlass.glass3dConfig,
+                        showOuterShadow = false
+                    )
+                } else Modifier
+            )
     ) {
         LazyRow(
             state = rowListState,

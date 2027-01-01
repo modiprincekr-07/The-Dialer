@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.lerp
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
@@ -494,6 +495,7 @@ val globalSettingsSearchEntries: List<GlobalSettingsSearchEntry> by lazy {
         GlobalSettingsSearchEntry("Missed Call Duration", "UI Elements: Show duration for missed calls in call logs", "missed_call_duration", Icons.Outlined.Timer, GsColorRed) { it.navigate(CallLogsSettingsScreenDestination(highlightKey = "missed_call_duration")) },
         GlobalSettingsSearchEntry("Icon-Only Bottom Bar", "UI Elements: Hide labels on the bottom navigation bar", "icon_only_bottom_bar", Icons.Outlined.Palette, GsColorIndigo) { it.navigate(NavigationSettingsScreenDestination(highlightKey = "icon_only_bottom_bar")) },
         GlobalSettingsSearchEntry("Open Dialpad by Default", "UI Elements: Launch straight into the dialpad", "open_dialpad_default", Icons.Outlined.Palette, GsColorBlue) { it.navigate(DialpadSettingsScreenDestination(highlightKey = "open_dialpad_default")) },
+        GlobalSettingsSearchEntry("Turn off liquid glass & blur on Grid dialpad style", "Dialpad: Render Grid dialpad cleanly without glass or blur", "disable_glass_on_grid_dialpad", Icons.Outlined.Lens, GsColorPurple) { it.navigate(DialpadSettingsScreenDestination(highlightKey = "disable_glass_on_grid_dialpad")) },
         GlobalSettingsSearchEntry("Favourite Layout Styles", "Favourites: Switch between Photo Cards, List View, and Bento Collage", "favorites_in_list", Icons.Outlined.Palette, GsColorPink) { it.navigate(FavouritesSettingsScreenDestination(highlightKey = "favorites_in_list")) },
         GlobalSettingsSearchEntry("Hide favourite contacts from Recents", "Favourites: Hide the Favourites strip from the Recents screen", "hide_recents_favourites", Icons.Outlined.Star, GsColorPink) { it.navigate(FavouritesSettingsScreenDestination(highlightKey = "hide_recents_favourites")) },
         GlobalSettingsSearchEntry("Recents Favourites startup state", "Favourites: Always expanded, always collapsed, or remember last state on launch", "recents_favourites_startup_state", Icons.Outlined.Star, GsColorAmber) { it.navigate(FavouritesSettingsScreenDestination(highlightKey = "recents_favourites_startup_state")) },
@@ -757,28 +759,32 @@ fun SettingsSearchEntryPoint(navigator: DestinationsNavigator, modifier: Modifie
         saveQuery(spokenText)
     }
 
+    val settingsSearchGlassState = rememberElementLiquidBlurState(
+        lgKey = PreferenceManager.KEY_LG_SETTINGS_TOP_BAR,
+        blurKey = PreferenceManager.KEY_BLUR_SETTINGS_TOP_BAR,
+        defaultElementEnabled = false,
+        backdrop = null
+    )
     val appLook = LocalAppLook.current
     val useGlass = LocalEyeOsLiquidGlass.current
-    val isDarkSystem = androidx.compose.foundation.isSystemInDarkTheme()
     val isOxygenGlass = appLook == AppLook.OXYGEN_OS && useGlass
     val isEyeOsGlass = appLook == AppLook.FROSTED_EYEOS_GLASS
     val isEyeOsDark = eyeOsIsDark()
-    val isOxygenDark = oxygenOsIsDark()
+    val useGlass3dSearch = settingsSearchGlassState.isFeatureToggledOn || isOxygenGlass || (isEyeOsGlass && useGlass)
     val appRoundness = LocalCardCornerRadius.current.value.coerceAtLeast(0f).dp
     val searchShape = RoundedCornerShape(appRoundness)
 
     val containerBg = when {
-        isOxygenGlass -> Color.Transparent
-        isEyeOsGlass && useGlass -> Color.Transparent
+        useGlass3dSearch -> Color.Transparent
         isEyeOsGlass -> if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val glassModifier = when {
-        isOxygenGlass -> Modifier.oxygenGlass(shape = searchShape, isDark = isOxygenDark, elevated = isFocused)
-        isEyeOsGlass && useGlass -> Modifier.eyeOsGlassSurface(shape = searchShape)
-        else -> Modifier
+    val glassModifier = if (useGlass3dSearch) {
+        Modifier.glass3dSurface(shape = searchShape, config = settingsSearchGlassState.glass3dConfig)
+    } else {
+        Modifier
     }
-    val surfaceBorder = if (isOxygenGlass || (isEyeOsGlass && useGlass)) null
+    val surfaceBorder = if (useGlass3dSearch) null
     else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
 
     Column(modifier = modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester)) {

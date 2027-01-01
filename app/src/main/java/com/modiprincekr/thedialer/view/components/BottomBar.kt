@@ -1098,6 +1098,7 @@ fun BottomBar(navController: NavController) {
                                 ExpandableNavTabDrawerGrid(
                                     tabs = allDrawerTabs,
                                     progress = drawerFraction,
+                                    isGlassActive = useLgBottomNav || useBlurBottomNav || bottomNavBlurState.isFeatureToggledOn,
                                     onSelectTab = { entry ->
                                         doHaptic()
                                         collapseTabDrawer()
@@ -1143,77 +1144,18 @@ fun BottomBar(navController: NavController) {
                     )
 
                 val dockPill: @Composable (Modifier) -> Unit = { dockModifier ->
-                    if (useLgBottomNav) {
+                    if (useLgBottomNav || useBlurBottomNav || bottomNavBlurState.isFeatureToggledOn) {
                         Surface(
                             shape           = dockShape,
-                            color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (drawerFraction > 0.01f) 0.58f else 0.35f),
+                            color           = Color.Transparent,
                             shadowElevation = 0.dp,
                             tonalElevation  = 0.dp,
                             modifier        = dockModifier.applyElementLiquidBlur(
                                 state = bottomNavBlurState,
                                 shape = dockShape,
-                                shadow = null
+                                shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
+                                showOuterShadow = true
                             )
-                        ) { dockUnifiedContent() }
-                    } else if (useBlurBottomNav) {
-                        Box(
-                            modifier = dockModifier.applyElementLiquidBlur(
-                                state = bottomNavBlurState,
-                                shape = dockShape,
-                                shadow = null
-                            )
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                                            alpha = if (drawerFraction > 0.01f) 0.55f else 0.25f
-                                        ),
-                                        dockShape
-                                    )
-                            )
-                            dockUnifiedContent()
-                        }
-                    } else if (isOxygenOsLook && bottomNavBlurState.isFeatureToggledOn) {
-                        val isOxygenDark = oxygenOsIsDark()
-                        Box(
-                            modifier = dockModifier.oxygenGlass(
-                                shape = dockShape,
-                                isDark = isOxygenDark,
-                                elevated = true,
-                                useGlass = true,
-                                tintColor = if (isOxygenDark) {
-                                    Color(0xFF222224).copy(alpha = 0.90f)
-                                } else {
-                                    Color(0xFFFFFFFF).copy(alpha = 0.94f)
-                                }
-                            )
-                        ) {
-                            dockUnifiedContent()
-                        }
-                    } else if (isEyeOsLiquidGlass && bottomNavBlurState.isFeatureToggledOn) {
-                        Box(
-                            modifier = if (drawerFraction > 0.01f) {
-                                dockModifier.eyeOsGlassSurface(
-                                    shape = dockShape,
-                                    elevated = true,
-                                    useLiquidGlass = true
-                                )
-                            } else {
-                                dockModifier.eyeOsGlassPill(elevated = true, useLiquidGlass = true)
-                            }
-                        ) {
-                            dockUnifiedContent()
-                        }
-                    } else if (navBarGlass) {
-                        Surface(
-                            shape           = dockShape,
-                            color           = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (drawerFraction > 0.01f) 0.90f else 0.80f),
-                            border          = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                            shadowElevation = if (drawerFraction > 0.01f) 10.dp else if (isExpressiveSplit) 4.dp else 2.dp,
-                            tonalElevation  = 0.dp,
-                            modifier        = dockModifier
                         ) { dockUnifiedContent() }
                     } else if (isEyeOsGlass) {
                         Surface(
@@ -1257,7 +1199,7 @@ fun BottomBar(navController: NavController) {
                     )
                     val dialpadBaseColor = MaterialTheme.colorScheme.primary
                     val dialpadContentColor = MaterialTheme.colorScheme.onPrimary
-                    val dialpadGlassActive = useLgBottomNav || useBlurBottomNav || navBarGlass
+                    val dialpadGlassActive = useLgBottomNav || useBlurBottomNav || bottomNavBlurState.isFeatureToggledOn
                     val fabVisibilityScale = (1f - drawerFraction * 2.5f).coerceIn(0f, 1f)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1281,20 +1223,22 @@ fun BottomBar(navController: NavController) {
                                     }
                                 },
                                 shape = dialpadBtnShape,
-                                color = if (dialpadGlassActive) dialpadBaseColor.copy(alpha = 0.80f) else dialpadBaseColor,
+                                color = if (dialpadGlassActive) Color.Transparent else dialpadBaseColor,
                                 contentColor = dialpadContentColor,
-                                border = if (dialpadGlassActive) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.35f)) else null,
-                                shadowElevation = if (dialpadGlassActive) 2.dp else 6.dp,
+                                border = null,
+                                shadowElevation = if (dialpadGlassActive) 0.dp else 6.dp,
                                 tonalElevation = if (dialpadGlassActive) 0.dp else 3.dp,
                                 interactionSource = fabInteractionSource,
                                 modifier = Modifier
                                     .size((56f * fabVisibilityScale).dp)
                                     .then(
-                                        if (useLgBottomNav || useBlurBottomNav) {
+                                        if (dialpadGlassActive) {
                                             Modifier.applyElementLiquidBlur(
                                                 state = bottomNavBlurState,
                                                 shape = dialpadBtnShape,
-                                                shadow = null
+                                                shadow = { com.modiprincekr.thedialer.liquidglass.shadow.Shadow.Default },
+                                                showOuterShadow = true,
+                                                extraTint = dialpadBaseColor.copy(alpha = 0.36f)
                                             )
                                         } else Modifier
                                     )
@@ -1745,6 +1689,7 @@ fun BottomBar(navController: NavController) {
                             ExpandableNavTabDrawerGrid(
                                 tabs = allDrawerTabs,
                                 progress = standardDrawerFraction,
+                                isGlassActive = useLgBottomNav || useBlurBottomNav || bottomNavBlurState.isFeatureToggledOn,
                                 onSelectTab = { entry ->
                                     doHaptic()
                                     collapseTabDrawer()
@@ -1779,51 +1724,19 @@ fun BottomBar(navController: NavController) {
 
             val standardBarShape = RoundedCornerShape(0.dp)
 
-            if (useLgBottomNav) {
+            if (useLgBottomNav || useBlurBottomNav || bottomNavBlurState.isFeatureToggledOn) {
                 Surface(
                     shape           = standardBarShape,
-                    color           = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
+                    color           = Color.Transparent,
                     shadowElevation = 0.dp,
                     tonalElevation  = 0.dp,
                     modifier        = standardBarModifier.applyElementLiquidBlur(
                         state = bottomNavBlurState,
                         shape = standardBarShape,
-                        shadow = null
+                        shadow = null,
+                        showOuterShadow = false
                     )
                 ) { standardBarContent() }
-            } else if (useBlurBottomNav) {
-                Box(
-                    modifier = standardBarModifier.applyElementLiquidBlur(
-                        state = bottomNavBlurState,
-                        shape = standardBarShape,
-                        shadow = null
-                    )
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.45f))
-                    )
-                    standardBarContent()
-                }
-            } else if (isEyeOsLiquidGlass && bottomNavBlurState.isFeatureToggledOn) {
-                Box(
-                    modifier = standardBarModifier.eyeOsGlassSurface(
-                        shape = standardBarShape,
-                        elevated = true,
-                        borderWidth = 0.dp,
-                        useLiquidGlass = true
-                    )
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(0.5.dp)
-                            .align(Alignment.TopCenter)
-                            .background(eyeOsPalette.borderBrush)
-                    )
-                    standardBarContent()
-                }
             } else if (isEyeOsGlass) {
                 Surface(
                     color          = EyeOsColors.barBackgroundColor(eyeOsPalette.isDark),

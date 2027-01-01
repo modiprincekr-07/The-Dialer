@@ -176,6 +176,7 @@ object BackupManager {
                 key == PreferenceManager.KEY_BLUR_EFFECTS ||
                 key.startsWith("lg_") ||
                 key.startsWith("blur_") ||
+                key.startsWith("glass3d_") ||
                 key.startsWith("sms_lg_") ||
                 key.startsWith("sms_blur_") ||
                 key.endsWith("_blur") ||

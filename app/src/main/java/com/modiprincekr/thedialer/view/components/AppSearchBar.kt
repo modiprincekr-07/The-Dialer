@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.modiprincekr.thedialer.controller.util.PreferenceManager
 import com.modiprincekr.thedialer.controller.util.tr
+import com.modiprincekr.thedialer.liquidglass.glass3dSurface
 import com.modiprincekr.thedialer.view.theme.AppLook
 import com.modiprincekr.thedialer.view.theme.EyeOsColors
 import com.modiprincekr.thedialer.view.theme.LocalAppLook
@@ -112,10 +113,12 @@ fun AppSearchBar(
     val isOxygenOsLook = LocalAppLook.current == AppLook.OXYGEN_OS
     val isEyeOsLiquidGlass = isEyeOsGlass && LocalEyeOsLiquidGlass.current
     val isEyeOsDark = eyeOsIsDark()
+    val masterGlassSearch = rememberMasterGlass3dState(backdrop = null)
     val useEyeOsSearchPill = isEyeOsGlass && !(isSaturatedActive && (isSaturatedContainer || isBackgroundTarget))
     val useGlassSearchPill = useEyeOsSearchPill && isEyeOsLiquidGlass
+    val useGlass3dSearchBar = masterGlassSearch.isFeatureToggledOn || isOxygenOsLook || useGlassSearchPill
     val resolvedSearchBg = when {
-        isOxygenOsLook -> Color.Transparent
+        useGlass3dSearchBar -> Color.Transparent
         useEyeOsSearchPill && !isEyeOsLiquidGlass ->
             if (isEyeOsDark) EyeOsColors.DarkCard else EyeOsColors.LightSecondaryFill
         else -> searchBarBg
@@ -144,14 +147,14 @@ fun AppSearchBar(
                 else Modifier
             )
             .then(
-                when {
-                    isOxygenOsLook -> Modifier.oxygenGlass(shape = CircleShape, isDark = isDark, elevated = isEditable)
-                    useGlassSearchPill -> Modifier.eyeOsGlassPill(elevated = isEditable, useLiquidGlass = true)
-                    else -> Modifier
+                if (useGlass3dSearchBar) {
+                    Modifier.glass3dSurface(shape = CircleShape, config = masterGlassSearch.glass3dConfig)
+                } else {
+                    Modifier
                 }
             ),
         shape = CircleShape,
-        color = if (useGlassSearchPill) Color.Transparent else resolvedSearchBg,
+        color = resolvedSearchBg,
         shadowElevation = 0.dp,
         interactionSource = activeSource
     ) {

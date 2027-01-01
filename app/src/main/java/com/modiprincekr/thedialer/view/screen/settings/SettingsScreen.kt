@@ -798,9 +798,15 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                     )
 
+                    val settingsSearchGlassState = com.modiprincekr.thedialer.view.components.rememberElementLiquidBlurState(
+                        lgKey = PreferenceManager.KEY_LG_SETTINGS_TOP_BAR,
+                        blurKey = PreferenceManager.KEY_BLUR_SETTINGS_TOP_BAR,
+                        defaultElementEnabled = false,
+                        backdrop = null
+                    )
                     val isOxygenSettings = LocalAppLook.current == AppLook.OXYGEN_OS && LocalEyeOsLiquidGlass.current
-                    val isOxygenDark = oxygenOsIsDark()
-                    val searchContainerBg = if (isOxygenSettings) {
+                    val useSettingsSearchGlass = settingsSearchGlassState.isFeatureToggledOn || isOxygenSettings
+                    val searchContainerBg = if (useSettingsSearchGlass) {
                         Color.Transparent
                     } else if (isSaturatedActive && isSaturatedContainer) {
                         MaterialTheme.colorScheme.primary
@@ -838,11 +844,10 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                         collapseProgress = searchCollapseProgress,
                         shape = searchShape,
                         containerColor = searchContainerBg,
-                        border = if (isOxygenSettings) null else BorderStroke(1.dp, if (isSaturatedActive && (isBackgroundTarget || isSaturatedContainer)) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
-                        surfaceModifier = if (isOxygenSettings) Modifier.oxygenGlass(
+                        border = if (useSettingsSearchGlass) null else BorderStroke(1.dp, if (isSaturatedActive && (isBackgroundTarget || isSaturatedContainer)) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
+                        surfaceModifier = if (useSettingsSearchGlass) com.modiprincekr.thedialer.liquidglass.glass3dSurface(
                             shape = searchShape,
-                            isDark = isOxygenDark,
-                            elevated = isSearchFocused
+                            config = settingsSearchGlassState.glass3dConfig
                         ) else Modifier,
                         leadingIconTint = searchIconColor
                     ) { textAndMicAlpha ->

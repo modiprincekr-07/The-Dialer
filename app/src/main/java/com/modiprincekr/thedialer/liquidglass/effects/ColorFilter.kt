@@ -51,6 +51,33 @@ fun BackdropEffectScope.colorControls(
     colorFilter(colorControlsColorFilter(brightness, contrast, saturation))
 }
 
+/**
+ * Applies CSS `backdrop-filter: brightness(b) saturate(s)` style multiplicative
+ * brightness & saturation via [ColorMatrix].
+ */
+fun BackdropEffectScope.colorControlsMultiplier(
+    brightnessMultiplier: Float = 1f,
+    saturationMultiplier: Float = 1f
+) {
+    val b = brightnessMultiplier.coerceAtLeast(0f)
+    val s = saturationMultiplier.coerceAtLeast(0f)
+    if (b == 1f && s == 1f) return
+
+    val satMatrix = ColorMatrix().apply { setSaturation(s) }
+    if (b != 1f) {
+        val brightMatrix = ColorMatrix(
+            floatArrayOf(
+                b, 0f, 0f, 0f, 0f,
+                0f, b, 0f, 0f, 0f,
+                0f, 0f, b, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        satMatrix.postConcat(brightMatrix)
+    }
+    colorFilter(ColorMatrixColorFilter(satMatrix))
+}
+
 fun BackdropEffectScope.vibrancy() {
     colorFilter(VibrantColorFilter)
 }

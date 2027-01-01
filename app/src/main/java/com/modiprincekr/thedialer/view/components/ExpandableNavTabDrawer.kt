@@ -3,6 +3,7 @@ package com.modiprincekr.thedialer.view.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -82,6 +83,7 @@ private const val REORDER_HOLD_TIMEOUT_MS = 300L
 fun ExpandableNavTabDrawerGrid(
     tabs: List<ExpandableNavTabEntry>,
     progress: Float,
+    isGlassActive: Boolean = false,
     onSelectTab: (ExpandableNavTabEntry) -> Unit,
     onReorderTabs: (List<String>) -> Unit = {},
     onDrawerVerticalDragDelta: (Float) -> Unit = {},
@@ -161,6 +163,7 @@ fun ExpandableNavTabDrawerGrid(
                     DrawerTabTile(
                         item = item,
                         isDragging = isDragging,
+                        isGlassActive = isGlassActive,
                         dragOffset = if (isDragging) dragOffset else Offset.Zero,
                         modifier = Modifier
                             .weight(1f)
@@ -319,6 +322,7 @@ fun ExpandableNavTabDrawerGrid(
 private fun DrawerTabTile(
     item: ExpandableNavTabEntry,
     isDragging: Boolean,
+    isGlassActive: Boolean = false,
     dragOffset: Offset,
     modifier: Modifier = Modifier
 ) {
@@ -330,12 +334,22 @@ private fun DrawerTabTile(
     )
 
     val tileContainerColor = when {
+        isGlassActive && isDragging -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f)
+        isGlassActive && item.selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
+        isGlassActive -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.24f)
         isDragging -> MaterialTheme.colorScheme.primaryContainer
         item.selected -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHighest
     }
+    val tileBorder = if (isGlassActive) {
+        BorderStroke(
+            width = 0.75.dp,
+            color = Color.hsl(205f, 0.20f, 0.90f, if (item.selected || isDragging) 0.48f else 0.26f)
+        )
+    } else null
     val iconContainerColor = when {
         item.selected -> MaterialTheme.colorScheme.primary
+        isGlassActive -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val iconTint = when {
@@ -350,6 +364,7 @@ private fun DrawerTabTile(
     Surface(
         shape = tileShape,
         color = tileContainerColor,
+        border = tileBorder,
         tonalElevation = 0.dp,
         shadowElevation = if (isDragging) 10.dp else 0.dp,
         modifier = modifier.graphicsLayer {
