@@ -484,7 +484,6 @@ private fun FeatureButtonsPreview(
     onResetLayout: () -> Unit
 ) {
     val prefs = koinInject<PreferenceManager>()
-    var highlightedKey by remember { mutableStateOf(highlightKey) }
     val gridIds = buttonOrder.filter { it != CallButtonPrefs.ID_HANGUP && (enabledMap[it] ?: true) }
 
     var selectedId by remember { mutableStateOf<String?>(null) }
