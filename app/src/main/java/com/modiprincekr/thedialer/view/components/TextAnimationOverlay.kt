@@ -723,8 +723,11 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
     morphHeightFactor: Float = 0.78f,
     morphCircleWeight: Float = 0f
 ) {
-    // 1. Cursor Trail (ring buffer of up to 6 recent cursor positions)
-    if (config.cursorTrail && trailPoints.isNotEmpty()) {
+    val circleWeight = morphCircleWeight.coerceIn(0f, 1f)
+    val trailFade = (1f - (circleWeight / 0.15f)).coerceIn(0f, 1f)
+
+    // 1. Cursor Trail (ring buffer of up to 6 recent cursor positions) — hidden during circular morph
+    if (config.cursorTrail && trailPoints.isNotEmpty() && trailFade > 0.01f) {
         val recent = trailPoints.takeLast(6)
         recent.forEachIndexed { idx, pt ->
             val age = nowMs - pt.startMs
@@ -734,7 +737,7 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
                 val ratio = (ageRatio * 0.7f + orderRatio * 0.3f) * ageRatio
                 val w = (2.2.dp.toPx() * (0.55f + 0.45f * ratio)).coerceAtLeast(1f)
                 drawRoundRect(
-                    color = pt.color.copy(alpha = (0.38f * ratio).coerceIn(0f, 0.45f)),
+                    color = pt.color.copy(alpha = (0.38f * ratio * trailFade).coerceIn(0f, 0.45f)),
                     topLeft = Offset(pt.x - w / 2f, pt.topY + 2f),
                     size = Size(w, max(8f, pt.bottomY - pt.topY - 4f)),
                     cornerRadius = CornerRadius(w, w)
@@ -765,8 +768,30 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
     } else 0f
     val squeezeDelta = (speedStretch * 0.25f).coerceAtMost(effectiveH * 0.26f)
     val col = cursorColor.copy(alpha = blinkAlpha)
-    val circleWeight = morphCircleWeight.coerceIn(0f, 1f)
     val circleDiam = (baseLineH * 0.36f).coerceIn(6.5.dp.toPx(), 10.dp.toPx())
+
+    // When morphCircleWeight > 0.15f, hide the vertical/inner bar cursor (alpha = 0f) and render
+    // a single crisp solid circle at the baseline, eliminating any double-cursor artifact.
+    if (circleWeight > 0.15f) {
+        val tCircle = ((circleWeight - 0.15f) / 0.85f).coerceIn(0f, 1f)
+        val activeDiam = circleDiam * (0.84f + 0.16f * tCircle)
+        val circleCenter = Offset(caretX, caretBottom - activeDiam / 2f)
+        if (config.liquidCursor) {
+            drawCircle(
+                color = cursorColor.copy(alpha = blinkAlpha * 0.24f),
+                radius = activeDiam / 2f + 1.5.dp.toPx(),
+                center = circleCenter
+            )
+        }
+        drawCircle(
+            color = col,
+            radius = activeDiam / 2f,
+            center = circleCenter
+        )
+        return
+    }
+
+    val barMorphFade = (1f - (circleWeight / 0.15f)).coerceIn(0f, 1f)
 
     fun drawMorphedFromRect(
         restLeft: Float,
@@ -782,16 +807,16 @@ internal fun DrawScope.drawAnimatedCaretAndTrail(
         val drawW = lerpFloat(restW, circleDiam, circleWeight)
         val drawH = lerpFloat(restH, circleDiam, circleWeight)
         val drawRadius = lerpFloat(restRadius, circleDiam / 2f, circleWeight)
-        if (config.liquidCursor && (speedStretch > 0.4f || circleWeight > 0.15f)) {
+        if (config.liquidCursor && speedStretch > 0.4f) {
             drawRoundRect(
-                color = cursorColor.copy(alpha = blinkAlpha * 0.24f),
+                color = cursorColor.copy(alpha = blinkAlpha * 0.24f * barMorphFade),
                 topLeft = Offset(drawLeft - 1.5.dp.toPx(), drawTop - 1.5.dp.toPx()),
                 size = Size(drawW + 3.dp.toPx(), drawH + 3.dp.toPx()),
                 cornerRadius = CornerRadius(drawRadius + 1.5.dp.toPx(), drawRadius + 1.5.dp.toPx())
             )
         }
         drawRoundRect(
-            color = col,
+            color = col.copy(alpha = blinkAlpha * barMorphFade),
             topLeft = Offset(drawLeft, drawTop),
             size = Size(drawW, drawH),
             cornerRadius = CornerRadius(drawRadius, drawRadius)

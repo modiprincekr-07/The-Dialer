@@ -32,6 +32,7 @@ import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.components.performAppHaptic
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
+import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.expressive.IconShapeRegistry
 import com.modiprincekr.thedialer.view.theme.expressive.rememberPfpRotationAngle
@@ -389,6 +390,7 @@ fun DialpadButtonShapesScreen(
                                 headline = "Animate Shape Rotation",
                                 supporting = "Smooth 360° rotating mask while letters stay upright",
                                 checked = animateRotation,
+                                modifier = Modifier.settingsSearchHighlight("dialpad_button_shapes_animate", null) {},
                                 onCheckedChange = { isChecked ->
                                     animateRotation = isChecked
                                     prefs.setDialpadCustomShapeAnimate(isChecked)

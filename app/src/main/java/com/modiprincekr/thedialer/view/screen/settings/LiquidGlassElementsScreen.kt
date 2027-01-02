@@ -1,5 +1,6 @@
 package com.modiprincekr.thedialer.view.screen.settings
 
+import android.app.Activity
 import android.os.Build
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Spring
@@ -44,11 +45,13 @@ import com.modiprincekr.thedialer.liquidglass.drawBackdrop
 import com.modiprincekr.thedialer.liquidglass.effects.*
 import com.modiprincekr.thedialer.liquidglass.glass3dSurface
 import com.modiprincekr.thedialer.liquidglass.highlight.Highlight
+import com.modiprincekr.thedialer.view.components.PostUpdateGuidanceRegistry
 import com.modiprincekr.thedialer.view.components.RivoAnimatedSection
 import com.modiprincekr.thedialer.view.components.RivoExpressiveCard
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.performAppHaptic
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
+import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
@@ -211,11 +214,21 @@ fun LiquidGlassElementsScreen(
     val context = LocalContext.current
     val settingsVer by prefs.settingsChanged.collectAsState()
 
-    LaunchedEffect(Unit) {
-        com.modiprincekr.thedialer.view.components.PostUpdateGuidanceRegistry.markVisited(
-            prefs,
-            "blur_effects_elements_link"
-        )
+    DisposableEffect(Unit) {
+        onDispose {
+            if ((context as? Activity)?.isChangingConfigurations != true) {
+                PostUpdateGuidanceRegistry.markVisitedAll(
+                    prefs,
+                    listOf(
+                        "glass_texture",
+                        "lg_incoming_call_ui",
+                        "lg_ongoing_call_ui",
+                        "blur_incoming_call_ui",
+                        "blur_ongoing_call_ui"
+                    )
+                )
+            }
+        }
     }
 
     var selectedTab by remember { mutableIntStateOf(initialTab) }
@@ -426,6 +439,7 @@ fun LiquidGlassElementsScreen(
                                         iconContainerColor = element.iconColor,
                                         checked = checked,
                                         enabled = isLgMainEnabled,
+                                        modifier = Modifier.settingsSearchHighlight(element.key, null) {},
                                         onCheckedChange = { newValue ->
                                             lgStates[element.key]!!.value = newValue
                                             prefs.setBoolean(element.key, newValue)
@@ -521,6 +535,7 @@ fun LiquidGlassElementsScreen(
                                         iconContainerColor = element.iconColor,
                                         checked = checked,
                                         enabled = isBlurMainEnabled,
+                                        modifier = Modifier.settingsSearchHighlight(element.key, null) {},
                                         onCheckedChange = { newValue ->
                                             blurStates[element.key]!!.value = newValue
                                             prefs.setBoolean(element.key, newValue)
@@ -596,7 +611,9 @@ private fun GlassTextureSection(
         label = "glassTextureChevron"
     )
     RivoAnimatedSection(delayMs = 26L) {
-        RivoExpressiveCard {
+        RivoExpressiveCard(
+            modifier = Modifier.settingsSearchHighlight("glass_texture", null) {}
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

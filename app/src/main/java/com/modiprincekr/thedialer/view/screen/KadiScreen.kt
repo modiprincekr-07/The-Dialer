@@ -340,6 +340,9 @@ fun KadiScreen(
 ) {
     val context = LocalContext.current
     val prefs = koinInject<PreferenceManager>()
+    LaunchedEffect(Unit) {
+        com.modiprincekr.thedialer.view.components.PostUpdateGuidanceRegistry.markVisited(prefs, "kadi")
+    }
     val scope = rememberCoroutineScope()
     val settingsVersion by prefs.settingsChanged.collectAsState()
 

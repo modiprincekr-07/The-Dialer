@@ -109,10 +109,17 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.toArgb
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -230,12 +237,37 @@ import com.modiprincekr.thedialer.controller.util.SearchHistoryManager
  */
 object PostUpdateGuidanceRegistry {
     private val leafToAncestors: Map<String, List<String>> = mapOf(
-        "blur_effects_elements_link" to listOf("cat_appearance", "appearance", "interface"),
+        // Appearance -> Liquid & Blur Effects
+        "glass_texture" to listOf("cat_appearance", "appearance", "interface", "blur_effects_elements_link", "liquid_glass_elements_link"),
+        "lg_incoming_call_ui" to listOf("cat_appearance", "appearance", "interface", "blur_effects_elements_link", "liquid_glass_elements_link"),
+        "lg_ongoing_call_ui" to listOf("cat_appearance", "appearance", "interface", "blur_effects_elements_link", "liquid_glass_elements_link"),
+        "blur_incoming_call_ui" to listOf("cat_appearance", "appearance", "interface", "blur_effects_elements_link", "liquid_glass_elements_link"),
+        "blur_ongoing_call_ui" to listOf("cat_appearance", "appearance", "interface", "blur_effects_elements_link", "liquid_glass_elements_link"),
+        // Appearance -> Text Animation
+        "text_anim_enabled" to listOf("cat_appearance", "appearance", "interface", "text_animation_link"),
+        "text_anim_cursor_shape" to listOf("cat_appearance", "appearance", "interface", "text_animation_link"),
+        // Dialpad -> Dialpad Button Shapes & customization
         "disable_glass_on_grid_dialpad" to listOf("cat_calling", "dialpad_settings_link"),
+        "dialpad_button_shapes_animate" to listOf("cat_calling", "dialpad_settings_link", "dialpad_customization", "dialpad_button_shapes"),
+        // Calling & SIM / Call Logs & History
+        "missed_call_duration" to listOf("cat_calling", "call_logs_settings_link"),
+        // Kadi
+        "kadi" to listOf("cat_calling"),
+        // Call Screens & Floating UI -> Incoming Call / Answer Style
+        "incoming_answer_style" to listOf("cat_call_screens", "incoming_call_ui_link"),
+        // Call Screens & Floating UI -> Ongoing Call UI -> Action Buttons
+        "revo_layout" to listOf("cat_call_screens", "caller_ui_link", "action_buttons"),
+        "hangup_width" to listOf("cat_call_screens", "caller_ui_link", "action_buttons"),
+        // Backup & Restore
         "offline_contacts_backup" to listOf("cat_connected", "backup_and_restore"),
+        // Check For Updates
         "check_for_updates" to listOf("cat_connected"),
-        "developer_prince" to listOf("cat_connected", "about_app")
+        // About The Dialer (Community Telegram button)
+        "about_community_telegram" to listOf("cat_connected", "about_app")
     )
+
+    /** Leaves that live directly on the top-level Settings screen and should only clear when their target screen opens. */
+    val rootScreenLeaves: Set<String> = setOf("check_for_updates", "kadi")
 
     val allLeafKeys: Set<String> get() = leafToAncestors.keys
 
@@ -262,6 +294,113 @@ object PostUpdateGuidanceRegistry {
             prefs.markPostUpdateKeyVisited(key)
         }
     }
+
+    fun markVisitedAll(prefs: PreferenceManager, keys: Iterable<String>) {
+        val current = prefs.getPostUpdateUnvisitedKeys()
+        val toRemove = keys.filter { it in current }.toSet()
+        if (toRemove.isNotEmpty()) {
+            prefs.setPostUpdateUnvisitedKeys(current - toRemove)
+        }
+    }
+}
+
+private fun DrawScope.drawPostUpdateShineGlow(
+    cornerRadiusPx: Float,
+    shineProgress: Float,
+    isDark: Boolean,
+    isLeafTarget: Boolean,
+    highlightColor: Color,
+    tertiaryColor: Color
+) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val pulse = 0.5f + 0.5f * sin(shineProgress * 2f * PI.toFloat())
+    val sweepCenter = -0.35f + shineProgress * 1.70f
+    val bandHalf = 0.32f
+    val x0 = size.width * (sweepCenter - bandHalf)
+    val x1 = size.width * (sweepCenter + bandHalf)
+    val yEnd = size.height * 0.85f
+
+    // 1. Soft clipped interior shimmer sweep & luminous halo
+    val roundPath = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
+            )
+        )
+    }
+
+    val sheenPeak = if (isDark) Color.White else highlightColor
+    val sheenAlpha = if (isDark) (0.07f + 0.05f * pulse) else (0.06f + 0.04f * pulse)
+    val edgeSoftAlpha = if (isDark) (0.14f + 0.10f * pulse) else (0.11f + 0.08f * pulse)
+    val sweepBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.Transparent,
+            highlightColor.copy(alpha = sheenAlpha * 0.65f),
+            sheenPeak.copy(alpha = sheenAlpha),
+            tertiaryColor.copy(alpha = sheenAlpha * 0.70f),
+            Color.Transparent
+        ),
+        start = Offset(x0, 0f),
+        end = Offset(x1, yEnd)
+    )
+
+    clipPath(roundPath) {
+        drawRect(brush = sweepBrush)
+        // Wide soft inner halo (feathered, never a harsh hairline box)
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    highlightColor.copy(alpha = edgeSoftAlpha * 0.45f),
+                    tertiaryColor.copy(alpha = edgeSoftAlpha * 0.35f),
+                    highlightColor.copy(alpha = edgeSoftAlpha * 0.45f)
+                ),
+                start = Offset(x0 * 0.5f, 0f),
+                end = Offset(x1, size.height)
+            ),
+            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+            style = Stroke(width = 7.dp.toPx())
+        )
+        // Traveling luminous rim shimmer
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    highlightColor.copy(alpha = edgeSoftAlpha * 0.40f),
+                    (if (isDark) Color.White else highlightColor).copy(alpha = edgeSoftAlpha * 1.45f),
+                    tertiaryColor.copy(alpha = edgeSoftAlpha * 1.10f),
+                    highlightColor.copy(alpha = edgeSoftAlpha * 0.35f)
+                ),
+                start = Offset(x0, 0f),
+                end = Offset(x1, yEnd)
+            ),
+            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+            style = Stroke(width = 2.4.dp.toPx())
+        )
+    }
+
+    // 2. Pulsing indicator dot on the exact updated leaf option
+    if (isLeafTarget) {
+        val dotCenter = Offset(size.width - 14.dp.toPx(), 14.dp.toPx())
+        val haloRadius = (6.0f + 2.6f * pulse).dp.toPx()
+        drawCircle(
+            color = highlightColor.copy(alpha = if (isDark) (0.28f + 0.18f * pulse) else (0.22f + 0.16f * pulse)),
+            radius = haloRadius,
+            center = dotCenter
+        )
+        drawCircle(
+            color = highlightColor,
+            radius = 3.6.dp.toPx(),
+            center = dotCenter
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = if (isDark) 0.70f else 0.55f),
+            radius = 1.4.dp.toPx(),
+            center = Offset(dotCenter.x - 0.8.dp.toPx(), dotCenter.y - 0.8.dp.toPx())
+        )
+    }
 }
 
 @Composable
@@ -285,27 +424,20 @@ fun Modifier.postUpdateCategoryGlow(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
+            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
         ),
         label = "shineShift"
     )
     return this.drawWithContent {
         drawContent()
-        val glowAlpha = if (isDark) (0.38f + 0.24f * shineShift) else (0.30f + 0.22f * shineShift)
-        val brush = Brush.linearGradient(
-            colors = listOf(
-                primary.copy(alpha = glowAlpha),
-                tertiary.copy(alpha = glowAlpha * 0.85f),
-                primary.copy(alpha = glowAlpha * 0.55f)
-            ),
-            start = Offset(size.width * shineShift * 0.45f, 0f),
-            end = Offset(size.width * (0.65f + shineShift * 0.35f), size.height)
-        )
-        drawRoundRect(
-            brush = brush,
-            cornerRadius = CornerRadius(cornerRadiusDp.dp.toPx()),
-            style = Stroke(width = 1.6.dp.toPx())
+        drawPostUpdateShineGlow(
+            cornerRadiusPx = cornerRadiusDp.dp.toPx(),
+            shineProgress = shineShift,
+            isDark = isDark,
+            isLeafTarget = false,
+            highlightColor = primary,
+            tertiaryColor = tertiary
         )
     }
 }
@@ -331,10 +463,6 @@ fun Modifier.settingsSearchHighlight(
 
     LaunchedEffect(isHighlighted) {
         if (isHighlighted) {
-            // The target row may not have completed its first layout pass yet — this fires
-            // right when we switch from search results back to the full list, or right as a
-            // freshly-navigated screen composes. Wait a few frames and retry so bringIntoView()
-            // always has valid layout coordinates to scroll to.
             var attempt = 0
             var succeeded = false
             while (!succeeded && attempt < 6) {
@@ -342,7 +470,6 @@ fun Modifier.settingsSearchHighlight(
                     requester.bringIntoView()
                     succeeded = true
                 } catch (_: Exception) {
-                    // Not laid out yet — wait and retry.
                     delay(if (attempt == 0) 120L else 60L)
                 }
                 attempt++
@@ -356,10 +483,10 @@ fun Modifier.settingsSearchHighlight(
         }
     }
 
-    // Auto-clear leaf dot after user inspects a nested target screen option (e.g. Dialpad Grid / Backup / About)
+    // Auto-clear leaf dot after user inspects a nested target screen option (never auto-clear root SettingsScreen leaves)
     LaunchedEffect(isLeafTarget, key) {
-        if (isLeafTarget && key != "check_for_updates" && key != "blur_effects_elements_link") {
-            delay(2600L)
+        if (isLeafTarget && key !in PostUpdateGuidanceRegistry.rootScreenLeaves) {
+            delay(2800L)
             PostUpdateGuidanceRegistry.markVisited(prefs, key)
         }
     }
@@ -370,8 +497,8 @@ fun Modifier.settingsSearchHighlight(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2400, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
             ),
             label = "shine"
         ).value
@@ -382,39 +509,19 @@ fun Modifier.settingsSearchHighlight(
         .drawWithContent {
             drawContent()
             if (isGuidanceActive) {
-                val borderAlpha = if (isDark) (0.36f + 0.24f * shineProgress) else (0.28f + 0.22f * shineProgress)
-                val shineBrush = Brush.linearGradient(
-                    colors = listOf(
-                        highlightColor.copy(alpha = borderAlpha),
-                        tertiaryColor.copy(alpha = borderAlpha * 0.85f),
-                        highlightColor.copy(alpha = borderAlpha * 0.55f)
-                    ),
-                    start = Offset(size.width * shineProgress * 0.4f, 0f),
-                    end = Offset(size.width * (0.65f + shineProgress * 0.35f), size.height)
+                drawPostUpdateShineGlow(
+                    cornerRadiusPx = 18.dp.toPx(),
+                    shineProgress = shineProgress,
+                    isDark = isDark,
+                    isLeafTarget = isLeafTarget,
+                    highlightColor = highlightColor,
+                    tertiaryColor = tertiaryColor
                 )
-                drawRoundRect(
-                    brush = shineBrush,
-                    cornerRadius = CornerRadius(16.dp.toPx()),
-                    style = Stroke(width = 1.4.dp.toPx())
-                )
-                if (isLeafTarget) {
-                    val dotCenter = Offset(size.width - 14.dp.toPx(), 14.dp.toPx())
-                    drawCircle(
-                        color = highlightColor.copy(alpha = 0.26f + 0.16f * shineProgress),
-                        radius = 7.dp.toPx(),
-                        center = dotCenter
-                    )
-                    drawCircle(
-                        color = highlightColor,
-                        radius = 3.5.dp.toPx(),
-                        center = dotCenter
-                    )
-                }
             }
             if (flash.value > 0f) {
                 drawRoundRect(
-                    color = highlightColor.copy(alpha = 0.30f * flash.value),
-                    cornerRadius = CornerRadius(16.dp.toPx())
+                    color = highlightColor.copy(alpha = 0.28f * flash.value),
+                    cornerRadius = CornerRadius(18.dp.toPx())
                 )
             }
         }

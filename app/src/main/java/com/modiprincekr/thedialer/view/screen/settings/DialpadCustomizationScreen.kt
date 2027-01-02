@@ -1560,6 +1560,7 @@ fun DialpadCustomizationScreen(
                             leadingIcon = Icons.Outlined.GridView,
                             iconContainerColor = Color(0xFF9C27B0),
                             trailingIcon = Icons.Default.ChevronRight,
+                            modifier = if (!isCustomButtons) Modifier.settingsSearchHighlight("dialpad_button_shapes", null) {} else Modifier,
                             onClick = { showButtonStyleDialog = true }
                         )
                         if (isCustomButtons) {
@@ -1570,6 +1571,7 @@ fun DialpadCustomizationScreen(
                                 leadingIcon = Icons.Outlined.Category,
                                 iconContainerColor = Color(0xFF00BCD4),
                                 trailingIcon = Icons.Default.ChevronRight,
+                                modifier = Modifier.settingsSearchHighlight("dialpad_button_shapes", null) {},
                                 onClick = { navigator.navigate(DialpadButtonShapesScreenDestination) }
                             )
                         }

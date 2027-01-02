@@ -835,10 +835,16 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                             else 0.36f) * p * (1f - typingSolidAlpha)
                         )
                     )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { closeDialpad(null) }
+                    .then(
+                        if (!dialpadHasNumber && !isFullScreenT9Style) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { closeDialpad(null) }
+                        } else {
+                            Modifier
+                        }
+                    )
             )
 
             // Smooth transition to solid full-screen background when typing digits or in Full Screen T9
@@ -848,6 +854,10 @@ fun RecentScreen(navController: NavController, navigator: DestinationsNavigator)
                         .fillMaxSize()
                         .zIndex(20.5f)
                         .graphicsLayer { alpha = (typingSolidAlpha * p).coerceIn(0f, 1f) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
                         .then(
                             if (hasDialpadCustomBg && dialpadBgType == "wallpaper") {
                                 if (dialpadBgDim > 0f) Modifier.background(Color.Black.copy(alpha = dialpadBgDim)) else Modifier

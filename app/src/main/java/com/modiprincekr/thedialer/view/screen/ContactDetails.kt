@@ -1735,17 +1735,13 @@ fun ContactDetailsScreen(
                                 .align(Alignment.TopCenter)
                                 .padding(top = statusBarTopDp + 24.dp)
                                 .size(108.dp)
-                                .combinedClickable(
+                                .clickable(
                                     enabled = expandProgress < 0.08f && collapseProgress < 0.40f,
                                     interactionSource = pfpHitInteraction,
-                                    indication = null,
-                                    onClick = {
-                                        showPfpPreview = true
-                                    },
-                                    onLongClick = {
-                                        showPfpPreview = true
-                                    }
-                                )
+                                    indication = null
+                                ) {
+                                    showPfpPreview = true
+                                }
                         )
                     }
                 }

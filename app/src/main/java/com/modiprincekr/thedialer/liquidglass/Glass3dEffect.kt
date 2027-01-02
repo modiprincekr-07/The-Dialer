@@ -134,11 +134,11 @@ object Glass3dTextureCache {
                         val fiberB = abs(sin((u * 6f - v * 4f + soft * 1.8f).toDouble())).toFloat()
                         val fiber = ((1f - fiberA).coerceAtLeast(0f).let { it * it * it } +
                             (1f - fiberB).coerceAtLeast(0f).let { it * it * it }) * 0.5f
-                        val intensity = (fine * 0.25f + soft * 0.20f + fiber * 0.70f).coerceIn(0f, 1f)
-                        val alpha = (intensity * if (isDark) 135f else 110f).toInt().coerceIn(0, 220)
-                        val r = if (isDark) 244 else 132
-                        val g = if (isDark) 246 else 142
-                        val b = if (isDark) 242 else 156
+                        val intensity = (fine * 0.28f + soft * 0.22f + fiber * 0.72f).coerceIn(0f, 1f)
+                        val alpha = (intensity * if (isDark) 178f else 156f).toInt().coerceIn(0, 235)
+                        val r = if (isDark) 245 else 108
+                        val g = if (isDark) 247 else 120
+                        val b = if (isDark) 244 else 138
                         pixels[y * TILE_SIZE + x] = (alpha shl 24) or (r shl 16) or (g shl 8) or b
                     }
                 }
@@ -153,15 +153,15 @@ object Glass3dTextureCache {
                         val n4 = hash2d(x - 1, y - 1, 101)
                         val micro = (n1 * 0.55f + (n2 + n3 + n4) * 0.15f)
                         val dimple = smoothPeriodicNoise(x.toFloat(), y.toFloat(), 4, 203)
-                        val combined = micro * 0.58f + dimple * 0.42f
+                        val combined = micro * 0.56f + dimple * 0.44f
                         val delta = abs(combined - 0.50f) * 2f
                         val isHighlight = combined >= 0.50f
                         val shade = if (isDark) {
-                            if (isHighlight) 248 else 195
+                            if (isHighlight) 252 else 178
                         } else {
-                            if (isHighlight) 255 else 145
+                            if (isHighlight) 255 else 118
                         }
-                        val alpha = (delta * if (isDark) 125f else 105f).toInt().coerceIn(0, 200)
+                        val alpha = (delta * if (isDark) 168f else 148f).toInt().coerceIn(0, 225)
                         pixels[y * TILE_SIZE + x] = (alpha shl 24) or (shade shl 16) or (shade shl 8) or shade
                     }
                 }
@@ -174,17 +174,17 @@ object Glass3dTextureCache {
                         val r2 = hash2d(x, y, 409)
                         val (shade, alpha) = if (isDark) {
                             when {
-                                r > 0.85f -> 252 to ((r - 0.85f) / 0.15f * 165f).toInt().coerceIn(0, 180)
-                                r < 0.12f -> 180 to ((0.12f - r) / 0.12f * 90f).toInt().coerceIn(0, 110)
-                                r2 > 0.91f -> 235 to 75
-                                else -> 220 to 8
+                                r > 0.84f -> 255 to ((r - 0.84f) / 0.16f * 195f).toInt().coerceIn(0, 210)
+                                r < 0.13f -> 165 to ((0.13f - r) / 0.13f * 125f).toInt().coerceIn(0, 145)
+                                r2 > 0.90f -> 240 to 105
+                                else -> 220 to 14
                             }
                         } else {
                             when {
-                                r > 0.86f -> 255 to ((r - 0.86f) / 0.14f * 145f).toInt().coerceIn(0, 160)
-                                r < 0.11f -> 125 to ((0.11f - r) / 0.11f * 115f).toInt().coerceIn(0, 130)
-                                r2 > 0.92f -> 150 to 65
-                                else -> 180 to 6
+                                r > 0.85f -> 255 to ((r - 0.85f) / 0.15f * 175f).toInt().coerceIn(0, 190)
+                                r < 0.12f -> 102 to ((0.12f - r) / 0.12f * 150f).toInt().coerceIn(0, 165)
+                                r2 > 0.91f -> 126 to 95
+                                else -> 165 to 10
                             }
                         }
                         pixels[y * TILE_SIZE + x] = (alpha shl 24) or (shade shl 16) or (shade shl 8) or shade
@@ -198,14 +198,14 @@ object Glass3dTextureCache {
                         val n4 = smoothPeriodicNoise(x.toFloat(), y.toFloat(), 4, 503)
                         val n2 = smoothPeriodicNoise(x.toFloat(), y.toFloat(), 2, 607)
                         val grit = hash2d(x, y, 709)
-                        val v = n4 * 0.50f + n2 * 0.32f + grit * 0.18f
+                        val v = n4 * 0.48f + n2 * 0.34f + grit * 0.18f
                         val isLight = v >= 0.50f
                         val shade = if (isDark) {
-                            if (isLight) 250 else 170
+                            if (isLight) 252 else 156
                         } else {
-                            if (isLight) 255 else 130
+                            if (isLight) 255 else 108
                         }
-                        val alpha = (abs(v - 0.50f) * if (isDark) 240f else 195f).toInt().coerceIn(0, 210)
+                        val alpha = (abs(v - 0.50f) * if (isDark) 290f else 245f).toInt().coerceIn(0, 230)
                         pixels[y * TILE_SIZE + x] = (alpha shl 24) or (shade shl 16) or (shade shl 8) or shade
                     }
                 }
@@ -223,12 +223,12 @@ object Glass3dTextureCache {
                         val bands = elev * 7.5f
                         val frac = bands - floor(bands)
                         val distToLine = abs(frac - 0.5f) * 2f
-                        val lineIntensity = (1f - (distToLine / 0.18f)).coerceIn(0f, 1f)
-                        val micro = hash2d(x, y, 811) * 0.10f
-                        val alpha = ((lineIntensity * 0.85f + micro) * if (isDark) 175f else 135f).toInt().coerceIn(0, 200)
-                        val r = if (isDark) 240 else 108
-                        val g = if (isDark) 246 else 124
-                        val b = if (isDark) 255 else 148
+                        val lineIntensity = (1f - (distToLine / 0.22f)).coerceIn(0f, 1f)
+                        val micro = hash2d(x, y, 811) * 0.14f
+                        val alpha = ((lineIntensity * 0.88f + micro) * if (isDark) 205f else 172f).toInt().coerceIn(0, 220)
+                        val r = if (isDark) 238 else 88
+                        val g = if (isDark) 245 else 108
+                        val b = if (isDark) 255 else 136
                         pixels[y * TILE_SIZE + x] = (alpha shl 24) or (r shl 16) or (g shl 8) or b
                     }
                 }
@@ -316,19 +316,19 @@ fun DrawScope.drawGlass3dTintAndTexture(
         if (config.textureEnabled) {
             val textureAlpha = if (isDark) {
                 when (config.textureStyle) {
-                    Glass3dTextureStyle.COARSE -> 0.09f
-                    Glass3dTextureStyle.TOPOLOGY -> 0.10f
-                    Glass3dTextureStyle.INK_JET -> 0.07f
-                    Glass3dTextureStyle.RICE_PAPER -> 0.08f
-                    Glass3dTextureStyle.EGG_SHELL -> 0.06f
+                    Glass3dTextureStyle.COARSE -> 0.24f
+                    Glass3dTextureStyle.TOPOLOGY -> 0.26f
+                    Glass3dTextureStyle.INK_JET -> 0.22f
+                    Glass3dTextureStyle.RICE_PAPER -> 0.23f
+                    Glass3dTextureStyle.EGG_SHELL -> 0.20f
                 }
             } else {
                 when (config.textureStyle) {
-                    Glass3dTextureStyle.COARSE -> 0.065f
-                    Glass3dTextureStyle.TOPOLOGY -> 0.075f
-                    Glass3dTextureStyle.INK_JET -> 0.05f
-                    Glass3dTextureStyle.RICE_PAPER -> 0.055f
-                    Glass3dTextureStyle.EGG_SHELL -> 0.045f
+                    Glass3dTextureStyle.COARSE -> 0.19f
+                    Glass3dTextureStyle.TOPOLOGY -> 0.21f
+                    Glass3dTextureStyle.INK_JET -> 0.17f
+                    Glass3dTextureStyle.RICE_PAPER -> 0.18f
+                    Glass3dTextureStyle.EGG_SHELL -> 0.16f
                 }
             }
             drawOutline(

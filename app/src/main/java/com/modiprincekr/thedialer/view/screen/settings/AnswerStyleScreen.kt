@@ -52,6 +52,9 @@ fun AnswerStyleScreen(
 ) {
     val context = LocalContext.current
     val prefs: PreferenceManager = koinInject()
+    LaunchedEffect(Unit) {
+        PostUpdateGuidanceRegistry.markVisited(prefs, "incoming_answer_style")
+    }
     val isDark = isSystemInDarkTheme()
 
     val settingsVersion by prefs.settingsChanged.collectAsState()

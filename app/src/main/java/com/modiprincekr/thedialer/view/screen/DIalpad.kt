@@ -734,8 +734,8 @@ fun DialPadScreen(
                                         isDraggingHandle = false
                                         val progress = closeProgress.value
                                         val offsetPx = progress * slideDistancePx
-                                        val dismissThresholdPx = with(density) { 90.dp.toPx() }
-                                        val shouldDismiss = progress > 0.15f || offsetPx > dismissThresholdPx || velocity > 1000f
+                                        val dismissThresholdPx = with(density) { 120.dp.toPx() }
+                                        val shouldDismiss = progress > 0.22f || offsetPx > dismissThresholdPx || velocity > 1200f
 
                                         sheetScope.launch {
                                             if (shouldDismiss) {
@@ -2595,14 +2595,14 @@ fun DialPadContent(
             }
         }
 
-        // Safe coroutine-based scroll-to-collapse observer: avoids mutating layout state
-        // synchronously inside NestedScrollConnection or invalidating focus mid-scroll.
+        // Never collapse/dismiss the dialpad when digits have been entered or while actively typing;
+        // only collapse when user is explicitly scrolling through text search results with empty digits.
         LaunchedEffect(resultsListState, keypadOverlayOnly) {
             snapshotFlow {
                 resultsListState.isScrollInProgress to (resultsListState.firstVisibleItemIndex to resultsListState.firstVisibleItemScrollOffset)
             }.collect { (isScrolling, pos) ->
-                val recentlyTyped = android.os.SystemClock.uptimeMillis() - lastDigitEditTimeMs < 600L
-                if (!keypadOverlayOnly && !recentlyTyped && isScrolling && isDialpadExpanded && (pos.first > 0 || pos.second > 48)) {
+                val recentlyTyped = android.os.SystemClock.uptimeMillis() - lastDigitEditTimeMs < 2500L
+                if (!keypadOverlayOnly && number.isEmpty() && searchQuery.isNotEmpty() && !recentlyTyped && isScrolling && isDialpadExpanded && (pos.first > 0 || pos.second > 48)) {
                     keyboardController?.hide()
                     isDialpadExpanded = false
                 }
@@ -2641,7 +2641,11 @@ fun DialPadContent(
                     Column(
                         modifier = modifier
                             .fillMaxSize()
-                            .statusBarsPadding(),
+                            .statusBarsPadding()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {},
                         verticalArrangement = Arrangement.Bottom
                     ) {
                         // Top number-clear / info bar space so T9 matches sit cleanly above keypad
@@ -3545,40 +3549,48 @@ fun DialPadContent(
                             ) {
                                 if (keypadOverlayOnly && onDismiss != null) {
                                     val density = LocalDensity.current
-                                    val dismissDragThresholdPx = with(density) { 56.dp.toPx() }
+                                    val dismissDragThresholdPx = with(density) { 112.dp.toPx() }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(top = 4.dp, bottom = 2.dp)
-                                            .pointerInput(dismissDragThresholdPx) {
-                                                var dragAccum = 0f
-                                                detectVerticalDragGestures(
-                                                    onDragStart = { dragAccum = 0f },
-                                                    onDragEnd = { dragAccum = 0f },
-                                                    onDragCancel = { dragAccum = 0f }
-                                                ) { _, dragAmount ->
-                                                    if (dragAmount > 0f) {
-                                                        dragAccum += dragAmount
-                                                        if (dragAccum > dismissDragThresholdPx) {
-                                                            dragAccum = 0f
-                                                            onDismiss()
-                                                        }
-                                                    } else {
-                                                        dragAccum = (dragAccum + dragAmount).coerceAtLeast(0f)
-                                                    }
-                                                }
-                                            },
+                                            .padding(top = 2.dp, bottom = 2.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(width = 36.dp, height = 4.dp)
-                                                .background(
-                                                    color = if (hasCustomBg) (if (isBrightBg) Color.Black.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.5f))
-                                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                                    shape = RoundedCornerShape(percent = 50)
-                                                )
-                                        )
+                                                .width(120.dp)
+                                                .height(28.dp)
+                                                .pointerInput(dismissDragThresholdPx) {
+                                                    var dragAccum = 0f
+                                                    detectVerticalDragGestures(
+                                                        onDragStart = { dragAccum = 0f },
+                                                        onDragEnd = {
+                                                            if (dragAccum > dismissDragThresholdPx) {
+                                                                onDismiss()
+                                                            }
+                                                            dragAccum = 0f
+                                                        },
+                                                        onDragCancel = { dragAccum = 0f }
+                                                    ) { _, dragAmount ->
+                                                        if (dragAmount > 0f) {
+                                                            dragAccum += dragAmount
+                                                        } else {
+                                                            dragAccum = (dragAccum + dragAmount).coerceAtLeast(0f)
+                                                        }
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 36.dp, height = 4.dp)
+                                                    .background(
+                                                        color = if (hasCustomBg) (if (isBrightBg) Color.Black.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.5f))
+                                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                                        shape = RoundedCornerShape(percent = 50)
+                                                    )
+                                            )
+                                        }
                                     }
                                 }
                                 // Header row: typed number display (completely hidden when empty in EyeOS mode so no floating green cursor appears)
@@ -5199,6 +5211,22 @@ private fun DialpadStyledCaret(
     val activeHeight = androidx.compose.ui.unit.lerp(safeHeight, targetBarH, blend)
 
     fun Float.lerpTo(end: Float, t: Float): Float = this + (end - this) * t.coerceIn(0f, 1f)
+
+    if (circleW > 0.15f) {
+        val tCircle = ((circleW - 0.15f) / 0.85f).coerceIn(0f, 1f)
+        val dotSize = circleSize * (0.84f + 0.16f * tCircle)
+        Box(
+            modifier = modifier.height(safeHeight),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(dotSize)
+                    .background(tinted, CircleShape)
+            )
+        }
+        return
+    }
 
     if (circleW > 0.02f || (blend > 0.02f && cursorShape == PreferenceManager.TEXT_ANIM_CURSOR_SHAPE_UNDERLINE)) {
         val restW = when (cursorShape) {

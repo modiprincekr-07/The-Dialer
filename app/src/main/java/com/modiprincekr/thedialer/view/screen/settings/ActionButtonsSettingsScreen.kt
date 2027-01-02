@@ -43,6 +43,7 @@ import com.modiprincekr.thedialer.view.components.RivoIconBox
 import com.modiprincekr.thedialer.view.components.RivoSwitchListItem
 import com.modiprincekr.thedialer.view.components.SettingsPillTopAppBar
 import com.modiprincekr.thedialer.view.components.rivoHeadingColor
+import com.modiprincekr.thedialer.view.components.settingsSearchHighlight
 import com.modiprincekr.thedialer.view.theme.SettingsTransitionStyle
 import com.modiprincekr.thedialer.view.theme.settingsMotionBlur
 import com.ramcosta.composedestinations.annotation.Destination
@@ -90,6 +91,7 @@ fun ActionButtonsSettingsScreen(
     highlightKey: String? = null
 ) {
     val prefs = koinInject<PreferenceManager>()
+    var highlightedKey by remember { mutableStateOf(highlightKey) }
 
     var hangupWidth by remember {
         mutableFloatStateOf(prefs.getFloat(PreferenceManager.KEY_HANGUP_WIDTH, 0.5f).coerceIn(0.1f, 1.0f))
@@ -206,6 +208,7 @@ fun ActionButtonsSettingsScreen(
                                 leadingIcon = Icons.Default.ViewQuilt,
                                 iconContainerColor = Color(0xFF00897B),
                                 checked = revoLayoutEnabled,
+                                modifier = Modifier.settingsSearchHighlight("revo_layout", highlightedKey) { highlightedKey = null },
                                 onCheckedChange = { enabled ->
                                     revoLayoutEnabled = enabled
                                     CallButtonPrefs.setRevoLayoutEnabled(prefs, enabled)
@@ -363,6 +366,7 @@ fun ActionButtonsSettingsScreen(
                                 icon = Icons.Default.CallEnd,
                                 iconContainerColor = Color(0xFFD32F2F),
                                 wrapInCard = false,
+                                modifier = Modifier.settingsSearchHighlight("hangup_width", highlightedKey) { highlightedKey = null },
                                 onReset = {
                                     hangupWidth = 0.5f
                                     prefs.setFloat(PreferenceManager.KEY_HANGUP_WIDTH, 0.5f)
@@ -480,6 +484,7 @@ private fun FeatureButtonsPreview(
     onResetLayout: () -> Unit
 ) {
     val prefs = koinInject<PreferenceManager>()
+    var highlightedKey by remember { mutableStateOf(highlightKey) }
     val gridIds = buttonOrder.filter { it != CallButtonPrefs.ID_HANGUP && (enabledMap[it] ?: true) }
 
     var selectedId by remember { mutableStateOf<String?>(null) }

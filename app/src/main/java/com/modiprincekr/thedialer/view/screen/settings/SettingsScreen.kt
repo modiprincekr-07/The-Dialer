@@ -1305,6 +1305,7 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                     Column {
                         SectionLabel("Call Screens & Floating UI")
                         if (isMaterialExpressiveLook) {
+                            Box(modifier = Modifier.postUpdateCategoryGlow("cat_call_screens", cornerRadiusDp = 24f)) {
                             MaterialExpressiveGroupedSection(
                                 rows = listOf(
                                     {
@@ -1344,8 +1345,9 @@ fun SettingsScreen(navigator: DestinationsNavigator, highlightKey: String? = nul
                                     }
                                 )
                             )
+                            }
                         } else {
-                        RivoExpressiveCard {
+                        RivoExpressiveCard(modifier = Modifier.postUpdateCategoryGlow("cat_call_screens")) {
                             RivoListItem(
                                 headline = "Incoming Call UI",
                                 supporting = "Full-screen display, mute button, answer style & Contact PFP",

@@ -83,46 +83,51 @@ fun ContactPfpPreviewDialog(
     shape: Shape = CircleShape,
     onDismissRequest: () -> Unit
 ) {
-    if (!visible) return
-
-    val prefs = koinInject<PreferenceManager>()
-    val predictiveBackEnabled = remember { prefs.getBoolean(PreferenceManager.KEY_PREDICTIVE_BACK_GESTURE, true) }
-
-    val coroutineScope = rememberCoroutineScope()
+    var keepMounted by remember { mutableStateOf(visible) }
     var isExpanded by remember { mutableStateOf(false) }
-    var isClosing by remember { mutableStateOf(false) }
-
-    // Trigger smooth slow expansion from dot size once mounted
-    LaunchedEffect(Unit) {
-        isExpanded = true
-    }
 
     // Finger zoom and pan states
     var zoom by remember { mutableFloatStateOf(1f) }
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
 
-    // Controlled dismissal: smoothly and slowly shrinks back down to dot size
-    fun dismissWithAnimation() {
-        if (isClosing) return
-        isClosing = true
-        coroutineScope.launch {
-            zoom = 1f
-            panX = 0f
-            panY = 0f
-            delay(750)
-            onDismissRequest()
-            isClosing = false
-            isExpanded = false
-        }
-    }
-
-    // Predictive Back Gesture Animation states
     val predictiveBackScale = remember { Animatable(1f) }
     val predictiveBackOffsetX = remember { Animatable(0f) }
 
+    LaunchedEffect(visible) {
+        if (visible) {
+            keepMounted = true
+            predictiveBackScale.snapTo(1f)
+            predictiveBackOffsetX.snapTo(0f)
+            isExpanded = true
+        } else if (keepMounted) {
+            isExpanded = false
+            zoom = 1f
+            panX = 0f
+            panY = 0f
+            delay(210)
+            keepMounted = false
+        }
+    }
+
+    if (!visible && !keepMounted) return
+
+    val prefs = koinInject<PreferenceManager>()
+    val predictiveBackEnabled = remember { prefs.getBoolean(PreferenceManager.KEY_PREDICTIVE_BACK_GESTURE, true) }
+    val coroutineScope = rememberCoroutineScope()
+
+    // Dismiss immediately from input state so touches pass through at once for instant tap-1 re-open,
+    // while the 200ms shrink-out plays non-blocking.
+    fun dismissWithAnimation() {
+        if (!visible) return
+        zoom = 1f
+        panX = 0f
+        panY = 0f
+        onDismissRequest()
+    }
+
     if (predictiveBackEnabled) {
-        PredictiveBackHandler(enabled = !isClosing) { progressFlow ->
+        PredictiveBackHandler(enabled = visible) { progressFlow ->
             try {
                 if (zoom > 1.05f) {
                     zoom = 1f
@@ -145,7 +150,7 @@ fun ContactPfpPreviewDialog(
             }
         }
     } else {
-        BackHandler(enabled = !isClosing) {
+        BackHandler(enabled = visible) {
             if (zoom > 1.05f) {
                 zoom = 1f
                 panX = 0f
@@ -156,27 +161,28 @@ fun ContactPfpPreviewDialog(
         }
     }
 
-    // Ever Dialer Settings smooth easing curve
+    // Smooth easing curve
     val settingsEasing = remember { CubicBezierEasing(0.2f, 0f, 0f, 1f) }
+    val animDuration = if (visible && isExpanded) 300 else 200
 
-    // Animated scrim: 100% fully opaque when open, fades out on dismiss
+    // Animated scrim: 100% fully opaque when open, fades out swiftly on dismiss
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (isExpanded && !isClosing) 1f else 0f,
-        animationSpec = tween(durationMillis = 750, easing = settingsEasing),
+        targetValue = if (visible && isExpanded) 1f else 0f,
+        animationSpec = tween(durationMillis = animDuration, easing = settingsEasing),
         label = "pfpPreviewScrim"
     )
 
-    // Animated scale: smoothly zooms in from dot size (0.01f) to 1.0f, and back to 0.01f
+    // Animated scale: zooms in from dot size (0.01f) to 1.0f, and back to 0.01f
     val contentScale by animateFloatAsState(
-        targetValue = if (isExpanded && !isClosing) 1f else 0.01f,
-        animationSpec = tween(durationMillis = 750, easing = settingsEasing),
+        targetValue = if (visible && isExpanded) 1f else 0.01f,
+        animationSpec = tween(durationMillis = animDuration, easing = settingsEasing),
         label = "pfpPreviewScale"
     )
 
     // Animated alpha
     val contentAlpha by animateFloatAsState(
-        targetValue = if (isExpanded && !isClosing) 1f else 0f,
-        animationSpec = tween(durationMillis = 650, easing = settingsEasing),
+        targetValue = if (visible && isExpanded) 1f else 0f,
+        animationSpec = tween(durationMillis = animDuration, easing = settingsEasing),
         label = "pfpPreviewAlpha"
     )
 
@@ -191,18 +197,24 @@ fun ContactPfpPreviewDialog(
         modifier = Modifier
             .fillMaxSize()
             .background(backgroundColor.copy(alpha = effectiveScrim))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                if (zoom <= 1.05f) {
-                    dismissWithAnimation()
+            .then(
+                if (visible) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        if (zoom <= 1.05f) {
+                            dismissWithAnimation()
+                        } else {
+                            zoom = 1f
+                            panX = 0f
+                            panY = 0f
+                        }
+                    }
                 } else {
-                    zoom = 1f
-                    panX = 0f
-                    panY = 0f
+                    Modifier
                 }
-            }
+            )
     ) {
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize(),
@@ -249,58 +261,65 @@ fun ContactPfpPreviewDialog(
                             translationX = panX
                             translationY = panY
                         }
-                        .pointerInput(viewWidth, viewHeight) {
-                            detectTransformGestures { centroid, pan, gestureZoom, _ ->
-                                val oldZoom = zoom
-                                val newZoom = (zoom * gestureZoom).coerceIn(1f, 5f)
-                                zoom = newZoom
+                        .then(
+                            if (visible) {
+                                Modifier
+                                    .pointerInput(viewWidth, viewHeight) {
+                                        detectTransformGestures { centroid, pan, gestureZoom, _ ->
+                                            val oldZoom = zoom
+                                            val newZoom = (zoom * gestureZoom).coerceIn(1f, 5f)
+                                            zoom = newZoom
 
-                                if (newZoom > 1.001f) {
-                                    val centroidOffset = centroid - center
-                                    val zoomFactor = newZoom / oldZoom
-                                    val newPanX = (panX - centroidOffset.x) * zoomFactor + centroidOffset.x + pan.x
-                                    val newPanY = (panY - centroidOffset.y) * zoomFactor + centroidOffset.y + pan.y
+                                            if (newZoom > 1.001f) {
+                                                val centroidOffset = centroid - center
+                                                val zoomFactor = newZoom / oldZoom
+                                                val newPanX = (panX - centroidOffset.x) * zoomFactor + centroidOffset.x + pan.x
+                                                val newPanY = (panY - centroidOffset.y) * zoomFactor + centroidOffset.y + pan.y
 
-                                    val curMaxPanX = max(0f, (viewWidth * (newZoom - 1f)) / 2f)
-                                    val curMaxPanY = max(0f, (viewHeight * (newZoom - 1f)) / 2f)
-                                    panX = newPanX.coerceIn(-curMaxPanX, curMaxPanX)
-                                    panY = newPanY.coerceIn(-curMaxPanY, curMaxPanY)
-                                } else {
-                                    panX = 0f
-                                    panY = 0f
-                                }
+                                                val curMaxPanX = max(0f, (viewWidth * (newZoom - 1f)) / 2f)
+                                                val curMaxPanY = max(0f, (viewHeight * (newZoom - 1f)) / 2f)
+                                                panX = newPanX.coerceIn(-curMaxPanX, curMaxPanX)
+                                                panY = newPanY.coerceIn(-curMaxPanY, curMaxPanY)
+                                            } else {
+                                                panX = 0f
+                                                panY = 0f
+                                            }
+                                        }
+                                    }
+                                    .pointerInput(viewWidth, viewHeight) {
+                                        detectTapGestures(
+                                            onDoubleTap = { tapOffset ->
+                                                if (zoom > 1.05f) {
+                                                    zoom = 1f
+                                                    panX = 0f
+                                                    panY = 0f
+                                                } else {
+                                                    val newZoom = 2.5f
+                                                    val centroidOffset = tapOffset - center
+                                                    val targetPanX = -centroidOffset.x * (newZoom - 1f)
+                                                    val targetPanY = -centroidOffset.y * (newZoom - 1f)
+                                                    val curMaxPanX = max(0f, (viewWidth * (newZoom - 1f)) / 2f)
+                                                    val curMaxPanY = max(0f, (viewHeight * (newZoom - 1f)) / 2f)
+                                                    zoom = newZoom
+                                                    panX = targetPanX.coerceIn(-curMaxPanX, curMaxPanX)
+                                                    panY = targetPanY.coerceIn(-curMaxPanY, curMaxPanY)
+                                                }
+                                            },
+                                            onTap = {
+                                                if (zoom <= 1.05f) {
+                                                    dismissWithAnimation()
+                                                } else {
+                                                    zoom = 1f
+                                                    panX = 0f
+                                                    panY = 0f
+                                                }
+                                            }
+                                        )
+                                    }
+                            } else {
+                                Modifier
                             }
-                        }
-                        .pointerInput(viewWidth, viewHeight) {
-                            detectTapGestures(
-                                onDoubleTap = { tapOffset ->
-                                    if (zoom > 1.05f) {
-                                        zoom = 1f
-                                        panX = 0f
-                                        panY = 0f
-                                    } else {
-                                        val newZoom = 2.5f
-                                        val centroidOffset = tapOffset - center
-                                        val targetPanX = -centroidOffset.x * (newZoom - 1f)
-                                        val targetPanY = -centroidOffset.y * (newZoom - 1f)
-                                        val curMaxPanX = max(0f, (viewWidth * (newZoom - 1f)) / 2f)
-                                        val curMaxPanY = max(0f, (viewHeight * (newZoom - 1f)) / 2f)
-                                        zoom = newZoom
-                                        panX = targetPanX.coerceIn(-curMaxPanX, curMaxPanX)
-                                        panY = targetPanY.coerceIn(-curMaxPanY, curMaxPanY)
-                                    }
-                                },
-                                onTap = {
-                                    if (zoom <= 1.05f) {
-                                        dismissWithAnimation()
-                                    } else {
-                                        zoom = 1f
-                                        panX = 0f
-                                        panY = 0f
-                                    }
-                                }
-                            )
-                        },
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!photoUri.isNullOrEmpty()) {

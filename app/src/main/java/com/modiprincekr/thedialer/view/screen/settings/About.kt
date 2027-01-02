@@ -933,7 +933,9 @@ private fun CreatorAndDonateBentoSection(
                             leadingIcon = Icons.Rounded.Groups,
                             onClick = { openLink(context, "https://t.me/yawpex") },
                             fillWidth = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .settingsSearchHighlight("about_community_telegram", highlightedKey, onConsumeHighlight)
                         )
                     }
                 }
